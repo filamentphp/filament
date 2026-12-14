@@ -49,7 +49,7 @@ class Tree
     public function __construct(array | Schema $components, Context $context, FormState $state, string $root = '', protected bool $isDisabled = false, protected int $itemLimit = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null)
     {
         $schema = Schema::from($components);
-        $this->resolve($schema->getComponents(), $schema->scopeEntries($context), $state, $root, '', [], '');
+        $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state), $root, ''), $state, $root, '', [], '');
         $keys = [];
 
         foreach ($this->entries as $entry) {
@@ -111,16 +111,17 @@ class Tree
             }
             $key = trim($parentKey . '.' . $component->getKey(), '.');
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
+            $componentLocation = $location . '/' . ($component instanceof Item ? 'item:' . $component->getKey() : $index);
             // A layout's `subject()` changes its callbacks, not the record that owns a relationship.
             $binding = $isRelationship && $owner !== null ? $context->withSubjectScope($owner) : $context;
-            $bound = $component instanceof Form ? $context : $component->bindSubjectContext($binding->at(clone $state, $container), $key . '/' . $location . '/' . $index);
-            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $location . '/' . $index, $this);
-            $entry->subject = $bound->getSubjectScope();
+            $bound = $component instanceof Form ? $context : $component->bindSubjectContext($binding->at(clone $state, $container), $key . '/' . $componentLocation);
+            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $componentLocation, $this);
+            $entry->subject = ($isRelationship && $component instanceof Field ? $context : $bound)->getSubjectScope();
             $entry->entryScope = $bound->getEntryScope();
             $entry->persistenceOwner = $owner;
 
             if ($owner !== null && ($isRelationship || ($component instanceof Item && $parent?->component->getRelationship() !== null))) {
-                $entry->persistenceOwner = $entry->subject;
+                $entry->persistenceOwner = $bound->getSubjectScope();
             }
 
             $this->entries[] = $entry;
@@ -134,6 +135,11 @@ class Tree
                 continue;
             }
 
+            // An item key addresses browser state, never a position on the subject.
+            if (! $component instanceof Item && ! $component instanceof Field) {
+                $bound = $component->scopeChildren($bound);
+            }
+
             $this->resolve($component->getSlots(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
 
             if ($component instanceof Field && $component->getItemSchema() !== null) {
@@ -143,7 +149,7 @@ class Tree
                     $this->itemCount += count($items);
                 }
 
-                $limit = $component->getItemLimit($context);
+                $limit = $component->getItemLimit($entry->context($context, $state));
                 $this->itemLimits[$path] = min($this->itemLimits[$path] ?? $limit, $limit);
                 $error = count($items) > $limit ? $path : ($this->itemCount > $this->itemLimit ? 'state' : null);
 
@@ -182,10 +188,10 @@ class Tree
 
             $children = $component->getSchema($entry->isServerHidden($context, $state) ? null : $entry->context($context, $state, resolvingSchema: true));
             $entry->schemaLayoutProps = $children->getLayoutProps();
-            $childContext = $children->scopeEntries($bound);
+            $childContext = $children->scopeContext($bound, $key . '/' . $entry->location, $path, $component instanceof Item ? $component : null);
 
             if ($component instanceof Item && $parent !== null) {
-                $parent->itemSubjects[$path] = $entry->subject;
+                $parent->itemSubjects[$path] = $entry->subject = $childContext->getSubjectScope();
                 $entry->entryScope = $childContext->getEntryScope();
 
                 if ($entry->entryScope !== null) {

@@ -111,7 +111,7 @@ NewCard().
 `ComponentBase` gives it every other method a section has too:
 
 - `Key()` sets its [key](overview#setting-component-keys), which its [methods](#adding-methods) need.
-- `StatePath()` [nests the state](overview#nesting-state) of the fields inside it.
+- `StatePath()` [nests fields and entry lookups](overview#nesting-state) inside it.
 - `AfterStateUpdated()` runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside it changes.
 
 A component that only shows content doesn't need to embed it.

@@ -1,5 +1,5 @@
 {
-    "description": "Entries project data, apply defaults before presentation and render ordinary named children. Only fields own form state, even when the request supplies an entry value.",
+    "description": "Entries read nested schema subjects, apply defaults before presentation and render ordinary named children. Only fields own form state, even when the request supplies an entry value.",
     "steps": [
         {
             "request": {
@@ -215,6 +215,16 @@
                                 {
                                     "type": "text-entry",
                                     "props": { "$etc": true, "state": "0", "inlineLabel": false }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": { "$etc": true, "heading": "Breakdown" },
+                                    "schema": [
+                                        {
+                                            "type": "text-entry",
+                                            "props": { "$etc": true, "state": 42, "tooltip": "Root: 42" }
+                                        }
+                                    ]
                                 }
                             ]
                         }

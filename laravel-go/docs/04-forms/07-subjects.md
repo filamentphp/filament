@@ -100,7 +100,9 @@ With a type-only subject this fill returns `nil`, leaving fields to their defaul
 
 ## Inheriting and overriding context
 
-Ordinary containers and repeater items inherit their nearest subject. A state path only nests values; it never selects a related record. The same `Subject()` setting is available on layout components, custom components and fields.
+Ordinary containers and repeater items inherit their nearest subject. You can set `Subject()` on a schema to share it across its children, or on a component or field to include its own callbacks. A subject on a form's schema does not change the form's fill or submit context. A state path nests values but never selects a related record.
+
+For [entries that read values by name](../schemas/entries#reading-structured-data), pass `filament.NewMapSubject(values)` to snapshot a `map[string]any`. `ctx.Subject[map[string]any]()` returns a pointer to a copy of the map, including when entries preview form state. Read the full map through this method, even inside a nested state path.
 
 An explicit child subject replaces both type and object. `NewSubject[Post]()` clears the inherited object even when the type matches; `Subject(nil)` clears both. A child resolver receives the parent's context for scoped lookup and authorization, while the child's callbacks and descendants receive its resolved context. `ctx.ParentSubject[Post]()` reads the immediate parent's object. Siblings remain independent, and every `Form` starts a fresh subject boundary.
 

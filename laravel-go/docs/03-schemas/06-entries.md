@@ -21,25 +21,29 @@ Authorize access before returning data to the browser, including links, tooltips
 
 ## Reading structured data
 
-Pass a `map[string]any` to `Data()` on a schema. Filament takes a snapshot and sends only the selected values to the browser. Dots descend into maps and lists. In a `[]any` list, use zero-based decimal positions like `0` and `1`, without signs or leading zeros. In maps, keys like `01` are literal. Here the label is `Display name`, from the last segment:
+Pass a `map[string]any` to `NewMapSubject()` and bind it with `Subject()` on a schema or component. Entries read their names from the nearest [subject](../forms/subjects) without a callback for each key. Filament takes a snapshot and sends only the selected values to the browser:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewSchema([]filament.Component{
+	filament.NewTextEntry("plan"),
 	filament.NewTextEntry("contacts.0.display_name").
 		Placeholder("No contact"),
 }).
-	Data(map[string]any{
+	Subject(filament.NewMapSubject(map[string]any{
+		"plan": "Annual",
 		"contacts": []any{map[string]any{"display_name": "Ada"}},
-	})
+	}))
 ```
 
-Select a string, number, boolean or `nil`. Selecting a record, map or list fails rendering. A missing path gives `nil`, not a value from a subject or form field. For request-specific data, return a configured schema from a child, slot or repeater item callback, or set `State()` on an individual entry.
+Dots descend into `map[string]any` and `[]any`. Use zero-based list positions like `0` and `1`, without signs or leading zeros. In maps, keys like `01` are literal. The second entry displays `Ada` with the label `Display name`, from the last segment.
 
-## Sharing data and labels in a schema
+Select a string, number, boolean or `nil`. Selecting a record, map or list fails rendering. A missing path gives `nil`, not a value from a parent subject or form field. For request-specific values, bind `NewSubject[map[string]any]()` with a [resolver](../forms/subjects#resolving-and-authorizing-an-existing-record) returning `(*map[string]any, error)`. The same name lookup applies. For structs, use a [typed callback](#reading-a-subject).
 
-Use `DataPath()` to prefix entry names relative to the surrounding schema. Set `InlineLabel(true)` on a schema to put labels beside values by default:
+## Sharing a subject and nesting entries
+
+Use a layout's [state path](overview#nesting-state) to nest fields and entries together. Set `InlineLabel(true)` on a schema to put labels beside values by default:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -48,27 +52,29 @@ filament.NewPage("account").
 	Schema(filament.NewSchema([]filament.Component{
 		filament.NewTextEntry("name"),
 		filament.NewSection("Primary contact").
+			StatePath("contacts.0").
 			Schema(filament.NewSchema([]filament.Component{
 				filament.NewTextEntry("name"),
 				filament.NewTextEntry("region").
 					InlineLabel(false),
 			}).
-				DataPath("contacts.0").
 				InlineLabel(true)),
 	}).
-		Data(map[string]any{
+		Subject(filament.NewMapSubject(map[string]any{
 			"name": "Example Ltd",
 			"contacts": []any{map[string]any{"name": "Ada", "region": "West"}},
-		}))
+		})))
 ```
 
 The first `name` shows `Example Ltd`. The second shows `Ada` with its label beside it. `InlineLabel(false)` overrides the section's default for `region`.
 
-Child schemas, including repeater items, inherit the source, prefix and inline label setting. Nested prefixes combine. Named slots inherit from their owner, not from its body schema. Each form starts fresh, without the page's entry settings.
+An entry reads its name relative to the nearest subject. Nested `StatePath()` values combine. Binding a new subject on a layout or its body schema starts the lookup again inside that layout: with a new subject in the example above, the second entry reads `name`, not `contacts.0.name`. A named slot inherits its owner's subject, not the body schema's, and adds the slot name to the path. Each form starts fresh, without the page's subject or entry settings.
 
-The last call to `Data()` or `FromState()` replaces the source and drops the inherited prefix. It keeps the schema's own `DataPath()` in either order and does not change inline labels. `Data(nil)` supplies an empty snapshot. `FromState(true)` reads [form fields](#showing-a-form-summary), while `FromState(false)` restores the default [subject mode](#reading-a-subject).
+On a schema, `Subject()` replaces the subject for all its children and turns off inherited [form previews](#showing-a-form-summary). `Subject(nil)` clears the subject. On a component, `Subject()` keeps the inherited preview mode.
 
-Entry names and `DataPath()` must be nonblank and cannot contain blank segments like `account..name`. The last segment of an entry name must produce a nonblank label, so `___` is invalid. Invalid paths or names panic when configured.
+Use `FromState(true)` to preview fields or `FromState(false)` to read the subject again. Both keep the subject available to callbacks. A schema's own `FromState()` applies regardless of whether you call it before or after `Subject()`.
+
+Entry names must be nonblank and cannot contain blank segments like `account..name`. The last segment must produce a nonblank label, so `___` is invalid. Invalid names panic when configured.
 
 ## Setting a default or placeholder
 
@@ -90,7 +96,7 @@ filament.NewTextEntry("plan").
 
 `ctx.EntryState()` preserves the Go type of the resolved scalar, including a named type such as `type CustomerID uint64` returned by an expression. The `state` prop uses the underlying scalar, not its custom string or JSON representation.
 
-To avoid rounding in the browser, Filament sends integers outside the range `-9007199254740991` to `9007199254740991` as decimal strings in the `state` prop, fixed defaults and expression results. This also applies to integer `json.Number` values. When decoding JSON, use `Decoder.UseNumber()` to preserve large identifiers before passing them to `Data()`.
+To avoid rounding in the browser, Filament sends integers outside the range `-9007199254740991` to `9007199254740991` as decimal strings in the `state` prop, fixed defaults and expression results. This also applies to integer `json.Number` values. When decoding JSON, use `Decoder.UseNumber()` to preserve large identifiers before passing them to `NewMapSubject()`.
 
 <DynamicSetting language="go" methods="State() Default()" expressions="browser" />
 
@@ -129,7 +135,7 @@ Each explicit read evaluates the entry state and any needed default again, using
 
 ## Reading a subject
 
-In the default mode, Filament for Laravel Go does not look up subject attributes by entry name or `DataPath()`. Use a typed `State()` callback instead. Without one or an explicit source, the entry has no state before its default.
+Filament looks up entry names automatically only on `map[string]any` subjects. It does not inspect struct fields or JSON tags. Use a typed `State()` callback to select a value from a struct.
 
 Bind a [subject](../forms/subjects) on a section to share an authorized object with its entries. Supply a resolver that scopes the lookup to the current user and authorizes the read on every request. Read the object through `ctx.Subject[T]()` and return only the attribute you intend to display:
 
@@ -158,7 +164,11 @@ func customerDetails(resolveAuthorized func(*filament.Context) (*Customer, error
 }
 ```
 
-You can read related data in the same callback or bind a related `Subject()` on a nested entry. The child resolver receives the parent's context. Once bound, `ctx.Subject[T]()` reads the child and `ctx.ParentSubject[Customer]()` reads its immediate owner. In a [relationship repeater](../forms/persistence#saving-owned-relationships), each item has its own subject, which can be `nil` for a new item. An ordinary repeater inherits its surrounding subject. Item keys and state paths do not grant access to records.
+You can read related data in the same callback or bind a related `Subject()` on a nested entry. The child resolver receives the parent's context. Once bound, `ctx.Subject[T]()` reads the child and `ctx.ParentSubject[Customer]()` reads its immediate owner.
+
+An ordinary repeater's items inherit the surrounding subject. Filament does not append the repeater's field name or browser-supplied item key to the subject lookup. To display a separate object per item, bind an authorized subject on the item schema. Its resolver can read `ctx.ItemKey()` and `ctx.ItemIndex()` on both fixed and dynamic item schemas. Treat both as untrusted selectors, not record identities or permission to read records.
+
+In a [relationship repeater](../forms/persistence#saving-owned-relationships), each item already has its own subject, which can be `nil` for a new item.
 
 ## Showing a form summary
 
@@ -169,29 +179,29 @@ import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewForm("edit").
 	Schema([]filament.Component{
-		filament.NewTextInput("address.city"),
-		filament.NewSection("Preview").
+		filament.NewSection("Address").
+			StatePath("address").
 			Schema(filament.NewSchema([]filament.Component{
+				filament.NewTextInput("city"),
 				filament.NewTextEntry("city").
 					Default("Unknown"),
 				filament.NewTextEntry("delivery").
-					State(filament.When(filament.State("address.city").Is("York"), "Local", "")).
-					Default(filament.When(filament.State("address.city").Is("Bath"), "Courier", "Standard")),
+					State(filament.When(filament.State("city").Is("York"), "Local", "")).
+					Default(filament.When(filament.State("city").Is("Bath"), "Courier", "Standard")),
 			}).
-				FromState(true).
-				DataPath("address")),
+				FromState(true)),
 	})
 ```
 
 The delivery entry shows `Local` for York. For other cities the entry state is blank, so the browser applies the default: `Courier` for Bath and `Standard` elsewhere. Expressions passed to `State()` work without `FromState(true)` too.
 
-`filament.State("address.city")` reads the field relative to the current container. In a repeater, each item reads its own fields. `DataPath()` only prefixes the entry lookup, not the state paths in expressions.
+Both the preview and `filament.State("city")` read the field at `address.city`. Field paths always use the full form container, even when you bind another subject. In a repeater, each item reads its own fields.
 
-`FromState(true)` reads only declared fields sent to the browser. Undeclared paths, withheld fields, lists and objects count as missing. Filament never falls back to schema data or a subject. Record selectors carried as repeater metadata aren't fields either, but an [explicit expression](expressions#building-expressions) can read them.
+`FromState(true)` reads only declared fields sent to the browser. Undeclared paths, withheld fields, lists and objects count as missing. Filament never falls back to the subject. Record selectors carried as repeater metadata aren't fields either, but an [explicit expression](expressions#building-expressions) can read them.
 
 While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `ResolveState()` treats a direct `FromState(true)` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `ctx.Get("city")`.
 
-The server resolves the initial entry state and any needed default. If a fixed value, schema data or a `State()` callback supplies blank state, the browser can still follow a `Default()` expression. If the state is filled, Filament omits that expression.
+The server resolves the initial entry state and any needed default. If a fixed value, map subject or a `State()` callback supplies blank state, the browser can still follow a `Default()` expression. If the state is filled, Filament omits that expression.
 
 `State()` and presentation callbacks run only on the server. Make the fields they depend on [live](../forms/live-updates) to recalculate as the user edits them. Here the server calculates the summary while the browser updates its label immediately:
 

@@ -269,6 +269,8 @@ filament.NewForm("settings").
 
 The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `StatePath("address")`, the submit handler receives `{ "address": { "city": "York" } }`.
 
+An [entry](entries#sharing-a-subject-and-nesting-entries) named `city` inside the same section also reads `address.city` from an inherited map subject. Binding a subject on the section or its schema starts entry lookups at that subject's root without changing field paths.
+
 Keys and state paths are separate on purpose: a section can nest the state of its fields without changing their keys, or have a key without nesting their state.
 
 ### Sharing a state path between fields

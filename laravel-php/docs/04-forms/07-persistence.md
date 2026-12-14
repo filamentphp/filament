@@ -114,7 +114,7 @@ If a hook switches an item to a different record and then edits a field in a nes
 
 Declare relationships as public, non-static model methods with no required parameters and a single `HasOne` or `HasMany` return type, or a subclass of either. Untyped methods, union return types, inherited Eloquent operations and magic methods are not supported.
 
-Place this component inside a form with root persistence and authorization. Descendant callbacks receive the related `$subject`, or `null` for a new item, and its immediate `$parentSubject`. Existing records always resolve through the owning relationship. Optional related read checks run before callbacks receive the record. You cannot combine `relationship()` and `subject()` on the same component.
+Place this component inside a form with root persistence and authorization. The repeater itself uses the surrounding schema's subject. Each item receives the related `$subject`, or `null` for a new item, and its immediate `$parentSubject`. Binding another subject on a schema changes what its children see without changing the owner used to load, authorize and save related records. Optional related read checks run before callbacks receive the record. You cannot combine `relationship()` and `subject()` on the same component.
 
 You can also use a relationship inside a manually bound form to supply related record context to callbacks. Without root persistence it does not automatically fill or save the form, and Filament has no root authorization callback to run. Authorize the root in your subject's resolver and authorize writes in your manual submit handler. Optional child checks still run; without them, the application-authorized root exposes its declared owned relationships to callbacks.
 

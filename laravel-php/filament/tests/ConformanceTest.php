@@ -427,7 +427,7 @@ class ConformanceFixture
 
     protected static function entriesPage(): Page
     {
-        $schema = Schema::make()->data([
+        $schema = Schema::make()->subject([
             'customer' => ['contacts' => [['display_name' => 'Ada']], 'secret' => 'Private'],
             'plan' => 'Private',
             'account' => ['contacts' => [['name' => 'Ada', 'region' => '  ', 'secret' => 'Private']]],
@@ -467,8 +467,8 @@ class ConformanceFixture
                         ->default(Expression::when(Expression::state('city')->is('Bath'), then: 'Courier', otherwise: 'Standard')),
                 ])),
             ], initial: ['city' => 'Bath']),
-            Section::make('Account')->key('account')->schema(Schema::make()->dataPath('account')->inlineLabel()->components([
-                Section::make('Contacts')->schema(Schema::make()->dataPath('contacts.0')->columns(['md' => 2])->gap(Gap::Compact)->components([
+            Section::make('Account')->key('account')->statePath('account')->schema(Schema::make()->inlineLabel()->components([
+                Section::make('Contacts')->statePath('contacts.0')->schema(Schema::make()->columns(['md' => 2])->gap(Gap::Compact)->components([
                     TextEntry::make('name')->columnSpanFull(),
                     TextEntry::make('region')->default('Local')->tooltip(static fn (string $state): string => 'Region: ' . $state),
                     TextEntry::make('name')->state('Override')->inlineLabel(false),
@@ -482,6 +482,9 @@ class ConformanceFixture
             TextEntry::make('account.contacts.00.name'),
             TextEntry::make('missing')->state('')->default('  ')->placeholder('Unknown'),
             TextEntry::make('code')->state('0')->default('other'),
+            Section::make('Breakdown')->statePath('summary')->schema(Schema::make()->subject(['total' => 42])->components([
+                TextEntry::make('total')->tooltip(static fn (array $subject, array $parentSubject): string => $parentSubject['name'] . ': ' . $subject['total']),
+            ])),
         ]));
     }
 

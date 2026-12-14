@@ -3,14 +3,18 @@
 namespace Filament;
 
 use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Item;
 use Filament\Schema\Columns;
 use Filament\Schema\Components\Component;
+use Filament\Schema\Concerns\HasSubject;
 use Filament\Schema\Gap;
 use Filament\Schema\Tree;
 use LogicException;
 
 class Schema
 {
+    use HasSubject;
+
     /** @var list<Component> */
     protected array $components = [];
 
@@ -19,12 +23,7 @@ class Schema
 
     protected Gap $gap = Gap::Default;
 
-    /** @var array<array-key, mixed> | null */
-    protected ?array $data = null;
-
     protected ?bool $isFromState = null;
-
-    protected ?string $dataPath = null;
 
     protected ?bool $isLabelInline = null;
 
@@ -61,30 +60,9 @@ class Schema
         return $this->columns;
     }
 
-    /** @param array<array-key, mixed> | null $data */
-    public function data(?array $data): static
-    {
-        $this->data = $data;
-        $this->isFromState = $data === null ? null : false;
-
-        return $this;
-    }
-
     public function fromState(?bool $condition = true): static
     {
-        $this->data = null;
         $this->isFromState = $condition;
-
-        return $this;
-    }
-
-    public function dataPath(?string $path): static
-    {
-        if ($path !== null) {
-            static::validateEntryPath($path);
-        }
-
-        $this->dataPath = $path;
 
         return $this;
     }
@@ -97,27 +75,27 @@ class Schema
     }
 
     /** @internal */
-    public static function validateEntryPath(string $path): void
+    public function scopeContext(Context $context, string $address, string $container, ?Item $item = null): Context
     {
-        if (preg_match('/(?:\A|\.)[\p{Z}\x{0009}-\x{000D}\x{0085}]*(?:\.|\z)/u', $path) !== 0) {
-            throw new LogicException('Entry names and data paths must not contain blank segments.');
-        }
-    }
+        if ($this->subjectBinding !== null) {
+            $source = $context->at(clone $context->state, $container);
 
-    /** @internal */
-    public function scopeEntries(Context $context): Context
-    {
-        if ($this->isFromState === null && $this->dataPath === null && $this->isLabelInline === null) {
+            if ($item !== null) {
+                $source = $source->withItem((string) $item->getKey(), $item->index);
+            }
+
+            $bound = $this->subjectBinding->resolve($source, 'schema:' . $address);
+            $context = $context->withSubjectScope($bound->getSubjectScope());
+        } elseif ($this->isFromState === null && $this->isLabelInline === null) {
             return $context;
         }
 
         $parent = $context->getEntryScope();
-        $inherited = $this->isFromState === null ? $parent : null;
+        $inherited = $this->subjectBinding === null ? $parent : null;
 
         return $context->withEntryScope([
-            'data' => $this->data ?? $inherited['data'] ?? null,
-            'fromState' => $this->isFromState ?? $parent['fromState'] ?? false,
-            'path' => trim(($inherited['path'] ?? '') . '.' . $this->dataPath, '.'),
+            'fromState' => $this->isFromState ?? $inherited['fromState'] ?? false,
+            'path' => $inherited['path'] ?? '',
             'inlineLabel' => $this->isLabelInline ?? $parent['inlineLabel'] ?? false,
         ]);
     }

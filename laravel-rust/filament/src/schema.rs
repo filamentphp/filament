@@ -35,7 +35,9 @@ pub use unordered_list::UnorderedList;
 pub struct Schema {
     pub(crate) components: Arc<Vec<Component>>,
     pub(crate) layout: SchemaLayout,
-    pub(crate) entry_scope: EntryScope,
+    pub(crate) subject: Option<Subject>,
+    from_state: Option<bool>,
+    inline_label: Option<bool>,
 }
 
 impl Schema {
@@ -45,7 +47,9 @@ impl Schema {
         Self {
             components: Arc::new(components.into_iter().map(Into::into).collect()),
             layout: SchemaLayout::default(),
-            entry_scope: EntryScope::default(),
+            subject: None,
+            from_state: None,
+            inline_label: None,
         }
     }
 
@@ -68,44 +72,42 @@ impl Schema {
         self
     }
 
-    /// Supplies server-side JSON data for entries, replacing any inherited data and prefix.
+    /// Binds a subject for the components in this schema. Entries read a JSON subject by
+    /// name, starting here, unless this schema explicitly enables [`Self::from_state`].
     #[must_use]
-    pub fn data(mut self, data: impl Into<Arc<Value>>) -> Self {
-        self.entry_scope.source = Some(EntrySource::Data(data.into()));
+    pub fn subject(mut self, subject: impl Into<Subject>) -> Self {
+        self.subject = Some(subject.into());
         self
     }
 
-    /// Reads entries from the form's browser-visible fields, or restores typed subject
-    /// callbacks when `false`. Either choice replaces the inherited source and prefix.
+    /// Reads entries from the form's browser-visible fields, or from the subject when
+    /// `false`. Neither choice changes the subject.
     /// Direct reads with a fixed default send that default to the browser, even when unused.
     #[must_use]
     pub fn from_state(mut self, enabled: bool) -> Self {
-        self.entry_scope.source = Some(if enabled {
-            EntrySource::State
-        } else {
-            EntrySource::Subject
-        });
-        self
-    }
-
-    /// Prefixes entry names relative to the inherited source or this schema's own source.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the path or any of its dotted segments is blank.
-    #[must_use]
-    pub fn data_path(mut self, path: impl Into<Arc<str>>) -> Self {
-        let path = path.into();
-        assert_entry_path(&path);
-        self.entry_scope.path = Some(path);
+        self.from_state = Some(enabled);
         self
     }
 
     /// Sets whether entries show their label beside the value unless they override it.
     #[must_use]
     pub fn inline_label(mut self, inline: bool) -> Self {
-        self.entry_scope.inline_label = Some(inline);
+        self.inline_label = Some(inline);
         self
+    }
+
+    pub(crate) fn entry_scope(&self, parent: &EntryScope) -> EntryScope {
+        EntryScope {
+            from_state: self
+                .from_state
+                .unwrap_or(self.subject.is_none() && parent.from_state),
+            subject_path: if self.subject.is_some() {
+                None
+            } else {
+                parent.subject_path.clone()
+            },
+            inline_label: self.inline_label.unwrap_or(parent.inline_label),
+        }
     }
 }
 
@@ -127,41 +129,11 @@ impl<ComponentType: Into<Component>, const N: usize> From<[ComponentType; N]> fo
     }
 }
 
-#[derive(Clone, Debug)]
-enum EntrySource {
-    Subject,
-    Data(Arc<Value>),
-    State,
-}
-
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EntryScope {
-    source: Option<EntrySource>,
-    path: Option<Arc<str>>,
-    inline_label: Option<bool>,
-}
-
-impl EntryScope {
-    pub(crate) fn inside(&self, parent: &Self) -> Self {
-        let path = match (&self.source, &parent.path, &self.path) {
-            (None, Some(prefix), Some(path)) => Some(format!("{prefix}.{path}").into()),
-            (None, _, None) => parent.path.clone(),
-            _ => self.path.clone(),
-        };
-
-        Self {
-            source: self.source.as_ref().or(parent.source.as_ref()).cloned(),
-            path,
-            inline_label: self.inline_label.or(parent.inline_label),
-        }
-    }
-}
-
-fn assert_entry_path(path: &str) {
-    assert!(
-        path.split('.').all(|segment| !segment.trim().is_empty()),
-        "entry paths must not contain blank segments"
-    );
+    from_state: bool,
+    pub(crate) subject_path: Option<Arc<str>>,
+    inline_label: bool,
 }
 
 /// A fixed schema or a server callback accepted by component `schema()` builders.
@@ -263,9 +235,9 @@ macro_rules! component_builders {
     ($type:ty) => {
         $crate::__persistence_component_builders!($type);
         impl $type {
-            /// Replaces the inherited model and record for this scope.
+            /// Replaces the inherited subject for this component and its children.
             #[must_use]
-            pub fn subject(mut self, subject: $crate::Subject) -> Self {
+            pub fn subject(mut self, subject: impl Into<$crate::Subject>) -> Self {
                 self.component = self.component.subject(subject);
                 self
             }
@@ -297,7 +269,7 @@ macro_rules! component_builders {
                 self
             }
 
-            /// Nests the state of the fields inside the component under `path`, as
+            /// Nests fields and entries inside the component under `path`, as
             /// [`CustomComponent::state_path`]($crate::schema::CustomComponent::state_path) does.
             #[must_use]
             pub fn state_path(mut self, path: impl Into<String>) -> Self {
@@ -524,12 +496,20 @@ impl CustomComponent {
         self
     }
 
-    /// Replaces the inherited model and record. Use [`Subject::none`]
+    /// Replaces the inherited subject and starts a fresh lookup root. Use [`Subject::none`]
     /// to stop inheritance. State paths never select records.
     #[must_use]
-    pub fn subject(mut self, subject: Subject) -> Self {
-        self.subject = Some(subject);
+    pub fn subject(mut self, subject: impl Into<Subject>) -> Self {
+        self.subject = Some(subject.into());
         self
+    }
+
+    pub(crate) fn subject_binding(&self) -> Option<&Subject> {
+        #[cfg(feature = "database")]
+        if let Some(relationship) = &self.relationship {
+            return Some(&relationship.subject);
+        }
+        self.subject.as_ref()
     }
 
     /// Sets whether the component shows, the opposite of [`CustomComponent::hidden`].
@@ -578,9 +558,9 @@ impl CustomComponent {
         self.column_span([(Breakpoint::Default, Span::Full)])
     }
 
-    /// Nests the state of the fields inside the component under `path`, so a `city` field inside
-    /// a component with `state_path("address")` has the state path `address.city`. State paths
-    /// nest like keys, but only inside a form, whose state they shape.
+    /// Nests fields and entries inside the component under `path`. With `state_path("address")`,
+    /// a `city` field or entry reads `address.city`. Entries read an inherited JSON subject
+    /// relative to where it was bound, and form previews always use the full field path.
     #[must_use]
     pub fn state_path(mut self, path: impl Into<String>) -> Self {
         self.state_path = Some(path.into());

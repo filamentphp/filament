@@ -47,6 +47,8 @@ class ModelPersistence
     /** @var EntryScope | null */
     protected ?array $entryScope = null;
 
+    protected ?SubjectScope $collectionSubject = null;
+
     protected bool $schemasHidden = false;
 
     /** @var array<string, mixed> */
@@ -321,6 +323,7 @@ class ModelPersistence
         $context = $this->recordContext($parent, $record);
         $this->authorize($context, Operation::Read);
         $mapping = $this->mapping($context, $record);
+        $context = $context->withoutItem();
         $values = [];
 
         foreach ($mapping['attributes'] as $path => $column) {
@@ -336,10 +339,11 @@ class ModelPersistence
             if ($configuration['many']) {
                 $items = [];
 
-                // The collection can read later siblings, but its visibility still belongs to the owner.
+                // Evaluate visibility in the collection's schema after loading later siblings.
                 if (! $mapping->schemasHidden && $mapping->schema instanceof Field && $mapping->schema->getHiddenExpression() === null) {
                     $container = rtrim(substr($path, 0, -strlen($mapping->schema->getName())), '.');
-                    $mapping->schemasHidden = $mapping->schema->isHidden($context->inside($container)->withEntryScope($mapping->entryScope));
+                    $mapping->schemasHidden = $mapping->schema->isHidden($context->inside($container)
+                        ->withSubjectScope($mapping->collectionSubject)->withEntryScope($mapping->entryScope));
                 }
 
                 if ($mapping->orderColumn !== null) {
@@ -372,8 +376,9 @@ class ModelPersistence
     {
         $context = $this->recordContext($parent->at(new FormState($data)), $record);
         $this->authorize($context, $record === null ? Operation::Create : Operation::Update);
-        $source = $source?->withEntryScope($context->getEntryScope()) ?? $context;
-        $mapping = $tree === null ? $this->mapping($source->withSubjectScope($context->getSubjectScope())) : $this->resolvedMapping($tree, $source, $submitted);
+        $schemaSource = $source?->withEntryScope($context->getEntryScope()) ?? $context;
+        $source = $schemaSource->withoutItem();
+        $mapping = $tree === null ? $this->mapping($schemaSource->withSubjectScope($context->getSubjectScope())) : $this->resolvedMapping($tree, $source, $submitted);
         $conditions = [];
 
         foreach ($mapping['relationships'] as $path => $configuration) {
@@ -551,6 +556,8 @@ class ModelPersistence
             }
         }
 
+        $context = $context->withoutItem();
+
         foreach ($mapping['relationships'] as $path => $configuration) {
             foreach ($this->relationship($record, $configuration)->get() as $index => $child) {
                 $childPath = $path . ($configuration['many'] ? '._removed_' . $configuration['mapping']->recordKey($child) : '');
@@ -593,7 +600,7 @@ class ModelPersistence
             $parent = $parent->withEntryScope($this->entryScope);
         }
 
-        return $parent->withSubjectScope(new SubjectScope($this->model, $record, $parent->getSubjectScope()));
+        return $parent->withSubjectScope(new SubjectScope($this->model, $record, $parent->getSubjectScope()))->withSubjectPath('');
     }
 
     protected function checkedRecord(mixed $record, ?Connection $connection = null, bool $mustExist = true): Model
@@ -747,13 +754,14 @@ class ModelPersistence
             }
         }
 
-        // Slots inherit the owner's scope, not the entry settings on its body schema.
+        // Slots inherit the owner's scope, independently of its body schema.
         if ($slots !== []) {
-            ['attributes' => $attributes, 'relationships' => $relationships] = $this->mapping($context, $loading, $slots, $container, $insideAttributeCollection, $reconstruct, $hidden, $disabled, $schemasHidden, owner: $owner);
+            ['attributes' => $attributes, 'relationships' => $relationships] = $this->mapping($context?->withoutItem(), $loading, $slots, $container, $insideAttributeCollection, $reconstruct, $hidden, $disabled, $schemasHidden, owner: $owner);
         }
 
         if ($schema instanceof Schema && $context !== null) {
-            $context = $schema->scopeEntries($context);
+            $absolute = FormState::relative($context->getContainer(), $container);
+            $context = $schema->scopeContext($context, 'persistence:' . $absolute, $absolute)->withoutItem();
         }
 
         foreach (($schema instanceof Schema ? $schema->getComponents() : $schema) as $component) {
@@ -765,10 +773,6 @@ class ModelPersistence
             $here = $context?->at($context->state, FormState::relative($context->getContainer(), $container));
 
             if ($component instanceof Field && $here !== null && $loading === null && ! $reconstruct) {
-                if ($relationship !== null) {
-                    $here = $here->withSubjectScope($owner);
-                }
-
                 $absolute = FormState::relative($context->getContainer(), $path);
 
                 if ($relationship === null && ! $context->state->has($absolute)) {
@@ -796,6 +800,7 @@ class ModelPersistence
                 }
                 $mapping = $relationship['mapping']->withSchema($component, $schemasHidden);
                 $mapping->entryScope = $context?->getEntryScope();
+                $mapping->collectionSubject = $context?->getSubjectScope();
 
                 if ($component instanceof Field && $here !== null && $loading === null && ! $reconstruct && $component->getHiddenExpression() === null) {
                     $mapping->schemasHidden = $schemasHidden || $component->isHidden($here);
@@ -803,7 +808,7 @@ class ModelPersistence
 
                 if (! $component instanceof Field && $context !== null && $loading === null && ! $reconstruct) {
                     $child = $component->bindSubjectContext(
-                        $context->at(clone $context->state, FormState::relative($context->getContainer(), $container)),
+                        $context->withSubjectScope($owner)->at(clone $context->state, FormState::relative($context->getContainer(), $container)),
                         'persistence:' . FormState::relative($context->getContainer(), $path),
                     );
                     $children = $mapping->mapping($child->at($child->state, FormState::relative($context->getContainer(), $path)));
@@ -817,7 +822,7 @@ class ModelPersistence
                     'many' => $component instanceof Field && $component->getItemSchema() !== null,
                     'mapping' => $mapping,
                     'condition' => static fn (): bool => $context === null || $component->getRelationshipCondition($component->bindSubjectContext(
-                        $context->at(clone $context->state, FormState::relative($context->getContainer(), $container)),
+                        $context->withSubjectScope($owner)->at(clone $context->state, FormState::relative($context->getContainer(), $container)),
                         'persistence:' . FormState::relative($context->getContainer(), $path),
                     )),
                 ];
@@ -858,12 +863,12 @@ class ModelPersistence
 
             if ($context !== null && $here !== null) {
                 // A component with its own subject gives it to its callbacks and descendants, as the relationship branch does.
-                $scope = $component->bindSubjectContext(
+                $bound = $component->bindSubjectContext(
                     $context->at(clone $context->state, FormState::relative($context->getContainer(), $container)),
                     'persistence:' . FormState::relative($context->getContainer(), $path),
-                )->getSubjectScope();
-                $childContext = $context->withSubjectScope($scope);
-                $here = $here->withSubjectScope($scope);
+                );
+                $here = $here->withSubjectScope($bound->getSubjectScope())->withEntryScope($bound->getEntryScope());
+                $childContext = $component->scopeChildren($here->at($context->state, $context->getContainer()));
             }
             $childHidden = $hidden;
             $childDisabled = $disabled;

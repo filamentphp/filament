@@ -249,8 +249,8 @@ func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
 	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), itemLimit: fixed(DefaultItemLimit)}}
 }
 
-// Subject replaces the inherited model and record for this field and its
-// item schema. Passing nil explicitly makes the scope data-only.
+// Subject replaces the inherited subject for this field and its item schema.
+// Pass nil to clear it.
 func (f *FieldBase[Self]) Subject(subject *Subject) Self {
 	f.subject = subjectSetting{set: true, value: subject}
 

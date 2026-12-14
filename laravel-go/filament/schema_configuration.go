@@ -57,15 +57,15 @@ func (o schemaLayoutOverrides) apply(layout schemaLayout) schemaLayout {
 
 type wireColumnSpan map[string]any
 
-// Schema configures a fixed component list, its layout and entry defaults.
-// It adds no key, state path, subject or persistence boundary. Assigning it
+// Schema configures a fixed component list, its layout, subject and entry defaults.
+// It adds no key, state path or persistence boundary. Assigning it
 // snapshots its configuration, but does not clone the components themselves.
 // The zero Schema is an empty, one-column schema.
 type Schema struct {
 	components  []Component
 	layout      schemaLayout
-	source      *entrySource
-	dataPath    string
+	subject     subjectSetting
+	fromState   *bool
 	inlineLabel *bool
 }
 
@@ -97,28 +97,19 @@ func (s *Schema) Gap(gap Gap) *Schema {
 	return s
 }
 
-// Data snapshots a new root for the entries in this schema. A nil
-// map clears inherited data. Only the selected scalars reach the browser.
-func (s *Schema) Data(data map[string]any) *Schema {
-	s.source = &entrySource{data: cloneValue(data)}
+// Subject replaces the subject for the schema's children, or clears it with nil.
+// Entries read from the new root unless this schema enables [Schema.FromState].
+// See [NewMapSubject] for named values.
+func (s *Schema) Subject(subject *Subject) *Schema {
+	s.subject = subjectSetting{set: true, value: subject}
 
 	return s
 }
 
 // FromState selects the surrounding form's browser-visible fields for entries.
-// Pass false to return to reading subjects through [EntryBase.State] callbacks.
-// Like [Schema.Data], this resets the inherited source and path.
+// Pass false to read the subject again. Neither value changes the subject.
 func (s *Schema) FromState(enabled bool) *Schema {
-	s.source = &entrySource{fromState: enabled}
-
-	return s
-}
-
-// DataPath prefixes entry names within this schema's data or form state.
-// It panics for a blank path or segment.
-func (s *Schema) DataPath(path string) *Schema {
-	validateEntryPath(path)
-	s.dataPath = path
+	s.fromState = &enabled
 
 	return s
 }
@@ -130,14 +121,9 @@ func (s *Schema) InlineLabel(inline bool) *Schema {
 	return s
 }
 
-type entrySource struct {
-	data        any
-	fromState   bool
-	statePrefix string
-}
-
 type entryScope struct {
-	entrySource
+	fromState   bool
+	subjectPath string
 	inlineLabel bool
 }
 
@@ -145,21 +131,28 @@ func (s *Schema) entryScope(parent entryScope) entryScope {
 	if s == nil {
 		return parent
 	}
-	if s.source != nil {
-		parent.entrySource = *s.source
+	if s.subject.set {
+		parent.subjectPath = ""
+		parent.fromState = false
 	}
-	if s.dataPath != "" {
-		if parent.fromState {
-			parent.statePrefix = join(parent.statePrefix, s.dataPath)
-		} else {
-			parent.data = entryDataValue(parent.data, s.dataPath)
-		}
+	if s.fromState != nil {
+		parent.fromState = *s.fromState
 	}
 	if s.inlineLabel != nil {
 		parent.inlineLabel = *s.inlineLabel
 	}
 
 	return parent
+}
+
+// Only layout state paths nest inherited subjects. A repeater's browser-supplied
+// item keys must never select branches of server-owned data.
+func (s entryScope) nested(settings *componentSettings) entryScope {
+	if settings.statePath != "" && !settings.subject.set && settings.relationship == nil {
+		s.subjectPath = join(s.subjectPath, settings.statePath)
+	}
+
+	return s
 }
 
 func (s *Schema) wireLayout() schemaLayout {

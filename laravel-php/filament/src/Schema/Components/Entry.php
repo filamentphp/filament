@@ -7,7 +7,6 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Alignment;
-use Filament\Schema;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
@@ -52,7 +51,10 @@ abstract class Entry extends Component
 
     public function __construct(protected string $name)
     {
-        Schema::validateEntryPath($name);
+        if (preg_match('/(?:\A|\.)[\p{Z}\x{0009}-\x{000D}\x{0085}]*(?:\.|\z)/u', $name) !== 0) {
+            throw new LogicException('Entry names must not contain blank segments.');
+        }
+
         $this->defaultLabel = Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab(Str::afterLast($name, '.'))));
 
         if (static::isBlank($this->defaultLabel)) {
@@ -70,7 +72,7 @@ abstract class Entry extends Component
         return $this->name;
     }
 
-    protected function getDataPath(Context $context): string
+    protected function getEntryPath(Context $context): string
     {
         $prefix = $context->getEntryScope()['path'] ?? '';
 
@@ -172,15 +174,15 @@ abstract class Entry extends Component
         if ($this->hasState) {
             $state = $this->evaluate($this->state, $context->inside(''));
         } elseif ($scope['fromState'] ?? false) {
-            $path = $this->getDataPath($context);
+            $path = $this->getName();
             $statePath = $context->hasEntryField($path) ? $path : null;
             $state = $statePath === null ? null : $context->getExpressionValue($statePath);
             $state = is_scalar($state) ? $state : null;
         } else {
-            $state = $scope['data'] ?? $context->getSubject();
+            $state = $context->getSubject();
 
             // Native array keys distinguish canonical list indices from literal map keys such as `01`.
-            foreach (explode('.', $this->getDataPath($context)) as $segment) {
+            foreach (explode('.', $this->getEntryPath($context)) as $segment) {
                 $state = (is_array($state) || $state instanceof ArrayAccess) && Arr::exists($state, $segment)
                     ? $state[$segment]
                     : ($state->{$segment} ?? null);

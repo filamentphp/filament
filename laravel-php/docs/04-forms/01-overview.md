@@ -208,7 +208,7 @@ Field submission callbacks return the transformed value; they do not save indepe
 
 ## Field callbacks
 
-Callbacks request only the arguments they need, in any order. Filament resolves reserved parameter names first, then native Laravel contextual attributes such as `#[CurrentUser]` and `#[Config]`, then contextual objects by a single class type or application services through Laravel's container. Parameters with defaults may be omitted; an unresolved required parameter fails clearly. Use `#[CurrentUser]` to inject the authenticated user. A [subject's type](06-subjects.md) injects that object; other application types use container resolution and do not identify a subject. The reserved names `$subjectType`, `$subject` and `$parentSubject` expose the type, object and immediate parent explicitly.
+Callbacks request only the arguments they need, in any order. Filament resolves reserved parameter names first, then native Laravel contextual attributes such as `#[CurrentUser]` and `#[Config]`, then contextual objects by a single class type or application services through Laravel's container. Parameters with defaults may be omitted; an unresolved required parameter fails clearly. Use `#[CurrentUser]` to inject the authenticated user. A [subject's type](06-subjects.md) injects that object; other application types use container resolution and do not identify a subject. The reserved names `$subjectType`, `$subject` and `$parentSubject` expose the class, current subject and immediate parent explicitly. Request array subjects by name.
 
 - `Context $context` or `$context` provides the scoped context.
 - `Get $get` and `Set $set`, from `Filament\Forms`, or the names `$get` and `$set`, provide invokable relative-state utilities.
@@ -239,7 +239,7 @@ The sibling `slug` field must exist in the same form. In a field's `fillUsing()`
 - `$context->state->get()`, `set()` and `all()` use absolute state paths, with `all()` returning nested values.
 - `$context->old()` reads the prior value in a field hook. It is `null` for container hooks.
 
-Settings and reading methods receive isolated state copies. Only hooks and writing methods change the form's working state. Callbacks can run several times per request, so keep settings free of side effects. Keep writes, emails and other lasting effects in your authorized submit handler. [Subjects](06-subjects.md) supply object context without implicit writes; [persistence](07-persistence.md) opts one form into Eloquent loading and saving.
+Settings and reading methods receive isolated state copies. Only hooks and writing methods change the form's working state. Callbacks can run several times per request, so keep settings free of side effects. Keep writes, emails and other lasting effects in your authorized submit handler. [Subjects](06-subjects.md) supply arrays and objects without implicit writes; [persistence](07-persistence.md) opts one form into Eloquent loading and saving.
 
 ## Building a custom field
 

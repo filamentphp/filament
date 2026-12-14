@@ -6,9 +6,12 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Schema;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Filament\Schema\Components\TextEntry;
 use Filament\Schema\Method;
+use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
 class BoundArticle
@@ -57,6 +60,88 @@ it('accepts fixed and dynamic `subject()` classes and ordinary objects without i
         ->assertJsonPath('props.page.schema.0.schema.1.props.content', BoundArticle::class . ':' . (in_array($source, ['class', 'dynamic class']) ? 'No object' : 'Service-backed'));
 })->with(['class', 'object', 'dynamic class', 'dynamic object']);
 
+it('resolves schema subjects per request and isolates typed and cleared child scopes', function (): void {
+    $calls = 0;
+    $schema = Schema::make()->subject(static function (Request $request) use (&$calls): array {
+        $calls++;
+
+        return ['title' => $request->query('title'), 'notes' => 'Server only'];
+    })->components([
+        Section::make('Create')->schema(Schema::make()->subject(BoundArticle::class)->components([
+            Text::make(static fn (string $subjectType, ?BoundArticle $subject, array $parentSubject): string => $subjectType . ':' . ($subject?->title ?? $parentSubject['title'])),
+        ])),
+        Section::make('Clear')->schema(Schema::make()->subject(null)->components([
+            TextEntry::make('title')->default('Unbound'),
+        ])),
+        TextEntry::make('title')->tooltip(static fn (?string $subjectType, array $subject): string => $subjectType ?? $subject['title']),
+    ]);
+    Panel::make('admin')->pages([Page::make('subject')->schema($schema)])->register();
+    expect($calls)->toBe(0);
+
+    foreach (['One', 'Two'] as $title) {
+        $this->get('/admin/subject?title=' . $title, ['X-Inertia' => 'true'])->assertOk()
+            ->assertJsonPath('props.page.schema.0.schema.0.props.content', BoundArticle::class . ':' . $title)
+            ->assertJsonPath('props.page.schema.1.schema.0.props.state', 'Unbound')
+            ->assertJsonPath('props.page.schema.2.props.tooltip', $title)
+            ->assertDontSee('Server only');
+    }
+    expect($calls)->toBe(2);
+});
+
+it('keeps a type-only child on the current parent when a schema is rebuilt', function (): void {
+    Panel::make('admin')->pages([Page::make('subject')->schema([
+        Form::make('edit')->schema([
+            TextInput::make('title')->default('Loaded'),
+            Section::make('Details')->schema(static fn (Context $context): Schema => Schema::make()
+                ->subject(['title' => $context->getString('title')])
+                ->components([
+                    Text::make(static fn (array $parentSubject): string => $parentSubject['title'])->subject(BoundArticle::class),
+                ])),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/subject', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.content', 'Loaded');
+});
+
+it('scopes an array replacement to the current schema and request without changing field state', function (): void {
+    $schema = Schema::make()->subject(['title' => 'Original'])->components([
+        TextInput::make('title'),
+        TextEntry::make('title')->key('article')->methods([
+            'publish' => Method::write(static fn (Context $context) => $context->replaceSubject(['title' => 'Published'])),
+        ])->tooltip(static fn (Context $context, BoundArticle $parentSubject): string => $parentSubject->title . ':' . $context->getString('title')),
+    ]);
+    Panel::make('admin')->pages([Page::make('subject')->schema([
+        Form::make('edit')->subject(new BoundArticle('Owner'))->schema($schema),
+    ])])->register();
+
+    $this->postJson('/admin/subject', ['component' => 'edit.article', 'method' => 'publish', 'state' => ['title' => 'Draft']])
+        ->assertOk()->assertJsonPath('schema.1.props.state', 'Published')->assertJsonPath('schema.1.props.tooltip', 'Owner:Draft')
+        ->assertJsonMissingPath('state.title');
+    $this->get('/admin/subject', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.props.state', 'Original')
+        ->assertJsonPath('props.page.schema.0.props.state.title', '');
+});
+
+it('keeps a replacement on the same repeater item when a writing method reorders it', function (): void {
+    $item = Schema::make()->subject(static fn (Context $context): array => ['title' => $context->getItemKey()])->components([
+        TextEntry::make('title')->key('article')->methods([
+            'promote' => Method::write(static function (Context $context): void {
+                $context->replaceSubject(['title' => 'Promoted']);
+                $context->set('/rows', array_reverse($context->get('/rows'), preserve_keys: true));
+            }),
+        ]),
+    ]);
+    Panel::make('admin')->pages([Page::make('subject')->schema([
+        Form::make('edit')->schema([Repeater::make('rows')->schema($item)]),
+    ])])->register();
+
+    $this->postJson('/admin/subject', ['component' => 'edit.rows.b.article', 'method' => 'promote', 'state' => ['rows' => ['a', 'b']]])
+        ->assertOk()->assertJsonPath('state.rows', ['b', 'a'])
+        ->assertJsonPath('schema.0.schema.0.schema.0.props.state', 'Promoted')
+        ->assertJsonPath('schema.0.schema.1.schema.0.props.state', 'a');
+});
+
 it('replaces a `subject()` callback with a fixed value without evaluating it', function (bool $withObject): void {
     Panel::make('admin')->pages([Page::make('subject')->schema([
         Form::make('form')
@@ -75,7 +160,7 @@ it('rejects a missing edit subject instead of treating it as creation', function
     ])])->register();
 
     $this->withoutExceptionHandling()->get('/admin/subject', ['X-Inertia' => 'true']);
-})->throws(LogicException::class, 'A subject resolver must return a class or object');
+})->throws(LogicException::class, 'A subject resolver must return a class, object or array');
 
 it('publishes successful replacements but retains input and the original subject on handler validation errors', function (): void {
     $subject = static fn (): BoundArticle => new BoundArticle('Original');

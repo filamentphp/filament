@@ -94,8 +94,9 @@ pub(super) fn page() -> Page {
             .placeholder("Unknown")
             .into(),
         TextEntry::new("code").state("0").default("other").into(),
+        breakdown().into(),
     ])
-    .data(json!({
+    .subject(json!({
         "customer": {"contacts": [{"display_name": "Ada"}], "secret": "Private"},
         "plan": "Private",
         "account": {"contacts": [{"name": "Ada", "region": "  ", "secret": "Private"}]},
@@ -104,6 +105,19 @@ pub(super) fn page() -> Page {
     }));
 
     Page::new("entries").schema(schema)
+}
+
+fn breakdown() -> Section {
+    let total = TextEntry::new("total").tooltip(|context: Context| async move {
+        let breakdown = context.subject::<Value>()?.expect("breakdown");
+        let parent = context.parent_subject::<Value>()?.expect("parent");
+        let name = parent["name"].as_str().expect("name");
+        Ok(format!("{name}: {}", breakdown["total"]))
+    });
+
+    Section::new("Breakdown")
+        .state_path("summary")
+        .schema(Schema::new([total]).subject(json!({"total": 42})))
 }
 
 fn preview() -> Section {
@@ -150,13 +164,16 @@ fn account() -> Section {
             .state(|_| async { Err(laravel::Error::msg("hidden state evaluated")) })
             .into(),
     ])
-    .data_path("contacts.0")
     .columns([(Breakpoint::Md, 2)])
     .gap(Gap::Compact);
 
-    Section::new("Account").key("account").schema(
-        Schema::new([Section::new("Contacts").schema(contacts)])
-            .data_path("account")
+    Section::new("Account")
+        .key("account")
+        .state_path("account")
+        .schema(
+            Schema::new([Section::new("Contacts")
+                .state_path("contacts.0")
+                .schema(contacts)])
             .inline_label(true),
-    )
+        )
 }

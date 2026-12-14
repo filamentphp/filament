@@ -336,10 +336,11 @@ it('counts shared rows once for the form limit on browser input and add', functi
 });
 
 it('respects the stricter item limit when adding or duplicating through a shared repeater', function (bool $strictFirst): void {
-    $names = Repeater::make('members')->key('names')->itemLimit(4)->schema([TextInput::make('name')]);
-    $roles = Repeater::make('members')->key('roles')->itemLimit(2)->schema([TextInput::make('role')]);
+    $limit = static fn (array $subject): int => $subject['limit'];
+    $names = Repeater::make('members')->key('names')->subject(['limit' => 4])->itemLimit($limit)->schema([TextInput::make('name')]);
+    $roles = Repeater::make('members')->key('roles')->subject(['limit' => 2])->itemLimit($limit)->schema([TextInput::make('role')]);
     Panel::make('admin')->pages([Page::make('settings')->schema([
-        Form::make('form')->schema($strictFirst ? [$roles, $names] : [$names, $roles]),
+        Form::make('form')->schema(Schema::make()->subject(['limit' => 10])->components($strictFirst ? [$roles, $names] : [$names, $roles])),
     ])])->register();
 
     $state = ['members' => ['a'], 'members.a.name' => 'Ada', 'members.a.role' => 'Admin'];

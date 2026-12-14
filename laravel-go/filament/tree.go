@@ -178,6 +178,7 @@ func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipS
 	if err != nil {
 		return nil, err
 	}
+	m.entryScope.subjectPath = ""
 	if m.owner != nil {
 		m.owner = bound.subject
 	}
@@ -190,8 +191,7 @@ func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipS
 func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error) {
 	resolved := &tree{rootKeys: keys, flags: map[int]ownFlags{}, hiddenUsing: map[int]bool{}, stale: true}
 
-	mode.entryScope = schema.entryScope(entryScope{})
-	if err := resolved.settle(schema.children(), keys, mode); err != nil {
+	if err := resolved.settle(schema, keys, mode); err != nil {
 		return nil, err
 	}
 
@@ -244,9 +244,9 @@ func (t *tree) index() {
 // unkeyed, so the components are walked again until the values stop
 // changing, as keyed items can show components that hold more. Values are
 // compared as copies, which turn a nil map into an empty one.
-func (t *tree) settle(components []Component, keys []string, mode resolveMode) error {
+func (t *tree) settle(schema *Schema, keys []string, mode resolveMode) error {
 	if !mode.live {
-		return t.walk(components, keys, nil, -1, mode)
+		return t.walk(schema, keys, nil, -1, mode)
 	}
 
 	before := copyState(mode.state)
@@ -256,7 +256,7 @@ func (t *tree) settle(components []Component, keys []string, mode resolveMode) e
 		t.values = nil
 		t.resolvingValues = nil
 		clear(t.hiddenUsing)
-		if err := t.walk(components, keys, nil, -1, mode); err != nil {
+		if err := t.walk(schema, keys, nil, -1, mode); err != nil {
 			return err
 		}
 
@@ -288,14 +288,41 @@ func (t *tree) push(entry entry) int {
 	return index
 }
 
-func (t *tree) walk(components []Component, keys, statePath []string, parent int, mode resolveMode, slots ...*slot) error {
+func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inherited resolveMode, slots ...*slot) error {
+	body := inherited
+	body.entryScope = schema.entryScope(inherited.entryScope)
+	if inherited.live && schema != nil && schema.subject.set {
+		location := ""
+		if parent >= 0 {
+			location = t.entries[parent].location
+		}
+		source := at(inherited.ctx, where{container: statePath, entryScope: inherited.entryScope}, inherited.state)
+		bound, err := schema.subject.context(source, strings.Join(keys, ".")+"/schema/"+location)
+		if err != nil {
+			return err
+		}
+		if parent >= 0 && t.entries[parent].item != "" {
+			// The selectors belong to the item schema, not its descendants.
+			bound.itemKey, bound.itemIndex = "", 0
+		}
+		body.ctx = bound
+	}
+	if parent >= 0 && t.entries[parent].item != "" {
+		// Item props and method guards run in the same scope as the item's children.
+		t.entries[parent].entryScope = body.entryScope
+		if bound, ok := body.ctx.(*Context); ok {
+			t.entries[parent].subject = bound.subject
+		}
+	}
+
+	components := schema.children()
 	for position := range len(slots) + len(components) {
-		mode := mode
+		mode := body
 		var component Component
 		if position < len(slots) {
 			// Slots precede the body but inherit from the owner, not its body.
 			component = slots[position]
-			mode.entryScope = t.entries[parent].entryScope
+			mode = inherited
 		} else {
 			component = components[position-len(slots)]
 		}
@@ -355,7 +382,10 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 					return err
 				}
 				mode.ctx = bound
+				mode.entryScope.subjectPath = ""
 			}
+			here.entryScope = mode.entryScope
+			place.entryScope = mode.entryScope
 			if bound, ok := mode.ctx.(*Context); ok {
 				here.subject = bound.subject
 			}
@@ -372,8 +402,8 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			index := t.push(here)
 
 			if !mode.live {
-				mode.entryScope = component.schema.entryScope(entryScope{})
-				if err := t.walk(component.schema.children(), innerKeys, nil, index, mode); err != nil {
+				mode.entryScope = entryScope{}
+				if err := t.walk(component.schema, innerKeys, nil, index, mode); err != nil {
 					return err
 				}
 			}
@@ -415,7 +445,6 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				itemKeys := with(fieldKeys, item)
 				itemState := with(fieldState, item)
 				itemMode := mode
-				itemSubject := here.subject
 				if relationship == nil {
 					// Plain items inherit the callback subject, but their fields
 					// aren't attributes of the record containing the list.
@@ -427,24 +456,27 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 						return err
 					}
 					itemMode.ctx = bound
-					itemSubject = bound.subject
 				}
 				schema, fixed := itemSchema.Value()
-				if !fixed {
-					if !mode.live {
-						continue
-					}
-					callback := at(itemMode.ctx, where{container: itemState, entryScope: mode.entryScope}, nil)
+				if !fixed && !mode.live {
+					continue
+				}
+				if mode.live && (!fixed || schema != nil && schema.subject.set) {
+					callback := at(itemMode.ctx, where{container: itemState, entryScope: itemMode.entryScope}, nil)
 					callback.itemKey, callback.itemIndex = item, position
-					resolved, err := itemSchema.resolve(callback, mode.state)
-					if err != nil {
-						return err
+					if !fixed {
+						resolved, err := itemSchema.resolve(callback, mode.state)
+						if err != nil {
+							return err
+						}
+						schema = resolved
+						itemMode.dynamic = true
 					}
-					schema = resolved
-					itemMode.dynamic = true
+					if schema != nil && schema.subject.set {
+						itemMode.ctx = callback
+					}
 				}
 				schema = schema.snapshot()
-				itemMode.entryScope = schema.entryScope(mode.entryScope)
 				itemIndex := t.push(entry{
 					item:         item,
 					key:          strings.Join(itemKeys, "."),
@@ -453,17 +485,15 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 					path:         strings.Join(itemState, "."),
 					location:     location + "/" + item,
 					parent:       index,
-					subject:      itemSubject,
 					dynamic:      !fixed,
 					schemaLayout: here.field.itemLayout.apply(schema.layout),
-					entryScope:   itemMode.entryScope,
 				})
 				if t.entries[index].itemIndexes == nil {
 					t.entries[index].itemIndexes = make(map[string]int, len(items))
 				}
 				t.entries[index].itemIndexes[item] = itemIndex
 
-				if err := t.walk(schema.children(), itemKeys, itemState, itemIndex, itemMode); err != nil {
+				if err := t.walk(schema, itemKeys, itemState, itemIndex, itemMode); err != nil {
 					return err
 				}
 			}
@@ -529,8 +559,8 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 
 			children = children.snapshot()
 			t.entries[index].schemaLayout = settings.childLayout.apply(children.layout)
-			childMode.entryScope = children.entryScope(mode.entryScope)
-			if err := t.walk(children.children(), innerKeys, innerState, index, childMode, settings.slots...); err != nil {
+			childMode.entryScope = mode.entryScope.nested(settings)
+			if err := t.walk(children, innerKeys, innerState, index, childMode, settings.slots...); err != nil {
 				return err
 			}
 		}

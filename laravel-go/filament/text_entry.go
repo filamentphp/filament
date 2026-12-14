@@ -5,7 +5,7 @@ type TextEntry struct {
 	EntryBase[*TextEntry]
 }
 
-// NewTextEntry returns a text entry whose name supplies the default label and data path.
+// NewTextEntry returns a text entry whose name supplies the default label and lookup path.
 func NewTextEntry(name string) *TextEntry {
 	entry := &TextEntry{}
 	entry.EntryBase = NewEntryBase(entry, name)

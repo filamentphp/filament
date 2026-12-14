@@ -21,11 +21,11 @@ use ReflectionFunction;
 use ReflectionParameter;
 use WeakMap;
 
-/** @phpstan-type EntryScope array{data: array<array-key, mixed> | null, fromState: bool, path: string, inlineLabel: bool} */
+/** @phpstan-type EntryScope array{fromState: bool, path: string, inlineLabel: bool} */
 class Context
 {
     /**
-     * @var ArrayObject<string, array{identity: object, type: class-string, passive: bool, parent: ?SubjectScope, parentRevision: int, parentResolution: int, container: string, state: array<array-key, mixed>, scope: SubjectScope}>
+     * @var ArrayObject<string, array{identity: object, type: class-string | null, passive: bool, parent: ?SubjectScope, parentRevision: int, parentResolution: int, container: string, state: array<array-key, mixed>, scope: SubjectScope}>
      *
      * @internal
      */
@@ -42,7 +42,7 @@ class Context
     /** @var array<string, EntryScope> */
     protected array $itemEntryScopes = [];
 
-    /** @var WeakMap<SubjectScope, object> | null */
+    /** @var WeakMap<SubjectScope, object | array<array-key, mixed>> | null */
     protected ?WeakMap $subjectReplacements = null;
 
     /** @var WeakMap<Closure, list<ReflectionParameter>> | null */
@@ -97,6 +97,20 @@ class Context
         return $context;
     }
 
+    /** @internal */
+    public function withSubjectPath(string $path): static
+    {
+        if (($this->entryScope['path'] ?? '') === $path) {
+            return $this;
+        }
+
+        return $this->withEntryScope([
+            'path' => $path,
+            'fromState' => $this->entryScope['fromState'] ?? false,
+            'inlineLabel' => $this->entryScope['inlineLabel'] ?? false,
+        ]);
+    }
+
     protected ?string $itemKey = null;
 
     protected ?int $itemIndex = null;
@@ -107,6 +121,20 @@ class Context
         $context = clone $this;
         $context->itemKey = $key;
         $context->itemIndex = $index;
+
+        return $context;
+    }
+
+    /** @internal */
+    public function withoutItem(): static
+    {
+        if ($this->itemKey === null) {
+            return $this;
+        }
+
+        $context = clone $this;
+        $context->itemKey = null;
+        $context->itemIndex = null;
 
         return $context;
     }
@@ -131,9 +159,9 @@ class Context
      * @template TSubject of object
      *
      * @param  class-string<TSubject> | null  $subjectType
-     * @return ($subjectType is null ? object : TSubject) | null
+     * @return ($subjectType is null ? object | array<array-key, mixed> : TSubject) | null
      */
-    public function getSubject(?string $subjectType = null): ?object
+    public function getSubject(?string $subjectType = null): object | array | null
     {
         if ($this->subject === null) {
             return null;
@@ -146,19 +174,25 @@ class Context
         return $this->subjectReplacements[$this->subject] ?? $this->subject->instance;
     }
 
-    /** @param class-string | null $subjectType */
-    public function getParentSubject(?string $subjectType = null): ?object
+    /**
+     * @template TSubject of object
+     *
+     * @param  class-string<TSubject> | null  $subjectType
+     * @return ($subjectType is null ? object | array<array-key, mixed> : TSubject) | null
+     */
+    public function getParentSubject(?string $subjectType = null): object | array | null
     {
         return $this->withSubjectScope($this->subject?->parent)->getSubject($subjectType);
     }
 
-    public function replaceSubject(object $subject): void
+    /** @param array<array-key, mixed> | object $subject */
+    public function replaceSubject(object | array $subject): void
     {
         if ($this->subjectReplacements === null || $this->subject === null) {
             throw new LogicException('Subjects may only be replaced by submit handlers and writing methods with a subject.');
         }
 
-        if (! $subject instanceof $this->subject->type) {
+        if ($this->subject->type === null ? ! is_array($subject) : ! $subject instanceof $this->subject->type) {
             throw new LogicException('A replacement subject must match the configured subject type.');
         }
         $this->subjectReplacements[$this->subject] = $subject;
@@ -268,7 +302,7 @@ class Context
         ];
         $objects = [$this, $this->request, $this->state];
 
-        if (($subject = $this->getSubject()) !== null) {
+        if (is_object($subject = $this->getSubject())) {
             $objects[] = $subject;
         }
 
@@ -424,7 +458,7 @@ class Context
     {
         $container = FormState::relative($this->container, $container);
         $context = $this->at(clone $this->state, $container);
-        $context->subject = $this->itemSubjects[$container] ?? $this->subject;
+        $context->subject = array_key_exists($container, $this->itemSubjects) ? $this->itemSubjects[$container] : $this->subject;
         $context->entryScope = $this->itemEntryScopes[$container] ?? $this->entryScope;
         $context->subjectReplacements = null;
 

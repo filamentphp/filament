@@ -23,10 +23,10 @@ macro_rules! field_builders {
     ($field:ty) => {
         $crate::__persistence_field_builders!($field);
         impl $field {
-            /// Replaces the inherited model and record for this field and its item schema.
+            /// Replaces the inherited subject for this field and its item schema.
             #[must_use]
-            pub fn subject(mut self, subject: $crate::Subject) -> Self {
-                $crate::forms::Field::base_mut(&mut self).subject = Some(subject);
+            pub fn subject(mut self, subject: impl Into<$crate::Subject>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).subject = Some(subject.into());
                 self
             }
 

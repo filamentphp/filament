@@ -31,7 +31,7 @@ export function Details() {
 
 The server applies the default to missing, `null`, empty or whitespace-only values. If the result is still blank, it sends `null` so the renderer shows the placeholder. Zero, `'0'` and `false` keep their values. When you build the schema in React, pass `null` to show the placeholder.
 
-An entry's `state` prop holds just the value to display. An entry has no field `name`, never calls `useField()` and adds nothing to the surrounding form's submission. Fields you place in its child schemas still belong to the form. The subject and shared data stay on the server.
+An entry's `state` prop holds just the value to display. An entry has no field `name`, never calls `useField()` and adds nothing to the surrounding form's submission. Fields you place in its child schemas still belong to the form. The subject stays on the server.
 
 In a form, `expressions.state` can carry a pair of expressions, for example `{ entryState: [{ state: 'address.city' }, { value: 'Unknown' }] }`. The browser follows both the value and its default as the user edits fields. It picks the first nonblank scalar or `null` if neither supplies one. Custom renderers receive the updated `state` automatically.
 

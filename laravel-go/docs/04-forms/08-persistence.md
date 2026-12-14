@@ -140,7 +140,7 @@ When replacing a whole item with `ctx.Set("comments.1", ...)`, include its `_rec
 
 If a hook switches an item to a different record and then edits a field in a nested repeater, the edit applies to the new record's loaded rows. Setting the nested repeater itself replaces those rows.
 
-Related records resolve through the owner's relationship, not a global lookup. Overriding or clearing `Subject()` on a surrounding layout changes its callbacks' context without changing which record supplies mapped attributes or owns the relationship. Related callbacks receive the related-model subject, with a `nil` record for new items. Custom fields embedding `FieldBase` and layouts embedding `ComponentBase` have the same APIs.
+Related records resolve through the owner's relationship, not a global lookup. Overriding or clearing `Subject()` on a surrounding schema or layout changes its callbacks' context without changing which record supplies mapped attributes or owns the relationship. Related callbacks receive the related-model subject, with a `nil` record for new items. Custom fields embedding `FieldBase` and layouts embedding `ComponentBase` have the same APIs.
 
 Give each relationship a distinct state path within its persistence scope, even when component keys differ. If a plain repeater shares a path with a relationship repeater, the relationship supplies the rows and record identifiers in either declaration order. Use `Submitted(false)` on the plain repeater unless it also maps to an attribute on the owner.
 
@@ -221,7 +221,9 @@ For an omitted row, Filament rebuilds the deletion schema from stored attributes
 
 Rebuilt items have synthetic keys and positional indexes, not record identities. Never choose a deletion schema from an item key or position.
 
-Hidden layouts and named slots do not skip this deletion discovery or their descendants' authorization checks. During normal loading, hidden dynamic schemas stay unevaluated; fixed children still load their protected server values.
+Hidden layouts and named slots do not skip this deletion discovery or their descendants' authorization checks.
+
+During normal loading, Filament skips hidden layouts' dynamic child schemas and still loads protected values for fixed children. A hidden repeater can still resolve its item schema for existing rows. Authorize subject lookups independently of visibility.
 
 ### Conditioning singular relationship writes
 

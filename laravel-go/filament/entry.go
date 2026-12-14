@@ -176,13 +176,12 @@ func (e *EntryBase[Self]) entryStatePath(ctx *Context) string {
 		return ""
 	}
 
-	path := join(scope.statePrefix, e.name)
-	fields := tree.fieldsAt(relative(ctx.where.container, nil, path))
+	fields := tree.fieldsAt(relative(ctx.where.container, nil, e.name))
 	if len(fields) == 0 || slices.ContainsFunc(fields, func(index int) bool { return tree.entries[index].itemSchema() != nil }) {
 		return ""
 	}
 
-	return path
+	return e.name
 }
 
 type resolvedEntryState struct {
@@ -206,7 +205,10 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 			source.value = nil
 		}
 	} else if !scope.fromState {
-		source.value = entryDataValue(scope.data, e.name)
+		// Select one scalar without copying the whole subject for every entry.
+		if subject, ok := ctx.subjectInstance().(*map[string]any); ok {
+			source.value = entryDataValue(*subject, join(scope.subjectPath, e.name))
+		}
 	}
 	for _, setting := range []entrySetting{source, e.fallback} {
 		state, err := setting.resolveState(ctx)

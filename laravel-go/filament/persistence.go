@@ -845,6 +845,7 @@ func (p *ModelPersistence[T]) scoped(ctx *Context, record *T, index int) *Contex
 	here.where.path = path
 	here.where.tree = p.source.where.tree
 	here.where.entryScope = p.source.where.entryScope
+	here.where.entryScope.subjectPath = ""
 
 	return &here
 }
@@ -922,13 +923,28 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 	}
 	var walk func(*Context, *Schema, []*slot, string, string, bool) error
 	walk = func(parent *Context, schema *Schema, named []*slot, container, location string, schemasHidden bool) error {
+		levels := ctx.where.container
+		if container != "" {
+			levels = persistenceContainer(join(base, container))
+		}
+		bodyParent := parent
+		if schema != nil && schema.subject.set {
+			source := at(parent, where{container: levels, entryScope: parent.where.entryScope}, state)
+			var err error
+			bodyParent, err = schema.subject.context(source, location+"/schema")
+			if err != nil {
+				return err
+			}
+		}
 		components := schema.children()
 		bodyScope := schema.entryScope(parent.where.entryScope)
 		for index := range len(named) + len(components) {
 			var component Component
+			inherited := bodyParent
 			scope := bodyScope
 			if index < len(named) {
 				component = named[index]
+				inherited = parent
 				scope = parent.where.entryScope
 			} else {
 				component = components[index-len(named)]
@@ -948,7 +964,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 			}
 			// Callback subjects are passive: the enclosing policy still owns
 			// the record and every attribute and relationship written below.
-			scoped := at(parent, where{container: persistenceContainer(join(base, container)), tree: ctx.where.tree, entryScope: scope}, state)
+			scoped := at(inherited, where{container: levels, tree: ctx.where.tree, entryScope: scope}, state)
 			var source *Context
 			switch component := component.(type) {
 			case *persistenceGroup:
@@ -966,6 +982,9 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 			scoped, err := setting.context(scoped, address)
 			if err != nil {
 				return err
+			}
+			if setting.set {
+				scoped.where.entryScope.subjectPath = ""
 			}
 			var relationship *relationshipSetting
 			var body *Schema
@@ -1117,7 +1136,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 				// Resolve the owner's visibility and schema only after the related
 				// record's read check, retaining fixed children for protected values.
 				wrapper := &persistenceGroup{componentSettings: componentSettings{schema: fixed(body), slots: slots}}
-				callbackScope := where{container: persistenceContainer(join(base, container)), entryScope: scoped.where.entryScope}
+				callbackScope := where{container: levels, entryScope: scoped.where.entryScope}
 				if dynamic != nil {
 					callback := dynamic.schema
 					wrapper.schema = schemaSetting(func(here *Context) (*Schema, error) {
@@ -1145,15 +1164,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 			if dynamic != nil {
 				body = nil
 				if p.deleting || !hidden {
-					var err error
-					var levels []string
-					if container != "" {
-						levels = strings.Split(join(base, container), ".")
-					} else {
-						levels = ctx.where.container
-					}
-					var schema *Schema
-					schema, err = dynamic.schema.resolve(at(scoped, where{container: levels, entryScope: scoped.where.entryScope}, state), state)
+					schema, err := dynamic.schema.resolve(at(scoped, where{container: levels, entryScope: scoped.where.entryScope}, state), state)
 					if err != nil {
 						return err
 					}
@@ -1206,15 +1217,18 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 						state.Set(join(base, path), value)
 					}
 				}
-			} else if err := walk(scoped, body, slots, path, address, hidden); err != nil {
-				return err
+			} else {
+				scoped.where.entryScope = scoped.where.entryScope.nested(settingsOf(component))
+				if err := walk(scoped, body, slots, path, address, hidden); err != nil {
+					return err
+				}
 			}
 		}
 
 		return nil
 	}
 	// Each configured owner has its own scope, including same-path rows in
-	// separate forms. Type-only subjects otherwise memoize without a parent check.
+	// separate forms.
 	for pass := range resolveLimit {
 		before := state.values()
 		local.related = nil
@@ -1259,7 +1273,7 @@ func (p *ModelPersistence[T]) reconstructedSchema(ctx *Context) ([]Component, er
 			resolved.entries = slices.Clone(source.entries)
 		}
 		start := len(resolved.entries)
-		if err := resolved.walk(p.schema, nil, ctx.where.container, -1, resolveMode{live: true, ctx: ctx, state: state, owner: ctx.subject, entryScope: ctx.where.entryScope}); err != nil {
+		if err := resolved.walk(&Schema{components: p.schema}, nil, ctx.where.container, -1, resolveMode{live: true, ctx: ctx, state: state, owner: ctx.subject, entryScope: ctx.where.entryScope}); err != nil {
 			return nil, err
 		}
 		resolved.index()

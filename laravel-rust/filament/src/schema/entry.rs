@@ -1,13 +1,12 @@
+use std::any::TypeId;
 use std::sync::Arc;
 
 use serde_json::{Number, Value, json};
 
-use super::{
-    Component, ComponentProps, CustomComponent, EntrySource, NodeProps, assert_entry_path,
-};
+use super::{Component, ComponentProps, CustomComponent, NodeProps};
 use crate::Context;
 use crate::expression::Node;
-use crate::forms::{Alignment, default_label, join, non_empty};
+use crate::forms::{Alignment, default_label, non_empty};
 use crate::props::{Prop, Props};
 
 const MAX_SAFE_INTEGER: u128 = 9_007_199_254_740_991;
@@ -33,7 +32,10 @@ impl Entry {
     #[must_use]
     pub fn custom(path: impl Into<String>, component: CustomComponent) -> Self {
         let path = path.into();
-        assert_entry_path(&path);
+        assert!(
+            path.split('.').all(|segment| !segment.trim().is_empty()),
+            "entry paths must not contain blank segments"
+        );
         let label = default_label(&path);
         assert!(
             !label.trim().is_empty(),
@@ -295,20 +297,20 @@ struct Settings {
 impl Settings {
     async fn resolve_state(&self, context: &Context) -> laravel::Result<ResolvedState> {
         let scope = &context.entry_scope;
-        let (mut state, state_path) = match (&self.state, &scope.source) {
-            (Some(state), _) => (state.resolve(context).await?, None),
-            (_, Some(EntrySource::Data(data))) => {
-                let branch = scope
-                    .path
-                    .as_deref()
-                    .map_or(data.as_ref(), |path| lookup(data, path));
-                (lookup(branch, &self.path).clone(), None)
-            }
-            (_, Some(EntrySource::State)) => {
-                let path = join(scope.path.as_deref().unwrap_or_default(), &self.path);
-                context.entry_state_at(&path)
-            }
-            (_, Some(EntrySource::Subject) | None) => (Value::Null, None),
+        let (mut state, state_path) = if let Some(state) = &self.state {
+            (state.resolve(context).await?, None)
+        } else if scope.from_state {
+            context.entry_state_at(&self.path)
+        } else if context.subject_type() == Some(TypeId::of::<Value>())
+            && let Some(subject) = context.subject::<Value>()?
+        {
+            let branch = scope
+                .subject_path
+                .as_deref()
+                .map_or(subject.as_ref(), |path| lookup(&subject, path));
+            (lookup(branch, &self.path).clone(), None)
+        } else {
+            (Value::Null, None)
         };
 
         let used_default = blank(&state);
@@ -377,10 +379,7 @@ impl Settings {
 
         let props = match &self.inline_label {
             Some(inline) => props.prop("inlineLabel", inline, context).await?,
-            None => props.insert(
-                "inlineLabel",
-                context.entry_scope.inline_label.unwrap_or(false),
-            ),
+            None => props.insert("inlineLabel", context.entry_scope.inline_label),
         };
 
         props

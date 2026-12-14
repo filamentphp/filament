@@ -11,7 +11,7 @@ use Filament\Schema;
 use Filament\Schema\Components\TextEntry;
 
 Schema::make()
-    ->data([
+    ->subject([
         'customer' => ['contacts' => [['display_name' => 'Ada']]],
     ])
     ->components([
@@ -21,7 +21,7 @@ Schema::make()
 
 The entry displays “Ada” under “Display name”. Its name is a dot-separated lookup path with zero-based list indices, not a field name or a component key. Use `key()` separately when you need to [address the entry](01-overview.md#addressing-components).
 
-Use `0`, `1`, `2` and so on for list indices. A segment such as `01` or `+1` can select a literal map key, but not a list item. Entry names and data paths must not contain empty or whitespace-only segments. `TextEntry::make()` also rejects names like `___` or `profile.---` that would generate a blank label.
+Use `0`, `1`, `2` and so on for list indices. A segment such as `01` or `+1` can select a literal map key, but not a list item. Entry names must not contain empty or whitespace-only segments. `TextEntry::make()` also rejects names like `___` or `profile.---` that would generate a blank label.
 
 Authorize access before returning data. Filament sends the resolved value, not the source array or object. Select a string, finite number, boolean or `null`. Selecting an entire record or list raises a `LogicException`.
 
@@ -31,9 +31,9 @@ With a fixed setting or server callback, `hidden()` and `visible()` can withhold
 
 <DynamicSetting language="php" methods="hidden() visible()" expressions="browser" />
 
-## Sharing data and label settings
+## Sharing a subject and nesting entries
 
-Use `data()` on a `Schema` to share an array across entries. A child schema can use `dataPath()` to read from part of that array. Set `inlineLabel()` on a schema to put labels beside values by default:
+Use `subject()` on a schema to share an array or object across its components. Use `statePath()` on a layout to scope its entries and fields. Set `inlineLabel()` on a schema to put labels beside values by default:
 
 ```php
 use Filament\Schema;
@@ -41,31 +41,33 @@ use Filament\Schema\Components\TextEntry;
 use Filament\Schema\Components\Section;
 
 Schema::make()
-    ->data([
+    ->subject([
         'account' => ['name' => 'Acme', 'contacts' => [['name' => 'Ada', 'city' => 'Bath']]],
     ])
-    ->dataPath('account')
     ->inlineLabel()
     ->components([
-        TextEntry::make('name'),
-        Section::make('Primary contact')
-            ->schema(Schema::make()
-                ->dataPath('contacts.0')
-                ->components([
-                    TextEntry::make('name'),
-                    TextEntry::make('city')
-                        ->inlineLabel(false),
-                ])),
+        Section::make('Account')
+            ->statePath('account')
+            ->schema([
+                TextEntry::make('name'),
+                Section::make('Primary contact')
+                    ->statePath('contacts.0')
+                    ->schema([
+                        TextEntry::make('name'),
+                        TextEntry::make('city')
+                            ->inlineLabel(false),
+                    ]),
+            ]),
     ]);
 ```
 
-The outer name is “Acme”. The inner name is “Ada” because the prefixes combine to `account.contacts.0`. These paths do not change component keys or form state paths. Neither the array nor the subject fills any fields.
+The outer name is “Acme”. The inner name is “Ada” because the paths combine to `account.contacts.0.name`. The callbacks still receive the whole subject. A state path does not change component keys, and binding a subject does not fill fields.
 
-Calling `data()` or `fromState()` replaces the inherited source and prefix. The last call wins and the schema's own `dataPath()` still applies. Use `fromState(false)` to read from the subject again.
+Binding a new subject starts lookups at its root. A schema with its own subject reads from it by default, even inside a [form preview](#showing-entries-alongside-fields). Set `fromState()` on that same schema to preview fields instead, in either order. A component's `subject()` keeps the surrounding preview mode. Use `fromState(false)` on a child schema to read from the subject again.
 
-These schema settings are fixed. For request-specific data, return a configured `Schema` from a [child schema callback](01-overview.md#resolving-child-schemas). Settings pass through layouts to their children, including repeater items. Named slots inherit the surrounding settings, not changes made to their owner's body schema. A form starts fresh, even inside a section. Configure its own schema to share data or label settings inside it.
+Named slots add their name to the path and inherit their owner's settings independently of its body schema. A form starts fresh, even inside a section. Configure the form or its schema to bind a subject there.
 
-Use `inlineLabel(false)` on a child schema or individual entry to override an inherited `true`. Pass `null` to any of these schema settings or an entry's `inlineLabel()` to restore inheritance.
+Use `inlineLabel(false)` on a child schema or individual entry to override an inherited `true`. Pass `null` to `inlineLabel()` or `fromState()` to remove the override. `subject(null)` clears the subject.
 
 ## Setting defaults and placeholders
 
@@ -91,7 +93,7 @@ Even `state(null)` skips the schema lookup. Zero, `'0'` and `false` keep their v
 
 ## Reading a subject and related data
 
-By default, the entry looks up its name on the nearest [subject](../04-forms/06-subjects.md), even when a field has the same name. `dataPath()` prefixes the lookup on that object. A missing path in a supplied array does not fall back to the subject.
+By default, the entry looks up its name on the nearest [subject](../04-forms/06-subjects.md), even when a field has the same name. A missing path does not fall back to a parent subject or form state.
 
 Each segment selects a literal key or property. On an `ArrayAccess` object, a matching offset takes precedence over a public property of the same name.
 
@@ -125,7 +127,7 @@ The nested resolver receives the user. Once it returns, the entry's `$subject` i
 
 <DynamicSetting language="php" methods="subject()" expressions="none" />
 
-In a [relationship repeater](../04-forms/07-persistence.md), each existing item supplies its own related subject. A new item may not have an object yet. Do not use browser-supplied item keys or form values as proof of access.
+An ordinary repeater inherits the surrounding subject. Its item keys address form state only. To display a different subject per item, bind it on the item schema. In a [relationship repeater](../04-forms/07-persistence.md), each existing item supplies its own related subject. A new item may not have an object yet. Do not use browser-supplied item keys or form values as proof of access.
 
 ## Reusing a value in callbacks
 
@@ -140,7 +142,7 @@ use Filament\Schema\Components\Text;
 $plan = TextEntry::make('plan');
 
 Schema::make()
-    ->data(['plan' => 'Enterprise'])
+    ->subject(['plan' => 'Enterprise'])
     ->components([
         $plan
             ->visible(static fn (Context $context): bool => $plan->getState($context) !== null)
@@ -152,7 +154,7 @@ Schema::make()
     ]);
 ```
 
-This works in visibility, body, slot and sibling callbacks without rendering the entry or creating a field. Each explicit call repeats the calculation with the caller's data and subject. It does not resolve another component's subject, check its visibility or authorize access. Keep calculations read-only. In presentation callbacks use `$state` instead to reuse the value already calculated for rendering.
+This works in visibility, body, slot and sibling callbacks without rendering the entry or creating a field. Each explicit call repeats the calculation in the caller's scope. It does not resolve another component's subject, check its visibility or authorize access. Keep calculations read-only. In presentation callbacks use `$state` instead to reuse the value already calculated for rendering.
 
 In a repeater's `deletable()` and `duplicable()` callbacks, `getState($context)` uses the individual item's schema settings both when displaying the controls and when checking a requested operation.
 
@@ -192,19 +194,27 @@ use Filament\Schema\Components\Section;
 use Filament\Schema\Components\TextEntry;
 
 Form::make('edit')
-    ->subject((object) ['city' => 'Bath'])
-    ->fillUsing(static fn (): array => ['city' => 'Bath'])
+    ->subject(['address' => ['city' => 'Bath']])
+    ->fillUsing(static fn (array $subject): array => ['address' => $subject['address']])
     ->schema([
-        TextEntry::make('city')->label('Original city'),
-        TextInput::make('city'),
-        Section::make('Preview')
-            ->schema(Schema::make()->fromState()->components([
-                TextEntry::make('city')->default('Unknown'),
-            ])),
+        Section::make('Address')
+            ->statePath('address')
+            ->schema([
+                TextEntry::make('city')
+                    ->label('Original city'),
+                TextInput::make('city'),
+                Section::make('Preview')
+                    ->schema(Schema::make()
+                        ->fromState()
+                        ->components([
+                            TextEntry::make('city')
+                                ->default('Unknown'),
+                        ])),
+            ]),
     ]);
 ```
 
-Filament reads the entry name after any `dataPath()` prefix, relative to the current state container. In a repeater, that means the current item. The prefix doesn't apply to `Expression::state()`. Only declared fields sent to the browser can supply a direct preview value. Undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to shared data or a subject.
+Both entries read `address.city`. The first reads the subject, and the second reads the current form state. In a repeater, a preview reads the current item. Only declared fields sent to the browser can supply a direct preview value. Undeclared paths, record identifiers carried as repeater metadata, withheld fields, lists and objects count as missing. Filament never falls back to a subject.
 
 While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `getState($context)` treats a direct `fromState()` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `$context->get('city')`.
 

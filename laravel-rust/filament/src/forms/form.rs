@@ -22,7 +22,9 @@ use crate::panel::MethodRequest;
 use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
 use crate::props::Prop;
-use crate::schema::{Breakpoint, Component, EntryScope, Gap, Inner, Method, Node, Responsive, Span};
+use crate::schema::{
+    Breakpoint, Component, EntryScope, Gap, Inner, Method, Node, Responsive, Span,
+};
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};
@@ -89,8 +91,8 @@ impl Form {
     /// Binds a trusted subject without filling or persisting values.
     /// Every form starts a fresh boundary, even inside a bound component.
     #[must_use]
-    pub fn subject(mut self, subject: Subject) -> Self {
-        self.subject = Some(subject);
+    pub fn subject(mut self, subject: impl Into<Subject>) -> Self {
+        self.subject = Some(subject.into());
         self
     }
 

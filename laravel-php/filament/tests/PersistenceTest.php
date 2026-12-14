@@ -323,12 +323,18 @@ it('isolates models and schemas when forms share a `ModelPersistence` configurat
     expect($post->fresh()->title)->toBe('Post title')->and($comment->fresh()->body)->toBe('Edited comment');
 });
 
-it('rejects non-Eloquent subjects with `ModelPersistence`', function (bool $dynamic): void {
+it('rejects non-Eloquent subjects with `ModelPersistence`', function (string $source): void {
     $this->withoutExceptionHandling();
-    registerPersistenceForm(Form::make('form')->subject($dynamic ? static fn (): stdClass => new stdClass : stdClass::class)
+    $subject = match ($source) {
+        'class' => stdClass::class,
+        'dynamic object' => static fn (): stdClass => new stdClass,
+        'array' => ['title' => 'Example'],
+        'dynamic array' => static fn (): array => ['title' => 'Example'],
+    };
+    registerPersistenceForm(Form::make('form')->subject($subject)
         ->persistence(postMapping())->schema([TextInput::make('title')]));
     $this->get('/admin/persistence', ['X-Inertia' => 'true']);
-})->with([false, true])->throws(LogicException::class, 'ModelPersistence requires an Eloquent model.');
+})->with(['class', 'dynamic object', 'array', 'dynamic array'])->throws(LogicException::class, 'ModelPersistence requires an Eloquent model.');
 
 it('rejects unsaved Eloquent objects instead of treating them as creation', function (): void {
     registerPersistenceForm(Form::make('form')->subject(new PersistedPost(['title' => 'Unsaved']))
@@ -1252,12 +1258,12 @@ it('scopes entries to authorized related data without moving the owner or readin
         return $allowed;
     });
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
-        Section::make('Contact')->schema(FilamentSchema::make()->dataPath('notes.contacts.0')->components([
+        Section::make('Contact')->statePath('notes.contacts.0')->schema([
             TextEntry::make('title'),
             TextEntry::make('address.city')->default('Missing'),
             TextEntry::make('title')->hidden(static fn (Context $context, Entry $component): bool => $component->getState($context) === 'Contact')
                 ->schema(static fn (): never => throw new RuntimeException('The hidden entry schema was evaluated')),
-        ])),
+        ]),
         Section::make('Details')->relationship('metadata', $policy)->schema([
             TextEntry::make('summary')->tooltip(static fn (PersistedPost $parentSubject): string => $parentSubject->title),
         ]),
@@ -1275,12 +1281,12 @@ it('scopes entries to authorized related data without moving the owner or readin
     $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertForbidden()->assertDontSee('Published');
 });
 
-it('checks relationship repeater visibility against the owner before resolving item schemas', function (): void {
-    $post = PersistedPost::create(['title' => 'Post', 'notes' => ['plan' => 'Private']]);
+it('checks relationship repeater visibility against the surrounding schema before resolving item schemas', function (): void {
+    $post = PersistedPost::create(['title' => 'Post', 'notes' => ['plan' => 'Public']]);
     $post->comments()->create(['body' => 'Confidential']);
-    $plan = TextEntry::make('plan');
-    $schema = FilamentSchema::make()->dataPath('notes')->components([
-        Section::make('Details')->subject((object) ['notes' => ['plan' => 'Public']])->schema([
+    $plan = TextEntry::make('notes.plan');
+    $schema = FilamentSchema::make()->subject(['notes' => ['plan' => 'Private']])->components([
+        Section::make('Details')->schema([
             Repeater::make('comments')->relationship('comments')
                 ->hidden(static fn (Context $context): bool => $plan->getState($context) === 'Private' && $context->get('title') !== null)
                 ->schema(static fn (): never => throw new RuntimeException('The hidden item schema was evaluated')),
@@ -1294,15 +1300,42 @@ it('checks relationship repeater visibility against the owner before resolving i
         ->assertOk()->assertDontSee('Confidential');
 });
 
-it('keeps the owner entry data in related policies during loading, saving and removal', function (): void {
+it('exposes relationship item selectors only while resolving the item schema and its subject', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'Comment']);
+    $comment->replies()->create(['body' => 'Reply']);
+    $details = FilamentSchema::make()->subject(static function (Context $context, array $subject): array {
+        expect($context->getItemKey())->toBeNull()->and($context->getItemIndex())->toBeNull();
+
+        return $subject;
+    })->components([TextEntry::make('name')]);
+    $item = FilamentSchema::make()->subject(static function (Context $context, PersistedComment $subject): array {
+        expect($context->getItemKey())->toBe('0')->and($context->getItemIndex())->toBe(0);
+
+        return ['name' => $subject->body];
+    })->components([
+        Section::make('Details')->schema($details),
+        Repeater::make('replies')->relationship()
+            ->hidden(static fn (Context $context): bool => $context->getItemKey() === null && $context->getItemIndex() === null)
+            ->schema(static fn (): never => throw new RuntimeException('The hidden reply schema was evaluated')),
+    ]);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Repeater::make('comments')->relationship()->schema($item),
+    ]));
+
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.schema.0.props.state', 'Comment');
+});
+
+it('keeps related records and owners in policies when schemas bind arrays during loading, saving and removal', function (): void {
     $post = PersistedPost::create(['title' => 'Post']);
     $comment = $post->comments()->create(['body' => 'Comment']);
     $reply = $comment->replies()->create(['body' => 'Reply']);
-    $plan = TextEntry::make('plan');
-    $comments = ModelPersistence::make()->authorizeUsing(static fn (Context $context): bool => $plan->getState($context) === 'Owner');
-    $replies = ModelPersistence::make()->authorizeUsing(static fn (Context $context): bool => $plan->getState($context) === 'Item');
-    $schema = FilamentSchema::make()->data(['plan' => 'Owner', 'item' => ['plan' => 'Item']])->components([
-        Repeater::make('comments')->relationship('comments', $comments)->schema(FilamentSchema::make()->dataPath('item')->components([
+    $body = TextEntry::make('body');
+    $comments = ModelPersistence::make()->authorizeUsing(static fn (Context $context, PersistedPost $parentSubject): bool => $parentSubject->is($post) && $body->getState($context) === 'Comment');
+    $replies = ModelPersistence::make()->authorizeUsing(static fn (Context $context, PersistedComment $parentSubject): bool => $parentSubject->is($comment) && in_array($body->getState($context), ['Reply', 'Updated'], true));
+    $schema = FilamentSchema::make()->subject(['body' => 'Outer'])->components([
+        Repeater::make('comments')->relationship('comments', $comments)->schema(FilamentSchema::make()->subject(['body' => 'Inner'])->components([
             Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
         ])),
     ]);

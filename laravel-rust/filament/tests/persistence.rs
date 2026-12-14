@@ -165,28 +165,32 @@ async fn persistence_loads_and_writes_fields_in_root_and_related_section_slots()
 }
 
 #[laravel::test]
-async fn retained_relationships_keep_entry_data_in_slots_and_bodies_during_load_and_reconstruction()
-{
+async fn retained_relationships_keep_record_ownership_and_scope_slot_and_body_subjects_independently()
+ {
     let policy =
         ModelPersistence::<Note>::new().authorize_using(|context: Context, _| async move {
             assert_eq!(
-                TextEntry::new("plan").resolve_state(&context).await?,
-                "Owner"
+                context.parent_subject::<Article>()?.expect("owner").title,
+                "Original"
             );
             Ok(())
         });
     let notes = Repeater::new("notes")
         .relationship(Relationship::new(Article::notes).persistence(policy))
-        .schema(|context: Context| async move {
+        .hidden(|context: Context| async move {
             assert_eq!(
                 TextEntry::new("plan").resolve_state(&context).await?,
                 "Owner"
             );
+            Ok(false)
+        })
+        .schema(|context: Context| async move {
+            assert_eq!(context.subject::<Note>()?.expect("note").body, "Note");
             let policy = ModelPersistence::<Annotation>::new().authorize_using(
                 |context: Context, _| async move {
                     assert_eq!(
-                        TextEntry::new("plan").resolve_state(&context).await?,
-                        "Item"
+                        context.parent_subject::<Note>()?.expect("owner").body,
+                        "Note"
                     );
                     Ok(())
                 },
@@ -196,40 +200,34 @@ async fn retained_relationships_keep_entry_data_in_slots_and_bodies_during_load_
                 .relationship(Relationship::new(Note::annotation).persistence(policy))
                 .hidden(|context: Context| async move {
                     assert_eq!(
-                        TextEntry::new("plan").resolve_state(&context).await?,
-                        "Item"
+                        context
+                            .subject::<Annotation>()?
+                            .expect("annotation")
+                            .note_id,
+                        context.parent_subject::<Note>()?.expect("owner").id
                     );
                     Ok(false)
                 })
                 .header(|context: Context| async move {
-                    assert_eq!(
-                        TextEntry::new("plan").resolve_state(&context).await?,
-                        "Item"
-                    );
-                    Ok(vec![TextEntry::new("plan").into()])
+                    assert!(context.subject::<Annotation>()?.is_some());
+                    Ok(Schema::new([TextEntry::new("plan")]).subject(json!({"plan": "Header"})))
                 })
                 .schema(|context: Context| async move {
-                    assert_eq!(
-                        TextEntry::new("plan").resolve_state(&context).await?,
-                        "Item"
-                    );
+                    assert!(context.subject::<Annotation>()?.is_some());
                     let editor = Section::new("Editor").schema(|context: Context| async move {
                         assert_eq!(
                             TextEntry::new("plan").resolve_state(&context).await?,
                             "Body"
                         );
+                        assert!(context.parent_subject::<Annotation>()?.is_some());
                         Ok(vec![TextInput::new(Annotation::content).into()])
                     });
-                    Ok(Schema::new([editor]).data_path("related"))
+                    Ok(Schema::new([editor]).subject(json!({"plan": "Body"})))
                 });
-            Ok(Schema::new([annotation]).data_path("item"))
+            Ok(Schema::new([annotation]).subject(json!({"plan": "Item"})))
         });
     let schema =
-        Schema::new([Section::new("Notes").schema(Schema::new([notes]).data_path("owner"))])
-            .data(json!({"account": {"owner": {
-                "plan": "Owner", "item": {"plan": "Item", "related": {"plan": "Body"}}
-            }}}))
-            .data_path("account");
+        Schema::new([Section::new("Notes").schema([notes])]).subject(json!({"plan": "Owner"}));
     let form = Form::new("settings")
         .persistence(mapping().record_using(|_| async { Article::query().first_or_fail().await }))
         .schema(schema);
@@ -246,7 +244,7 @@ async fn retained_relationships_keep_entry_data_in_slots_and_bodies_during_load_
         app.get(PAGE).await.assert_ok().assert_inertia().equals(
             "page.schema.0.props.state",
             json!({"notes": ["0"], "notes.0._record": note.id, "notes.0.annotation.content": "Stored"}),
-        );
+        ).equals("page.schema.0.schema.0.schema.0.schema.0.schema.0.schema.0.schema.0.props.state", "Header");
         app.post(METHODS).json(common::submit(json!({
             "notes": ["0"], "notes.0._record": note.id, "notes.0.annotation.content": "Updated"
         }))).await.assert_submitted();
@@ -254,6 +252,56 @@ async fn retained_relationships_keep_entry_data_in_slots_and_bodies_during_load_
         app.post(METHODS).json(common::submit(json!({"notes": []}))).await.assert_submitted();
         assert_eq!(Annotation::query().count().await.expect("annotations"), 0);
     }).await;
+}
+
+#[laravel::test]
+async fn type_only_item_schemas_keep_each_related_record_as_their_parent_when_loading() {
+    let notes =
+        Repeater::new("notes")
+            .relationship(Article::notes)
+            .schema(|context: Context| async move {
+                let note_id = context.subject::<Note>()?.expect("note").id;
+                let editor = Section::new("Editor").schema(move |context: Context| async move {
+                    assert_eq!(
+                        context.parent_subject::<Note>()?.expect("owner").id,
+                        note_id
+                    );
+                    Ok(vec![TextInput::new(Note::body).into()])
+                });
+                Ok(Schema::new([editor]).subject(Subject::of::<Annotation>()))
+            });
+    let form = Form::new("settings")
+        .persistence(mapping().record_using(|_| async { Article::query().first_or_fail().await }))
+        .schema([notes]);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+            .with_migrations(migrations())
+            .create();
+
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        let first = article.notes().create().body("First").await.expect("first");
+        let second = article
+            .notes()
+            .create()
+            .body("Second")
+            .await
+            .expect("second");
+
+        app.get(PAGE).await.assert_ok().assert_inertia().equals(
+            "page.schema.0.props.state",
+            json!({
+                "notes": ["0", "1"],
+                "notes.0._record": first.id, "notes.0.body": "First",
+                "notes.1._record": second.id, "notes.1.body": "Second"
+            }),
+        );
+    })
+    .await;
 }
 
 #[laravel::test]

@@ -10,6 +10,7 @@ use Filament\Forms\Components\Form;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\Columns;
+use Filament\Schema\Concerns\HasSubject;
 use Filament\Schema\Gap;
 use Filament\Schema\Method;
 use Filament\Schema\Slot;
@@ -18,11 +19,9 @@ use LogicException;
 
 abstract class Component
 {
+    use HasSubject;
+
     protected const bool CAN_CONTAIN_CHILDREN = true;
-
-    protected ?Subject $subjectBinding = null;
-
-    protected bool $hasSubject = false;
 
     /** @var array{name: string, mapping: ModelPersistence | null} | null */
     protected ?array $relationship = null;
@@ -93,20 +92,9 @@ abstract class Component
     /** @var array<string, Method> */
     protected array $methods = [];
 
-    /**
-     * Binds the type or object this component is about, without loading or saving form state.
-     *
-     * @param  class-string | object | Closure(mixed ...): (class-string | object) | null  $subject
-     */
-    public function subject(string | object | null $subject): static
-    {
-        return $this->subjectBinding(Subject::make($subject));
-    }
-
     /** @internal */
-    public function subjectBinding(?Subject $subject): static
+    public function subjectBinding(Subject $subject): static
     {
-        $this->hasSubject = true;
         $this->subjectBinding = $subject;
 
         return $this;
@@ -116,7 +104,7 @@ abstract class Component
     public function bindSubjectContext(Context $context, string $address): Context
     {
         if (($relationship = $this->getRelationship($context->getSubjectType())) !== null) {
-            if ($this->hasSubject) {
+            if ($this->subjectBinding !== null) {
                 throw new LogicException('A relationship component cannot also configure a subject.');
             }
 
@@ -125,15 +113,21 @@ abstract class Component
                     throw new LogicException('A relationship requires a parent model.');
                 }
 
-                return $relationship['mapping']->relatedSubject($relationship['name'])->resolve($context, $address);
+                return $relationship['mapping']->relatedSubject($relationship['name'])->resolve($context, $address)->withSubjectPath('');
             }
         }
 
-        if (! $this->hasSubject) {
+        return $this->subjectBinding?->resolve($context, $address)->withSubjectPath('') ?? $context;
+    }
+
+    /** @internal */
+    public function scopeChildren(Context $context): Context
+    {
+        if ($this->subjectBinding !== null || $this->getRelationship() !== null || $this->getStatePath() === '') {
             return $context;
         }
 
-        return $this->subjectBinding?->resolve($context, $address) ?? $context->withSubjectScope(null);
+        return $context->withSubjectPath(trim(($context->getEntryScope()['path'] ?? '') . '.' . $this->getStatePath(), '.'));
     }
 
     public function statePath(string $path): static

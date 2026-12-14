@@ -18,10 +18,11 @@ use crate::context::{BrowserPaths, ItemScope, ItemSelector};
 use crate::forms::get_path;
 use crate::forms::{
     AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, disabled_component,
-    item_keys, keyed_items,
+    item_keys, join, keyed_items,
 };
 use crate::schema::{
-    Component, CustomComponent, EntryScope, Inner, Method, Node, NodeProps, Responsive, SchemaLayout,
+    Component, CustomComponent, EntryScope, Inner, Method, Node, NodeProps, Responsive,
+    SchemaLayout,
 };
 use crate::subject::{Scope, Subjects};
 use crate::{Context, Schema};
@@ -138,20 +139,11 @@ impl Entry {
     ) -> laravel::Result<()> {
         let (setting, own_key) = match &*component.0 {
             Inner::Node(node) => (
-                node.subject.as_ref(),
+                node.subject_binding(),
                 node.key.as_deref().unwrap_or_default(),
             ),
             Inner::Field(field) => (field.base().subject.as_ref(), field.key()),
             Inner::Form(_) => (None, ""),
-        };
-        #[cfg(feature = "database")]
-        let setting = match &*component.0 {
-            Inner::Node(node) => node
-                .relationship
-                .as_ref()
-                .map(|relationship| &relationship.subject)
-                .or(setting),
-            _ => setting,
         };
         self.subject = match setting {
             Some(subject) => {
@@ -160,6 +152,7 @@ impl Entry {
                     .with_state(values.snapshot())
                     .with_subject(inherited)
                     .with_entry_scope(&self.defaults);
+                self.defaults.subject_path = None;
                 subject
                     .context(
                         &context,
@@ -301,8 +294,16 @@ impl Tree {
     /// The context for the component at `index`, inside its container, which reads the values
     /// of fields with items, and those the browser doesn't get, as expressions do.
     pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
-        let mut context = self.root(&self.entries[index].context(context));
-        context.item_scopes = Arc::clone(&self.entries[index].item_scopes);
+        let entry = &self.entries[index];
+        let mut context = self.root(&entry.context(context));
+        if let (Some(item), Some(parent)) = (&entry.item, entry.parent) {
+            // The item entry retains its owned record for persistence. Guards use the
+            // item schema's subject, just as they do when called by a repeater method.
+            context
+                .subject
+                .clone_from(&self.entries[parent].item_scopes[item].subject);
+        }
+        context.item_scopes = Arc::clone(&entry.item_scopes);
         context
     }
 
@@ -947,10 +948,10 @@ impl Tree {
 type WalkFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<()>> + Send + 'f>>;
 type RenderFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<Node>> + Send + 'f>>;
 
-/// Slots and the body share one sibling order, but only the body inherits its schema's defaults.
+/// Slots and the body share one sibling order, but only the body inherits its schema's settings.
 pub(crate) struct Children<'a> {
     slots: &'a [Component],
-    body: &'a [Component],
+    body: &'a Schema,
     inherited: EntryScope,
     defaults: EntryScope,
 }
@@ -959,10 +960,61 @@ impl<'a> Children<'a> {
     pub(crate) fn new(slots: &'a [Component], schema: &'a Schema, inherited: &EntryScope) -> Self {
         Self {
             slots,
-            body: &schema.components,
+            body: schema,
             inherited: inherited.clone(),
-            defaults: schema.entry_scope.inside(inherited),
+            defaults: schema.entry_scope(inherited),
         }
+    }
+
+    async fn subjects(
+        &self,
+        entries: &mut [Entry],
+        parent: Option<usize>,
+        keys: &[String],
+        state: &[String],
+        mode: Mode<'_>,
+    ) -> laravel::Result<(Option<Arc<Scope>>, Option<Arc<Scope>>)> {
+        let Mode::Live {
+            context,
+            state: values,
+            ..
+        } = mode
+        else {
+            return Ok((None, None));
+        };
+        let owner = parent.map(|parent| &entries[parent]);
+        let inherited = owner
+            .map_or(&context.subject, |entry| &entry.subject)
+            .clone();
+        let item = owner.and_then(|entry| entry.item.as_ref().zip(entry.parent));
+        let body = if let Some(subject) = &self.body.subject {
+            let mut context = context
+                .at(state)
+                .with_state(values.snapshot())
+                .with_subject(inherited.clone())
+                .with_entry_scope(&self.inherited);
+            if let Some((item, field)) = item {
+                context = context.with_item(item, entries[field].item_scopes.len());
+            }
+            let location = owner.map_or("", |entry| entry.location.as_str());
+            subject
+                .context(&context, &format!("schema/{}/{location}", keys.join(".")))
+                .await?
+                .subject
+        } else {
+            inherited.clone()
+        };
+
+        if let Some((item, field)) = item {
+            let item = item.clone();
+            let scope = ItemScope {
+                subject: body.clone(),
+                defaults: self.defaults.clone(),
+            };
+            Arc::make_mut(&mut entries[field].item_scopes).insert(item, scope);
+        }
+
+        Ok((inherited, body))
     }
 }
 
@@ -1208,7 +1260,15 @@ fn walk<'f>(
     mode: Mode<'f>,
 ) -> WalkFuture<'f> {
     Box::pin(async move {
-        for (position, component) in children.slots.iter().chain(children.body).enumerate() {
+        let (inherited, body) = children
+            .subjects(entries, parent, keys, state, mode)
+            .await?;
+        for (position, component) in children
+            .slots
+            .iter()
+            .chain(children.body.components.iter())
+            .enumerate()
+        {
             let location = match parent {
                 Some(parent) => format!("{}/{position}", entries[parent].location),
                 None => position.to_string(),
@@ -1228,7 +1288,8 @@ fn walk<'f>(
             check_relationship(entries, component, parent)?;
 
             let mut here = Entry::new(Some(component), keys, state, location.clone(), parent);
-            here.defaults = if position < children.slots.len() {
+            let slot = position < children.slots.len();
+            here.defaults = if slot {
                 children.inherited.clone()
             } else {
                 children.defaults.clone()
@@ -1240,10 +1301,11 @@ fn walk<'f>(
                 ..
             } = mode
             {
-                let inherited = parent.map_or_else(
-                    || context.subject.clone(),
-                    |parent| entries[parent].subject.clone(),
-                );
+                let inherited = if slot {
+                    inherited.clone()
+                } else {
+                    body.clone()
+                };
                 #[cfg(feature = "database")]
                 let inherited = if context.persistent
                     && matches!(&*component.0, Inner::Node(node) if node.relationship.is_some())
@@ -1400,7 +1462,15 @@ async fn walk_node(
         (None, Mode::Static) => Schema::default(),
     };
     entries[index].schema_layout = schema.layout.clone();
-    let children = Children::new(&node.slots, &schema, &entries[index].defaults);
+    let mut inherited = entries[index].defaults.clone();
+    if let Some(path) = state_path
+        && entries[index].subject.is_some()
+        && node.subject_binding().is_none()
+    {
+        inherited.subject_path =
+            Some(join(inherited.subject_path.as_deref().unwrap_or_default(), path).into());
+    }
+    let children = Children::new(&node.slots, &schema, &inherited);
     walk(
         entries,
         &children,
@@ -1465,6 +1535,11 @@ async fn walk_items(
         Mode::Live { state: values, .. } => live_items(values, &state.join(".")),
     };
 
+    // Browser item keys identify form state, never a branch of a subject.
+    let mut inherited = entries[index].defaults.clone();
+    if field.base().has_relationship() {
+        inherited.subject_path = None;
+    }
     for (position, item) in items.into_iter().enumerate() {
         let item_keys = with(keys, &item);
         let item_state = with(state, &item);
@@ -1515,19 +1590,14 @@ async fn walk_items(
                         &context
                             .at(&item_state)
                             .with_subject(subject.clone())
-                            .with_entry_scope(&entries[index].defaults)
+                            .with_entry_scope(&inherited)
                             .with_item(&item, position),
                         values,
                     )
                     .await?
             }
         };
-        let children = Children::new(&[], &schema, &entries[index].defaults);
-        let scope = ItemScope {
-            subject: subject.clone(),
-            defaults: children.defaults.clone(),
-        };
-        Arc::make_mut(&mut entries[index].item_scopes).insert(item.clone(), scope);
+        let children = Children::new(&[], &schema, &inherited);
         let item_index = push(
             entries,
             Entry {

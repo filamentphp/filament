@@ -75,6 +75,10 @@ class Form extends Component
         $mapping = $this->persistence?->withSchema($this->getSchema());
         $subjectType = $context === null ? $this->subjectBinding?->getSubjectType() : $context->getSubjectType();
 
+        if ($mapping !== null && $context !== null && $subjectType === null) {
+            throw new LogicException('ModelPersistence requires an Eloquent model.');
+        }
+
         return $subjectType === null ? $mapping : $mapping?->withModel($subjectType);
     }
 
@@ -85,7 +89,7 @@ class Form extends Component
         }
 
         if ($this->subjectBinding === null || ($this->subjectBinding->getSubjectType() === null && ! $this->subjectBinding->isDynamic())) {
-            throw new LogicException('ModelPersistence requires an explicit subject() configuration.');
+            throw new LogicException('ModelPersistence requires an Eloquent model. Configure the form with subject().');
         }
 
         if ($this->fillUsing !== null || $this->submitUsing !== null) {

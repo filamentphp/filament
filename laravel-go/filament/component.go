@@ -35,8 +35,8 @@ func NewComponentBase[Self any](self Self) ComponentBase[Self] {
 	return ComponentBase[Self]{self: self, componentSettings: componentSettings{relationshipCondition: fixed(true)}}
 }
 
-// Subject replaces the inherited model and record for this scope. Passing
-// nil explicitly makes it data-only. StatePath never selects a record.
+// Subject replaces the inherited subject for this component and its children.
+// Entries read from the new root unless previewing form state. Pass nil to clear it.
 func (c *ComponentBase[Self]) Subject(subject *Subject) Self {
 	c.subject = subjectSetting{set: true, value: subject}
 
@@ -74,10 +74,10 @@ func (c *ComponentBase[Self]) Key(key string) Self {
 	return c.self
 }
 
-// StatePath nests the state of the fields inside the component under path,
-// so a `city` field inside a component with StatePath("address") has the
-// state path `address.city`. State paths nest like keys, but start again at
-// each form, which holds its fields' state.
+// StatePath nests fields and entry lookups inside the component under path.
+// A `city` field or entry inside StatePath("address") uses `address.city`.
+// Fields and previews start again at each form. Lookups on a map subject
+// start again where the subject is bound.
 func (c *ComponentBase[Self]) StatePath(path string) Self {
 	c.statePath = path
 
