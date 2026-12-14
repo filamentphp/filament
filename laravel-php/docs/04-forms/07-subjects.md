@@ -6,7 +6,7 @@ title: Subjects
 
 A subject supplies a server-owned array, object or class to a schema or component and its callbacks. It does not fill fields, save records, authorize access or start transactions. Use `subject()` with an array for [read-only entries](../05-infolists/01-overview.md), an Eloquent model or any native PHP object, including service-backed records.
 
-Use [persistence](07-persistence.md) when you want Filament to load and save an explicit set of Eloquent attributes and owned relationships.
+Use [persistence](08-persistence.md) when you want Filament to load and save an explicit set of Eloquent attributes and owned relationships.
 
 ## Identifying a type without an object
 

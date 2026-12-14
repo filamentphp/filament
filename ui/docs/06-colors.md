@@ -8,7 +8,7 @@ Pass a color name to Text, Badge, Button or a schema action. The server sends on
 
 Use `gray`, `primary`, `success`, `info`, `warning` or `danger` for semantic colors. `gray` always uses a palette. Set numbered shades instead of `--gray`, `--gray-light` or `--gray-dark`, which Filament ignores. You can also choose Tailwind palettes directly, such as `indigo` or `emerald`.
 
-For built-in and application-defined color types, see [Laravel PHP](../../laravel-php/docs/03-schemas/01-overview.md#using-custom-colors), [Laravel Rust](../../laravel-rust/docs/03-schemas/01-overview.md#using-custom-colors) or [Laravel Go](../../laravel-go/docs/03-schemas/01-overview.md#using-custom-colors).
+For built-in and application-defined color types, see [Laravel PHP](../../laravel-php/docs/03-schemas/03-primes.md#using-custom-colors), [Laravel Rust](../../laravel-rust/docs/03-schemas/03-primes.md#using-custom-colors) or [Laravel Go](../../laravel-go/docs/03-schemas/03-primes.md#using-custom-colors).
 
 ## Choosing a color by name
 

@@ -18,7 +18,7 @@ TextInput::make('title')
     });
 ```
 
-The sibling `slug` field must be in the same form. Changes from hooks return to the existing React form without a page visit. Callbacks run on the server; use [expressions](../03-schemas/02-expressions.md) for settings that should also change locally without a request.
+The sibling `slug` field must be in the same form. Changes from hooks return to the existing React form without a page visit. Callbacks run on the server; use [expressions](../03-schemas/05-expressions.md) for settings that should also change locally without a request.
 
 ## Making a field live
 
@@ -48,7 +48,7 @@ Custom fields may override `isLive(Context $context)`, `isLiveOnBlur(Context $co
 
 ## Running a hook when a field changes
 
-`afterStateUpdated()` runs for pending changes in their last-change order. A non-live field waits for the next live update, [writing method](../03-schemas/01-overview.md#adding-server-methods) or submission. Read-only methods, such as select searches, receive the current values without running hooks. The browser supplies the changes and prior values; neither establishes authorization. Keep hooks free of external side effects because a browser can replay them.
+`afterStateUpdated()` runs for pending changes in their last-change order. A non-live field waits for the next live update, [writing method](../03-schemas/04-custom-components.md#adding-server-methods) or submission. Read-only methods, such as select searches, receive the current values without running hooks. The browser supplies the changes and prior values; neither establishes authorization. Keep hooks free of external side effects because a browser can replay them.
 
 <DynamicSetting language="php" methods="afterStateUpdated()" expressions="none" />
 
@@ -76,4 +76,4 @@ When you change the list of items in a repeater, Filament refreshes the whole fo
 
 A form's schema stays fixed, but a section or custom component inside it accepts a `schema()` callback. The callback reads state relative to that component's container, and returned fields nest under its `statePath()`. [Repeater item schemas](04-repeater.md#choosing-each-items-fields) can also change based on each item's values. Do not use browser-selected branches as an authorization policy.
 
-Removing a field from the active branch excludes it from validation and submission. When a field appears, a hook or writing method can set its value. Otherwise, [Eloquent edit forms](07-persistence.md#mapping-allowed-attributes) keep any edit the browser sends, including `null`, then look for a stored attribute before falling back to `default()`.
+Removing a field from the active branch excludes it from validation and submission. When a field appears, a hook or writing method can set its value. Otherwise, [Eloquent edit forms](08-persistence.md#mapping-allowed-attributes) keep any edit the browser sends, including `null`, then look for a stored attribute before falling back to `default()`.

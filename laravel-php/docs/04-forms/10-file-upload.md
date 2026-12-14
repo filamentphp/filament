@@ -6,7 +6,7 @@ title: File upload
 
 Use `FileUpload` to attach files to a form in a page schema. Transfers inside modals and slide-overs aren't supported. The browser uploads each file separately and puts an opaque reference in form state. **Existing files are denied by default**, including real paths on your disk. To edit saved files, fill the field with IDs and [authorize each file](#showing-existing-files-and-links).
 
-After [installing Filament](../01-introduction/02-installation.md), pass an [upload policy](08-uploads.md) directly to the field with `upload()`. This example lets signed-in members add receipts to their own account. It assumes a working login, a private Laravel `local` disk and a `receipts` table with `user_id` and `path` columns:
+After [installing Filament](../01-introduction/02-installation.md), pass an [upload policy](09-uploads.md) directly to the field with `upload()`. This example lets signed-in members add receipts to their own account. It assumes a working login, a private Laravel `local` disk and a `receipts` table with `user_id` and `path` columns:
 
 ```php
 use Filament\Forms\Components\FileUpload;
@@ -51,17 +51,17 @@ Panel::make('admin')
     ->register();
 ```
 
-The example assumes every member may add a receipt. `scopeUsing` must authorize **every operation**. For a tenant or record, recheck the user's permission to edit it, include its verified ID in the scope and authorize any database changes separately. Neither the page query nor form state proves access. See [authorizing uploads for a record](08-uploads.md#authorizing-an-upload-and-saving-a-receipt).
+The example assumes every member may add a receipt. `scopeUsing` must authorize **every operation**. For a tenant or record, recheck the user's permission to edit it, include its verified ID in the scope and authorize any database changes separately. Neither the page query nor form state proves access. See [authorizing uploads for a record](09-uploads.md#authorizing-an-upload-and-saving-a-receipt).
 
 The page handles uploads without a separate route. Hiding the field or an ancestor blocks all upload operations. Disabling either blocks writes but permits authorized metadata lookups for visible fields. You can reuse a policy on multiple fields without sharing temporary references or S3 tickets between them.
 
-The upload accepts JPEG and PNG by default, from one byte through `maxBytes`. Set `acceptedMimeTypes`, `minBytes` and [direct uploads to private S3](08-uploads.md#uploading-directly-to-s3) on the upload, not the field. Only direct S3 uploads support [multipart transfers](08-uploads.md#uploading-in-chunks). Filament checks the actual bytes, not the filename or browser's claimed type. Type detection does not establish that content is safe. Configure [storage and cleanup](08-uploads.md#choosing-disks-and-cleaning-up) before accepting files.
+The upload accepts JPEG and PNG by default, from one byte through `maxBytes`. Set `acceptedMimeTypes`, `minBytes` and [direct uploads to private S3](09-uploads.md#uploading-directly-to-s3) on the upload, not the field. Only direct S3 uploads support [multipart transfers](09-uploads.md#uploading-in-chunks). Filament checks the actual bytes, not the filename or browser's claimed type. Type detection does not establish that content is safe. Configure [storage and cleanup](09-uploads.md#choosing-disks-and-cleaning-up) before accepting files.
 
 ## Keeping or processing a file
 
 By default, a single field submits a reference string or `null`. Filament checks the reference, current access and contents again before calling your handler, including for submitted protected values. An unavailable file produces a field error. `validated(false)` cannot bypass these checks on submitted references.
 
-Use `storeFiles()` as above to receive permanent paths instead. It copies each new file using the policy's [storage and naming settings](08-uploads.md#naming-permanent-copies). An existing ID becomes the trusted path returned by `resolveExistingUsing()` without a copy. Never fill a field with those paths. For [Eloquent persistence](07-persistence.md), map stored paths back to authorized IDs on fill.
+Use `storeFiles()` as above to receive permanent paths instead. It copies each new file using the policy's [storage and naming settings](09-uploads.md#naming-permanent-copies). An existing ID becomes the trusted path returned by `resolveExistingUsing()` without a copy. Never fill a field with those paths. For [Eloquent persistence](08-persistence.md), map stored paths back to authorized IDs on fill.
 
 Alternatively, use `storeFileUsing()` to process each new temporary `$reference` and return a durable, nonblank string ID. Existing authorized IDs pass through unchanged. Don't return a `tmp:` reference or `stage:` ticket. See [saving ordered IDs](#saving-order-and-removing-files).
 
@@ -75,7 +75,7 @@ Leave both storage settings off to make your own decision in the form's `submitU
 
 - `$context->upload('claim.receipt')->store($reference)` copies the checked bytes to a permanent path and leaves the temporary file available until expiry.
 - `$context->upload('claim.receipt')->move($reference)` makes the same copy, then deletes the authorized temporary source. The temporary reference stops working. Moving is not atomic: if deletion fails, the permanent copy may already exist.
-- `$context->upload('claim.receipt')->temporaryFile($reference)` [hands off a temporary file](08-uploads.md#processing-temporary-files-instead) for your own processing without making a permanent copy.
+- `$context->upload('claim.receipt')->temporaryFile($reference)` [hands off a temporary file](09-uploads.md#processing-temporary-files-instead) for your own processing without making a permanent copy.
 
 Both `store()` and `move()` return the server-side path. For an authorized existing reference, they return its path without copying or deleting anything. The temporary handoff rejects existing references. Don't save temporary references as permanent model attributes.
 
@@ -169,7 +169,7 @@ Names are untrusted display text, not verified original filenames. They must be 
 
 `minFiles()` defaults to zero. `maxFiles()` defaults to one for a single file and 30 for multiple files. The minimum must be between zero and the positive maximum. A single field must keep a maximum of one. `required()` also rejects an empty selection. Use `validationMessages()` with `file`, `min_files`, `max_files` or `dimensions` to customize the corresponding field error.
 
-The browser's `maxParallelUploads()` defaults to two and must be positive. Check your [server rate limits](08-uploads.md#limiting-requests-per-minute) before raising the file count. Fields using the same upload share those limits.
+The browser's `maxParallelUploads()` defaults to two and must be positive. Check your [server rate limits](09-uploads.md#limiting-requests-per-minute) before raising the file count. Fields using the same upload share those limits.
 
 ## Changing upload rules with form state
 
@@ -216,7 +216,7 @@ function attachmentFields(Closure $scopeUsing): array
 
 ## Showing existing files and links
 
-Fill the field with authorized application IDs in the same shape it submits. For example, a named multiple field can hold `[['reference' => 'receipt-42', 'name' => 'Taxi.png']]`. Configure [existing-file resolution](08-uploads.md#resolving-existing-files-and-links) with `resolveExistingUsing()` on the upload. Check the current owner and record before returning a path. Without a resolver, existing references are denied.
+Fill the field with authorized application IDs in the same shape it submits. For example, a named multiple field can hold `[['reference' => 'receipt-42', 'name' => 'Taxi.png']]`. Configure [existing-file resolution](09-uploads.md#resolving-existing-files-and-links) with `resolveExistingUsing()` on the upload. Check the current owner and record before returning a path. Without a resolver, existing references are denied.
 
 By default the browser requests metadata for each existing file when the field loads. Use `fetchFileInformation(false)` to skip these requests if you don't need file sizes, previews or links for saved files. Keep display names with `withFileNames()`. This fixed setting doesn't disable temporary upload metadata, metadata requests to the page or server checks on submission.
 
@@ -240,7 +240,7 @@ function linkedReceipt(Upload $receipts): FileUpload
 
 By default, `FileUpload` shows one row per file with a small image preview. Use `previewable(false)` for text-only rows or `layout('grid')` for large previews. Hiding previews doesn't revoke access to a URL.
 
-Set `thumbnailUrlUsing()` on the [upload policy](08-uploads.md#resolving-existing-files-and-links) to supply a smaller image or a raster thumbnail you generate for a document, such as a PNG of a PDF's first page. Without a thumbnail, the field displays the full-size image or a document icon. It uses native players for audio and video. Editing uses the full-size preview, never the thumbnail or open URL.
+Set `thumbnailUrlUsing()` on the [upload policy](09-uploads.md#resolving-existing-files-and-links) to supply a smaller image or a raster thumbnail you generate for a document, such as a PNG of a PDF's first page. Without a thumbnail, the field displays the full-size image or a document icon. It uses native players for audio and video. Editing uses the full-size preview, never the thumbnail or open URL.
 
 The field offers Open for [supported media](../../../ui/docs/07-uploads.md#providing-previews-and-links), PDFs and plain text. It doesn't embed documents or open raw SVG or HTML. Serve untrusted files from a separate origin without application cookies and force downloads with `Content-Disposition: attachment`.
 
@@ -420,7 +420,7 @@ Unmodified files retain EXIF metadata, which can include location data. With `va
 
 In either mode, `minWidth`, `maxWidth`, `minHeight` and `maxHeight` are optional, inclusive, server-only pixel limits. Use positive integers and keep each minimum at or below its maximum. They apply to the submitted file, **after** any browser transforms.
 
-On submission, Filament uses PHP's `getimagesize()` to check the headers of both new and existing files. It checks for positive dimensions, your limits and any required ratio, allowing pixel rounding for the ratio. Dimensions use the stored pixel orientation, not rotation from EXIF. Filament doesn't verify a mask, enforce resize settings or fully decode the file. Use [an upload acceptance check](08-uploads.md#understanding-request-and-validation-limits) to enforce limits before temporary storage and on each read. Apply stricter decoding or scanning as needed.
+On submission, Filament uses PHP's `getimagesize()` to check the headers of both new and existing files. It checks for positive dimensions, your limits and any required ratio, allowing pixel rounding for the ratio. Dimensions use the stored pixel orientation, not rotation from EXIF. Filament doesn't verify a mask, enforce resize settings or fully decode the file. Use [an upload acceptance check](09-uploads.md#understanding-request-and-validation-limits) to enforce limits before temporary storage and on each read. Apply stricter decoding or scanning as needed.
 
 ### Prompting for a crop only when needed
 

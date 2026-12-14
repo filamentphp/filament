@@ -37,7 +37,7 @@ Page::make('settings')
 
 Protect this page's panel with authentication middleware. Your application must authorize changes and choose which attributes to write. Form state and method arguments come from the browser; validation does not establish permission. Filament uses the panel's native Laravel `web` and application middleware for GET and POST routes, including sessions and CSRF protection.
 
-You can use [text inputs](02-text-input.md), [selects](03-select.md), [file uploads](09-file-upload.md) and nested [repeaters](04-repeater.md) in forms. Forms do not save data unless you configure [Eloquent persistence](07-persistence.md) or write through your submit handler.
+You can use [text inputs](02-text-input.md), [selects](03-select.md), [file uploads](10-file-upload.md) and nested [repeaters](04-repeater.md) in forms. Forms do not save data unless you configure [Eloquent persistence](08-persistence.md) or write through your submit handler.
 
 ## Filling a form
 
@@ -45,7 +45,7 @@ You can use [text inputs](02-text-input.md), [selects](03-select.md), [file uplo
 
 <DynamicSetting language="php" methods="fillUsing()" expressions="none" />
 
-Fields missing from the fill use `default()`. An explicit `null` replaces the default and stays `null`. Text inputs convert filled numbers and booleans to text. When a dynamic section adds a field, [Eloquent persistence](07-persistence.md#mapping-allowed-attributes) checks the record for a stored value before using the default.
+Fields missing from the fill use `default()`. An explicit `null` replaces the default and stays `null`. Text inputs convert filled numbers and booleans to text. When a dynamic section adds a field, [Eloquent persistence](08-persistence.md#mapping-allowed-attributes) checks the record for a stored value before using the default.
 
 ## Submitting a form
 
@@ -53,11 +53,11 @@ Fields missing from the fill use `default()`. An explicit `null` replaces the de
 
 <DynamicSetting language="php" methods="submitUsing()" expressions="none" />
 
-Request `array $arguments` in the form's `submitUsing()` callback to read arguments from a [submit action](../03-schemas/03-actions.md#customizing-the-footer). In a modal, submission arguments override matching mount arguments and preserve the other keys. These values are separate from `$data`: they don't become form state or pass through field validation. Validate and authorize them separately. The browser can change or omit them.
+Request `array $arguments` in the form's `submitUsing()` callback to read arguments from a [submit action](../06-actions/02-modals.md#customizing-the-footer). In a modal, submission arguments override matching mount arguments and preserve the other keys. These values are separate from `$data`: they don't become form state or pass through field validation. Validate and authorize them separately. The browser can change or omit them.
 
-The form runs pending hooks, validates fields and calls your handler. An empty text input submits `null`. Unknown browser state paths are excluded. After success, a page form reloads from `fillUsing()`; without a fill, it returns to its defaults. A [modal editor](../03-schemas/03-actions.md#editing-an-isolated-draft-in-a-modal) closes by default. If you keep it open, it retains the normalized draft unless it uses `ModelPersistence`, which reloads the saved record.
+The form runs pending hooks, validates fields and calls your handler. An empty text input submits `null`. Unknown browser state paths are excluded. After success, a page form reloads from `fillUsing()`; without a fill, it returns to its defaults. A [modal editor](../06-actions/02-modals.md#editing-an-isolated-draft-in-a-modal) closes by default. If you keep it open, it retains the normalized draft unless it uses `ModelPersistence`, which reloads the saved record.
 
-Use `submitActionLabel('Save settings')` to change the button's label. Pass `null` to hide the button when a [modal footer](../03-schemas/03-actions.md#customizing-the-footer) submits the form instead.
+Use `submitActionLabel('Save settings')` to change the button's label. Pass `null` to hide the button when a [modal footer](../06-actions/02-modals.md#customizing-the-footer) submits the form instead.
 
 <DynamicSetting language="php" methods="submitActionLabel()" expressions="server" />
 
@@ -164,7 +164,7 @@ TextInput::make('token')
 
 <DynamicSetting language="php" methods="disabled() hidden() visible()" expressions="browser" />
 
-Server-hidden and disabled fields keep their server-filled value, or default, rather than forged browser input. Expression-hidden fields retain browser values and still send their props and content. Hidden and disabled fields' hooks do not run, and they are not validated or submitted by default. Opt into submitting them with `submittedWhenHidden()` or `submittedWhenDisabled()`; a field that is both needs both. Opted-in expression-hidden values validate, while server-protected values normally skip validation. [File uploads](09-file-upload.md) also validate submitted protected values because access can expire. If an editable field shares a protected field's state path, that path instead holds browser input and is validated.
+Server-hidden and disabled fields keep their server-filled value, or default, rather than forged browser input. Expression-hidden fields retain browser values and still send their props and content. Hidden and disabled fields' hooks do not run, and they are not validated or submitted by default. Opt into submitting them with `submittedWhenHidden()` or `submittedWhenDisabled()`; a field that is both needs both. Opted-in expression-hidden values validate, while server-protected values normally skip validation. [File uploads](10-file-upload.md) also validate submitted protected values because access can expire. If an editable field shares a protected field's state path, that path instead holds browser input and is validated.
 
 <DynamicSetting language="php" methods="submittedWhenHidden() submittedWhenDisabled()" expressions="server" />
 
@@ -208,11 +208,11 @@ TextInput::make('password')
 
 <DynamicSetting language="php" methods="submitUsing()" expressions="none" />
 
-Field submission callbacks return the transformed value and do not run for omitted fields. Keep them free of side effects: an action can validate the parent and run its transforms without saving it. For [file uploads](09-file-upload.md#keeping-or-processing-a-file), use `storeFiles()` or `storeFileUsing()` to store files only on submission. The form's `submitUsing()` receives the resulting `$data` array and handles the operation. Calling either callback setter again replaces its previous callback.
+Field submission callbacks return the transformed value and do not run for omitted fields. Keep them free of side effects: an action can validate the parent and run its transforms without saving it. For [file uploads](10-file-upload.md#keeping-or-processing-a-file), use `storeFiles()` or `storeFileUsing()` to store files only on submission. The form's `submitUsing()` receives the resulting `$data` array and handles the operation. Calling either callback setter again replaces its previous callback.
 
 ## Field callbacks
 
-Callbacks request only the arguments they need, in any order. Filament resolves reserved parameter names first, then native Laravel contextual attributes such as `#[CurrentUser]` and `#[Config]`, then contextual objects by a single class type or application services through Laravel's container. Parameters with defaults may be omitted; an unresolved required parameter fails clearly. Use `#[CurrentUser]` to inject the authenticated user. A [subject's type](06-subjects.md) injects that object; other application types use container resolution and do not identify a subject. The reserved names `$subjectType`, `$subject` and `$parentSubject` expose the class, current subject and immediate parent explicitly. Request array subjects by name.
+Callbacks request only the arguments they need, in any order. Filament resolves reserved parameter names first, then native Laravel contextual attributes such as `#[CurrentUser]` and `#[Config]`, then contextual objects by a single class type or application services through Laravel's container. Parameters with defaults may be omitted; an unresolved required parameter fails clearly. Use `#[CurrentUser]` to inject the authenticated user. A [subject's type](07-subjects.md) injects that object; other application types use container resolution and do not identify a subject. The reserved names `$subjectType`, `$subject` and `$parentSubject` expose the class, current subject and immediate parent explicitly. Request array subjects by name.
 
 - `Context $context` or `$context` provides the scoped context.
 - `Get $get` and `Set $set`, from `Filament\Forms`, or the names `$get` and `$set`, provide invokable relative-state utilities.
@@ -243,56 +243,4 @@ The sibling `slug` field must exist in the same form. In a field's `fillUsing()`
 - `$context->state->get()`, `set()` and `all()` use absolute state paths, with `all()` returning nested values.
 - `$context->old()` reads the prior value in a field hook. It is `null` for container hooks.
 
-Settings and reading methods receive isolated state copies. Only hooks and writing methods change the form's working state. Callbacks can run several times per request, so keep settings free of side effects. Keep writes, emails and other lasting effects in your authorized submit handler. [Subjects](06-subjects.md) supply arrays and objects without implicit writes; [persistence](07-persistence.md) opts one form into Eloquent loading and saving.
-
-## Building a custom field
-
-Extend `Field` to give your own React control the same labels, state, validation and live updates as a built-in field. For example, create `app/Filament/Forms/Rating.php` for a five-star rating:
-
-```php
-namespace App\Filament\Forms;
-
-use Filament\Context;
-use Filament\Forms\Components\Field;
-
-class Rating extends Field
-{
-    public function getType(): string
-    {
-        return 'rating';
-    }
-
-    public function getProps(Context $context): array
-    {
-        return [...parent::getProps($context), 'stars' => 5];
-    }
-
-    protected function getTypeRules(Context $context): array
-    {
-        return ['integer:strict', 'between:1,5'];
-    }
-}
-```
-
-Register the [React rating field](../../../ui/docs/03-custom-components.md#writing-a-custom-field) under the same `rating` type. `parent::getProps()` supplies the standard field props, including the state path. `stars` tells the control how many choices to show. The browser sends a number, so `getTypeRules()` checks both the type and range on the server. Filament applies these checks alongside `required()` and any [additional rules](#adding-validation-rules).
-
-For checks that must also run on submitted server-protected values, such as authorizing a file reference, override `getSubmissionRules(Context $context, mixed $wireValue): array`. Returning rules opts these values into validation. These rules run after exclusions and before ordinary field rules. Validate the rule's value, not `$wireValue`: the latter preserves JSON objects for unchanged browser input and is `null` otherwise.
-
-You can now add the field to a form's schema:
-
-```php
-use App\Filament\Forms\Rating;
-
-Rating::make('satisfaction')
-    ->required();
-```
-
-### Converting custom-field values
-
-Custom fields extending `Filament\Forms\Components\Field` can override `toBrowser()` to convert loaded, default and hook-written values to the type their React component holds. Filament also uses it to normalize outgoing browser state and old values. Make this conversion idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `fillUsing()` instead.
-
-### Supporting local repeater edits
-
-By default, a custom field needs the server to [create or duplicate a repeater item](04-repeater.md#editing-items-without-a-request). Override `supportsLocalItems(bool $fromState): bool` only when the browser can reuse your rendering for any item. Check `hasFixedItemSettings()` and reject any custom configuration that needs application callbacks or server-only data. `$fromState` tells you whether entries in this schema read form state.
-
-For a scalar field, `hasLocalItemDefault()` checks for a fixed scalar or `null` default without `fillUsing()`. If you override `getDefault()` or `toBrowser()`, return `false` from `hasLocalItemDefault()` unless the result is constant and safe to send to the browser even when the repeater is empty.
+Settings and reading methods receive isolated state copies. Only hooks and writing methods change the form's working state. Callbacks can run several times per request, so keep settings free of side effects. Keep writes, emails and other lasting effects in your authorized submit handler. [Subjects](07-subjects.md) supply arrays and objects without implicit writes; [persistence](08-persistence.md) opts one form into Eloquent loading and saving.

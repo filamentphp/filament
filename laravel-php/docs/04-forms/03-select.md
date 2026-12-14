@@ -72,7 +72,7 @@ Make the fields the callback reads [live](05-live-updates.md) with `live()` so t
 
 The form's state comes from the browser unvalidated. Authorize the user through the request before using that state to query records; another editable field is not an authorization boundary.
 
-For a few fixed lists, an [expression](../03-schemas/02-expressions.md) changes the options locally without a live request. Expression branches must contain lists of `SelectOption` instances, which serialize to the shared option format, rather than value-to-label arrays:
+For a few fixed lists, an [expression](../03-schemas/05-expressions.md) changes the options locally without a live request. Expression branches must contain lists of `SelectOption` instances, which serialize to the shared option format, rather than value-to-label arrays:
 
 ```php
 use Filament\Expression;

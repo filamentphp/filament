@@ -91,7 +91,7 @@ File writes aren't rolled back with database transactions. Schedule [cleanup](up
 
 To receive paths instead of references, add `store_files(true)` to the field. In the claim example, save `claim.receipt` directly in the handler instead of calling `store()`. Filament calls `store()` for you, including any [custom file naming](uploads#naming-permanent-copies). An authorized existing ID becomes its trusted path without making another copy. Don't fill the field with that path later.
 
-Storage requires a form submit handler or model persistence. It runs after the whole form validates and before the field's `submit_using()` transform and the form write. A form without a handler or persistence only validates. Live updates and actions that [validate their parent form](../schemas/actions) don't store files either. Field `submit_using()` transforms can run during validation-only submissions, so keep them free of side effects. The browser still holds references.
+Storage requires a form submit handler or model persistence. It runs after the whole form validates and before the field's `submit_using()` transform and the form write. A form without a handler or persistence only validates. Live updates and actions that [validate their parent form](../actions/overview) don't store files either. Field `submit_using()` transforms can run during validation-only submissions, so keep them free of side effects. The browser still holds references.
 
 Authorize storage in the policy before copying, not only in the form handler. If another item, the handler or a database write fails later, earlier copies remain. Keep the temporary source for retries and [clean up](uploads#cleaning-up-files) any unreferenced permanent copies, including duplicates after a retry.
 

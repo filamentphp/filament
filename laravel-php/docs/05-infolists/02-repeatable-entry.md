@@ -26,7 +26,7 @@ Schema::make()
     ]);
 ```
 
-The entry reads `team.members` from the nearest [subject](../04-forms/06-subjects.md). Each item becomes the subject for its children. You can nest another `RepeatableEntry` to display a collection on that item. Filament sends the selected display values, not the source records. Authorize access before returning the data. An expression passed to `hidden()` does not withhold it from the browser.
+The entry reads `team.members` from the nearest [subject](../04-forms/07-subjects.md). Each item becomes the subject for its children. You can nest another `RepeatableEntry` to display a collection on that item. Filament sends the selected display values, not the source records. Authorize access before returning the data. An expression passed to `hidden()` does not withhold it from the browser.
 
 Items are read-only. Use entries, sections, text or custom display components. Items can't contain actions, action groups, surfaces, forms, fields, persistence mappings or component methods. Use a [repeater](../04-forms/04-repeater.md) to edit a collection instead.
 

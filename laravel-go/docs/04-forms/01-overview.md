@@ -130,7 +130,7 @@ forms.NewForm("settings").
 
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `FillUsing()` loads.
 
-If you submit a page or modal form with an [action](../schemas/actions#customizing-the-footer), read the action's arguments with `ctx.MountArguments()` in `SubmitUsing()` or `SubmitResultUsing()`. These arguments override matching opening arguments for that submission. They aren't validated form data and don't change form state. Check their values and authorize the requested operation yourself.
+If you submit a page or modal form with an [action](../actions/modals#customizing-the-footer), read the action's arguments with `ctx.MountArguments()` in `SubmitUsing()` or `SubmitResultUsing()`. These arguments override matching opening arguments for that submission. They aren't validated form data and don't change form state. Check their values and authorize the requested operation yourself.
 
 If your handler succeeds but the form can't reload, Filament reports the error on the server and returns `savedWithoutReload: true` without form data. Reload the page before editing again. Retrying the submission could repeat the write.
 
@@ -182,7 +182,7 @@ forms.NewForm("settings").
 
 <DynamicSetting language="go" methods="SubmitActionLabel()" expressions="server" />
 
-The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. Use `SubmitActionLabel("")` to omit the button when a [modal footer](../schemas/actions#customizing-the-footer) submits the form instead.
+The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. Use `SubmitActionLabel("")` to omit the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
 
 ## Setting a field's label
 

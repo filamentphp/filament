@@ -288,7 +288,7 @@ After each processed form write, `surfaces` replaces that Form's own definitions
 
 Disposing an owner or navigating away aborts dependent browser work. Queued writes are guarded against removed owners, and disposed instances cannot merge late results into replacements. Cancellation never rolls back server side effects. Mount arguments and record selectors remain untrusted; applications must authorize callbacks and handle conflicting record edits.
 
-For backend configuration, see the action guides for [Laravel PHP](../../laravel-php/docs/03-schemas/03-actions.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/05-actions.md) and [Laravel Go](../../laravel-go/docs/03-schemas/05-actions.md).
+For backend configuration, see the action guides for [Laravel PHP](../../laravel-php/docs/06-actions/01-overview.md), [Laravel Rust](../../laravel-rust/docs/06-actions/01-overview.md) and [Laravel Go](../../laravel-go/docs/06-actions/01-overview.md).
 
 ## Rendering a custom collection
 

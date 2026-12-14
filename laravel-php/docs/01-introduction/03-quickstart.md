@@ -55,6 +55,6 @@ The cache keeps the example short. Cache entries can be evicted or cleared. Use 
 
 ## Continuing with Filament
 
-- Add more [fields](../04-forms/01-overview.md) or group them in [sections](../03-schemas/01-overview.md).
-- Make fields follow each other's values with [expressions](../03-schemas/02-expressions.md).
-- Load and save records with [Eloquent persistence](../04-forms/07-persistence.md).
+- Add more [fields](../04-forms/01-overview.md) or group them in [sections](../03-schemas/02-sections.md).
+- Make fields follow each other's values with [expressions](../03-schemas/05-expressions.md).
+- Load and save records with [Eloquent persistence](../04-forms/08-persistence.md).

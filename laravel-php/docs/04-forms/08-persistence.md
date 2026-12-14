@@ -4,7 +4,7 @@ title: Model persistence
 
 ## Introduction
 
-Use `persistence()` to load and save Eloquent attributes from your fields and owned relationships. The form's `subject()` supplies its model: a class creates a record, and an existing saved object updates that record. Each form saves independently, even when two forms use the same model. Use a [subject](06-subjects.md) with manual handlers for plain PHP objects.
+Use `persistence()` to load and save Eloquent attributes from your fields and owned relationships. The form's `subject()` supplies its model: a class creates a record, and an existing saved object updates that record. Each form saves independently, even when two forms use the same model. Use a [subject](07-subjects.md) with manual handlers for plain PHP objects.
 
 ```php
 use App\Models\Post;
@@ -42,7 +42,7 @@ Use a manual form or registered component method for workflows such as publishin
 
 Root read permission covers loading the configured owned relationship tree. Root create or update permission covers saving that tree, including creating, updating and deleting related records. A denied root write stops all relationship writes and custom savers. Relationship-specific authorization is optional and can only add restrictions; it never replaces the root check.
 
-Persistence uses the form's subject and handles filling and submission. You cannot combine it with form-level `fillUsing()` or `submitUsing()`; use `saveUsing()` to customize the write instead. Use a [subject](06-subjects.md) without persistence for manual or service-backed writes.
+Persistence uses the form's subject and handles filling and submission. You cannot combine it with form-level `fillUsing()` or `submitUsing()`; use `saveUsing()` to customize the write instead. Use a [subject](07-subjects.md) without persistence for manual or service-backed writes.
 
 ## Resolving and authorizing records
 
@@ -166,7 +166,7 @@ The `condition` argument accepts a boolean, a contextual callback or a server-ev
 
 It runs only when the singular path reaches persistence and reads the full, untransformed source state retained from validation. Like other layout settings, state paths are relative to the layout's containing scope. Relationship components must have distinct state paths within each persistence scope, even when they have different component keys. A condition callback sees the related record and its owning record **before** that owner is written; `$parentSubject` is `null` when creating a new root, so type it as nullable. Related write authorization still receives the saved parent.
 
-The condition does not prevent loading, change visibility, bypass validation or grant permission. Make child validation conditional too when empty data should delete the record. If hidden, disabled or excluded child fields leave no submitted relationship path, the relationship stays unchanged and the condition does not run. Relationship collections reject non-default conditions; use their submitted items to determine which records to keep or delete. Expressions follow the normal [state-path rules](../03-schemas/02-expressions.md#building-expressions): server-hidden drivers read as `null`. Use a callback to read a server-only helper instead.
+The condition does not prevent loading, change visibility, bypass validation or grant permission. Make child validation conditional too when empty data should delete the record. If hidden, disabled or excluded child fields leave no submitted relationship path, the relationship stays unchanged and the condition does not run. Relationship collections reject non-default conditions; use their submitted items to determine which records to keep or delete. Expressions follow the normal [state-path rules](../03-schemas/05-expressions.md#building-expressions): server-hidden drivers read as `null`. Use a callback to read a server-only helper instead.
 
 ### Removing related records
 

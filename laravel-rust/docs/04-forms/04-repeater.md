@@ -168,7 +168,7 @@ Repeater::new("members")
 
 ## Customizing repeater buttons
 
-Each callback receives a fresh [action](../schemas/actions) with the repeater operation already configured. For a default [confirmation](../schemas/actions#asking-for-confirmation), return `Ok(action.requires_confirmation(true))`. To customize the dialog, pass a `Modal` instead:
+Each callback receives a fresh [action](../actions/overview) with the repeater operation already configured. For a default [confirmation](../actions/overview#asking-for-confirmation), return `Ok(action.requires_confirmation(true))`. To customize the dialog, pass a `Modal` instead:
 
 ```rust
 use filament::Heroicon;

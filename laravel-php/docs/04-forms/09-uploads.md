@@ -4,7 +4,7 @@ title: Uploads
 
 ## Introduction
 
-Use an `Upload` to receive one file at a time from a [file upload field](09-file-upload.md), [custom field](01-overview.md#building-a-custom-field) or editor in a page schema. Transfers inside modals and slide-overs aren't supported. The browser submits a reference, not a storage path. Store files in your submit handler or [opt into storage on the field](09-file-upload.md#keeping-or-processing-a-file). Filament doesn't provide a file server or automatic file cleanup.
+Use an `Upload` to receive one file at a time from a [file upload field](10-file-upload.md), [custom field](06-custom-fields.md#building-a-custom-field) or editor in a page schema. Transfers inside modals and slide-overs aren't supported. The browser submits a reference, not a storage path. Store files in your submit handler or [opt into storage on the field](10-file-upload.md#keeping-or-processing-a-file). Filament doesn't provide a file server or automatic file cleanup.
 
 ## Enabling uploads on a custom field
 
@@ -97,7 +97,7 @@ Panel::make('admin')
 
 You can reuse one policy across components. They share [rate limits](#limiting-requests-per-minute), but temporary references and S3 tickets are bound to the panel, page, absolute component key, policy name, temporary disk and authorized scope. Names and optional filename prefixes start with an ASCII letter or digit and contain up to 128 letters, digits, hyphens or underscores. Use distinct names for different policies. `upload(null)` removes the capability from a custom component. A `FileUpload` always requires a policy.
 
-`Upload::make()` requires a name, `maxBytes` and `scopeUsing`. It accepts JPEG and PNG by default. To replace those types, pass a nonempty array of exact lowercase MIME types as `acceptedMimeTypes`, not extensions or wildcards. Filament uses the values in order and ignores array keys. For browser extension hints, [map extensions on the field](09-file-upload.md#mapping-file-extensions-to-mime-types).
+`Upload::make()` requires a name, `maxBytes` and `scopeUsing`. It accepts JPEG and PNG by default. To replace those types, pass a nonempty array of exact lowercase MIME types as `acceptedMimeTypes`, not extensions or wildcards. Filament uses the values in order and ignores array keys. For browser extension hints, [map extensions on the field](10-file-upload.md#mapping-file-extensions-to-mime-types).
 
 Set `minBytes` to require a minimum file size. It defaults to `1` and must be positive and no greater than `maxBytes`. Both limits are inclusive and apply to complete files, including existing files and files checked again on submission.
 
@@ -107,7 +107,7 @@ Filament resolves the component against the current form state, restoring protec
 
 The example uses `useWritePdo()` so replica lag can't delay an approval or ownership change. In a repeater, the absolute component key includes the stable item key, not the row index. Upload policy callbacks can use `$context->getItemKey()` and `$context->getItemIndex()` for the nearest item. The key follows the item through reordering; the zero-based index can change between upload and storage. Neither proves ownership. Verify that the row belongs to the authorized parent and include its persistent ID in the scope.
 
-In the field's `storeFileUsing()` callback or a component method, use `$context->upload()` without a key to access that component's upload. See [saving files inside a repeater](09-file-upload.md#saving-files-inside-a-repeater).
+In the field's `storeFileUsing()` callback or a component method, use `$context->upload()` without a key to access that component's upload. See [saving files inside a repeater](10-file-upload.md#saving-files-inside-a-repeater).
 
 ## Resolving existing files and links
 
@@ -149,7 +149,7 @@ The resolver can also request `$scope`. Return a trusted path on the permanent d
 
 - `previewUrlUsing()` supplies `previewUrl`, the full-size file for previews and editing.
 - `openUrlUsing()` supplies `openUrl` for opening a file in a new tab. Without it, the field uses `previewUrl` for opening too.
-- `thumbnailUrlUsing()` supplies `thumbnailUrl` for display only. Generate a raster image for each thumbnail. Without it, the [file upload field](09-file-upload.md#showing-existing-files-and-links) displays the original image or a document icon.
+- `thumbnailUrlUsing()` supplies `thumbnailUrl` for display only. Generate a raster image for each thumbnail. Without it, the [file upload field](10-file-upload.md#showing-existing-files-and-links) displays the original image or a document icon.
 - `downloadUrlUsing()` supplies `downloadUrl` for downloading the file.
 
 These callbacks run only after authorization and file checks. They can request `$reference`, `$disk`, `$path`, `$size` and `$mimeType`. Return a safe URL or `null` to omit it. Filament also omits blank URLs. There is no fallback public URL. Implement and protect the example's `receipts.download` route yourself. Reauthorize access when serving a file or thumbnail, or use short-lived signed URLs with an appropriate lifetime. Don't serve untrusted content inline on your application origin.
@@ -320,7 +320,7 @@ Filament streams up to `maxBytes` plus one byte into a local temporary file and 
 
 Provide that much free space in PHP's temporary directory per concurrent file check, in addition to PHP's own upload files. Completion, metadata lookup, field validation on submission, temporary handoff and permanent storage each read the file again. `store()` and `move()` write from the verified stream. Allow time for these transfers and memory for filesystem drivers and SDK buffers. Calling `contents()` or requesting `$contents` in `acceptUsing()` also loads the entire file into PHP memory. Omit `$contents` if you don't need it.
 
-Use `acceptUsing()` to add a check after size and type detection, for example to limit the dimensions reported in image headers. Unlike [field-level image limits](09-file-upload.md#validating-image-dimensions), the callback runs before issuing a temporary reference and again on each read, including existing files and submission. It can request `$contents` and `$mimeType`. Return `true` to accept the bytes. Rejecting a new file returns `422`; rejecting a stored file returns `404`. Keep the callback free of side effects.
+Use `acceptUsing()` to add a check after size and type detection, for example to limit the dimensions reported in image headers. Unlike [field-level image limits](10-file-upload.md#validating-image-dimensions), the callback runs before issuing a temporary reference and again on each read, including existing files and submission. It can request `$contents` and `$mimeType`. Return `true` to accept the bytes. Rejecting a new file returns `422`; rejecting a stored file returns `404`. Keep the callback free of side effects.
 
 ```php
 use Filament\Upload;
