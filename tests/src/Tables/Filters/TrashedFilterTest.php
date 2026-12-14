@@ -129,6 +129,13 @@ it('has translated labels', function (): void {
     expect($filter->getLabel())->toBeString()->not->toBeEmpty();
 });
 
+it('uses the status label configured on a cloned filter', function (): void {
+    $table = livewire(PostsTable::class)->filterTable(TrashedFilter::class, false)->instance()->getTable();
+    $filter = clone $table->getFilter('trashed');
+
+    expect($filter->falseLabel('Deleted posts')->getIndicators()[0]->getLabel())->toBe('Deleted posts');
+});
+
 it('cannot access record for action after record no longer matches non-excluded filter', function (): void {
     $post = Post::factory()->create(['is_published' => true]);
 

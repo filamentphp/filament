@@ -19,11 +19,11 @@ class TextColorAction
             ->label(__('filament-forms::components.rich_editor.actions.text_color.label'))
             ->modalHeading(__('filament-forms::components.rich_editor.actions.text_color.modal.heading'))
             ->modalWidth(Width::Large)
-            ->fillForm(fn (array $arguments, RichEditor $component): ?array => filled($arguments['color'] ?? null) ? [
+            ->fillForm(static fn (array $arguments, RichEditor $component): ?array => filled($arguments['color'] ?? null) ? [
                 'color' => array_key_exists($arguments['color'], $options = $component->getTextColors()) ? $arguments['color'] : null,
                 'customColor' => $component->hasCustomTextColors() && (! array_key_exists($arguments['color'], $options)) ? $arguments['color'] : null,
             ] : null)
-            ->schema(function (RichEditor $component): array {
+            ->schema(static function (RichEditor $component): array {
                 $options = Arr::mapWithKeys(
                     $component->getTextColors(),
                     fn (TextColor $color, string $name): array => [$name => <<<HTML
@@ -50,7 +50,7 @@ class TextColorAction
                         ->visible($component->hasCustomTextColors()),
                 ];
             })
-            ->action(function (array $arguments, array $data, RichEditor $component): void {
+            ->action(static function (array $arguments, array $data, RichEditor $component): void {
                 $isSingleCharacterSelection = ($arguments['editorSelection']['head'] ?? null) === ($arguments['editorSelection']['anchor'] ?? null);
 
                 $color = $data['color'] ?? $data['customColor'] ?? null;

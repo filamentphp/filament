@@ -174,6 +174,8 @@ export default function fileUploadFormComponent({
 
         isEditorOpenedForAspectRatio: false,
 
+        isEditorTrapActive: false,
+
         isProcessingFiles: false,
 
         editingFile: {},
@@ -936,6 +938,7 @@ export default function fileUploadFormComponent({
             this.editingFileId = null
 
             this.isEditorOpen = false
+            this.isEditorTrapActive = false
 
             this.destroyEditor()
         },
@@ -1041,21 +1044,38 @@ export default function fileUploadFormComponent({
 
                 this.initEditor()
 
+                const editor = this.editor
                 const reader = new FileReader()
 
                 reader.onload = (event) => {
-                    if (isDestroyed) {
+                    if (isDestroyed || this.editor !== editor) {
                         return
                     }
 
                     this.isEditorOpen = true
 
+                    // Wait for Alpine's `x-show` to reveal the editor before trapping focus.
+                    requestAnimationFrame(() =>
+                        requestAnimationFrame(() => {
+                            if (
+                                isDestroyed ||
+                                this.editor !== editor ||
+                                !this.isEditorOpen ||
+                                !this.$el.isConnected
+                            ) {
+                                return
+                            }
+
+                            this.isEditorTrapActive = true
+                        }),
+                    )
+
                     setTimeout(() => {
-                        if (isDestroyed) {
+                        if (isDestroyed || this.editor !== editor) {
                             return
                         }
 
-                        this.editor.replace(event.target.result)
+                        editor.replace(event.target.result)
                     }, 200)
                 }
 

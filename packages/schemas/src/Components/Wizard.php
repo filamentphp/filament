@@ -77,7 +77,7 @@ class Wizard extends Component implements HasEmbeddedView
     {
         parent::setUp();
 
-        $this->key(function (Wizard $component): string {
+        $this->key(static function (Wizard $component): string {
             $statePath = $component->getStatePath();
             $label = $component->getLabel();
 
@@ -89,8 +89,8 @@ class Wizard extends Component implements HasEmbeddedView
         }, isInheritable: false);
 
         $this->registerActions([
-            fn (Wizard $component): Action => $component->getNextAction(),
-            fn (Wizard $component): Action => $component->getPreviousAction(),
+            static fn (Wizard $component): Action => $component->getNextAction(),
+            static fn (Wizard $component): Action => $component->getPreviousAction(),
         ]);
     }
 

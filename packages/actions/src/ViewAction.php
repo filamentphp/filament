@@ -26,10 +26,10 @@ class ViewAction extends Action
 
         $this->label(__('filament-actions::view.single.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::view.single.modal.heading', ['label' => $this->getRecordTitle()]));
+        $this->modalHeading(static fn (ViewAction $action): string => __('filament-actions::view.single.modal.heading', ['label' => $action->getRecordTitle()]));
 
         $this->modalSubmitAction(false);
-        $this->modalCancelAction(fn (Action $action) => $action->label(__('filament-actions::view.single.modal.actions.close.label')));
+        $this->modalCancelAction(static fn (Action $action) => $action->label(__('filament-actions::view.single.modal.actions.close.label')));
 
         $this->defaultColor('gray');
 
@@ -38,15 +38,15 @@ class ViewAction extends Action
 
         $this->disabledSchema();
 
-        $this->fillForm(function (HasActions & HasSchemas $livewire, Model $record): array {
+        $this->fillForm(static function (ViewAction $action, HasActions & HasSchemas $livewire, Model $record): array {
             if (($translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver()) instanceof TranslatableContentDriver) {
                 $data = $translatableContentDriver->getRecordAttributesToArray($record);
             } else {
                 $data = $record->attributesToArray();
             }
 
-            if ($this->mutateRecordDataUsing instanceof Closure) {
-                $data = $this->evaluate($this->mutateRecordDataUsing, ['data' => $data]);
+            if ($action->mutateRecordDataUsing instanceof Closure) {
+                $data = $action->evaluate($action->mutateRecordDataUsing, ['data' => $data]);
             }
 
             return $data;

@@ -23,7 +23,7 @@ class RestoreAction extends Action
 
         $this->label(__('filament-actions::restore.single.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::restore.single.modal.heading', ['label' => $this->getRecordTitle()]));
+        $this->modalHeading(static fn (RestoreAction $action): string => __('filament-actions::restore.single.modal.heading', ['label' => $action->getRecordTitle()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::restore.single.modal.actions.restore.label'));
 
@@ -38,22 +38,22 @@ class RestoreAction extends Action
 
         $this->modalIcon(FilamentIcon::resolve(ActionsIconAlias::RESTORE_ACTION_MODAL) ?? Heroicon::OutlinedArrowUturnLeft);
 
-        $this->action(function (Model $record): void {
+        $this->action(static function (RestoreAction $action, Model $record): void {
             if (! method_exists($record, 'restore')) {
-                $this->failure();
+                $action->failure();
 
                 return;
             }
 
-            $result = $this->process(static fn (): ?bool => $record->restore());
+            $result = $action->process(static fn (): ?bool => $record->restore());
 
             if (! $result) {
-                $this->failure();
+                $action->failure();
 
                 return;
             }
 
-            $this->success();
+            $action->success();
         });
 
         $this->visible(static function (Model $record): bool {

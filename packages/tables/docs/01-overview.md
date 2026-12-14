@@ -504,6 +504,10 @@ public function table(Table $table): Table
 }
 ```
 
+If you allow reordering while paginating, filtering or searching, give each record a unique integer position. Filament reuses the positions of the visible records. For example, if a filter shows records at positions `4`, `8` and `12`, dragging the last record to the top moves it to `4` and shifts the other two to `8` and `12`.
+
+If the visible records have missing, non-integer or duplicate positions, Filament numbers just those records from `1`. These positions may overlap with records outside the current page or filter.
+
 ### Customizing the reordering trigger action
 
 To customize the reordering trigger button, you may use the `reorderRecordsTriggerAction()` method, passing a closure that returns an action. All methods that are available to [customize action trigger buttons](../actions/overview) can be used:

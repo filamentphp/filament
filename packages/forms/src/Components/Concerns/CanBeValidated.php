@@ -170,7 +170,7 @@ trait CanBeValidated
                 class_exists(Filament::class) &&
                 $table::hasGlobalScope(Filament::getTenancyScopeName())
             ) {
-                return function (string $attribute, mixed $value, Closure $fail) use ($column, $component, $modifyRuleUsing, $table): void {
+                return static function (string $attribute, mixed $value, Closure $fail) use ($column, $component, $modifyRuleUsing, $table): void {
                     $query = $table::query()
                         ->where($column, $value)
                         ->withoutGlobalScope(SoftDeletingScope::class);
@@ -209,7 +209,7 @@ trait CanBeValidated
             $model = $component->evaluate($model) ?? $component->getModel();
             $column = $component->evaluate($column) ?? $component->getName();
 
-            return function (string $attribute, mixed $value, Closure $fail) use ($column, $component, $modifyQueryUsing, $model): void {
+            return static function (string $attribute, mixed $value, Closure $fail) use ($column, $component, $modifyQueryUsing, $model): void {
                 $query = $model::query()
                     ->where($column, $value);
 
@@ -252,7 +252,7 @@ trait CanBeValidated
         if (! $condition) {
             $values = null;
         } elseif ($condition instanceof Closure) {
-            $values = fn (Component $component): array | Arrayable | string | null => $component->evaluate($condition) ? $component->evaluate($values) : null;
+            $values = static fn (Component $component): array | Arrayable | string | null => $component->evaluate($condition) ? $component->evaluate($values) : null;
         }
 
         $this->inValidationRuleValues = $values;
@@ -597,7 +597,7 @@ trait CanBeValidated
             $rule = Rule::unique($table, $column)
                 ->when(
                     $ignorable,
-                    fn (Unique $rule) => $rule->ignore(
+                    static fn (Unique $rule) => $rule->ignore(
                         $ignorable->getOriginal($ignorable->getKeyName()),
                         $ignorable->getQualifiedKeyName(),
                     ),
@@ -610,7 +610,7 @@ trait CanBeValidated
             }
 
             return $rule;
-        }, fn (Field $component, ?string $model): bool => (bool) ($component->evaluate($table) ?? $model));
+        }, static fn (Field $component, ?string $model): bool => (bool) ($component->evaluate($table) ?? $model));
 
         return $this;
     }
@@ -626,7 +626,7 @@ trait CanBeValidated
                 $component->getRecord() :
                 $component->evaluate($ignorable);
 
-            return function (string $attribute, mixed $value, Closure $fail) use ($column, $component, $ignorable, $modifyQueryUsing, $model): void {
+            return static function (string $attribute, mixed $value, Closure $fail) use ($column, $component, $ignorable, $modifyQueryUsing, $model): void {
                 $query = $model::query()
                     ->where($column, $value);
 
@@ -646,7 +646,7 @@ trait CanBeValidated
                     $fail(__($component->getValidationMessages()['unique'] ?? 'validation.unique', ['attribute' => $component->getValidationAttribute()]));
                 }
             };
-        }, fn (Field $component): bool => (bool) ($component->evaluate($model) ?? $component->getModel()));
+        }, static fn (Field $component): bool => (bool) ($component->evaluate($model) ?? $component->getModel()));
 
         return $this;
     }
@@ -666,7 +666,7 @@ trait CanBeValidated
     public function distinct(bool | Closure $condition = true): static
     {
         $this->rule(static function (Field $component, mixed $rawState): Closure {
-            return function (string $attribute, mixed $value, Closure $fail) use ($component, $rawState): void {
+            return static function (string $attribute, mixed $value, Closure $fail) use ($component, $rawState): void {
                 if (blank($rawState)) {
                     return;
                 }
@@ -723,7 +723,7 @@ trait CanBeValidated
                     $rawState = array_map($normalizeEnumValue, $rawState);
 
                     $hasSiblingStateIntersections = collect($repeaterSiblingState)
-                        ->filter(fn (array $item): bool => filled(array_intersect(
+                        ->filter(static fn (array $item): bool => filled(array_intersect(
                             array_map($normalizeEnumValue, data_get($item, $componentItemStatePath, [])),
                             $rawState,
                         )))
@@ -993,7 +993,7 @@ trait CanBeValidated
             }
 
             return "{$rule}:{$date}";
-        }, fn (Field $component): bool => (bool) $component->evaluate($date));
+        }, static fn (Field $component): bool => (bool) $component->evaluate($date));
 
         return $this;
     }
@@ -1008,7 +1008,7 @@ trait CanBeValidated
             }
 
             return "{$rule}:{$statePath}";
-        }, fn (Field $component): bool => (bool) $component->evaluate($statePath));
+        }, static fn (Field $component): bool => (bool) $component->evaluate($statePath));
 
         return $this;
     }
@@ -1027,7 +1027,7 @@ trait CanBeValidated
                 }
 
                 $statePaths = array_map(
-                    fn (string $statePath): string => $component->resolveRelativeStatePath(trim($statePath)),
+                    static fn (string $statePath): string => $component->resolveRelativeStatePath(trim($statePath)),
                     $statePaths,
                 );
             }
@@ -1037,7 +1037,7 @@ trait CanBeValidated
             }
 
             return "{$rule}:{$statePaths}";
-        }, fn (Field $component): bool => (bool) $component->evaluate($statePaths));
+        }, static fn (Field $component): bool => (bool) $component->evaluate($statePaths));
 
         return $this;
     }
@@ -1065,7 +1065,7 @@ trait CanBeValidated
             }
 
             return "{$rule}:{$statePath},{$stateValues}";
-        }, fn (Field $component): bool => (bool) $component->evaluate($statePath));
+        }, static fn (Field $component): bool => (bool) $component->evaluate($statePath));
 
         return $this;
     }

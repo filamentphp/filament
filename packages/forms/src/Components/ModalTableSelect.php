@@ -127,7 +127,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             ->iconPosition(IconPosition::After)
             ->fillForm(['selection' => $this->getState()])
             ->schema([$this->getTableSelect()])
-            ->action(fn (array $data) => $this->state($data['selection'])->callAfterStateUpdated());
+            ->action(static fn (ModalTableSelect $component, array $data) => $component->state($data['selection'])->callAfterStateUpdated());
 
         if ($this->isMultiple() || blank($this->getState())) {
             $action->link();
@@ -142,7 +142,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
         }
 
         return $action->extraAttributes(
-            fn (): array => ['aria-describedby' => $this->getAccessibilityAttributes()['aria-describedby']],
+            static fn (ModalTableSelect $component): array => ['aria-describedby' => $component->getAccessibilityAttributes()['aria-describedby']],
             merge: true,
         );
     }
@@ -296,7 +296,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             $component->saveStateToRelationship();
         });
 
-        $this->dehydrated(fn (ModalTableSelect $component): bool => (! $component->isMultiple()) && $component->isSaved());
+        $this->dehydrated(static fn (ModalTableSelect $component): bool => (! $component->isMultiple()) && $component->isSaved());
 
         return $this;
     }
@@ -390,12 +390,10 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
                         $relationshipTitleAttribute = str_replace('->', '.', $relationshipTitleAttribute);
                     }
 
+                    $requestedKeyLookup = array_fill_keys($requestedKeys, true);
+
                     $filteredRecords = $relatedRecords->filter(
-                        fn (Model $relatedRecord): bool => in_array(
-                            (string) $relatedRecord->getAttribute($relatedKeyName),
-                            $requestedKeys,
-                            strict: true,
-                        ),
+                        static fn (Model $relatedRecord): bool => isset($requestedKeyLookup[(string) $relatedRecord->getAttribute($relatedKeyName)]),
                     );
 
                     if ($this->hasOptionLabelFromRecordUsingCallback()) {

@@ -60,7 +60,7 @@ trait CanAggregateRelationships
         };
     }
 
-    protected function applyAggregateComparison(Builder $query, string $operator, float $value): Builder
+    protected function applyAggregateComparison(Builder $query, string $operator, int | float $value): Builder
     {
         $relationshipName = $this->getConstraint()->getRelationshipName();
         $attributeForQuery = $this->getConstraint()->getAttributeForQuery();

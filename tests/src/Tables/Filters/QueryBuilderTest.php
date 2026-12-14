@@ -766,6 +766,21 @@ describe('`NumberConstraint` operators', function () use ($applyQueryBuilderFilt
             ->assertCanSeeTableRecords($integerRatedPosts)
             ->assertCanNotSeeTableRecords($otherPosts);
     });
+
+    it('compares large integers without losing precision', function (string $operatorClass, string | int $number): void {
+        $operator = $operatorClass::make()
+            ->constraint(NumberConstraint::make('id')->integer())
+            ->settings(['number' => $number]);
+
+        $query = $operator->apply(User::query(), 'id');
+
+        expect($query->getBindings())->toBe([9007199254740993])
+            ->and($operator->getSummary())->toContain('9,007,199,254,740,993');
+    })->with([
+        [NumberEqualsOperator::class, '9007199254740993'],
+        [IsMinOperator::class, 9007199254740993],
+        [IsMaxOperator::class, '09007199254740993'],
+    ])->skip(PHP_INT_SIZE < 8, 'Requires 64-bit integers.');
 });
 
 describe('`DateConstraint` operators', function () use ($applyQueryBuilderFilter): void {
@@ -5912,6 +5927,20 @@ describe('rule limits', function () use ($applyQueryBuilderFilter): void {
         );
     });
 
+    it('uses the rule limit configured on a cloned `QueryBuilder` for queries and indicators', function () use ($applyQueryBuilderFilter): void {
+        Post::factory()->create(['title' => 'Other post']);
+        $rules = array_fill(0, 2, [
+            'type' => 'title',
+            'data' => ['operator' => 'contains', 'settings' => ['text' => 'Needle']],
+        ]);
+        $table = livewire(PostsQueryBuilderTable::class)->tap($applyQueryBuilderFilter($rules))->instance()->getTable();
+        $filter = clone $table->getFilter('query_builder');
+        $filter->maxRules(1);
+
+        expect($filter->apply(Post::query(), $filter->getState())->count())->toBe(1)
+            ->and($filter->getIndicators())->toBeEmpty();
+    });
+
     it('safely ignores a rule tree that exceeds `maxNestingDepth()`, applying no constraints', function () use ($applyQueryBuilderFilter): void {
         $posts = Post::factory()->count(10)->create([
             'title' => 'Test Post Title',
@@ -5987,6 +6016,21 @@ describe('rule limits', function () use ($applyQueryBuilderFilter): void {
         expect(RuleBuilder::make('rules')->maxNestingDepth(2)->nestingDepth(1)->canAddOrBlock())->toBeTrue();
 
         expect(RuleBuilder::make('rules')->maxNestingDepth(2)->nestingDepth(2)->canAddOrBlock())->toBeFalse();
+    });
+
+    it('uses constraints and action limits configured on a cloned `RuleBuilder`', function (): void {
+        $builder = RuleBuilder::make('rules')->getClone()
+            ->constraints([TextConstraint::make('title')])
+            ->maxRules(1);
+        $schema = Schema::make(TestLivewire::make())->statePath('data')->components([$builder]);
+        $schema->fill(['rules' => [[
+            'type' => 'title',
+            'data' => ['operator' => 'contains', 'settings' => ['text' => 'Needle']],
+        ]]]);
+
+        expect($builder->getBlock('title'))->not->toBeNull()
+            ->and($builder->getAction($builder->getAddActionName())->isDisabled())->toBeTrue()
+            ->and($builder->getAction($builder->getCloneActionName())->isDisabled())->toBeTrue();
     });
 
     it('offers no pickable blocks in the rule builder once at the `maxRules()` limit', function (): void {

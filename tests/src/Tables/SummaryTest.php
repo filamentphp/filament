@@ -21,7 +21,9 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema as DatabaseSchema;
 use Livewire\Component;
 
 use function Filament\Tests\livewire;
@@ -366,6 +368,40 @@ describe('group summary rendering', function (): void {
     })->with([
         'date column' => 'published_at',
         'relationship date column' => 'author.email_verified_at',
+    ]);
+
+    it('summarizes groups of a column with a reserved name', function (bool $isDate): void {
+        DatabaseSchema::table('posts', static function (Blueprint $table): void {
+            $table->dateTime('order')->nullable();
+        });
+
+        foreach ([
+            ['2026-01-01 08:00:00', 3],
+            ['2026-01-01 08:00:00', 5],
+            ['2026-01-02 08:00:00', 11],
+        ] as [$order, $rating]) {
+            Post::factory()->create(['order' => $order, 'rating' => $rating]);
+        }
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Sum::make('sum');
+        $livewire->getTable()
+            ->columns([
+                Tables\Columns\TextColumn::make('rating')->summarize($summarizer),
+            ])
+            ->defaultGroup(Tables\Grouping\Group::make('order')->date($isDate));
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getTable()->getQuery(),
+            fn ($query) => $group->groupQuery($query, app(Post::class)),
+        );
+
+        expect(collect($state)->map(fn (array $groupState): mixed => $summarizer->selectedState($groupState)->getState())->sort()->values()->all())
+            ->toEqual([8, 11]);
+    })->with([
+        'column' => false,
+        'date column' => true,
     ]);
 
     it('retains the current owner when grouping a `BelongsToMany` table by a relationship', function (): void {

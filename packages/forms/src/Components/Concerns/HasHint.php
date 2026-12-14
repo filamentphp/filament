@@ -31,7 +31,7 @@ trait HasHint
 
     protected function setUpHint(): void
     {
-        $this->afterLabel(function (Field | Placeholder $component): array {
+        $this->afterLabel(static function (Field | Placeholder $component): array {
             $components = [];
 
             if ($component->hasHint()) {

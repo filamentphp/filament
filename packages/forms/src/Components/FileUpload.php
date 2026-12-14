@@ -112,9 +112,9 @@ class FileUpload extends BaseFileUpload implements HasEmbeddedView
         $this->automaticallyResizeImagesToWidth('500');
         $this->loadingIndicatorPosition('center bottom');
         $this->panelLayout('compact circle');
-        $this->removeUploadedFileButtonPosition(fn (FileUpload $component): string => $component->hasImageEditor() ? 'left bottom' : 'center bottom');
-        $this->uploadButtonPosition(fn (FileUpload $component): string => $component->hasImageEditor() ? 'right bottom' : 'center bottom');
-        $this->uploadProgressIndicatorPosition(fn (FileUpload $component): string => $component->hasImageEditor() ? 'right bottom' : 'center bottom');
+        $this->removeUploadedFileButtonPosition(static fn (FileUpload $component): string => $component->hasImageEditor() ? 'left bottom' : 'center bottom');
+        $this->uploadButtonPosition(static fn (FileUpload $component): string => $component->hasImageEditor() ? 'right bottom' : 'center bottom');
+        $this->uploadProgressIndicatorPosition(static fn (FileUpload $component): string => $component->hasImageEditor() ? 'right bottom' : 'center bottom');
 
         return $this;
     }
@@ -1015,7 +1015,7 @@ class FileUpload extends BaseFileUpload implements HasEmbeddedView
                     x-show="isEditorOpen"
                     x-cloak
                     x-on:click.stop=""
-                    x-trap.noscroll="isEditorOpen"
+                    x-trap.noscroll="isEditorTrapActive"
                     x-on:keydown.escape.prevent.stop="closeEditor"
                     <?= (new FilamentComponentAttributeBag)->class([
                         'fi-fo-file-upload-editor',

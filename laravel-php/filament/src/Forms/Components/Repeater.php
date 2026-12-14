@@ -327,10 +327,11 @@ class Repeater extends Field
     public function getProps(Context $context): array
     {
         $alignment = $context->prop('addActionAlignment', $this->addActionAlignment, $this);
+        $props = parent::getProps($context);
 
         return [
-            ...parent::getProps($context),
-            'addActionLabel' => $this->getLabelProp($context, 'addActionLabel', $this->addActionLabel, 'Add to ' . $this->getValidationAttribute($context)),
+            ...$props,
+            'addActionLabel' => $this->getLabelProp($context, 'addActionLabel', $this->addActionLabel, 'Add to ' . static::formatLabelForSentence($props['label'])),
             'addable' => $this->evaluateBoolean($this->isAddable, $context, 'addable'),
             'reorderable' => $this->evaluateBoolean($this->isReorderable, $context, 'reorderable'),
             'addBetween' => $this->evaluateBoolean($this->canAddBetween, $context, 'addBetween'),

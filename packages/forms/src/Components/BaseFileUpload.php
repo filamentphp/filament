@@ -400,7 +400,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
      */
     public function disablePreview(bool | Closure $condition = true): static
     {
-        $this->previewable(fn (BaseFileUpload $component): bool => ! $component->evaluate($condition));
+        $this->previewable(static fn (BaseFileUpload $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }

@@ -138,12 +138,14 @@ it('preserves CSV cells when importing RFC CSV and re-importing generated CSV', 
         $separator = $delimiter ?? ',';
         $content = "title{$separator}\"Body\\\"\",;HEADER_MARKER\"\r\n\"quote\\\"\",;CELL_MARKER\"{$separator}NEIGHBOR_MARKER\r\n\"trailing,;slash\\\"{$separator}NEIGHBOR_MARKER\r\n\"line one\r\nline two\"{$separator}NEIGHBOR_MARKER\r\nordinary{$separator}NEIGHBOR_MARKER\r\n";
     } elseif ($source === 'example') {
-        $response = ImportAction::make()
+        $action = ImportAction::make()
             ->importer(SubmissionPostImporter::class)
-            ->csvDelimiter($delimiter)
-            ->livewire(new class extends Component {})
-            ->getModalAction('downloadExample')
-            ->call();
+            ->livewire(new class extends Component {});
+        $download = $action->getClone()->csvDelimiter($delimiter)->getModalAction('downloadExample');
+
+        expect($download)->not->toBe($action->getModalAction('downloadExample'));
+
+        $response = $download->call();
         ob_start();
         $response->sendContent();
         $content = ob_get_clean();

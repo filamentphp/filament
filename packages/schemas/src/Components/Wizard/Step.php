@@ -48,7 +48,7 @@ class Step extends Component implements HasEmbeddedView
     {
         parent::setUp();
 
-        $this->key(function (Step $component): string {
+        $this->key(static function (Step $component): string {
             $label = $component->getLabel();
             $statePath = $component->getStatePath();
 

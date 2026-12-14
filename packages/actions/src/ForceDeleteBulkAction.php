@@ -30,13 +30,13 @@ class ForceDeleteBulkAction extends BulkAction
 
         $this->label(__('filament-actions::force-delete.multiple.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::force-delete.multiple.modal.heading', ['label' => $this->getTitleCasePluralModelLabel()]));
+        $this->modalHeading(static fn (ForceDeleteBulkAction $action): string => __('filament-actions::force-delete.multiple.modal.heading', ['label' => $action->getTitleCasePluralModelLabel()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::force-delete.multiple.modal.actions.delete.label'));
 
         $this->successNotificationTitle(__('filament-actions::force-delete.multiple.notifications.deleted.title'));
 
-        $this->failureNotificationTitle(function (int $successCount, int $totalCount): string {
+        $this->failureNotificationTitle(static function (int $successCount, int $totalCount): string {
             if ($successCount) {
                 return trans_choice('filament-actions::force-delete.multiple.notifications.deleted_partial.title', $successCount, [
                     'count' => Number::format($successCount),
@@ -50,7 +50,7 @@ class ForceDeleteBulkAction extends BulkAction
             ]);
         });
 
-        $this->missingBulkAuthorizationFailureNotificationMessage(function (int $failureCount, int $totalCount): string {
+        $this->missingBulkAuthorizationFailureNotificationMessage(static function (int $failureCount, int $totalCount): string {
             return trans_choice(
                 ($failureCount === $totalCount)
                     ? 'filament-actions::force-delete.multiple.notifications.deleted_none.missing_authorization_failure_message'
@@ -60,7 +60,7 @@ class ForceDeleteBulkAction extends BulkAction
             );
         });
 
-        $this->missingBulkProcessingFailureNotificationMessage(function (int $failureCount, int $totalCount): string {
+        $this->missingBulkProcessingFailureNotificationMessage(static function (int $failureCount, int $totalCount): string {
             return trans_choice(
                 ($failureCount === $totalCount)
                     ? 'filament-actions::force-delete.multiple.notifications.deleted_none.missing_processing_failure_message'
@@ -78,8 +78,8 @@ class ForceDeleteBulkAction extends BulkAction
 
         $this->modalIcon(FilamentIcon::resolve(ActionsIconAlias::FORCE_DELETE_ACTION_MODAL) ?? Heroicon::OutlinedTrash);
 
-        $this->action(function (): void {
-            $this->process(static function (ForceDeleteBulkAction $action, EloquentCollection | Collection | LazyCollection $records): void {
+        $this->action(static function (ForceDeleteBulkAction $action): void {
+            $action->process(static function (ForceDeleteBulkAction $action, EloquentCollection | Collection | LazyCollection $records): void {
                 if (! $action->shouldFetchSelectedRecords()) {
                     try {
                         $action->reportBulkProcessingSuccessfulRecordsCount(
@@ -117,7 +117,7 @@ class ForceDeleteBulkAction extends BulkAction
 
         $this->deselectRecordsAfterCompletion();
 
-        $this->hidden(function (HasTable $livewire): bool {
+        $this->hidden(static function (HasTable $livewire): bool {
             $trashedFilterState = $livewire->getTableFilterState(TrashedFilter::class) ?? [];
 
             if (! array_key_exists('value', $trashedFilterState)) {
