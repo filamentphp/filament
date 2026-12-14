@@ -87,9 +87,8 @@ For current-page summaries and other sources with a limit or offset, Filament fi
 
 For relationship summaries, Filament fetches the source records and follows each forward relationship using its eager-loading constraints. This preserves source scopes, page boundaries, and constraints defined on the relationship. Your driver must support query-backed belongs-to, has-one, has-many, many-to-many, or through relationships. Polymorphic belongs-to and embedded-document relationships are not supported by this fallback. Related records shared by several source records are summarized once.
 
-<Aside variant="info">
-    The fallback executes separate queries per summary and display group. Limited or offset sources also require fetching their keys into memory; an offset without a limit can still select a large number of keys. Relationship summaries additionally load source and intermediate related records into memory. Account for memory usage and your driver's request-size limits, and use a transaction or snapshot supported by your driver if you require consistency across concurrent writes.
-</Aside>
+> [!NOTE]
+> The fallback executes separate queries per summary and display group. Limited or offset sources also require fetching their keys into memory; an offset without a limit can still select a large number of keys. Relationship summaries additionally load source and intermediate related records into memory. Account for memory usage and your driver's request-size limits, and use a transaction or snapshot supported by your driver if you require consistency across concurrent writes.
 
 This fallback supports ordinary model attributes, not computed SQL selections, pivot projections, or derived-table queries. Source queries using `distinct()`, `groupBy()`, `having()`, `union()`, or `unionAll()` are rejected rather than aggregated with different row-set semantics. Joined source queries with a limit or offset are also rejected, since a model's primary key does not uniquely identify joined rows. Filament display grouping is not subject to these restrictions. Aggregate values, including null handling and comparisons between different value types, follow your driver's native semantics.
 
@@ -169,6 +168,5 @@ public function newUnattachedQuery(): Builder
 
 The method should return a new Eloquent query for the related model, preserve any relevant relationship constraints, exclude records already attached to the current parent record, and remain independently modifiable by Filament. Filament uses this method in table select fields that exclude already-attached records, including attach actions configured with `tableSelect()`.
 
-<Aside variant="info">
-    This method only replaces the unattached-record query. It does not provide pivot-record support. Relationship tables configured with `allowDuplicates()` still require independently addressable pivot records: the driver must support selecting, filtering, and ordering by their qualified keys, including the `filament_pivot_key` alias used for selection and cursor pagination. A relationship that only stores related IDs without separate pivot records cannot support this configuration through `newUnattachedQuery()` alone.
-</Aside>
+> [!NOTE]
+> This method only replaces the unattached-record query. It does not provide pivot-record support. Relationship tables configured with `allowDuplicates()` still require independently addressable pivot records: the driver must support selecting, filtering, and ordering by their qualified keys, including the `filament_pivot_key` alias used for selection and cursor pagination. A relationship that only stores related IDs without separate pivot records cannot support this configuration through `newUnattachedQuery()` alone.
