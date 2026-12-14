@@ -11,19 +11,19 @@ In the Neo form protocol, the browser sends the whole form state, the list of ch
 
 - A finding needs evidence: a request against a demo with its status, body and timing, a failing test, or the exact code path with file and line. Call anything you could not prove a hypothesis.
 - Check every affected Neo implementation for each finding. A safeguard missing from equivalent behaviour in another implementation is a finding; fix each affected implementation with regression coverage that fails without it. Prefer a case in `conformance/cases/` for shared browser-visible behaviour; all three implementations run the full shared suite.
-- Neo is unreleased and experimental, with no compatibility guarantees. Don't copy Classic names without a good reason.
+- Neo is unreleased and experimental, with no compatibility guarantees.
 - These are by design, not findings:
-  - Panels have no access control of their own; apps add it with the panel's middleware. The demos' `admin` panel is open on purpose. Rust/Go's `app` panels need a login; PHP's demo has no equivalent authenticated panel, so use a protected test panel for that check.
+  - Panels have no access control of their own; apps add it with the panel's middleware. The demos' `admin` panel is open on purpose. Every demo's `app` panel needs a login.
   - A condition or callback that reads a field the user can edit lets the user change the outcome; the docs tell apps never to decide what a user may see or change from the form's state alone. Only state the user can't legitimately set (disabled fields, fields the server hides, keys outside the form) is a finding.
   - Hooks may run again whenever the browser asks; side effects belong in the form's submit handler.
   - A component hidden by a condition reaches the browser with its content, so it can show again.
 
 ## Running a review
 
-1. Work out the scope: the change, commit range or area Dan names, or everything in `laravel-php/`, `laravel-rust/`, `laravel-go/`, `ui/`, the demos and their workflows.
+1. Work out the scope: the change, commit range or area the user names, or everything in `laravel-php/`, `laravel-rust/`, `laravel-go/`, `ui/`, the demos and their workflows.
 2. Start the affected demos on the code under review (`.agents/demo restart laravel-php laravel-rust laravel-go`) and read the intent: commit bodies, each subtree's `AGENTS.md` and the docs.
 3. Review against the list below and prove each finding. A large scope can be split between read-only review subagents by area, each told to load this skill.
-4. Report each finding with the risk in plain words, how you confirmed it, the fix in each affected implementation, and High, Medium or Low, then a short list of what you checked that is clean. Fix only what Dan approves, and run an oracle loop on the fixes before asking to push.
+4. Report each finding with the risk in plain words, how you confirmed it, the fix in each affected implementation, and High, Medium or Low, then a short list of what you checked that is clean. Fix only what the user approves, and run an oracle loop on the fixes before asking to push.
 
 ## What to look for
 
@@ -104,7 +104,7 @@ Traditional PHP deployments isolate request state, but workers may reuse process
 
 ### Dependencies and CI
 
-- Composer audits in `laravel-php/filament` and `laravel-php/demo`, `cargo deny check` in `laravel-rust/filament`, `cargo deny check advisories` in `laravel-rust/demo`, govulncheck as `laravel-go/AGENTS.md` runs it, and `npm audit` in all three Neo demos and `conformance` are clean. New runtime dependencies are justified, and test-only ones stay dev-only.
+- Composer audits in `laravel-php/filament` and `laravel-php/demo`, cargo-deny in both Laravel Rust crates and govulncheck, as `bin/check` runs them, and `npm audit` in all three Neo demos and `conformance` are clean. New runtime dependencies are justified, and test-only ones stay dev-only.
 - A workflow that pushes keeps the write token away from every step that runs repository or dependency code: a token-less job runs the tools and uploads a patch, and a separate job that runs only git applies it, rejecting anything beyond the allowed edits.
 - Outputs a token-less job passes to a job with a token are checked, or worked out from trusted context instead, such as the branch to push to.
 - Actions are pinned by SHA, `permissions` default to read, `persist-credentials: false` is set wherever the job doesn't push, and caches written by jobs that run untrusted code aren't restored into jobs that hold tokens. `uvx zizmor --offline .github/workflows/` and `uvx --from actionlint-py actionlint .github/workflows/*.yml` are clean.
