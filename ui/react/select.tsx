@@ -169,7 +169,7 @@ export function Select({
     }, [remoteQuery])
     // Remembers the labels of options the user chose, which a new search may not include.
     const [chosenLabels, setChosenLabels] = useState<Record<string, string>>({})
-    // How many values an uncontrolled multiple select holds, to hide the placeholder and reach `maxItems`.
+    // How many values an uncontrolled multiple select holds, to hide the placeholder.
     const [defaultChoiceCount, setDefaultChoiceCount] = useState(
         toList(defaultValue)?.length ?? 0,
     )
@@ -365,20 +365,25 @@ export function Select({
                             }
                         </ComboboxList>
                         {messages(ComboboxEmpty, ComboboxStatus)}
-                        <p
-                            className="fi-select-input-max-items-message"
-                            role="status"
-                        >
-                            {maxSelected !== undefined &&
-                            choiceCount >= maxSelected
-                                ? (
-                                      maxItemsMessage ||
-                                      'Only :count can be selected.'
-                                  ).replaceAll(':count', () =>
-                                      String(maxSelected),
-                                  )
-                                : null}
-                        </p>
+                        <ComboboxValue>
+                            {(state) => (
+                                <p
+                                    className="fi-select-input-max-items-message"
+                                    role="status"
+                                >
+                                    {maxSelected !== undefined &&
+                                    (state.value as string[]).length >=
+                                        maxSelected
+                                        ? (
+                                              maxItemsMessage ||
+                                              'Only :count can be selected.'
+                                          ).replaceAll(':count', () =>
+                                              String(maxSelected),
+                                          )
+                                        : null}
+                                </p>
+                            )}
+                        </ComboboxValue>
                     </ComboboxContent>
                 </Combobox>
             ) : (

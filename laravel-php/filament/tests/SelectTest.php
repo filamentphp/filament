@@ -94,6 +94,39 @@ it('uses literal `in` and `max` messages for built-in select validation', functi
     ]);
 });
 
+it('uses overridden `getMinItems()` and `getMaxItems()` for rendering and validation', function (): void {
+    $select = new class('tags') extends Select
+    {
+        public function getMinItems(Context $context): ?int
+        {
+            return 1;
+        }
+
+        public function getMaxItems(Context $context): ?int
+        {
+            return 2;
+        }
+    };
+
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            $select->multiple()->maxItems(1)->options(['news' => 'News', 'guides' => 'Guides', 'releases' => 'Releases']),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.minItems', 1)
+        ->assertJsonPath('props.page.schema.0.schema.0.props.maxItems', 2);
+
+    foreach ([[], ['news', 'guides', 'releases']] as $tags) {
+        $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['tags' => $tags]])
+            ->assertOk()->assertJsonStructure(['errors' => ['tags']]);
+    }
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['tags' => ['news', 'guides']]])
+        ->assertOk()->assertJsonMissingPath('errors');
+});
+
 it('rejects malformed, disabled, forged and duplicate browser choices', function (bool $multiple, mixed $value): void {
     $submitted = false;
     Panel::make('admin')->pages([Page::make('settings')->schema([

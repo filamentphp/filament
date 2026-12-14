@@ -228,7 +228,7 @@
 
 /* Stays rendered while empty so screen readers announce the limit when it's reached. */
 .fi-select-input-max-items-message {
-    @apply px-fi-control-inline py-fi-item text-fi-tight text-fi-muted;
+    @apply px-fi-control-inline py-fi-item text-fi-tight text-fi-muted m-0;
 
     &:empty {
         @apply p-0;

@@ -450,6 +450,7 @@ function TuningExample() {
 }
 
 function MaxItemsExample() {
+    const [multiple, setMultiple] = useState(true)
     const labels = [
         { value: 'bug', label: 'Bug' },
         { value: 'design', label: 'Design' },
@@ -470,11 +471,15 @@ function MaxItemsExample() {
             <Select
                 name="reviewers"
                 label="Reviewers"
-                multiple
+                multiple={multiple}
                 maxItems={1}
                 maxItemsMessage="Pick up to :count reviewer."
                 options={labels}
+                defaultValue={['bug']}
             />
+            <button onClick={() => setMultiple(!multiple)}>
+                Change reviewer selection mode
+            </button>
         </main>
     )
 }

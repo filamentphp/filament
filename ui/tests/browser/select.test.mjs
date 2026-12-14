@@ -273,7 +273,30 @@ test('a multiple `Select` at its `maxItems` disables the other options and says 
         exact: true,
     })
     await reviewers.click()
-    await page.getByRole('option', { name: 'Bug' }).click()
+    await expect(page.getByRole('option', { name: 'Design' })).toBeDisabled()
+    await expect(page.getByRole('status')).toContainText([
+        'Pick up to 1 reviewer.',
+    ])
+    await reviewers.press('Escape')
+    await page.getByRole('button', { name: 'Remove Bug' }).click()
+    await reviewers.click()
+    await expect(page.getByRole('option', { name: 'Design' })).toBeEnabled()
+    await expect(page.getByRole('status')).not.toContainText([
+        'Pick up to 1 reviewer.',
+    ])
+    await reviewers.press('Escape')
+
+    const changeMode = page.getByRole('button', {
+        name: 'Change reviewer selection mode',
+    })
+    await changeMode.click()
+    await expect(reviewers).toHaveText('Bug')
+    await changeMode.click()
+    await reviewers.click()
+    await expect(page.getByRole('option', { name: 'Bug' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+    )
     await expect(page.getByRole('option', { name: 'Design' })).toBeDisabled()
     await expect(page.getByRole('status')).toContainText([
         'Pick up to 1 reviewer.',

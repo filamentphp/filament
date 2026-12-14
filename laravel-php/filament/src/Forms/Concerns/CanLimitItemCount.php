@@ -38,20 +38,20 @@ trait CanLimitItemCount
 
     public function getMinItems(Context $context): ?int
     {
-        return $this->toItemCount($this->evaluate($this->minItems, $context), 'minItems');
+        return $this->toItemCount($context->prop('minItems', $this->minItems, $this), 'minItems');
     }
 
     public function getMaxItems(Context $context): ?int
     {
-        return $this->toItemCount($this->evaluate($this->maxItems, $context), 'maxItems');
+        return $this->toItemCount($context->prop('maxItems', $this->maxItems, $this), 'maxItems');
     }
 
     /** @return array{minItems: ?int, maxItems: ?int} */
     protected function getItemCountProps(Context $context): array
     {
         return [
-            'minItems' => $this->toItemCount($context->prop('minItems', $this->minItems, $this), 'minItems'),
-            'maxItems' => $this->toItemCount($context->prop('maxItems', $this->maxItems, $this), 'maxItems'),
+            'minItems' => $this->getMinItems($context),
+            'maxItems' => $this->getMaxItems($context),
         ];
     }
 
