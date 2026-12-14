@@ -104,7 +104,7 @@ async fn nested_groups_render_optional_settings_and_address_their_actions() {
     let action = Action::new("invite")
         .arguments([("another", false)])
         .open_from_url(true)
-        .icon("plus")
+        .icon("heroicon-plus")
         .icon_position(IconPosition::After)
         .size(ActionSize::Sm)
         .outlined(true)
@@ -588,6 +588,43 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
 }
 
 #[laravel::test]
+async fn only_the_primary_form_closes_a_modal_with_a_handoff() {
+    let editor = Form::new("editor").schema([TextInput::new("title")]);
+    let other = Form::new("other").schema([TextInput::new("title")]);
+    let app = common::form_app(
+        Form::new("settings")
+            .surface(
+                "edit",
+                Modal::new()
+                    .schema([editor, other.clone()])
+                    .apply_using("editor", |_, _: Rename| async { Ok(()) }),
+            )
+            .surface("standalone", Modal::new().schema([other])),
+    );
+    for (surface, form, method, close) in [
+        ("edit", "other", "surface", false),
+        ("edit", "editor", "applySurface", true),
+        ("standalone", "other", "surface", true),
+    ] {
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "settings",
+                method,
+                json!({
+                    "surface":surface, "key":surface,
+                    "request":common::call(form, "submit", json!({}), json!({"title":"Edited"}))
+                }),
+                json!({}),
+            ))
+            .await;
+        let result = &response.assert_ok().json()["result"];
+        assert_eq!(result["submitted"]["state"]["title"], "Edited");
+        assert_eq!(result["completion"]["close"], close);
+    }
+}
+
+#[laravel::test]
 async fn an_action_decodes_transformed_input_separately_from_mount_and_method_arguments() {
     let action = Action::new("rename")
         .schema([TextInput::new("previous")])
@@ -615,6 +652,54 @@ async fn an_action_decodes_transformed_input_separately_from_mount_and_method_ar
     assert_eq!(
         body["result"]["submitted"]["state"],
         json!({"title":"edited"})
+    );
+}
+
+#[laravel::test]
+async fn only_the_isolated_forms_submit_handler_merges_submitter_and_opening_arguments() {
+    let editor = Form::new("editor")
+        .schema([TextInput::new("title")
+            .required(|context: Context| async move {
+                assert_eq!(context.arguments()["title"], "Opening");
+                Ok(true)
+            })
+            .label(|context: Context| async move {
+                Ok(context.arguments()["title"].as_str().unwrap().to_owned())
+            })])
+        .submit_result_using(|context, data: Rename| async move {
+            assert_eq!(data.title, "Edited");
+            assert_eq!(context.get("title"), "Edited");
+            Ok(context.arguments().clone())
+        });
+    let app =
+        common::form_app(Form::new("settings").surface("edit", Modal::new().schema([editor])));
+    let submit = common::call(
+        "editor",
+        "submit",
+        json!({"title":"Submit", "publish":true}),
+        json!({"title":"Edited"}),
+    );
+    let response = app
+        .post(METHODS)
+        .json(common::call(
+            "settings",
+            "surface",
+            json!({
+                "surface":"edit", "key":"edit", "mount":{"title":"Opening", "id":7},
+                "request":submit
+            }),
+            json!({}),
+        ))
+        .await;
+    let result = &response.assert_ok().json()["result"];
+    assert_eq!(
+        result["result"],
+        json!({"title":"Submit", "id":7, "publish":true})
+    );
+    assert_eq!(result["submitted"]["state"], json!({"title":"Edited"}));
+    assert_eq!(
+        result["submitted"]["schema"][0]["props"]["label"],
+        "Opening"
     );
 }
 
@@ -1111,32 +1196,32 @@ async fn a_transaction_commits_the_action_and_hooks_together_unless_stopped() {
 async fn same_key_forms_have_distinct_subjects_and_failed_handoffs_discard_owner_changes() {
     let editor = Form::new("settings")
         .subject(Subject::of::<usize>().resolve_using(|_| async { Ok(7_usize) }))
-        .schema([TextInput::new("title").required(true)])
+        .schema([TextInput::new("title").required(true)]);
+    let modal = Modal::new().apply_using("settings", |context: Context, data: Rename| async move {
+        assert_eq!(
+            context.subject::<String>()?.as_deref().map(String::as_str),
+            Some("owner")
+        );
+        context.set("title", data.title.clone());
+        context.replace_subject(data.title.clone())?;
+        if data.title == "Rejected" {
+            return Err(InvalidInput::new()
+                .with("title", "Choose another title.")
+                .into());
+        }
+        Ok(context.submit_result().clone())
+    });
+    let saving = editor
+        .clone()
         .submit_result_using(|context: Context, data: Rename| async move {
             assert_eq!(context.subject::<usize>()?.as_deref(), Some(&7));
             Ok(format!("Saved {}", data.title))
         });
-    let modal = Modal::new().schema([editor]).apply_using(
-        "settings",
-        |context: Context, data: Rename| async move {
-            assert_eq!(
-                context.subject::<String>()?.as_deref().map(String::as_str),
-                Some("owner")
-            );
-            context.set("title", data.title.clone());
-            context.replace_subject(data.title.clone())?;
-            if data.title == "Rejected" {
-                return Err(InvalidInput::new()
-                    .with("title", "Choose another title.")
-                    .into());
-            }
-            Ok(context.submit_result().clone())
-        },
-    );
     let app = common::form_app(
         Form::new("settings")
             .subject(Subject::of::<String>().resolve_using(|_| async { Ok("owner".to_owned()) }))
-            .surface("editor", modal)
+            .surface("draft", modal.clone().schema([editor]))
+            .surface("editor", modal.schema([saving]))
             .schema([
                 Component::from(TextInput::new("title")),
                 Text::new("")
@@ -1150,24 +1235,33 @@ async fn same_key_forms_have_distinct_subjects_and_failed_handoffs_discard_owner
                     .into(),
             ]),
     );
-    for title in ["Rejected", "Accepted"] {
+    for (surface, title) in [
+        ("draft", "Rejected"),
+        ("editor", "Rejected"),
+        ("editor", "Accepted"),
+    ] {
         let response = app
             .post(METHODS)
             .json(common::call(
                 "settings",
                 "applySurface",
                 json!({
-                    "surface":"editor", "key":"editor",
+                    "surface":surface, "key":surface,
                     "request":common::call("settings","submit",json!({}),json!({"title":title}))
                 }),
                 json!({"title":"Draft"}),
             ))
             .await;
         let body = response.assert_ok().json();
-        if title == "Rejected" {
+        if surface == "draft" {
             assert_eq!(body["result"]["errors"]["title"], "Choose another title.");
             assert!(body.get("state").is_none());
             assert_eq!(body["schema"][1]["props"]["content"], "owner");
+        } else if title == "Rejected" {
+            assert_eq!(
+                body,
+                json!({"result":{"result":null,"savedWithoutReload":true}})
+            );
         } else {
             assert_eq!(body["result"]["result"], "Saved Accepted");
             assert_eq!(body["state"]["title"], "Accepted");
@@ -1186,12 +1280,14 @@ async fn failures_after_a_successful_submission_stop_further_writes_at_the_submi
     let modal = Modal::new().schema([editor]).apply_using(
         "editor",
         |context: Context, data: Rename| async move {
-            if data.title == "Denied" {
-                return Err(laravel::abort(403));
+            context.set("title", data.title.as_str());
+            match data.title.as_str() {
+                "Denied" => Err(laravel::abort(403)),
+                "Halt" => Err(context.halt()),
+                "Cancel" => Err(context.cancel()),
+                "Apply" => Ok(u128::MAX),
+                _ => panic!("a failed submission must not run the handoff"),
             }
-            assert_eq!(data.title, "Apply");
-            context.set("title", data.title);
-            Ok(u128::MAX)
         },
     );
     let app = common::form_app(
@@ -1199,7 +1295,7 @@ async fn failures_after_a_successful_submission_stop_further_writes_at_the_submi
             .surface("editor", modal)
             .schema([TextInput::new("title")]),
     );
-    for title in ["Submit", "Apply", "Denied"] {
+    for title in ["Submit", "Apply", "Denied", "Halt", "Cancel"] {
         let response = app
             .post(METHODS)
             .json(common::call(
@@ -1218,6 +1314,51 @@ async fn failures_after_a_successful_submission_stop_further_writes_at_the_submi
             json!({"result":null,"savedWithoutReload":true})
         );
         assert!(body.get("state").is_none());
+    }
+}
+
+#[laravel::test]
+async fn an_owner_item_limit_rejection_allows_retry_only_for_a_draft_handoff() {
+    let editor = Form::new("editor").schema([TextInput::new("title")]);
+    let modal = Modal::new().apply_using("editor", |context, _: Rename| async move {
+        context.set("members", json!({"first":{}, "second":{}}));
+        Ok(())
+    });
+    let app = common::form_app(
+        Form::new("settings")
+            .item_limit(1)
+            .schema([Repeater::new("members").schema([TextInput::new("name")])])
+            .surface("draft", modal.clone().schema([editor.clone()]))
+            .surface(
+                "save",
+                modal.schema([editor.submit_using(|_, _: Rename| async { Ok(()) })]),
+            ),
+    );
+    for surface in ["draft", "save"] {
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "settings",
+                "applySurface",
+                json!({
+                    "surface":surface, "key":surface,
+                    "request":common::call("editor", "submit", json!({}), json!({"title":"Edited"}))
+                }),
+                json!({"members":[]}),
+            ))
+            .await;
+        let body = response.assert_ok().json();
+        if surface == "save" {
+            assert_eq!(
+                body,
+                json!({"result":{"result":null,"savedWithoutReload":true}})
+            );
+        } else {
+            assert!(body["result"]["formErrors"][0].is_string());
+            assert!(body["result"].get("submitted").is_none());
+            assert!(body["result"].get("savedWithoutReload").is_none());
+            assert!(body.get("state").is_none());
+        }
     }
 }
 
@@ -1331,9 +1472,9 @@ async fn repeater_callbacks_replace_each_other_and_run_in_the_bound_item_scope()
         .add_between(true)
         .modify_add_action_using(|_, action| async move { Ok(action.label("unused")) })
         .reset_action(RepeaterAction::Add)
-        .modify_add_action_using(|_, action| async move { Ok(action.icon("plus")) })
+        .modify_add_action_using(|_, action| async move { Ok(action.icon("heroicon-plus")) })
         .modify_move_up_action_using(|_, action| async move {
-            Ok(action.icon_button().icon("arrow-up"))
+            Ok(action.icon_button().icon("heroicon-arrow-up"))
         })
         .modify_move_down_action_using(|_, action| async move { Ok(action.link()) })
         .modify_add_between_action_using(|_, action| async move { Ok(action.button()) })
@@ -1500,6 +1641,22 @@ async fn a_delete_form_cannot_override_the_opening_record_identity() {
             assert!(body["result"]["errors"]["arguments"].is_string());
             assert!(body.get("state").is_none());
         }
+    }
+}
+
+#[laravel::test]
+async fn action_hooks_require_a_handler_after_operation_replacement() {
+    for action in [
+        Action::new("bad").before(|_| async { Ok(()) }),
+        Action::new("bad").after(|_| async { Ok(()) }).submit(),
+        Action::new("bad")
+            .action(Method::write(|_, _: IgnoredAny| async { Ok(()) }))
+            .before(|_| async { Ok(()) })
+            .url("/"),
+    ] {
+        let app = common::form_app(Form::new("settings").schema([action]));
+        let error = app.boot().await.expect_err("missing action handler");
+        assert!(error.to_string().contains("action handler"));
     }
 }
 

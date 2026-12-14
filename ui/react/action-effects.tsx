@@ -95,13 +95,3 @@ export function navigate(
     } else if (openUrlInNewTab) window.open(url, '_blank', 'noopener')
     else window.location.assign(url)
 }
-
-/** Opens an available schema dialog by its absolute component key. Never runs a direct action. */
-export function openAction(key: string, mount: Record<string, unknown> = {}) {
-    return !window.dispatchEvent(
-        new CustomEvent('filament:open-action', {
-            cancelable: true,
-            detail: { key, mount },
-        }),
-    )
-}

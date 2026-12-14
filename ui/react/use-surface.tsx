@@ -160,6 +160,7 @@ type OpeningOptions = OpeningAction &
 interface SurfaceOwnerValue {
     componentKey: string
     parent: SurfaceOwnerValue | null
+    canOpen: (name: string) => boolean
     open: (
         name: string,
         mountArguments?: Record<string, unknown>,
@@ -169,7 +170,10 @@ interface SurfaceOwnerValue {
 
 const SurfaceOwnerContext = createContext<SurfaceOwnerValue | null>(null)
 
-export type SurfaceAnchor = RefObject<SurfaceOwnerValue['open'] | null>
+export type SurfaceAnchor = RefObject<Pick<
+    SurfaceOwnerValue,
+    'open' | 'canOpen'
+> | null>
 
 /** A layout can remove a trigger without unmounting the dialog it opened. */
 export function SurfaceTrigger({
@@ -187,8 +191,9 @@ export function SurfaceTrigger({
             value={{
                 componentKey,
                 parent,
+                canOpen: (name) => anchor.current?.canOpen(name) ?? false,
                 open: (...parameters) =>
-                    anchor.current?.(...parameters) ?? false,
+                    anchor.current?.open(...parameters) ?? false,
             }}
         >
             {children}
@@ -201,6 +206,7 @@ export function useSurface(componentKey: string) {
     let owner = useContext(SurfaceOwnerContext)
     while (owner && owner.componentKey !== componentKey) owner = owner.parent
     return {
+        canOpen: (name: string) => owner?.canOpen(name) ?? false,
         open: (
             name: string,
             mountArguments: Record<string, unknown> = {},
@@ -270,6 +276,12 @@ export function SurfaceOwner({
             return remaining.length === current.length ? current : remaining
         })
     }, [definitions])
+    const canOpen = (name: string) =>
+        !!definitions[name] &&
+        !activity?.closing &&
+        !scope.disabled &&
+        !scope.busy &&
+        !active.has(name)
     const open: SurfaceOwnerValue['open'] = (
         name,
         mountArguments = {},
@@ -278,13 +290,7 @@ export function SurfaceOwner({
         const definition = definitions[name]
         if (!definition)
             throw new Error(`The surface \`${name}\` is not registered.`)
-        if (
-            activity?.closing ||
-            scope.disabled ||
-            scope.busy ||
-            active.has(name)
-        )
-            return false
+        if (!canOpen(name)) return false
         const values = structuredClone(form?.shownValues ?? {})
         const instance: Invocation = {
             id: nextId.current++,
@@ -315,9 +321,11 @@ export function SurfaceOwner({
         setInstances((current) => [...current, instance])
         return true
     }
-    useImperativeHandle(anchor, () => open)
+    useImperativeHandle(anchor, () => ({ canOpen, open }))
     return (
-        <SurfaceOwnerContext.Provider value={{ componentKey, parent, open }}>
+        <SurfaceOwnerContext.Provider
+            value={{ componentKey, parent, canOpen, open }}
+        >
             {children}
             {instances.map(
                 (instance) =>
@@ -459,7 +467,8 @@ function MountedSurface({
             beginSubmit: (formKey) => {
                 // A sibling can open during the request.
                 if (
-                    formKey === activity.applyForm &&
+                    (activity.applyForm === null ||
+                        formKey === activity.applyForm) &&
                     invocation.cancelParentActions
                 )
                     cancelOnSuccess.current = parentActivity?.cancellation(
@@ -541,7 +550,12 @@ function MountedSurface({
                     release()
                 }
             },
-            completed: (response, repeat) => {
+            completed: (formKey, response, repeat) => {
+                if (
+                    activity.applyForm !== null &&
+                    formKey !== activity.applyForm
+                )
+                    return
                 if (response.outcome === 'cancel')
                     closeWhenSettled.current = 'cancelled'
                 else {
@@ -743,7 +757,7 @@ function MountedSurface({
                 <FormContext.Provider value={null}>
                     <OperationScopeContext.Provider value={{}}>
                         <ButtonScopeContext.Provider value={{}}>
-                            <FormTargets>
+                            <FormTargets active={open}>
                                 <ModalSurface
                                     open={open}
                                     onClosed={() => {

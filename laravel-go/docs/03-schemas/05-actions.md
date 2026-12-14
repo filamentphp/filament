@@ -111,9 +111,9 @@ Use `ValidateParentForm(true)` only on a writing action (`filament.NewWriteMetho
 
 If the action opens a confirmation or another modal, Filament first sends pending changes and validates the owning form. Invalid input keeps the modal closed. This check doesn't run the action's `Before()`, handler or `After()`, or count toward its `RateLimit()`. Filament validates again at execution, so keep submission transformations free of side effects.
 
-`RateLimit()` accepts Laravel rate limits and counts executions per page path and local action key for each signed-in user or guest IP. Use a shared cache store in production. Throttled requests return HTTP 429.
+`RateLimit()` accepts Laravel rate limits and counts executions per page and action path for each signed-in user or guest IP. For example, `billing.send` and `reports.send` have separate limits, as do actions in different surfaces. All rows of a repeater share the limit for the same action. Call `RateLimit()` without arguments to clear the limits. Use a shared cache store in production. Throttled requests return HTTP 429.
 
-`Before()` and `After()` take `func(ctx *filament.Context) error` and share the handler's draft. The first runs after form validation; the second runs only if the handler succeeded. Return `filament.ErrHalt` from a hook or as the handler error to stop and leave the editor open, or `filament.ErrCancel` to dismiss it. Neither reports success.
+`Before()` and `After()` require a server handler set with `Action()`. You can't attach these hooks to a URL, submit or close command, or an action that only opens a modal. Both hooks take `func(ctx *filament.Context) error` and share the handler's draft. The first runs after form validation; the second runs only if the handler succeeded. Return `filament.ErrHalt` from a hook or as the handler error to stop and leave the editor open, or `filament.ErrCancel` to dismiss it. Neither reports success.
 
 `DatabaseTransaction(true)` wraps both hooks and the handler in one Laravel database transaction. Pass `ctx` to queries so they participate. Errors, including both interruptions, roll it back. This doesn't cover field hooks, explicit modal form persistence, later rendering or external effects such as sending mail.
 
@@ -265,6 +265,8 @@ schemas.NewAction("copyTitle").
 
 Return a [validation error](../forms/overview#returning-validation-errors-from-the-submit-handler) to reject an edit, not `false`, which is a successful result. Rejection discards draft writes and subject replacements made by the handoff, but can't undo database writes, other side effects or in-place changes to objects.
 
+If your handler adds repeater items to the owner, check the owner's item limit **before** writing to the database. Filament checks that limit after the action transaction ends. If the change exceeds the limit, the user can retry the edit and repeat the write. Alternatively, save in an explicit form's `SubmitUsing()` and use `ApplyUsing()` only to update the draft.
+
 ## Opening another action after success
 
 Call `ctx.ReplaceAction()` with a sibling action's local key and its opening arguments. For example, collect an email address and replace the editor with a read-only preview:
@@ -349,7 +351,11 @@ schemas.NewAction("edit-title").
 
 `ApplyUsing()` addresses one exact local form key. Filament runs that form's pending hooks, validation and optional submission or persistence before handing the validated data and result to the immediate owner. Use `SubmitResultUsing()` instead of `SubmitUsing()` to return a result alongside an error. An inner editor never writes through multiple owners: each level needs its own handoff. There is no transaction spanning persistence and the handoff. Authorize each operation and handle concurrent edits in your application.
 
-Form callbacks use their own state and subject. `ctx.MountArguments()` returns a copy of the opening arguments separately from validated data. Treat them as untrusted selectors. Keep schema and fill callbacks read-only and authorize before exposing data: requests reconstruct the surface and can run these callbacks again.
+To reject a draft and let the user try again, return [validation errors](../forms/overview#returning-validation-errors-from-the-submit-handler) from `ApplyUsing()` without saving the form first. You can also return `filament.ErrHalt` to keep the editor open or `filament.ErrCancel` to dismiss it. Neither applies the draft to the owner.
+
+Once persistence, `SubmitUsing()` or `SubmitResultUsing()` succeeds, a rejected handoff returns `savedWithoutReload: true` on the submitted form instead of retryable errors. This also applies if the handoff halts, is cancelled or exceeds the owner's item limit. Reload the page rather than repeating the write.
+
+Form callbacks use their own state and subject. `ctx.MountArguments()` returns a copy of the opening arguments separately from validated data. When applying the primary form, the browser merges the submitter's arguments into the opening arguments for that request, including the handoff. For independent forms, only the [submit handler](../forms/overview#submitting-a-form) receives the overrides. Treat them as untrusted selectors. Keep schema and fill callbacks read-only and authorize before exposing data: requests reconstruct the surface and can run these callbacks again.
 
 `ctx.AncestorDraft(1)` returns a copy of the draft that owns the current surface. Increase the level to read outer drafts. Missing levels return `nil`. In an action form's handler, `ctx.State` is already the immediate owner, so level one reads the next owner out. Treat all drafts as unvalidated input.
 
@@ -397,7 +403,8 @@ import (
 
 schemas.NewModal().
 	Footer([]filament.Component{
-		schemas.NewAction("use-title").
+		schemas.NewAction("submit").
+			Label("Use title").
 			RequiresConfirmation(true).
 			Submit("editor"),
 		schemas.NewAction("discard-changes").
@@ -407,7 +414,9 @@ schemas.NewModal().
 
 `RequiresConfirmation(true)` opens a second modal before submitting `editor`. Cancelling the confirmation returns to the untouched draft. Confirming submits the editor and, by default, success closes both modals.
 
-Add this footer to the explicit editor above. `Submit("editor")` targets that exact local key. `Submit()` runs the opening operation or submits the primary form configured by the action's `Schema()` or the modal's `ApplyUsing()`. `Close()` dismisses only the current surface and honors `UnsavedChangesAlert(true)`.
+Add this footer to the explicit editor above. `Submit("editor")` targets that exact local key. In a form body, `Submit()` targets the enclosing form. In a modal footer, `Submit()` runs the opening operation or submits the primary form configured by the action's `Schema()` or the modal's `ApplyUsing()`. `Close()` dismisses only the current surface and honors `UnsavedChangesAlert(true)`.
+
+If the form hides its built-in Save button with `SubmitActionLabel("")`, give the submitting action directly in `Footer()` the key `submit` to make it the Enter key target for that form. Filament doesn't infer an Enter target from other action names.
 
 ### Using a modal draft in footer actions
 
@@ -460,9 +469,11 @@ Set `OpenFromURL(true)` on the opening action to let `?action=tools.invite` open
 
 A body schema or callback defaults to lazy preparation. `Lazy(false)` includes the content in the owner's response, with no opening arguments, so opening skips the preparation request. It doesn't skip parent validation. Preloading increases the payload and exposes content even while closed. Use lazy preparation for argument-dependent schemas, fresh server reads or fill transformations. `Lazy(true)` also requests preparation for a confirmation without a body. For read-only content, use `Schema()` with `schemas.NewText()` and omit the form.
 
-Successful submission closes the surface unless you set `CloseAfterSubmit(false)`. A form without persistence keeps its normalized draft without rerunning `FillUsing()`. A form using [model persistence](../forms/persistence) reloads the saved record and related rows, including their new record selectors. To keep editing a newly created record, make sure `RecordUsing()` can select it on the next request.
+Successful submission closes the surface unless you set `CloseAfterSubmit(false)`. If you configure `ApplyUsing()`, only the primary form can close the surface on submission. Submitting another form leaves the editor open.
 
-If an action form's handler, `ApplyUsing()`, `SubmitUsing()` or persistence succeeds but a later step fails unexpectedly, Filament reports the save on the submitted form. Reload the page instead of repeating the write. An owner item limit rejects the draft change and leaves the editor open with a form error. This cannot undo a completed save.
+A form without persistence keeps its normalized draft without rerunning `FillUsing()`. A form using [model persistence](../forms/persistence) reloads the saved record and related rows, including their new record selectors. To keep editing a newly created record, make sure `RecordUsing()` can select it on the next request.
+
+If an action form's handler, `ApplyUsing()`, `SubmitUsing()` or persistence succeeds but a later step fails unexpectedly, Filament reports the save on the submitted form. Reload the page instead of repeating the write. For draft-only edits, an owner item limit rejects the change and leaves the editor open with a form error.
 
 Dismissal discards the draft; `UnsavedChangesAlert(true)` prompts before discarding dirty edits. Ordinary owner rerenders preserve an open instance, but changing the modal's `Key()` invalidates it. Dismissal or navigation cannot roll back server effects.
 

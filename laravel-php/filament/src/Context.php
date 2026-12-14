@@ -5,6 +5,7 @@ namespace Filament;
 use ArrayObject;
 use Closure;
 use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
@@ -80,6 +81,9 @@ class Context
     /** @var list<array<array-key, mixed>> */
     protected array $ancestorDrafts = [];
 
+    /** @var list<string> */
+    protected array $surfacePath = [];
+
     /**
      * @internal
      *
@@ -110,19 +114,24 @@ class Context
      *
      * @internal
      */
-    public function withArguments(array $arguments): static
+    public function withArguments(array $arguments, bool $merge = false): static
     {
         $context = clone $this;
-        $context->arguments = $arguments;
+        $context->arguments = $merge ? array_replace($this->arguments, $arguments) : $arguments;
 
         return $context;
     }
 
     /** @internal */
-    public function forSurface(): static
+    public function forSurface(?string $name = null): static
     {
         $context = app(static::class, ['request' => $this->request])->withArguments($this->arguments);
         $context->ancestorDrafts = [...$this->ancestorDrafts, $this->state->all()];
+
+        if ($name !== null) {
+            $context->surfacePath = [...$this->getComponentDefinitionPath(), $name];
+        }
+
         $arguments = $this->wireRequest->arguments ?? null;
 
         if ($arguments instanceof stdClass && ($arguments->request ?? null) instanceof stdClass) {
@@ -130,6 +139,29 @@ class Context
         }
 
         return $context;
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<string>
+     */
+    public function getComponentDefinitionPath(): array
+    {
+        $entry = $this->resolvedComponent;
+
+        if ($entry === null) {
+            return $this->surfacePath;
+        }
+
+        // Keep the form root and named owners, but never partition a definition by browser item keys.
+        $key = ($entry->ancestors[0] ?? $entry)->parentKey;
+
+        foreach ([...$entry->ancestors, $entry] as $part) {
+            $key = trim($key . '.' . ($part->component instanceof Item ? '*' : $part->component->getKey()), '.');
+        }
+
+        return [...$this->surfacePath, $key];
     }
 
     public function __construct(

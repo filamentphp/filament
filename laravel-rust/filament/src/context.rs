@@ -13,7 +13,7 @@ use crate::subject::{Replacement, Scope};
 use crate::tree::{Memo, lock};
 
 #[derive(Debug)]
-pub(crate) struct ActionStop(pub(crate) &'static str);
+struct ActionStop(&'static str);
 
 impl fmt::Display for ActionStop {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -22,6 +22,14 @@ impl fmt::Display for ActionStop {
 }
 
 impl std::error::Error for ActionStop {}
+
+#[derive(Debug)]
+pub(crate) struct SavedForm {
+    pub(crate) key: String,
+    pub(crate) depth: usize,
+    /// A local save survives even if the owner rejects the handoff.
+    pub(crate) local: bool,
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct ItemScope {
@@ -96,7 +104,7 @@ pub struct Context {
     mount_depth: usize,
     mount_owner: Option<Arc<Context>>,
     pub(crate) parent_data: Option<Arc<Value>>,
-    pub(crate) saved: Arc<OnceLock<(String, usize)>>,
+    pub(crate) saved: Arc<OnceLock<SavedForm>>,
     pub(crate) fill_paths: Arc<HashMap<String, BTreeSet<String>>>,
     state: FormState,
     old: Value,
@@ -252,9 +260,19 @@ impl Context {
         owner.with_state(owner.state.snapshot())
     }
 
-    pub(crate) fn mark_saved(&self, key: &str) {
-        self.saved
-            .get_or_init(|| (key.to_owned(), self.mount_depth));
+    pub(crate) fn mark_saved(&self, key: &str, local: bool) {
+        self.saved.get_or_init(|| SavedForm {
+            key: key.to_owned(),
+            depth: self.mount_depth,
+            local,
+        });
+    }
+
+    pub(crate) fn action_stop(&self, error: &laravel::Error) -> Option<&'static str> {
+        if self.saved.get().is_some() {
+            return None;
+        }
+        error.downcast_ref::<ActionStop>().map(|stop| stop.0)
     }
 
     pub(crate) fn with_subject(&self, subject: Option<Arc<Scope>>) -> Self {

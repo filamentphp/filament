@@ -158,6 +158,8 @@ registerComponents({
 
 Use the renderer's absolute key, and register `details` on that keyed backend component. `open()` captures JSON arguments for the mounted instance; they remain untrusted server input. Built-in buttons use the same mechanism: their `surface` prop is a name, not a content definition. Buttons cannot have ordinary children or named slots.
 
+Before starting asynchronous work in a click handler, use `canOpen('details')` on the same `useSurface()` result to skip the work if the surface is already open or unavailable. This is a point-in-time check. `open()` checks again and returns `false` if it cannot open the surface.
+
 Pass `trigger` in the optional third argument to return focus to the opening control, even if activating it didn't focus it. Otherwise Filament remembers the focused element at open. You can also pass `color` here to choose a [color](06-colors.md) for the generated submit button. These options stay in the browser, separate from the mount arguments.
 
 The renderer normally mounts `SurfaceOwner` around your component. A custom state boundary can set `ownsSurfaces: true` on its renderer function and receive the definitions as the seventh argument, after `slots`. It must mount the exported `SurfaceOwner` inside its own state provider, passing `componentKey`, `definitions` and its children. By default, `SurfaceOwner` inherits the enclosing form and repeater item's lifetime, so an editor cannot follow a reused key to a different item. The built-in Form uses this capability so its surfaces read its current unsaved state and reconcile Apply through its own queue. Form responses replace their owned definitions, including removals; unchanged definition keys preserve open instances within the same lifetime.

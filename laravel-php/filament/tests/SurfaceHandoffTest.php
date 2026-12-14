@@ -8,29 +8,36 @@ use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Persistence\AfterSaveException;
+use Filament\Schemas\ActionInterrupted;
 use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Modal;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Validation\ValidationException;
 
 it('publishes draft writes, subject replacements and the final result only after a successful surface handoff', function (bool $reject): void {
+    $editor = Form::make('editor')->subject((object) ['name' => 'Draft'])->submitActionLabel(null)->schema([
+        TextInput::make('title'),
+        Text::make(static fn (stdClass $subject): string => $subject->name),
+    ]);
+
+    if (! $reject) {
+        $editor->submitUsing(static function (Context $context): string {
+            $context->replaceSubject((object) ['name' => 'Submitted']);
+
+            return 'Private result';
+        });
+    }
+
     Panel::make('admin')->pages([Page::make('dashboard')->schema([
         Form::make('settings')->subject((object) ['name' => 'Original'])->schema([
             TextInput::make('mode')->afterStateUpdated(static fn (Set $set) => $set('title', 'Pending')),
             TextInput::make('title'),
             Text::make(static fn (stdClass $subject): string => $subject->name),
-            Action::make('edit')->modal(Modal::make()->schema([
-                Form::make('editor')->subject((object) ['name' => 'Draft'])->submitActionLabel(null)->schema([
-                    TextInput::make('title'),
-                    Text::make(static fn (stdClass $subject): string => $subject->name),
-                ])->submitUsing(static function (Context $context): string {
-                    $context->replaceSubject((object) ['name' => 'Submitted']);
-
-                    return 'Private result';
-                }),
-            ])->applyUsing(form: 'editor', callback: static function (Context $context, Get $get, Set $set, array $data, string $result) use ($reject): string {
-                expect($result)->toBe('Private result');
+            Action::make('edit')->modal(Modal::make()->schema([$editor])->applyUsing(form: 'editor', callback: static function (Context $context, Get $get, Set $set, array $data, ?string $result) use ($reject): string {
+                expect($result)->toBe($reject ? null : 'Private result');
                 $set('title', $get('title') . ': ' . $data['title']);
                 $context->replaceSubject((object) ['name' => 'Applied']);
 
@@ -54,7 +61,7 @@ it('publishes draft writes, subject replacements and the final result only after
 
     if ($reject) {
         $response->assertJsonPath('result.errors.title', 'Rejected')
-            ->assertJsonMissingPath('result.submitted')->assertJsonMissingPath('result.completion')
+            ->assertJsonMissingPath('result.submitted')->assertJsonMissingPath('result.completion')->assertJsonMissingPath('result.savedWithoutReload')
             ->assertJsonPath('state.title', 'Pending')->assertJsonPath('schema.2.props.content', 'Original')
             ->assertJsonPath('result.schema.1.props.content', 'Draft')->assertJsonPath('result.result', null);
     } else {
@@ -63,6 +70,67 @@ it('publishes draft writes, subject replacements and the final result only after
             ->assertJsonPath('result.submitted.schema.1.props.content', 'Submitted');
     }
 })->with(['accepted' => false, 'rejected' => true]);
+
+it('reports a completed `submitUsing()` only on the nested editor when its handoff fails', function (string $failure): void {
+    Exceptions::fake();
+    DB::statement('create table sent (title text)');
+    $editor = Form::make('editor')->schema([TextInput::make('title')])
+        ->submitUsing(static fn (array $data): bool => DB::table('sent')->insert($data));
+    $edit = Action::make('edit')->modal(Modal::make()->schema([$editor])->applyUsing('editor', static function (Action $action, Set $set) use ($failure): void {
+        match ($failure) {
+            'validation' => throw ValidationException::withMessages(['title' => 'Rejected']),
+            'halt' => $action->halt(),
+            'cancel' => $action->cancel(),
+            'exception' => throw new RuntimeException('Handoff failed'),
+            'item limit' => $set('members', ['one' => ['name' => 'Ada'], 'two' => ['name' => 'Grace']]),
+        };
+    }));
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('open')->modal(Modal::make()->schema([
+            Form::make('owner')->itemLimit(1)->schema([Repeater::make('members')->schema([TextInput::make('name')]), $edit]),
+        ])),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'open', 'method' => 'surface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'owner.edit', 'method' => 'applySurface', 'state' => ['members' => []],
+            'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+                'component' => 'editor', 'method' => 'submit', 'state' => ['title' => 'One'], 'arguments' => (object) [],
+            ]],
+        ]],
+    ])->assertOk()->assertExactJson(['result' => ['result' => ['result' => null, 'savedWithoutReload' => true]]]);
+    expect(DB::table('sent')->pluck('title')->all())->toBe(['One']);
+    Exceptions::assertReportedCount(1);
+    $reported = Exceptions::reported()[0];
+    $cause = $reported->getPrevious();
+
+    match ($failure) {
+        'validation' => expect($cause)->toBeInstanceOf(ValidationException::class),
+        'halt', 'cancel' => expect($cause)->toBeInstanceOf(ActionInterrupted::class)->outcome->toBe($failure),
+        'exception' => expect($cause?->getMessage())->toBe('Handoff failed'),
+        'item limit' => expect($reported)->toBeInstanceOf(AfterSaveException::class)->and($cause)->toBeNull(),
+    };
+})->with(['validation', 'halt', 'cancel', 'exception', 'item limit']);
+
+it('keeps a primary editor open when another form submits', function (bool $hasPrimary): void {
+    $modal = Modal::make()->schema([
+        Form::make('editor')->schema([TextInput::make('title')]),
+        Form::make('preferences')->schema([TextInput::make('name')])->submitUsing(static fn (): string => 'Saved'),
+    ]);
+
+    if ($hasPrimary) {
+        $modal->applyUsing('editor', static fn (): never => throw new RuntimeException('Unexpected handoff'));
+    }
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([Action::make('edit')->modal($modal)])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'edit', 'method' => 'surface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'preferences', 'method' => 'submit', 'state' => ['name' => 'Ada'], 'arguments' => (object) [],
+        ]],
+    ])->assertOk()->assertJsonPath('result.result', 'Saved')->assertJsonPath('result.completion.close', ! $hasPrimary);
+})->with(['primary editor' => true, 'independent forms' => false]);
 
 it('reports a completed action when its result cannot be encoded without marking validation failures saved', function (): void {
     Exceptions::fake();

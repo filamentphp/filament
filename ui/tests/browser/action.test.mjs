@@ -360,51 +360,145 @@ for (const repeat of [true, false]) {
     })
 }
 
-test('Enter follows a customized primary submitter without bypassing confirmation', async (context) => {
-    const editor = modalButton('edit')
-    const content = surfaceContent({ name: 'Ada' }, [surfaceField()])
-    content.schema[1].schema[0] = confirmedButton(
-        'footer.submit',
-        { label: 'Publish', submit: true, arguments: { publish: true } },
-        {
-            props: {
-                heading: 'Publish?',
-                submitActionLabel: 'Proceed',
-                cancelActionLabel: 'Back',
-            },
-        },
-    )
-    editor.surfaces.modal.defaultFooter = true
-    editor.surfaces.modal.content = content
+test('a confirmed submit action in a page form submits the enclosing draft with its arguments', async (context) => {
     const calls = []
     const page = await renderRepeater(
         context,
         (route) => {
-            const { mount, request } = route.request().postDataJSON().arguments
-            calls.push(mount)
+            const request = route.request().postDataJSON()
+            calls.push(request)
             return route.fulfill({
-                json: {
-                    result: {
-                        result: null,
-                        submitted: {
-                            state: request.state,
-                            schema: [surfaceField()],
-                        },
-                        completion: { close: true },
-                    },
-                },
+                json: { submitted: { state: request.state, schema: [] } },
             })
         },
-        { inForm: false, component: editor },
+        {
+            inForm: false,
+            component: {
+                type: 'form',
+                key: 'settings',
+                props: { state: { name: 'Ada' }, submitActionLabel: null },
+                schema: [
+                    surfaceField('settings'),
+                    confirmedButton(
+                        'settings.publish',
+                        {
+                            label: 'Publish',
+                            submit: true,
+                            arguments: { publish: true },
+                        },
+                        {
+                            props: {
+                                heading: 'Publish?',
+                                submitActionLabel: 'Proceed',
+                            },
+                        },
+                    ),
+                ],
+            },
+        },
     )
-    await page.getByRole('button', { name: 'Edit' }).click()
+    await page.getByRole('textbox').fill('Grace')
     await page.getByRole('textbox').press('Enter')
-    const confirmation = page.getByRole('alertdialog', { name: 'Publish?' })
-    await expect(confirmation).toBeVisible()
+    await page.getByRole('button', { name: 'Publish' }).click()
     assert.deepEqual(calls, [])
-    await confirmation.getByRole('button', { name: 'Proceed' }).click()
-    await expect(page.getByRole('button', { name: 'Edit' })).toBeFocused()
-    assert.deepEqual(calls, [{ publish: true }])
+    await page.getByRole('button', { name: 'Proceed' }).click()
+    await expect(page.getByRole('status')).toHaveText('Saved.')
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].component, 'settings')
+    assert.equal(calls[0].method, 'submit')
+    assert.deepEqual(calls[0].state, { name: 'Grace' })
+    assert.deepEqual(calls[0].arguments, { publish: true })
+})
+
+for (const defaultFooter of [true, false]) {
+    test(`Enter follows the submit action in a ${defaultFooter ? 'standard' : 'custom'} footer without bypassing confirmation`, async (context) => {
+        const editor = modalButton('edit')
+        const content = surfaceContent({ name: 'Ada' }, [surfaceField()])
+        content.schema[1].schema[0] = confirmedButton(
+            'footer.submit',
+            { label: 'Publish', submit: true, arguments: { publish: true } },
+            {
+                props: {
+                    heading: 'Publish?',
+                    submitActionLabel: 'Proceed',
+                    cancelActionLabel: 'Back',
+                },
+            },
+        )
+        editor.surfaces.modal.defaultFooter = defaultFooter
+        editor.surfaces.modal.content = content
+        const calls = []
+        const page = await renderRepeater(
+            context,
+            (route) => {
+                const { mount, request } = route
+                    .request()
+                    .postDataJSON().arguments
+                calls.push(mount)
+                return route.fulfill({
+                    json: {
+                        result: {
+                            result: null,
+                            submitted: {
+                                state: request.state,
+                                schema: [surfaceField()],
+                            },
+                            completion: { close: true },
+                        },
+                    },
+                })
+            },
+            { inForm: false, component: editor },
+        )
+        await page.getByRole('button', { name: 'Edit' }).click()
+        await page.getByRole('textbox').press('Enter')
+        const confirmation = page.getByRole('alertdialog', { name: 'Publish?' })
+        await expect(confirmation).toBeVisible()
+        assert.deepEqual(calls, [])
+        await confirmation.getByRole('button', { name: 'Proceed' }).click()
+        await expect(page.getByRole('button', { name: 'Edit' })).toBeFocused()
+        assert.deepEqual(calls, [{ publish: true }])
+    })
+}
+
+test('`openAction()` resolves the nearest dialog and can explicitly target the page', async (context) => {
+    const details = (label) => {
+        const action = modalButton('editor.details', { label })
+        action.surfaces.modal.content = surfaceContent()
+        return action
+    }
+    const editor = modalButton('edit')
+    editor.surfaces.modal.content = surfaceContent({}, [
+        details('Draft details'),
+    ])
+    const page = await renderRepeater(context, undefined, {
+        inForm: false,
+        strict: true,
+        component: {
+            type: 'section',
+            props: { heading: 'Settings' },
+            schema: [editor, details('Page details')],
+        },
+    })
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    const draft = page.getByRole('button', { name: 'Draft details' })
+    await expect(draft).toBeVisible()
+    await page.evaluate(() => window.openAction('editor.details'))
+    await expect(
+        page.getByRole('dialog', { name: 'Draft details' }),
+    ).toBeVisible()
+    assert.equal(
+        await page.evaluate(() => window.openAction('editor.details')),
+        false,
+    )
+    await page.keyboard.press('Escape')
+    await expect(draft).toBeVisible()
+    await page.evaluate(() =>
+        window.openAction('editor.details', {}, { scope: 'page' }),
+    )
+    await expect(
+        page.getByRole('dialog', { name: 'Page details' }),
+    ).toBeVisible()
 })
 
 test('parent validation blocks direct and modal actions and preserves the editor', async (context) => {
@@ -1047,6 +1141,11 @@ test('a footer confirmation validates the live draft, keeps newer edits and repl
     await expect(trigger).toBeEnabled()
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
     await trigger.click()
+    await expect(button('Back')).toBeVisible()
+    assert.equal(
+        await page.evaluate(() => window.openAction('footer.check')),
+        false,
+    )
     await button('Back').click()
     await expect(trigger).toBeFocused()
     await expect(field).toHaveValue('Grace')
@@ -1395,8 +1494,9 @@ test('a direct footer action cannot cancel a sibling draft opened after its requ
     await expect(button('Edit')).toBeFocused()
 })
 
-for (const confirmation of [true, false]) {
-    test(`a pending ${confirmation ? 'confirmation' : 'editor'} cannot cancel a newer sibling draft on success`, async (context) => {
+for (const kind of ['confirmation', 'primary editor', 'independent editor']) {
+    test(`a pending ${kind} cannot cancel a newer sibling draft on success`, async (context) => {
+        const confirmation = kind === 'confirmation'
         const release = Promise.withResolvers()
         context.after(() => release.resolve())
         const rename = modalButton('footer.rename', { label: 'Rename' })
@@ -1420,10 +1520,25 @@ for (const confirmation of [true, false]) {
             : modalButton('footer.archive', { label: 'Archive' })
         archive.props.cancelParentActions = true
         if (!confirmation) archive.surfaces.modal.content = surfaceContent()
+        if (kind === 'independent editor')
+            archive.surfaces.modal.applyForm = null
+        let reject = false
         const page = await renderRepeater(
             context,
             async (route) => {
                 await release.promise
+                if (reject) {
+                    return route.fulfill({
+                        json: {
+                            result: {
+                                result: {
+                                    result: null,
+                                    formErrors: ['Not ready'],
+                                },
+                            },
+                        },
+                    })
+                }
                 return route.fulfill({
                     json: {
                         result: {
@@ -1462,6 +1577,18 @@ for (const confirmation of [true, false]) {
         await expect(draft).toHaveValue('New draft')
         await page.keyboard.press('Escape')
         await expect(button('Archive')).toBeVisible()
+        if (kind === 'independent editor') {
+            await button('Archive').click()
+            reject = true
+            await dialog.getByRole('button', { name: 'Apply' }).click()
+            await expect(dialog).toContainText('Not ready')
+            reject = false
+            await dialog.getByRole('button', { name: 'Apply' }).click()
+            await expect(
+                page.getByRole('dialog', { includeHidden: true }),
+            ).toHaveCount(0)
+            await expect(button('Edit')).toBeFocused()
+        }
     })
 }
 
@@ -1563,7 +1690,9 @@ test('an editor waiting to close after a footer action refuses new drafts until 
     await pending
     await page.getByRole('button', { name: 'Archive' }).click()
     await expect(page.getByRole('textbox')).toBeDisabled()
-    const accepted = await page.evaluate(() => window.openAction('editor.rename'))
+    const accepted = await page.evaluate(() =>
+        window.openAction('editor.rename'),
+    )
     assert.equal(accepted, false)
     release.resolve()
     await expect(edit).toBeFocused()

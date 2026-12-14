@@ -97,12 +97,12 @@ trait RunsActions
         return $this;
     }
 
-    public function halt(bool $shouldRollBackDatabaseTransaction = false): never
+    public function halt(bool $shouldRollBackDatabaseTransaction = true): never
     {
         throw new ActionInterrupted('halt', $shouldRollBackDatabaseTransaction);
     }
 
-    public function cancel(bool $shouldRollBackDatabaseTransaction = false): never
+    public function cancel(bool $shouldRollBackDatabaseTransaction = true): never
     {
         throw new ActionInterrupted('cancel', $shouldRollBackDatabaseTransaction);
     }
@@ -147,7 +147,7 @@ trait RunsActions
             $request = $context->request;
             $user = $request->user();
             $identity = $user instanceof Authenticatable ? $user->getAuthIdentifier() : $request->ip();
-            $key = 'filament:action:' . hash('sha256', serialize([$request->path(), $this->key, $identity]));
+            $key = 'filament:action:' . hash('sha256', serialize([$request->path(), $context->getComponentDefinitionPath(), $identity]));
             abort_if(RateLimiter::increment($key, $this->decaySeconds) > $maxAttempts, 429);
         }
 

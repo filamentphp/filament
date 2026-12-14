@@ -23,6 +23,7 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		return nil, nil
 	}
 	handler := filament.NewWriteMethod(func(*filament.Context, struct{}) (any, error) { return nil, nil })
+	hook := func(*filament.Context) error { return nil }
 	for _, test := range []struct {
 		component filament.Component
 		want      string
@@ -31,6 +32,10 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{schemas.NewActionGroup(""), "needs a key"},
 		{schemas.NewActionGroup("tools").Schema([]filament.Component{schemas.NewText("Other")}), "only actions"},
 		{schemas.NewAction("edit").ResetFormAfterSubmit([]string{}), "requires a submit"},
+		{schemas.NewAction("edit").Before(hook).Modal(schemas.NewModal().Schema(dynamic)), "require an action handler"},
+		{schemas.NewAction("edit").Action(handler).After(hook).URL("/admin"), "require an action handler"},
+		{schemas.NewAction("edit").Submit().Before(hook), "require an action handler"},
+		{schemas.NewAction("edit").After(hook).Close(), "require an action handler"},
 		{schemas.NewAction("check").ValidateParentForm(true).Action(handler), "requires a surrounding form"},
 		{forms.NewForm("parent").Schema([]filament.Component{schemas.NewAction("check").ValidateParentForm(true).Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return nil, nil }))}), "requires a writing action"},
 		{forms.NewForm("parent").Schema([]filament.Component{schemas.NewAction("check").Submit().ValidateParentForm(true)}), "requires a writing action"},
@@ -67,9 +72,9 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 func TestActionGroupsNestKeysAndPreserveOptionalSettings(t *testing.T) {
 	modal := schemas.NewModal().Width("lg").StickyHeader(false).StickyFooter(true).CloseButton(true).
 		Alignment(filament.AlignmentCenter).SlideOverPosition("start").CloseByClickingAway(false).
-		CloseByEscaping(false).Autofocus(false).Icon("plus").Eyebrow("Team access").
+		CloseByEscaping(false).Autofocus(false).Icon("heroicon-plus").Eyebrow("Team access").
 		ExtraFooterActions(schemas.NewAction("another").Submit().ResetFormAfterSubmit([]string{}).Arguments(map[string]any{"another": true}))
-	client := newPage(t, schemas.NewActionGroup("tools").Color(filament.ColorIndigo).Icon("plus").Schema([]filament.Component{
+	client := newPage(t, schemas.NewActionGroup("tools").Color(filament.ColorIndigo).Icon("heroicon-plus").Schema([]filament.Component{
 		schemas.NewActionGroup("more").ButtonGroup(true).Schema([]filament.Component{
 			schemas.NewAction("help").Size("sm").Outlined(true).IconPosition("after").LabeledFrom("md").
 				Badge(func(*filament.Context) (string, error) { return "New", nil }).Tooltip("View help").KeyBindings("alt+h").
@@ -205,6 +210,37 @@ func TestDirectAndValidatedActionsAuthorizeThrottleAndRollBackInterruptedTransac
 			assertJSONEqual(t, events, []string{"before", "handler", "before", "handler", "after", "before", "handler", "after"})
 		})
 	}
+}
+
+func TestActionRateLimitsSeparateOwningPathsButGroupRepeaterRows(t *testing.T) {
+	send := schemas.NewAction("send").RateLimit(rate.PerDay(2)).RateLimit(rate.PerDay(1)).
+		Action(filament.NewMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil }))
+	modal := schemas.NewModal().Schema([]filament.Component{send})
+	client := newPage(t,
+		forms.NewForm("billing").Schema([]filament.Component{send}).Surface("preview", modal).Surface("details", modal),
+		forms.NewForm("reports").Schema([]filament.Component{send}).Surface("preview", modal),
+		forms.NewForm("settings").Schema([]filament.Component{
+			forms.NewRepeater("teams").Schema([]filament.Component{
+				forms.NewRepeater("members").Schema([]filament.Component{send}),
+			}),
+		}),
+	)
+	for _, key := range []string{"billing.send", "reports.send"} {
+		request := call(key, "action", nil, nil)
+		client.PostJSON(methodsURL, request).AssertOK()
+		client.PostJSON(methodsURL, request).AssertStatus(http.StatusTooManyRequests)
+	}
+	for _, test := range []struct{ owner, surface string }{{"billing", "preview"}, {"billing", "details"}, {"reports", "preview"}} {
+		request := call(test.owner, "readSurface", map[string]any{
+			"surface": test.surface, "key": test.surface, "request": call("send", "action", map[string]any{}, map[string]any{}),
+		}, nil)
+		client.PostJSON(methodsURL, request).AssertOK()
+		client.PostJSON(methodsURL, request).AssertStatus(http.StatusTooManyRequests)
+	}
+	state := map[string]any{"teams": []string{"a", "b"}, "teams.a.members": []string{"first", "second"}, "teams.b.members": []string{"third"}}
+	client.PostJSON(methodsURL, call("settings.teams.a.members.first.send", "action", nil, state)).AssertOK()
+	client.PostJSON(methodsURL, call("settings.teams.a.members.second.send", "action", nil, state)).AssertStatus(http.StatusTooManyRequests)
+	client.PostJSON(methodsURL, call("settings.teams.b.members.third.send", "action", nil, state)).AssertStatus(http.StatusTooManyRequests)
 }
 
 func TestAConfirmedActionOnlyReplacesItsOwnInvocationInsideASurface(t *testing.T) {
@@ -536,6 +572,7 @@ func TestFormOwnedSurfacesSeparateMatchingFormKeysAndRollBackRejectedHandoffs(t 
 		Name string `json:"name"`
 	}
 	type profile struct{ Name string }
+	draft := forms.NewForm("form").Schema([]filament.Component{forms.NewTextInput("name").Required(true)})
 	editor := forms.NewForm("form").FillUsing(func(ctx *filament.Context) (any, error) {
 		if ctx.SubjectType() != nil || ctx.Request() == nil {
 			t.Error("editor inherited a subject or lost the request")
@@ -554,12 +591,23 @@ func TestFormOwnedSurfacesSeparateMatchingFormKeysAndRollBackRejectedHandoffs(t 
 		}
 
 		return record.Name + "/" + ctx.String("name"), nil
-	}).Schema([]filament.Component{editor}).ApplyUsing("form", func(ctx *filament.Context, data input, result any) (any, error) {
+	}).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+		if ctx.MountArguments()["draft"] == true {
+			return []filament.Component{draft}, nil
+		}
+
+		return []filament.Component{editor}, nil
+	}).ApplyUsing("form", func(ctx *filament.Context, data input, result any) (any, error) {
 		ctx.Set("name", result)
 		if err := ctx.ReplaceSubject(&profile{Name: data.Name}); err != nil {
 			return nil, err
 		}
-		if data.Name == "reject" {
+		switch data.Name {
+		case "halt":
+			return nil, filament.ErrHalt
+		case "cancel":
+			return nil, filament.ErrCancel
+		case "reject":
 			var invalid validation.Errors
 			invalid.Add("name", "Rejected")
 
@@ -573,8 +621,18 @@ func TestFormOwnedSurfacesSeparateMatchingFormKeysAndRollBackRejectedHandoffs(t 
 	state := map[string]any{"name": "draft"}
 	arguments := map[string]any{"surface": "editor", "key": "editor", "mount": map[string]any{"name": "mounted"}}
 	client.PostJSON(methodsURL, call("form", "prepareSurface", arguments, state)).AssertOK().AssertJSONPath("result.schema.0.props.state.name", "mounted")
+	arguments["mount"] = map[string]any{"draft": true}
+	for _, outcome := range []string{"halt", "cancel"} {
+		arguments["request"] = call("form", "submit", map[string]any{}, map[string]any{"name": outcome})
+		client.PostJSON(methodsURL, call("form", "applySurface", arguments, state)).AssertOK().
+			AssertJSONPath("result", map[string]any{"result": nil, "outcome": outcome}).
+			AssertJSONMissingPath("state").AssertJSONPath("surfaces.editor.props.heading", "owner/draft")
+	}
 	arguments["request"] = call("form", "submit", map[string]any{}, map[string]any{"name": "reject"})
 	client.PostJSON(methodsURL, call("form", "applySurface", arguments, state)).AssertOK().AssertJSONPath("result.errors.name", "Rejected").AssertJSONMissingPath("state").AssertJSONPath("surfaces.editor.props.heading", "owner/draft")
+	delete(arguments, "mount")
+	client.PostJSON(methodsURL, call("form", "applySurface", arguments, state)).AssertOK().
+		AssertExactJSON(map[string]any{"result": map[string]any{"result": nil, "savedWithoutReload": true}})
 	arguments["request"] = call("form", "submit", map[string]any{}, map[string]any{"name": "saved"})
 	client.PostJSON(methodsURL, call("form", "applySurface", arguments, state)).AssertOK().AssertJSONPath("state.name", "SAVED").AssertJSONPath("result.submitted.state.name", "saved").AssertJSONPath("surfaces.editor.props.heading", "saved/SAVED")
 }
@@ -649,7 +707,7 @@ func TestOnlyCompletedActionFormWritesReportASaveWhenEncodingFails(t *testing.T)
 }
 
 func TestNestedSavesSurviveHandoffAndEncodingFailuresWithoutReturningDrafts(t *testing.T) {
-	for _, stage := range []string{"handoff", "encode"} {
+	for _, stage := range []string{"handoff", "validation", "halt", "cancel", "item limit", "encode"} {
 		t.Run(stage, func(t *testing.T) {
 			saves := 0
 			editor := forms.NewForm("editor").SubmitUsing(func(*filament.Context, struct{}) error {
@@ -659,13 +717,27 @@ func TestNestedSavesSurviveHandoffAndEncodingFailuresWithoutReturningDrafts(t *t
 			})
 			modal := schemas.NewModal().Schema([]filament.Component{editor}).ApplyUsing("editor", func(ctx *filament.Context, _ struct{}, _ any) (any, error) {
 				ctx.Set("name", "Private")
-				if stage == "handoff" {
+				switch stage {
+				case "handoff":
 					return nil, web.Errorf(http.StatusForbidden, "Denied")
+				case "validation":
+					var invalid validation.Errors
+					invalid.Add("name", "Rejected")
+
+					return nil, &web.InputError{Fields: invalid}
+				case "halt":
+					return nil, filament.ErrHalt
+				case "cancel":
+					return nil, filament.ErrCancel
+				case "item limit":
+					ctx.Set("members", []any{map[string]any{}, map[string]any{}})
+
+					return nil, nil
 				}
 
 				return make(chan int), nil
 			})
-			owner := forms.NewForm("owner").Schema([]filament.Component{forms.NewTextInput("name")}).Surface("edit", modal)
+			owner := forms.NewForm("owner").ItemLimit(1).Schema([]filament.Component{forms.NewTextInput("name"), forms.NewRepeater("members")}).Surface("edit", modal)
 			client := newPage(t, schemas.NewAction("open").Modal(schemas.NewModal().Schema([]filament.Component{owner})))
 			apply := call("owner", "applySurface", map[string]any{"surface": "edit", "key": "edit", "request": call("editor", "submit", map[string]any{}, map[string]any{})}, map[string]any{})
 			response := client.PostJSON(methodsURL, call("open", "surface", map[string]any{"surface": "modal", "key": "modal", "request": apply}, nil)).AssertOK().
@@ -675,6 +747,19 @@ func TestNestedSavesSurviveHandoffAndEncodingFailuresWithoutReturningDrafts(t *t
 			}
 		})
 	}
+}
+
+func TestOnlyThePrimaryFormClosesAModalWithAHandoff(t *testing.T) {
+	body := []filament.Component{forms.NewForm("editor"), forms.NewForm("secondary")}
+	client := newPage(t,
+		schemas.NewAction("edit").Modal(schemas.NewModal().Schema(body).ApplyUsing("editor", func(*filament.Context, struct{}, any) (bool, error) { return true, nil })),
+		schemas.NewAction("plain").Modal(schemas.NewModal().Schema(body)),
+	)
+	arguments := map[string]any{"surface": "modal", "key": "modal", "request": call("secondary", "submit", map[string]any{}, map[string]any{})}
+	client.PostJSON(methodsURL, call("edit", "surface", arguments, nil)).AssertOK().AssertJSONPath("result.completion.close", false).AssertJSONPath("result.result", nil)
+	client.PostJSON(methodsURL, call("plain", "surface", arguments, nil)).AssertOK().AssertJSONPath("result.completion.close", true)
+	arguments["request"] = call("editor", "submit", map[string]any{}, map[string]any{})
+	client.PostJSON(methodsURL, call("edit", "applySurface", arguments, nil)).AssertOK().AssertJSONPath("result.completion.close", true).AssertJSONPath("result.result", true)
 }
 
 func TestReadingAndDisabledOwnersCannotTunnelNestedWrites(t *testing.T) {

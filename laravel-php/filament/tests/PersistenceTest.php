@@ -424,6 +424,24 @@ it('keeps a newly saved related record on the next submission of a persistent mo
         ->and($state["comments.{$key}._record"])->toBe($comment->id);
 });
 
+it('reports the saved modal record when `applyUsing()` rejects the handoff', function (): void {
+    Exceptions::fake();
+    registerPersistenceForm(Form::make('owner')->schema([
+        Action::make('create')->modal(Modal::make()->schema([
+            Form::make('editor')->subject(PersistedPost::class)->persistence(postMapping())->schema([TextInput::make('title')]),
+        ])->applyUsing('editor', static fn (): never => throw ValidationException::withMessages(['title' => 'Rejected']))),
+    ]));
+
+    $this->postJson('/admin/persistence', [
+        'component' => 'owner.create', 'method' => 'applySurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'editor', 'method' => 'submit', 'arguments' => (object) [], 'state' => ['title' => 'Saved'],
+        ]],
+    ])->assertOk()->assertExactJson(['result' => ['result' => null, 'savedWithoutReload' => true]]);
+    expect(PersistedPost::sole()->title)->toBe('Saved');
+    Exceptions::assertReported(static fn (AfterSaveException $exception): bool => $exception->getPrevious() instanceof ValidationException);
+});
+
 it('distinguishes an empty object from an empty relationship list inside a surface', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $comment = $post->comments()->create(['body' => 'Keep']);

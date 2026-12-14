@@ -476,7 +476,8 @@ impl Action {
         self
     }
 
-    /// Submits the surface's primary form or confirms the opening operation.
+    /// Submits the enclosing form. In a modal footer, submits the primary form
+    /// or confirms the opening operation.
     #[must_use]
     pub fn submit(mut self) -> Self {
         self.operation = Some(Operation::Submit(None));
@@ -579,6 +580,11 @@ impl Action {
             && !matches!(self.operation, Some(Operation::Submit(_)))
         {
             return Err("reset_form_after_submit() requires a submit action");
+        }
+        if (self.lifecycle.before.is_some() || self.lifecycle.after.is_some())
+            && !matches!(self.operation, Some(Operation::Call(..)))
+        {
+            return Err("before() and after() require an action handler");
         }
         if self.lifecycle.validate_parent
             && !matches!(&self.operation, Some(Operation::Call(method, _)) if method.mode.writes())

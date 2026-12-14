@@ -24,12 +24,15 @@ it('fills nested state, converts text values, and submits only declared fields a
     $saved = [];
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('profile')
-            ->fillUsing(function () use (&$saved): array {
+            ->fillUsing(function (array $arguments) use (&$saved): array {
+                expect($arguments)->toBe([]);
+
                 return $saved;
             })
             ->submitActionLabel(static fn (Context $context): string => $context->get('name') ?: 'Create')
-            ->submitUsing(function (Context $context, array $data) use (&$saved): void {
-                expect($context->state->all())->toBe($data);
+            ->submitUsing(function (Context $context, array $data, array $arguments) use (&$saved): void {
+                expect($context->state->all())->toBe($data)
+                    ->and($arguments)->toBe(['data' => 'untrusted', 'context' => 'untrusted']);
                 $saved = $data;
             })
             ->schema([
@@ -48,6 +51,7 @@ it('fills nested state, converts text values, and submits only declared fields a
 
     $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit',
+        'arguments' => ['data' => 'untrusted', 'context' => 'untrusted'],
         'state' => ['name' => 'Dan', 'address.city' => 'York', 'optional' => '', 'flag' => 'true', 'admin' => true],
     ])->assertOk()->assertJsonPath('submitted.state.name', 'Dan');
 

@@ -66,6 +66,27 @@ type actionResult struct {
 	replacement *actionReplacement
 }
 
+// Surface keys are local. Include their owners, but never let a different
+// repeater item key give the same action a fresh allowance.
+func actionRateLimitPath(ctx *Context) []string {
+	memo := memoOf(ctx)
+	key := memo.method.Component
+	resolved := ctx.where.tree
+	for index := resolved.indexOf(key); index >= 0; index = resolved.entries[index].parent {
+		entry := &resolved.entries[index]
+		if entry.item != "" {
+			end := len(entry.key)
+			key = key[:end-len(entry.item)] + "*" + key[end:]
+		}
+	}
+	if memo.owner == nil {
+		return []string{key}
+	}
+	surface, _ := memoOf(memo.owner).method.Arguments["surface"].(string)
+
+	return append(actionRateLimitPath(memo.owner), surface, key)
+}
+
 func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any, error) {
 	if len(a.limits) > 0 {
 		request := ctx.Request()
@@ -73,7 +94,7 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 		if user := auth.ID(request); user != "" {
 			identity = "user:" + user
 		}
-		key := fmt.Sprintf("filament:%q:%q:%q", request.URL.Path, a.key, identity)
+		key := fmt.Sprintf("filament:%q:%q:%q", request.URL.Path, actionRateLimitPath(ctx), identity)
 		if _, err := rate.Attempt(ctx, key, a.limits[0], a.limits[1:]...); err != nil {
 			return nil, err
 		}
@@ -98,15 +119,16 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 
 		return result, err
 	}
-	var result any
-	var err error
-	if a.transaction {
-		result, err = db.TransactionValue(ctx, run)
-	} else {
-		result, err = run(ctx.Context)
-	}
 
 	// Don't consume interruptions until the transaction has rolled back.
+	if a.transaction {
+		return resolveActionOutcome(db.TransactionValue(ctx, run))
+	}
+
+	return resolveActionOutcome(run(ctx.Context))
+}
+
+func resolveActionOutcome(result any, err error) (any, error) {
 	switch {
 	case errors.Is(err, ErrHalt):
 		return actionOutcome("halt"), nil

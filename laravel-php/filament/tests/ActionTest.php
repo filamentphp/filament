@@ -4,6 +4,7 @@ use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
@@ -36,14 +37,14 @@ it('renders nested action groups and keeps submitter defaults separate from open
         ActionGroup::make('tools')->color('primary')->schema([
             ActionGroup::make('more')->buttonGroup()->schema(static fn (): array => [
                 Action::make('invite')->arguments(['source' => 'teams'])->openFromUrl()
-                    ->icon('plus')->iconPosition('after')->size('sm')->outlined()->labeledFrom('md')
+                    ->icon('heroicon-plus')->iconPosition('after')->size('sm')->outlined()->labeledFrom('md')
                     ->badge(static fn (): string => 'New')->tooltip('Add member')->keyBindings(['ctrl+i'])
                     ->extraAttributes(['data-testid' => 'invite'])->successNotificationTitle('Prepared')
                     ->failureNotificationTitle('Failed')->successRedirectUrl('/')
                     ->schema([TextInput::make('email')])->action(static fn (array $arguments): array => $arguments)
                     ->modal(Modal::make()->width('lg')->alignment(static fn (): Alignment => Alignment::Center)->slideOverPosition('start')
                         ->stickyFooter()->stickyHeader()->closeByClickingAway(false)->closeByEscaping(false)
-                        ->autofocus(false)->icon('plus')->eyebrow('Team access')->closeButton()
+                        ->autofocus(false)->icon('heroicon-plus')->eyebrow('Team access')->closeButton()
                         ->extraFooterActions([Action::make('another')->submit()->arguments(['another' => true])->resetFormAfterSubmit()])),
             ]),
             Action::make('guide')->url('/')->openUrlInNewTab()->postToUrl()->badge('Old')->badge(null),
@@ -64,7 +65,7 @@ it('renders nested action groups and keeps submitter defaults separate from open
             'failureNotificationTitle' => 'Failed', 'successRedirectUrl' => '/',
         ])->and($invite['surfaces']['modal']['props'])->toMatchArray([
             'width' => 'lg', 'alignment' => 'center', 'slideOverPosition' => 'start', 'stickyHeader' => true, 'stickyFooter' => true,
-            'closeByClickingAway' => false, 'closeByEscaping' => false, 'autofocus' => false, 'icon' => 'plus', 'eyebrow' => 'Team access', 'closeButton' => true,
+            'closeByClickingAway' => false, 'closeByEscaping' => false, 'autofocus' => false, 'icon' => 'heroicon-plus', 'eyebrow' => 'Team access', 'closeButton' => true,
         ]);
 
     $this->postJson('/admin/dashboard', [
@@ -165,6 +166,57 @@ it('runs hooks and rate limits only after validation without trusting argument d
     expect($events)->toBe([['browser', $editor ? ['email' => 'member@example.com'] : []], 'invite', 'browser']);
 })->with([true, false]);
 
+it('limits each action by its owning path, sharing a limit across repeater items', function (): void {
+    $send = Action::make('send')->rateLimit(1)->action(static fn (): string => 'Sent');
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        ActionGroup::make('billing')->schema([$send]),
+        ActionGroup::make('reports')->schema([$send]),
+        Form::make('settings')->schema([Repeater::make('members')->schema([$send])]),
+    ])])->register();
+
+    $invoke = fn (string $component) => $this->postJson('/admin/dashboard', [
+        'component' => $component, 'method' => 'action', 'state' => ['members' => ['first', 'second']],
+    ]);
+    $invoke('billing.send')->assertOk()->assertJsonPath('result', 'Sent');
+    $invoke('reports.send')->assertOk()->assertJsonPath('result', 'Sent');
+    $invoke('billing.send')->assertTooManyRequests();
+    $invoke('settings.members.first.send')->assertOk()->assertJsonPath('result', 'Sent');
+    $invoke('settings.members.second.send')->assertTooManyRequests();
+});
+
+it('separates limits on identical local actions mounted by different surface owners', function (): void {
+    $modal = Modal::make()->schema([Action::make('send')->rateLimit(1)->action(static fn (): string => 'Sent')]);
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Action::make('billing')->modal($modal),
+        Action::make('reports')->modal($modal),
+    ])])->register();
+
+    $invoke = fn (string $owner) => $this->postJson('/admin/dashboard', [
+        'component' => $owner, 'method' => 'surface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'send', 'method' => 'action', 'state' => (object) [], 'arguments' => (object) [],
+        ]],
+    ]);
+    $invoke('billing')->assertOk()->assertJsonPath('result.result', 'Sent');
+    $invoke('reports')->assertOk()->assertJsonPath('result.result', 'Sent');
+    $invoke('billing')->assertTooManyRequests();
+});
+
+it('rejects `before()` and `after()` without an executable action handler', function (): void {
+    $hook = static fn (): never => throw new RuntimeException('Unexpected hook');
+
+    foreach ([
+        Action::make('visit')->before($hook)->url('/admin'),
+        Action::make('save')->action($hook)->after($hook)->submit(),
+        Action::make('dismiss')->close()->before($hook),
+        Action::make('view')->schema([Text::make('Details')])->after($hook),
+    ] as $action) {
+        expect(fn () => Schema::validate([$action]))->toThrow(LogicException::class, 'require an action handler');
+    }
+
+    Schema::validate([Action::make('visit')->before($hook)->after($hook)->url('/admin')->before(null)->after(null)]);
+});
+
 it('keeps `replace()` local to the confirmed invocation without interrupting the transaction or changing the result', function (): void {
     DB::statement('create table events (name text)');
     Panel::make('admin')->pages([Page::make('dashboard')->schema([
@@ -205,18 +257,18 @@ it('returns a nested reading action replacement beside its result and omits empt
     ])->assertOk()->assertExactJson(['result' => ['result' => false, 'replacement' => ['action' => 'review']]]);
 });
 
-it('stops direct and validated actions without publishing draft changes and rolls back only on request', function (bool $editor, bool $rollBack): void {
+it('stops direct and validated actions without publishing draft changes and rolls back by default', function (bool $editor, string $outcome, bool $rollBack): void {
     DB::statement('create table events (name text)');
-    $action = Action::make('invite')->databaseTransaction()->action(static function (Action $action, Set $set) use ($rollBack): void {
+    $action = Action::make('invite')->databaseTransaction()->action(static function (Action $action, Set $set) use ($outcome, $rollBack): void {
         DB::table('events')->insert(['name' => 'started']);
         $set('title', 'Discarded');
         $action->replace('review');
 
         if ($rollBack) {
-            $action->halt(true);
+            $action->{$outcome}();
         }
 
-        $action->cancel();
+        $action->{$outcome}(shouldRollBackDatabaseTransaction: false);
     })->after(static fn (): never => throw new RuntimeException('Unexpected after hook'));
 
     if ($editor) {
@@ -232,11 +284,11 @@ it('stops direct and validated actions without publishing draft changes and roll
         'arguments' => $editor ? ['surface' => 'modal', 'key' => 'modal', 'request' => [
             'component' => 'form', 'method' => 'submit', 'state' => ['email' => 'member@example.com'], 'arguments' => (object) [],
         ]] : (object) [],
-    ])->assertOk()->assertJsonPath($editor ? 'result.outcome' : 'outcome', $rollBack ? 'halt' : 'cancel')
+    ])->assertOk()->assertJsonPath($editor ? 'result.outcome' : 'outcome', $outcome)
         ->assertJsonMissingPath('replacement')->assertJsonMissingPath('result.replacement')
         ->assertJsonMissingPath('state.title')->assertJsonMissingPath('result.submitted')->assertJsonMissingPath('result.completion');
     expect(DB::table('events')->count())->toBe($rollBack ? 0 : 1);
-})->with([true, false])->with([true, false]);
+})->with([true, false])->with(['halt', 'cancel'])->with([true, false]);
 
 it('reserves the primary footer key even after removing the submit action', function (): void {
     $modal = Modal::make()->modifySubmitActionUsing(static fn (): false => false)

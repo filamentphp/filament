@@ -11,6 +11,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
 
@@ -113,6 +114,23 @@ func TestAnOpenPersistentEditorReloadsRelatedSelectorsForItsNextSave(t *testing.
 	child["state"] = state
 	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.completion.close", false)
 	client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Second"})
+}
+
+func TestARejectedHandoffAfterCreationReportsTheSaveInsteadOfValidationErrors(t *testing.T) {
+	editor := forms.NewForm("editor").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).Value("owner", "server")).
+		Schema([]filament.Component{forms.NewTextInput("title")})
+	var invalid validation.Errors
+	invalid.Add("title", "Rejected")
+	rejected := &web.InputError{Fields: invalid}
+	modal := schemas.NewModal().Schema([]filament.Component{editor}).ApplyUsing("editor", func(*filament.Context, map[string]string, any) (any, error) {
+		return nil, rejected
+	})
+	client := newPage(t, schemas.NewAction("create").Modal(modal))
+	child := call("editor", "submit", map[string]any{}, map[string]any{"title": "Private"})
+	client.PostJSON(methodsURL, call("create", "applySurface", map[string]any{"surface": "modal", "key": "modal", "request": child}, nil)).
+		AssertOK().AssertReported(rejected).AssertExactJSON(map[string]any{"result": map[string]any{"result": nil, "savedWithoutReload": true}})
+	client.AssertDatabaseCount("persisted_articles", 1).AssertDatabaseHas("persisted_articles", db.Values{"title": "Private"})
 }
 
 func TestAReadDeniedAfterCreationReportsTheSaveWithoutExposingTheRecord(t *testing.T) {

@@ -18,7 +18,6 @@ use super::{
     CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys, join, relative,
     set_path,
 };
-use crate::context::ActionStop;
 use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
@@ -244,6 +243,9 @@ impl Form {
     /// [`Context::state`], without disabled and hidden fields. The form then shows the values
     /// that [`Form::fill_using`] loads.
     ///
+    /// [`Context::arguments`] holds untrusted submitter arguments separately from `T`.
+    /// They override matching opening arguments for this submission.
+    ///
     /// An empty text input and an empty select submit `null`, so their fields in `T` need an
     /// `Option` unless they're required. A disabled field isn't submitted, so its field in `T`
     /// needs `#[serde(default)]` or an `Option`, and so does a field that can be hidden.
@@ -430,7 +432,7 @@ impl Form {
         key: &str,
         state: &FormState,
         input: &Map<String, Value>,
-        dispatch: Option<Dispatch<'_>>,
+        submit: Option<(Dispatch<'_>, Map<String, Value>)>,
     ) -> laravel::Result<Submission> {
         let tree = self.tree(context, key, state).await?;
         let mut invalid = SubmissionErrors::default();
@@ -610,7 +612,7 @@ impl Form {
         submission.form_uploads = uploads.map(Arc::new);
 
         let saves = self.submit_using.is_some() || self.persistence.is_some();
-        let store_uploads = saves && matches!(dispatch, Some(Dispatch::Page));
+        let store_uploads = saves && matches!(submit, Some((Dispatch::Page, _)));
         for (index, field, path) in scalars {
             let at = tree.at(&submission, index);
             let mut value = match submitted_states.remove(&index) {
@@ -674,7 +676,7 @@ impl Form {
             set_path(&mut values, path, value);
         }
 
-        let Some(dispatch) = dispatch else {
+        let Some((dispatch, arguments)) = submit else {
             return Ok(Submission::Accepted(Value::Object(values).into()));
         };
         let writing = submission.with_state(values.clone()).writing();
@@ -700,12 +702,19 @@ impl Form {
                     } else {
                         mem::take(&mut values)
                     };
-                    submit(writing.clone(), data).await?
+                    let handler = if arguments.is_empty() {
+                        writing.clone()
+                    } else {
+                        let mut merged = writing.arguments().clone();
+                        merged.extend(arguments);
+                        writing.with_arguments(merged)
+                    };
+                    submit(handler, data).await?
                 }
                 _ => Value::Null,
             };
             if saves {
-                context.mark_saved(key);
+                context.mark_saved(key, true);
             }
             dispatch
                 .handoff(values, result)
@@ -715,6 +724,10 @@ impl Form {
         .await;
 
         if let Err(error) = result {
+            // Handoff validation cannot undo a successful local write.
+            if context.saved.get().is_some() {
+                return Err(error);
+            }
             if error.downcast_ref::<ResultSerializationError>().is_some() {
                 return Ok(Submission::AfterCommitFailed(error));
             }
@@ -875,7 +888,7 @@ impl Form {
         let (bound, state, mut tree) = self.resolve_request(context, key, &input).await?;
         let context = &bound;
 
-        let submitting = component == key && name == SUBMIT;
+        let mut submit = None;
         let updated = updated.unwrap_or_default();
         let mut collection_write = updated.iter().any(|path| {
             tree.fields_at(path)
@@ -890,6 +903,9 @@ impl Form {
                 return Err(disabled_component());
             }
 
+            if name == SUBMIT {
+                submit = Some((dispatch, arguments));
+            }
             None
         } else {
             let Some((method, index)) = self.method(&tree, key, &component, &name) else {
@@ -950,9 +966,9 @@ impl Form {
             response["state"] = Value::Object(changes.clone());
         }
 
-        if submitting
+        if let Some(submit) = submit
             && self
-                .submit_into(&mut response, context, key, &after, &input, dispatch)
+                .submit_into(&mut response, context, key, &after, &input, submit)
                 .await?
         {
             return Ok(Some(response));
@@ -1068,8 +1084,8 @@ impl Form {
                 response["errors"] = json!({});
             }
             let mut method_response = match method.call(writing.clone(), write.arguments).await {
-                Err(ref error) if let Some(stop) = error.downcast_ref::<ActionStop>() => {
-                    response["outcome"] = Value::from(stop.0);
+                Err(ref error) if let Some(stop) = context.action_stop(error) => {
+                    response["outcome"] = Value::from(stop);
                     Value::Null.into()
                 }
                 result => result?,
@@ -1096,7 +1112,7 @@ impl Form {
                 too_many?;
                 called.state().restore(before.clone(), write_count);
                 if applying && !rejected {
-                    reject_handoff(&mut method_response.result);
+                    reject_handoff(context, &mut method_response.result)?;
                 } else if !applying {
                     method_response = Value::Null.into();
                 }
@@ -1273,10 +1289,11 @@ impl Form {
         key: &str,
         after: &FormState,
         input: &Map<String, Value>,
-        dispatch: Dispatch<'_>,
+        submit: (Dispatch<'_>, Map<String, Value>),
     ) -> laravel::Result<bool> {
+        let dispatch = submit.0;
         match self
-            .handle_submit(context, key, after, input, Some(dispatch))
+            .handle_submit(context, key, after, input, Some(submit))
             .await?
         {
             Submission::Invalid(errors) => {
@@ -1289,12 +1306,12 @@ impl Form {
                 return Ok(false);
             }
             Submission::AfterCommitFailed(error) => {
-                context.mark_saved(key);
+                context.mark_saved(key, true);
                 return Err(error);
             }
             Submission::Accepted(result) => {
                 if dispatch.applies() {
-                    context.mark_saved(key);
+                    context.mark_saved(key, false);
                 }
                 result.write_to(response);
             }
@@ -1552,7 +1569,12 @@ impl Render {
 }
 
 /// An owner can reject a handoff even though the mounted form's own validation passed.
-fn reject_handoff(result: &mut Value) {
+fn reject_handoff(context: &Context, result: &mut Value) -> laravel::Result<()> {
+    if context.saved.get().is_some_and(|saved| saved.local) {
+        return Err(laravel::Error::msg(
+            "the handoff exceeds the form item limit",
+        ));
+    }
     if let Some(response) = result.as_object_mut() {
         if let Some(submitted) = response.remove("submitted") {
             response.insert("schema".to_owned(), submitted["schema"].clone());
@@ -1565,6 +1587,7 @@ fn reject_handoff(result: &mut Value) {
             json!(["The change exceeds the form item limit."]),
         );
     }
+    Ok(())
 }
 
 /// The `403` for a writing method, or a form's change or submission, that a disabled component

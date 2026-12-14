@@ -41,7 +41,7 @@
                                                 "$etc": true,
                                                 "actionName": "reset",
                                                 "presentation": "icon",
-                                                "icon": "trash",
+                                                "icon": "heroicon-trash",
                                                 "color": "danger",
                                                 "surface": "modal",
                                                 "requiresConfirmation": false,
@@ -289,7 +289,7 @@
                                             "key": "settings.tools",
                                             "props": {
                                                 "label": "Tools",
-                                                "icon": "plus",
+                                                "icon": "heroicon-plus",
                                                 "color": "warning",
                                                 "disabled": false
                                             },

@@ -1719,7 +1719,7 @@ class ConformanceFixture
             Form::make('settings')->schema([
                 TextInput::make('title'),
                 TextInput::make('other')->required(),
-                Action::make('reset')->iconButton()->icon('trash')->color('danger')
+                Action::make('reset')->iconButton()->icon('heroicon-trash')->color('danger')
                     ->modal(Modal::make()
                         ->modifySubmitActionUsing(static fn (Action $action): Action => $action->link())
                         ->extraFooterActions([
@@ -1794,7 +1794,7 @@ class ConformanceFixture
                 ])->afterStateUpdated(static function (Context $context): void {
                     $context->set('other', 'Finished');
                 }),
-                ActionGroup::make('tools')->icon('plus')->color('warning')
+                ActionGroup::make('tools')->icon('heroicon-plus')->color('warning')
                     ->disabled(Expression::state('title')->is('Locked'))->schema([
                         ActionGroup::make('reports')->buttonGroup()->schema([
                             Action::make('export')->arguments(['format' => 'csv'])
@@ -1812,7 +1812,11 @@ class ConformanceFixture
                                 }),
                         ]),
                     ]),
-            ]),
+            ])->submitUsing(static function (array $data, array $arguments): void {
+                if (($arguments['publish'] ?? false) === true && $data['title'] === 'Draft') {
+                    throw ValidationException::withMessages(['title' => 'Choose a title before publishing.']);
+                }
+            }),
             Section::make('History')->key('history')->surface('details', Modal::make()->key('v2')
                 ->schema(static fn (array $arguments): Schema => Schema::make()
                     ->subject(['title' => $arguments['title'] ?? 'Unknown'])

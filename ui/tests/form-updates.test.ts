@@ -717,6 +717,71 @@ test('`FormUpdates.submit()` loads the returned values, except fields edited whi
     assert.deepEqual(form.requests[1].request.old, { notes: '', title: 'b' })
 })
 
+test('a queued repeat retains the values actually sent after a preceding live update', async () => {
+    const form = harness({ name: '', role: 'Reader' })
+    const repeat = { state: form.values(), schema: [], retain: ['role'] }
+    form.set('name', 'Ada')
+    const update = form.updates.update()
+    await tick()
+    const first = form.updates.submit({}, repeat)
+    form.requests[0].resolve({ result: null, state: { role: 'Editor' } })
+    await update
+    await tick()
+    assert.deepEqual(form.requests[1].request.state, {
+        name: 'Ada',
+        role: 'Editor',
+    })
+    form.requests[1].resolve({
+        result: null,
+        submitted: { state: {}, schema: [] },
+    })
+    await first
+    assert.deepEqual(form.values(), { name: '', role: 'Editor' })
+
+    form.set('name', 'Grace')
+    const second = form.updates.submit({}, repeat)
+    await tick()
+    assert.deepEqual(form.requests[2].request.updated, ['name'])
+    assert.deepEqual(form.requests[2].request.state, {
+        name: 'Grace',
+        role: 'Editor',
+    })
+    form.requests[2].resolve({
+        result: null,
+        submitted: { state: {}, schema: [] },
+    })
+    await second
+    assert.deepEqual(form.values(), { name: '', role: 'Editor' })
+    assert.deepEqual(repeat.state, { name: '', role: 'Reader' })
+})
+
+test('a repeat submit merges newer typing over the opening draft and keeps it pending', async () => {
+    const form = harness({ title: '', notes: 'Default' })
+    form.set('title', 'First')
+    form.set('notes', 'First notes')
+    const submit = form.updates.submit(
+        {},
+        {
+            state: { title: '', notes: 'Default' },
+            schema: [],
+            retain: [],
+        },
+    )
+    await tick()
+    form.set('title', 'Second')
+    form.requests[0].resolve({
+        result: null,
+        submitted: {
+            state: { title: 'First', notes: 'First notes' },
+            schema: [],
+        },
+    })
+    await submit
+    assert.deepEqual(form.values(), { title: 'Second', notes: 'Default' })
+    assert.deepEqual(await form.nextUpdated(), ['title'])
+    assert.deepEqual(form.requests[1].request.old, { title: '' })
+})
+
 test('`FormUpdates.destroy()` stops waiting requests and reports no failure', async () => {
     const form = harness({ title: 'a' })
 

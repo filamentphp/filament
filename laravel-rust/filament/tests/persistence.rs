@@ -29,6 +29,7 @@ use laravel::db;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::model::{HasMany, HasOne, model};
 use laravel::testing::prelude::*;
+use laravel::validation::InvalidInput;
 use serde_json::Value;
 
 use common::{METHODS, PAGE, Submission};
@@ -851,6 +852,43 @@ async fn persistence_isolates_forms_and_atomically_saves_their_owned_trees() {
         assert_eq!(Article::query().count().await.expect("count"), 2);
     })
     .await;
+}
+
+#[laravel::test]
+async fn a_rejected_handoff_after_persistence_does_not_invite_another_insert() {
+    let editor = Form::new("editor")
+        .persistence(mapping())
+        .schema([TextInput::new(Article::title)]);
+    let modal = Modal::new()
+        .schema([editor])
+        .apply_using("editor", |_, _: Value| async {
+            Err::<(), _>(InvalidInput::new().with("title", "Unavailable.").into())
+        });
+    let outer = Modal::new().schema([Action::new("create").modal(modal)]);
+    let app = common::configure([Panel::new("admin")
+        .pages([Page::new("settings").schema([Action::new("articles").modal(outer)])])])
+    .with_migrations(migrations())
+    .create();
+    let apply = common::call(
+        "create",
+        "applySurface",
+        json!({
+            "surface":"modal", "key":"modal",
+            "request":common::call("editor", "submit", json!({}), json!({"title":"Saved"}))
+        }),
+        json!({}),
+    );
+    app.post(METHODS)
+        .json(common::call(
+            "articles",
+            "surface",
+            json!({"surface":"modal", "key":"modal", "request":apply}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({"result":{"result":{"result":null,"savedWithoutReload":true}}}));
+    app.assert_database_count("persisted_articles", 1).await;
 }
 
 #[laravel::test]

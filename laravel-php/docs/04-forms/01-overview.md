@@ -53,6 +53,8 @@ Fields missing from the fill use `default()`. An explicit `null` replaces the de
 
 <DynamicSetting language="php" methods="submitUsing()" expressions="none" />
 
+Request `array $arguments` in the form's `submitUsing()` callback to read arguments from a [submit action](../03-schemas/03-actions.md#customizing-the-footer). In a modal, submission arguments override matching mount arguments and preserve the other keys. These values are separate from `$data`: they don't become form state or pass through field validation. Validate and authorize them separately. The browser can change or omit them.
+
 The form runs pending hooks, validates fields and calls your handler. An empty text input submits `null`. Unknown browser state paths are excluded. After success, a page form reloads from `fillUsing()`; without a fill, it returns to its defaults. A [modal editor](../03-schemas/03-actions.md#editing-an-isolated-draft-in-a-modal) closes by default. If you keep it open, it retains the normalized draft unless it uses `ModelPersistence`, which reloads the saved record.
 
 Use `submitActionLabel('Save settings')` to change the button's label. Pass `null` to hide the button when a [modal footer](../03-schemas/03-actions.md#customizing-the-footer) submits the form instead.
@@ -218,7 +220,7 @@ Callbacks request only the arguments they need, in any order. Filament resolves 
 - A component class type or `$component` provides the current component instance.
 - `$state` provides the current field's state. In an [entry's presentation callbacks](../05-infolists/01-overview.md#setting-defaults-and-placeholders), it provides the entry's resolved state.
 - `FormState $formState`, from `Filament\Forms`, or `$formState` provides the whole form. Its `get()` and `set()` methods take paths from the root of the form, even inside a repeater item.
-- `$old` provides the previous field value in a change hook, or `null` when none is available. `$data` is available to form submit handlers; `$arguments` is available to registered method callbacks. Browser argument keys never override contextual injections.
+- `$old` provides the previous field value in a change hook, or `null` when none is available. `$data` is available to form submit handlers; `$arguments` is available to both form submit handlers and registered method callbacks. Browser argument keys never override contextual injections.
 
 ```php
 use Filament\Forms\Components\TextInput;

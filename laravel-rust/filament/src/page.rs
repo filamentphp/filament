@@ -1,10 +1,7 @@
-use std::sync::Arc;
-
 use laravel::config::filesystems::Filesystems;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::context::ActionStop;
 use crate::panel::MethodRequest;
 use crate::schemas::{Component, Dispatch, Inner, MethodMode, Node, SchemaLayout};
 use crate::tree::{self, Mode, Tree};
@@ -244,15 +241,14 @@ impl Page {
         let tree = self.tree(&context).await?;
         // Rendering an enclosing draft can fail after a mounted form has already saved.
         // Discard every draft delta and stop retries at the submitted form's depth.
-        let saved = Arc::clone(&context.saved);
-        match Self::dispatch(&tree, context, request, Dispatch::Page).await {
-            Err(error) if let Some((key, depth)) = saved.get() => {
+        match Self::dispatch(&tree, &context, request, Dispatch::Page).await {
+            Err(error) if let Some(saved) = context.saved.get() => {
                 if error.status().is_client_error() {
-                    tracing::warn!(form = key, status = %error.status(), "The saved form could not reload.");
+                    tracing::warn!(form = saved.key, status = %error.status(), "The saved form could not reload.");
                 }
                 laravel::report(error);
                 let mut response = json!({ "result": null, "savedWithoutReload": true });
-                for _ in 0..*depth {
+                for _ in 0..saved.depth {
                     response = json!({ "result": response });
                 }
                 Ok(Some(response))
@@ -263,13 +259,13 @@ impl Page {
 
     pub(crate) async fn dispatch(
         tree: &Tree,
-        context: Context,
+        context: &Context,
         request: MethodRequest,
         dispatch: Dispatch<'_>,
     ) -> laravel::Result<Option<Value>> {
         match Self::execute(tree, context, request, dispatch).await {
-            Err(ref error) if let Some(stop) = error.downcast_ref::<ActionStop>() => {
-                Ok(Some(json!({"result":null, "outcome":stop.0})))
+            Err(ref error) if let Some(stop) = context.action_stop(error) => {
+                Ok(Some(json!({"result":null, "outcome":stop})))
             }
             result => result,
         }
@@ -277,7 +273,7 @@ impl Page {
 
     async fn execute(
         tree: &Tree,
-        context: Context,
+        context: &Context,
         request: MethodRequest,
         dispatch: Dispatch<'_>,
     ) -> laravel::Result<Option<Value>> {
@@ -292,7 +288,7 @@ impl Page {
         {
             // A form inside a hidden component can't be used, and one inside a disabled
             // component is disabled.
-            let (hidden, disabled) = tree.hidden_disabled(index, &context, empty).await?;
+            let (hidden, disabled) = tree.hidden_disabled(index, context, empty).await?;
 
             if hidden {
                 return Ok(None);
@@ -311,14 +307,14 @@ impl Page {
         };
 
         if !tree
-            .usable(index, &context, empty, method.mode != MethodMode::Read)
+            .usable(index, context, empty, method.mode != MethodMode::Read)
             .await?
         {
             return Ok(None);
         }
 
         dispatch.check(method.mode)?;
-        let mut called = tree.at(&context, index);
+        let mut called = tree.at(context, index);
         if method.mode.writes() {
             called = called.writing();
         }

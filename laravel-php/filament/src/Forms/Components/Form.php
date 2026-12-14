@@ -11,6 +11,7 @@ use Filament\Forms\Items;
 use Filament\Forms\LocalItems;
 use Filament\Forms\Submission;
 use Filament\Http\UploadRequest;
+use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\ActionInterrupted;
@@ -855,6 +856,11 @@ class Form extends Component
                     $subjectsChanged = false;
 
                     if ($result instanceof Submission) {
+                        if ($context->request->attributes->has('filament.savedForm')) {
+                            throw new AfterSaveException('The form was saved but the change exceeds the owner form item limit.');
+                        }
+
+                        $context->request->attributes->remove('filament.appliedForm');
                         $result->reject('The change exceeds the form item limit.');
                     } elseif ($result instanceof ActionResult) {
                         $result = $result->result;
@@ -959,7 +965,7 @@ class Form extends Component
 
         if ($isForm && $request['method'] === 'submit') {
             try {
-                $errors = $this->handleSubmit($context, $state, $key, $request['state'], $result, $afterSubmit);
+                $errors = $this->handleSubmit($context, $state, $key, $request['state'], $result, $afterSubmit, arguments: $request['arguments']);
             } catch (ActionInterrupted $interruption) {
                 $errors = ['outcome' => $interruption->outcome];
             }
@@ -1149,9 +1155,10 @@ class Form extends Component
 
     /**
      * @param  array<string, mixed>  $input
+     * @param  array<string, mixed>  $arguments
      * @return array{errors?: object, formErrors?: list<string>}
      */
-    protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null): array
+    protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null, array $arguments = []): array
     {
         $wireState = (array) ($context->wireRequest->state ?? $input);
         $tree = $this->tree($context, $state, $key);
@@ -1356,19 +1363,27 @@ class Form extends Component
                 if ($this->persistence !== null) {
                     $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations);
                 } else {
-                    $submittedResult = $this->evaluate($this->submitUsing, $writing, ['data' => $values->all()]);
+                    $submittedResult = $this->evaluate($this->submitUsing, $writing->withArguments($arguments, merge: true), ['data' => $values->all()]);
                 }
                 $context->request->attributes->set('filament.savedForm', $key);
             }
 
             if ($afterSubmit !== null) {
                 $result = $afterSubmit($values->all(), $submittedResult);
-                $context->request->attributes->set('filament.savedForm', $key);
+                $context->request->attributes->set('filament.appliedForm', $key);
             } else {
                 $result = $submittedResult;
             }
             $writing?->publishSubjects();
-        } catch (ValidationException $exception) {
+        } catch (ActionInterrupted | ValidationException $exception) {
+            if ($context->request->attributes->has('filament.savedForm')) {
+                throw new AfterSaveException("Form [{$key}] was saved but its handoff was rejected.", previous: $exception);
+            }
+
+            if ($exception instanceof ActionInterrupted) {
+                throw $exception;
+            }
+
             $messages = $exception->validator->errors();
             $formErrors = [];
 

@@ -1,0 +1,36 @@
+{
+    "description": "Publish passes its own arguments to the page form's submit handler. A subsequent ordinary save of the same draft has no publish flag.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings",
+                    "method": "submit",
+                    "state": { "title": "Draft", "other": "Note", "members": [] },
+                    "arguments": { "publish": true, "title": "Not the field" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "errors": { "title": "Choose a title before publishing." } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings",
+                    "method": "submit",
+                    "state": { "title": "Draft", "other": "Note", "members": [] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "submitted": { "$etc": true, "schema": "$any", "state": "$any" } }
+            }
+        }
+    ]
+}

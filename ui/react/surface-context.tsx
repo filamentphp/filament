@@ -16,7 +16,11 @@ export interface SurfaceActivity {
         target: string | true,
     ) => ((replacement?: ActionReplacement) => void) | undefined
     submit: (submitArguments?: Record<string, unknown>) => Promise<void>
-    completed: (response: SurfaceResponse, repeat?: boolean) => void
+    completed: (
+        formKey: string,
+        response: SurfaceResponse,
+        repeat?: boolean,
+    ) => void
 }
 
 export const SurfaceActivityContext = createContext<SurfaceActivity | null>(

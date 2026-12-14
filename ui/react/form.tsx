@@ -476,18 +476,16 @@ export function Form({
                             activity?.beginSubmit(componentKey)
                         const submitter = submitters.get(event.currentTarget)
                         const retained = submitter?.resetFormAfterSubmit
-                        const nextDraft = retained && {
-                            ...state,
-                            ...Object.fromEntries(
-                                Object.entries(latestValues.current).filter(
-                                    ([path]) =>
-                                        retained.includes(path) &&
-                                        Object.hasOwn(state, path),
-                                ),
-                            ),
-                        }
                         void pending
-                            .submit(submitter?.arguments, !!nextDraft)
+                            .submit(
+                                submitter?.arguments,
+                                retained && {
+                                    retain: retained,
+                                    state,
+                                    schema: initialSchema,
+                                    surfaces: initialSurfaces,
+                                },
+                            )
                             .then(
                                 (response) => {
                                     submitting.current =
@@ -496,7 +494,10 @@ export function Form({
                                     setFormErrors(response.formErrors ?? [])
 
                                     if (response.outcome) {
-                                        activity?.completed(response)
+                                        activity?.completed(
+                                            componentKey,
+                                            response,
+                                        )
                                         setStatus('idle')
                                     } else if (response.savedWithoutReload) {
                                         setSaved(componentKey, true)
@@ -507,24 +508,12 @@ export function Form({
                                         setStatus('idle')
                                     } else {
                                         if (response.submitted) {
-                                            if (nextDraft) {
-                                                setValues(
-                                                    nextDraft,
-                                                    initialSchema,
-                                                )
-                                                pending.resetBaseline(
-                                                    latestValues.current,
-                                                )
-                                                latestSurfaces.current =
-                                                    initialSurfaces
-                                                setSurfaces(initialSurfaces)
-                                            }
-                                            baseline.current = nextDraft
-                                                ? latestValues.current
-                                                : response.submitted.state
+                                            baseline.current =
+                                                response.submitted.state
                                             activity?.completed(
+                                                componentKey,
                                                 response as SurfaceResponse,
-                                                !!nextDraft,
+                                                !!retained,
                                             )
                                         }
                                         setStatus('saved')
@@ -538,8 +527,8 @@ export function Form({
                             .finally(releaseSubmit)
                     }}
                 >
-                    {/* Route Enter through the actual footer action, including its confirmation and arguments. */}
-                    {activity && submitActionLabel === null && (
+                    {/* Never let an implicit submit bypass the configured action's confirmation. */}
+                    {submitActionLabel === null && (
                         <button
                             type="submit"
                             hidden

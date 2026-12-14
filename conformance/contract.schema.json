@@ -2031,7 +2031,7 @@
                             ]
                         }
                     ],
-                    "description": "A local form key, or true to submit the primary form or run the opening operation."
+                    "description": "A local form key, or true for the enclosing form, primary form or opening operation, in that order."
                 },
                 "close": {
                     "type": "boolean"

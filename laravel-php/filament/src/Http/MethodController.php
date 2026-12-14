@@ -107,7 +107,9 @@ class MethodController
         try {
             return response()->json($page->call($context, $decoded));
         } catch (Throwable $exception) {
-            if ($target->method !== 'submit' || ! is_string($target->component) || (! $exception instanceof AfterSaveException && $request->attributes->get('filament.savedForm') !== $target->component)) {
+            $completed = $request->attributes->get('filament.savedForm') ?? $request->attributes->get('filament.appliedForm');
+
+            if ($target->method !== 'submit' || ! is_string($target->component) || (! $exception instanceof AfterSaveException && $completed !== $target->component)) {
                 throw $exception;
             }
 
@@ -123,6 +125,7 @@ class MethodController
             return response()->json($response);
         } finally {
             $request->attributes->remove('filament.savedForm');
+            $request->attributes->remove('filament.appliedForm');
         }
     }
 }

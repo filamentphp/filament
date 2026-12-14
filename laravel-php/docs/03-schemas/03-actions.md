@@ -111,11 +111,13 @@ Action::make('clearDraft')
     ->successNotificationTitle('Draft cleared');
 ```
 
-`rateLimit(5, decaySeconds: 60)` allows five executions after validation per page path, local action key and user (IP address for guests). It uses Laravel's rate limiter. Pass `null` to remove it. `before()` runs after validation and rate limiting. `after()` runs if the handler returns normally and can request `$result`. Both receive the same utilities as the handler.
+`rateLimit(5, decaySeconds: 60)` uses Laravel's rate limiter to allow five executions after validation per page path, action path and user (IP address for guests). The path includes the action's owners, so `billing.send` and `reports.send` have separate limits. All rows of a repeater share the limit for the same action. Pass `null` to remove the limit.
+
+`before()` runs after validation and rate limiting. `after()` runs if the handler returns normally and can request `$result`. Both receive the same utilities as the handler. Both require a reading or writing `action()` handler. If you replace the handler with `url()`, `submit()` or `close()`, clear the hooks with `before(null)` and `after(null)`.
 
 <DynamicSetting language="php" methods="authorize() rateLimit() databaseTransaction()" expressions="none" />
 
-Call `$action->halt()` to stop and leave the dialog open, or `$action->cancel()` to stop and dismiss it. Neither publishes action draft changes or signals success. `databaseTransaction()` wraps the hooks and handler on Laravel's default connection. Exceptions roll back, but halting and cancelling commit by default. Pass `true` to `halt()` or `cancel()` to roll back instead. This does not cover parent field hooks, explicit modal form persistence, session changes or other external side effects.
+Call `$action->halt()` to stop and leave the dialog open, or `$action->cancel()` to stop and dismiss it. Neither publishes action draft changes or signals success. `databaseTransaction()` wraps the hooks and handler on Laravel's default connection. Exceptions, halting and cancelling roll back by default. To commit writes made before stopping, use `halt(shouldRollBackDatabaseTransaction: false)` or `cancel(shouldRollBackDatabaseTransaction: false)`. The transaction does not cover parent field hooks, explicit modal form persistence, session changes or other external side effects.
 
 Use `validateParentForm()` on a writing action to require a valid parent draft. Filament validates before opening the action's modal and again when the action runs. A direct action validates once. Before validation, Filament runs pending field hooks and fills defaults for any fields they reveal. This never saves the parent or calls its `submitUsing()` handler. Errors appear on the parent form. Request `array $parentData` for the validated, transformed parent values, separately from the action's own `$data`.
 
@@ -211,7 +213,7 @@ Action::make('reset-title')
         ]));
 ```
 
-In a confirmation, `submit()` runs the opening action. In an editor it submits the primary form configured by `Action::schema()` or `Modal::applyUsing()`. It never guesses which of several forms to submit. Custom React views can use the shared frontend's [Confirmation or Modal components](../../../ui/docs/05-forms.md#using-dialogs-in-custom-views).
+In the body of a form, `submit()` submits the enclosing form. In a modal footer, `submit()` runs the opening operation for a confirmation or submits the primary form configured by `Action::schema()` or `Modal::applyUsing()` for an editor. It never guesses which of several forms to submit. Custom React views can use the shared frontend's [Confirmation or Modal components](../../../ui/docs/05-forms.md#using-dialogs-in-custom-views).
 
 ## Collecting input before running an action
 
@@ -240,6 +242,8 @@ Place this action inside a form with a `title` field. An array passed to `fillFo
 To [preview fields](../05-infolists/01-overview.md#showing-entries-alongside-fields) alongside the inputs, pass a `Schema` with `fromState()` to `schema()`. Its entries read the editor's draft and don't add anything to the submitted `$data`.
 
 In the action handler, `Get`, `Set`, `$formState` and the subject refer to the immediate owner, so applying this edit changes only the parent's title. Throw `ValidationException::withMessages()` to reject the edit. Filament discards rejected draft writes and subject replacements, but cannot undo database writes, other side effects or in-place changes to objects.
+
+If your handler adds repeater items to the owner, check the owner's item limit **before** writing to the database. Filament checks that limit after the action transaction ends. If the change exceeds the limit, the user can retry the edit and repeat the write. Alternatively, save in an explicit form's `submitUsing()` and use `applyUsing()` only to update the draft.
 
 To prepare values in PHP instead, pass a callback to `fillForm()`. Its result goes through normal form filling, including field transformations and conversion to browser values. `schema()` accepts an array, a `Schema` or a callback returning either:
 
@@ -343,15 +347,19 @@ Action::make('edit-title')
         }));
 ```
 
-Place this button inside a form with a `title` field. Opening prepares the schema in a read-only owner context using current parent draft state, without flushing pending parent hooks. The schema callback receives captured mount `$arguments`. Capture any owner values or subject needed by the explicit form here: its fill and submit callbacks run in its own context, not the owner's, and also receive the mount `$arguments`. Fields use their normal fill transformations and browser conversions. Keep schema and fill callbacks read-only; they can run again when requests reconstruct the surface. Authorize access before returning protected data, and treat mount arguments as untrusted.
+Place this button inside a form with a `title` field. Opening prepares the schema in a read-only owner context using current parent draft state, without flushing pending parent hooks. The schema callback receives captured mount `$arguments`. Capture any owner values or subject needed by the explicit form here: its fill and submit callbacks run in its own context, not the owner's. `fillUsing()` receives the mount arguments. In the [form's `submitUsing()` callback](../04-forms/01-overview.md#submitting-a-form), submission arguments override matching mount arguments, including when submitting a secondary form. Fields use their normal fill transformations and browser conversions. Keep schema and fill callbacks read-only; they can run again when requests reconstruct the surface. Authorize access before returning protected data, and treat all browser arguments as untrusted.
 
 `applyUsing()` targets the exact local key of an explicit form. Apply runs that form's pending hooks and validation, then its optional `submitUsing()` or persistence in the form's own context. Finally, the handoff callback receives validated `$data`, the form's `$result` and mount `$arguments`. Its `Get`, `Set` and subject refer to the immediate owner. Applying neither submits nor validates the surrounding form. A nested surface updates only its immediate owner's draft; reaching the original form requires another explicit handoff.
 
-Returning `false` is a valid application result, not a rejection. Throw Laravel's `ValidationException::withMessages()` to reject with field errors. There is no automatic transaction spanning the form's persistence and owner handoff: a later rejection does not roll back earlier server side effects. Authorize each server operation and enforce record versions or another conflict policy when concurrent editing matters.
+Returning `false` is a valid application result, not a rejection. Throw Laravel's `ValidationException::withMessages()` to reject a draft with field errors. If the form has no `submitUsing()` or persistence, you can reject the handoff this way and let the user correct the draft and try again.
 
-Successful submission closes the surface by default. Use `closeAfterSubmit(false)` on the modal to keep it open. Without `ModelPersistence`, the normalized browser draft becomes its clean baseline without running `fillUsing()` again. With `ModelPersistence`, Filament reloads the saved record and its relationships, including the identifiers of newly created rows. To continue editing, [resolve the same root record on subsequent requests](../04-forms/07-persistence.md#continuing-after-a-save).
+There is no automatic transaction spanning a form's write and the owner handoff. Once `submitUsing()` returns normally or persistence succeeds, Filament treats the form as saved, even if `applyUsing()` then fails validation, halts, cancels or throws. Filament reports the save on the submitted form without refreshing it and blocks another submission. Reload the page instead of repeating the write. Check any conditions that should prevent the write **before** saving. Authorize each server operation and enforce record versions or another conflict policy when concurrent editing matters.
 
-Validation and transport failures keep the draft open. Return a JSON-serializable result from your action or handoff. If the callback succeeds but Filament cannot render or encode the response, it reports the completed submission without refreshed data. Reload the page rather than repeating the write.
+Successful submission closes the surface by default. If you select a primary form with `applyUsing()`, only that form closes the surface. Submitting another form leaves the editor open. Use `closeAfterSubmit(false)` to keep the surface open after any submission.
+
+Without `ModelPersistence`, the normalized browser draft becomes its clean baseline without running `fillUsing()` again. With `ModelPersistence`, Filament reloads the saved record and its relationships, including the identifiers of newly created rows. To continue editing, [resolve the same root record on subsequent requests](../04-forms/07-persistence.md#continuing-after-a-save).
+
+Validation and transport failures keep the draft open. Return a JSON-serializable result from your action or handoff. If the callback succeeds but Filament cannot render or encode the response, it also reports the save without refreshing the form.
 
 Preparation has loading, error and retry states. Closed lazy surfaces have neither form DOM nor serialized content; their configured presentation text is still exposed to the browser.
 
@@ -400,7 +408,8 @@ use Filament\Schemas\Modal;
 
 Modal::make()
     ->footer([
-        Action::make('use-title')
+        Action::make('submit')
+            ->label('Use title')
             ->requiresConfirmation()
             ->submit('editor'),
         Action::make('discard-title-changes')
@@ -410,7 +419,9 @@ Modal::make()
 
 `requiresConfirmation()` opens a second modal before submitting `editor`. Cancelling the confirmation returns to the untouched draft. Confirming submits the editor and, by default, success closes both modals. A footer action with its own `action()` runs without submitting the editor: success closes its confirmation and leaves the editor open.
 
-Add this footer to a modal containing the explicit `editor` form above. `submit('editor')` targets that exact local form key, not an ancestor or another open surface; `close()` dismisses only the current surface and follows its discard guard. Set `Form::submitActionLabel(null)` to hide the internal Save button when using an external footer. A custom footer owns its own labels, so `submitActionLabel()` and `cancelActionLabel()` no longer apply to it. Use `applyUsing()` for a validated owner handoff; a button's `action()` does not implicitly receive the nested form's data.
+Add this footer to a modal containing the explicit `editor` form above. `submit('editor')` targets that exact local form key, not an ancestor or another open surface; `close()` dismisses only the current surface and follows its discard guard.
+
+If you hide the form's built-in Save button with `Form::submitActionLabel(null)`, name a submitting action directly in your replacement footer `submit` to run it when the user presses Enter in that form. Filament doesn't infer an Enter target from other action names. A custom footer owns its own labels, so the modal's `submitActionLabel()` and `cancelActionLabel()` no longer apply to it. Use `applyUsing()` for a validated owner handoff; a button's `action()` does not implicitly receive the nested form's data.
 
 ### Working with the parent draft
 

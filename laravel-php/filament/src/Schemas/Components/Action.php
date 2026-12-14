@@ -370,6 +370,10 @@ class Action extends ActionTrigger
             throw new LogicException('resetFormAfterSubmit() requires a submit action.');
         }
 
+        if ($this->action === null && ($this->before !== null || $this->after !== null)) {
+            throw new LogicException('before() and after() require an action handler.');
+        }
+
         if ($this->shouldValidateParentForm() && ! $this->action?->isWriting()) {
             throw new LogicException('validateParentForm() requires a writing action.');
         }

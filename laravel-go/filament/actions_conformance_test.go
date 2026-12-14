@@ -85,7 +85,7 @@ func actionsConformancePage() *filament.Page {
 	settings := forms.NewForm("settings").Schema([]filament.Component{
 		forms.NewTextInput("title"),
 		forms.NewTextInput("other").Required(true),
-		schemas.NewAction("reset").IconButton().Icon("trash").Color(filament.ColorDanger).
+		schemas.NewAction("reset").IconButton().Icon("heroicon-trash").Color(filament.ColorDanger).
 			Modal(schemas.NewModal().
 				ModifySubmitActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() }).
 				ExtraFooterActions(schemas.NewAction("delete").RequiresConfirmation(true).
@@ -129,7 +129,7 @@ func actionsConformancePage() *filament.Page {
 
 			return nil
 		}),
-		schemas.NewActionGroup("tools").Icon("plus").Color(filament.ColorWarning).
+		schemas.NewActionGroup("tools").Icon("heroicon-plus").Color(filament.ColorWarning).
 			Disabled(filament.State("title").Is("Locked")).Schema([]filament.Component{
 			schemas.NewActionGroup("reports").ButtonGroup(true).Schema([]filament.Component{
 				schemas.NewAction("export").Arguments(map[string]any{"format": "csv"}).
@@ -148,6 +148,15 @@ func actionsConformancePage() *filament.Page {
 					})),
 			}),
 		}),
+	}).SubmitUsing(func(ctx *filament.Context, data map[string]any) error {
+		if ctx.MountArguments()["publish"] == true && data["title"] == "Draft" {
+			var invalid validation.Errors
+			invalid.Add("title", "Choose a title before publishing.")
+
+			return &web.InputError{Fields: invalid}
+		}
+
+		return nil
 	})
 	history := schemas.NewSection("History").Key("history").Surface("details", schemas.NewModal().Key("v2").
 		Schema(func(ctx *filament.Context) (*filament.Schema, error) {

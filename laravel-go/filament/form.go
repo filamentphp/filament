@@ -609,17 +609,33 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	if f.persistence != nil {
 		err = f.persistence.save(writing, declared)
 	} else if f.submitUsing != nil {
+		if len(request.Arguments) > 0 {
+			arguments := make(map[string]any, len(writing.mount)+len(request.Arguments))
+			maps.Copy(arguments, writing.mount)
+			maps.Copy(arguments, request.Arguments)
+			writing.mount = arguments
+		}
 		result, err = f.submitUsing(writing)
 	}
 	// A failed handoff cannot undo a completed submission.
 	request.saved = err == nil && saving
 	if err == nil && surface != nil && surface.applying {
 		result, err = surface.modal.apply(surface.owner, values, result)
+		if err != nil {
+			if request.saved {
+				return nil, err
+			}
+			result, err = resolveActionOutcome(result, err)
+		}
 		if outcome, interrupted := result.(actionOutcome); interrupted {
+			if request.saved {
+				return nil, fmt.Errorf("filament: handoff interrupted after saving: %s", outcome)
+			}
 			response.Outcome = string(outcome)
+
 			return nil, nil
 		}
-		request.saved = request.saved || err == nil
+		request.applied = err == nil
 	}
 
 	if inputError, ok := errors.AsType[*web.InputError](err); ok && len(inputError.Fields) > 0 {
@@ -1212,6 +1228,9 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 
 		ctx.State = before
 		if nested != nil {
+			if request.nested.saved {
+				return nil, nil, true, errors.New("filament: handoff exceeds the form item limit after saving")
+			}
 			nested.Schema = nested.Submitted.Schema
 			nested.Result, nested.Replacement, nested.Submitted, nested.Completion = nil, nil, nil, nil
 			nested.submissionErrors = &submissionErrors{FormErrors: []string{"The change exceeds the form item limit."}}
@@ -1293,7 +1312,7 @@ func (f *formSettings) reload(ctx context.Context, key string, reloaded *FormSta
 		}
 	}
 	if surface != nil {
-		response.Completion = &completion{Close: !surface.modal.keepOpen}
+		response.Completion = &completion{Close: !surface.modal.keepOpen && (surface.modal.applyForm == "" || surface.applying)}
 	}
 
 	reloadedTree, err := f.tree(ctx, key, reloaded)

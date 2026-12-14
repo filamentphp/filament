@@ -2,7 +2,6 @@ import {
     createContext,
     type ReactNode,
     useContext,
-    useEffect,
     useLayoutEffect,
     useMemo,
     useState,
@@ -51,8 +50,43 @@ interface Targets {
 
 export const FormTargetsContext = createContext<Targets | null>(null)
 
-export function FormTargets({ children }: { children: ReactNode }) {
-    const parent = useContext(FormTargetsContext)
+type Actions = Targets['actions']
+const mounted = new Map<Actions, Actions | undefined>()
+
+/** Open a dialog in the active surface or its ancestors, never a direct action. */
+export function openAction(
+    key: string,
+    mount: Record<string, unknown> = {},
+    { scope = 'active' }: { scope?: 'active' | 'page' } = {},
+) {
+    let active: Actions | undefined
+    for (const [actions, parent] of mounted) {
+        if (parent) active = actions
+    }
+    while (active) {
+        const parent = mounted.get(active)
+        if (scope === 'active' || !parent) {
+            const dialog = active.dialogs.get(key)
+            if (dialog) return dialog.open(undefined, mount)
+        }
+        if (!parent) return false
+        active = parent
+    }
+    for (const actions of mounted.keys()) {
+        const dialog = actions.dialogs.get(key)
+        if (dialog) return dialog.open(undefined, mount)
+    }
+    return false
+}
+
+export function FormTargets({
+    children,
+    active = true,
+}: {
+    children: ReactNode
+    active?: boolean
+}) {
+    const parent = useContext(FormTargetsContext)?.actions
     const [transition, replace] = useState<Transition | null>(null)
     const [actions] = useState(() => ({
         dialogs: new Map<string, Dialog>(),
@@ -60,18 +94,13 @@ export function FormTargets({ children }: { children: ReactNode }) {
         version: 0,
         replace,
     }))
-    useEffect(() => {
-        const listener = (event: Event) => {
-            if (!(event instanceof CustomEvent) || event.defaultPrevented)
-                return
-            const dialog = actions.dialogs.get(event.detail?.key)
-            if (dialog?.open(undefined, event.detail.mount))
-                event.preventDefault()
+    useLayoutEffect(() => {
+        if (!active) return
+        mounted.set(actions, parent)
+        return () => {
+            mounted.delete(actions)
         }
-        window.addEventListener('filament:open-action', listener)
-        return () =>
-            window.removeEventListener('filament:open-action', listener)
-    }, [actions])
+    }, [actions, parent, active])
 
     // Resolve against the committed owner schema, after the write releases busy controls.
     useLayoutEffect(() => {

@@ -50,7 +50,8 @@ type Context struct {
 	itemIndex    int
 }
 
-// MountArguments returns an isolated copy of the untrusted opening arguments.
+// MountArguments returns a copy of the untrusted opening arguments. In a
+// form's submit handler, submitter arguments override matching opening keys.
 func (c *Context) MountArguments() map[string]any {
 	arguments, _ := cloneValue(c.mount).(map[string]any)
 

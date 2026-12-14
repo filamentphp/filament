@@ -116,7 +116,7 @@ fn title_editor() -> Action {
 fn reset_action() -> Action {
     Action::new("reset")
         .icon_button()
-        .icon("trash")
+        .icon("heroicon-trash")
         .color(Color::Danger)
         .modal(
             Modal::new()
@@ -140,60 +140,61 @@ fn reset_action() -> Action {
 }
 
 fn settings() -> Form {
-    Form::new("settings").schema([
-        Component::from(TextInput::new("title")),
-        TextInput::new("other").required(true).into(),
-        reset_action().into(),
-        title_editor().into(),
-        Repeater::new("members")
-            .schema([TextInput::new("name")])
-            .after_state_updated(|context: Context| async move {
-                context.set("other", "Changed");
-                Ok(())
-            })
-            .deletable(|context: Context| async move { Ok(context.item_index() != Some(0)) })
-            .duplicable(|context: Context| async move { Ok(context.item_key() != Some("first")) })
-            .modify_add_action_using(
-                |_, action| async move { Ok(action.requires_confirmation(true)) },
-            )
-            .modify_delete_action_using(|_, action| async move {
-                Ok(action.label("Remove").requires_confirmation(true))
-            })
-            .into(),
-        Section::new("Locked")
-            .disabled(true)
-            .schema([Action::new("visit")
-                .url("/admin")
-                .disabled(state("title").is("locked"))])
-            .into(),
-        Section::new("Draft")
-            .schema(|context: Context| async move {
-                if context.get("title") == "Done" {
-                    return Ok(Vec::new());
-                }
-                Ok(vec![Component::from(Action::new("finish").action(
-                    Method::write(|context: Context, _: IgnoredAny| async move {
-                        context.set("title", "Done");
-                        Ok(())
-                    }),
-                ))])
-            })
-            .after_state_updated(|context: Context| async move {
-                context.set("other", "Finished");
-                Ok(())
-            })
-            .into(),
-        ActionGroup::new("tools")
-            .icon("plus")
-            .color(Color::Warning)
-            .disabled(state("title").is("Locked"))
-            .schema([ActionGroup::new("reports")
-                .button_group(true)
-                .schema(
-                    [Action::new("export")
-                        .arguments([("format", "csv")])
-                        .action(Method::write(
-                            |context: Context, _: IgnoredAny| async move {
+    Form::new("settings")
+        .schema([
+            Component::from(TextInput::new("title")),
+            TextInput::new("other").required(true).into(),
+            reset_action().into(),
+            title_editor().into(),
+            Repeater::new("members")
+                .schema([TextInput::new("name")])
+                .after_state_updated(|context: Context| async move {
+                    context.set("other", "Changed");
+                    Ok(())
+                })
+                .deletable(|context: Context| async move { Ok(context.item_index() != Some(0)) })
+                .duplicable(
+                    |context: Context| async move { Ok(context.item_key() != Some("first")) },
+                )
+                .modify_add_action_using(|_, action| async move {
+                    Ok(action.requires_confirmation(true))
+                })
+                .modify_delete_action_using(|_, action| async move {
+                    Ok(action.label("Remove").requires_confirmation(true))
+                })
+                .into(),
+            Section::new("Locked")
+                .disabled(true)
+                .schema([Action::new("visit")
+                    .url("/admin")
+                    .disabled(state("title").is("locked"))])
+                .into(),
+            Section::new("Draft")
+                .schema(|context: Context| async move {
+                    if context.get("title") == "Done" {
+                        return Ok(Vec::new());
+                    }
+                    Ok(vec![Component::from(Action::new("finish").action(
+                        Method::write(|context: Context, _: IgnoredAny| async move {
+                            context.set("title", "Done");
+                            Ok(())
+                        }),
+                    ))])
+                })
+                .after_state_updated(|context: Context| async move {
+                    context.set("other", "Finished");
+                    Ok(())
+                })
+                .into(),
+            ActionGroup::new("tools")
+                .icon("heroicon-plus")
+                .color(Color::Warning)
+                .disabled(state("title").is("Locked"))
+                .schema([ActionGroup::new("reports")
+                    .button_group(true)
+                    .schema(
+                        [Action::new("export").arguments([("format", "csv")]).action(
+                            Method::write(|context: Context, _: IgnoredAny| async move {
                                 let Some(format) = context.arguments().get("format") else {
                                     context.set("title", "Discarded");
                                     return Err(context.halt());
@@ -202,11 +203,20 @@ fn settings() -> Form {
                                     context.replace_action("preview", json!({"format":"csv"}))?;
                                 }
                                 Ok(format.clone())
-                            },
-                        ))],
-                )])
-            .into(),
-    ])
+                            }),
+                        )],
+                    )])
+                .into(),
+        ])
+        .submit_using(|context: Context, data: serde_json::Value| async move {
+            if context.arguments().get("publish") == Some(&json!(true)) && data["title"] == "Draft"
+            {
+                return Err(InvalidInput::new()
+                    .with("title", "Choose a title before publishing.")
+                    .into());
+            }
+            Ok(())
+        })
 }
 
 pub(super) fn page() -> Page {

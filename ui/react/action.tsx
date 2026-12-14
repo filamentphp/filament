@@ -178,11 +178,16 @@ export function Action({
         appendTo ? undefined : form?.resetVersion,
     ])
 
-    const formKey = submit === true ? activity?.applyForm : submit
-    const primary = scope.defaultFooter && componentKey === 'footer.submit'
+    const formKey =
+        submit === true ? (form?.componentKey ?? activity?.applyForm) : submit
+    const primary =
+        (scope.modalLabels || scope.footerForm) && address === 'footer.submit'
     const blocked =
         disabled ||
         operation.disabled ||
+        (formKey &&
+            formKey === form?.componentKey &&
+            (form.submitting || form.uploading)) ||
         (validateParentForm && form?.uploading)
     const unavailable =
         blocked ||
@@ -194,7 +199,9 @@ export function Action({
     const text = (modalText ?? label).trim() || 'Continue'
     const buttonColor =
         color ??
-        (primary ? scope.submitActionColor : undefined) ??
+        (primary && scope.defaultFooter
+            ? scope.submitActionColor
+            : undefined) ??
         scope.color ??
         (close ? 'gray' : 'primary')
     const name = scope.labelSuffix ? `${text} ${scope.labelSuffix}` : text
@@ -461,6 +468,7 @@ export function Action({
                 }
             }
             if (validateParentForm && !validated) {
+                if (!surfaces.canOpen(surface)) return false
                 if (!form)
                     throw new Error('This action requires a parent form.')
                 const request = new AbortController()

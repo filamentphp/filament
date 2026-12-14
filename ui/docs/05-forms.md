@@ -22,7 +22,7 @@ Live updates, [writing methods](custom-components#changing-the-forms-state-from-
 
 When the server changes a value, the form takes it unless the user has edited it since the request started. When a list, such as a repeater's, loses items, the values inside those items go too.
 
-After a successful submit, a page form uses the values the server reloads. Edits made while saving stay, except inside a list whose item keys changed, where a key may now belong to another item. If a list's keys or record identities change, the form cancels queued operations on its items. Users can still add an item to the end of the list while saving.
+After a successful submit, a page form uses the values the server reloads, or the opening draft for a [repeat submission](#routing-descendant-operations). Edits made while saving stay, except inside a list whose item keys changed, where a key may now belong to another item. If a list's keys or record identities change, the form cancels queued operations on its items. Users can still add an item to the end of the list while saving.
 
 Inside a [surface](#mounting-schema-modals), a form that saves a model reloads the saved record and relationships so the next save updates newly created rows. A form without model persistence keeps its normalized browser draft instead. In both cases, the resulting state becomes the baseline for detecting unsaved changes.
 
@@ -223,7 +223,7 @@ Only existing editable leaf fields are supported, including prepared collection 
 
 ### Opening an action from a custom view
 
-Use `openAction()` to open a mounted schema action by its absolute key. You can override its default arguments for one opening. The action must have an available dialog. A direct operation never runs through this helper.
+Use `openAction()` to open a mounted action by its absolute key within a schema. Filament searches the active dialog first, then its parents up to the page. The first matching dialog owns the key, even if it is disabled or already open. To target the page directly, use `openAction('tools.invite', { team: 42 }, { scope: 'page' })`. The helper returns `false` if it cannot open the dialog and never runs a direct operation.
 
 ```tsx
 import { openAction } from '@filament-hq/ui/react'
@@ -256,17 +256,21 @@ Each descendant request tunnels through its immediate surface owner using `{ sur
 
 The server validates the local form, then runs its optional submit callback or persistence in its own context. The handoff callback runs in the immediate owner's scope with validated input. It does not submit or validate an enclosing form. There is no automatic transaction across persistence and handoff. Authorize every operation; a later handoff failure cannot be assumed to undo an earlier save.
 
-The outer method response's `result` contains the inner `SurfaceResponse`. Its application `result` is preserved independently of optional `completion: { close: boolean }`. HTTP success, truthiness of `result`, and `submitted` alone are not close signals. `false` is valid application output; Laravel PHP callbacks reject with `ValidationException` instead. Successful form submissions set explicit completion. The default closes the surface; `closeAfterSubmit(false)` keeps it open with the new clean baseline. Errors leave the draft open. If a save succeeds but the server cannot refresh or encode the response, return `savedWithoutReload` at the submitting form's depth. The editor stays open and blocks repeat submissions until the page reloads.
+The outer method response's `result` contains the inner `SurfaceResponse`. Its application `result` is preserved independently of optional `completion: { close: boolean }`. HTTP success, truthiness of `result`, and `submitted` alone are not close signals. `false` is valid application output; Laravel PHP callbacks reject with `ValidationException` instead. Successful form submissions set explicit completion. The default closes the surface; `closeAfterSubmit(false)` keeps it open with the new clean baseline. When `applyForm` names a primary form, submitting another form returns `completion: { close: false }` and never triggers the primary action's effects.
+
+Validation errors before a save leave the draft open for correction. If a local save succeeds but the handoff, refresh or response encoding fails, return `savedWithoutReload` at the submitting form's depth. The editor stays open and blocks repeat submissions until the page reloads.
 
 An explicit `outcome` of `halt` keeps the dialog open; `cancel` closes it without reporting success. A successful action can show a notification or redirect. Validation errors do not trigger success effects.
 
-A footer submitter with `resetFormAfterSubmit` starts a fresh draft after a successful submission. Set `resetFormAfterSubmit: []` to restore the opening state or `resetFormAfterSubmit: ['role']` to retain the current role and reset the other fields. Omit the setting for ordinary submission.
+A submit action can pass `arguments` to the form's submit handler separately from validated data. They override matching opening arguments for that submission only. For `applySurface`, the browser also merges them into `mount`, so the schema and handoff see the same overrides. Treat them as untrusted browser input.
+
+Set `resetFormAfterSubmit: []` to restore the opening state after success or `resetFormAfterSubmit: ['role']` to retain the submitted role and reset the other fields. Omit the setting for ordinary submission.
 
 ### Managing footers and lifetime
 
-When a modal form hides its built-in submit button, pressing Enter in a single-line input activates the standard footer's submit action for that form, including its arguments and confirmation. If you remove that action or replace the entire footer, Enter does not choose a replacement automatically.
+When a form hides its built-in submit button, pressing Enter in a single-line input activates the modal's `footer.submit` for that form, including its arguments and confirmation. If you replace the footer, name your primary submit action `submit` to keep this behavior. Without a matching footer action, Enter doesn't submit the form.
 
-All three implementations render a named `Action` through the `button` renderer. An action form sets `applyForm`; the server exposes the handler only through validation. In a footer, `submit: 'editor'` targets that exact local form. `submit: true` submits `applyForm` if configured, otherwise it runs the opening operation. It never chooses an adjacent form by position. `close: true` requests local dismissal. The default footer is Cancel and Confirm for an opening operation, Cancel and Apply with a primary form, otherwise Close. Default labels resolve in the owner's state scope. Custom footer actions have surface-local scopes.
+All three implementations render a named `Action` through the `button` renderer. An action form sets `applyForm`; the server exposes the handler only through validation. `submit: 'editor'` targets that exact local form. `submit: true` submits the enclosing form, then falls back to the modal's primary form or opening operation when outside a form. It never chooses an adjacent form by position. `close: true` requests local dismissal. The default footer is Cancel and Confirm for an opening operation, Cancel and Apply with a primary form, otherwise Close. Default labels resolve in the owner's state scope. Custom footer actions have surface-local scopes.
 
 Direct footer actions and groups use the primary form unless you select a different local form or opt out. Without a primary form, there is no implicit draft. A `footer-action` node marks the position of a control owned by the form's `modalFooter` slot. Its expressions, requests and nested surfaces use the form's current draft. Keep using `footer.<name>` for `openAction()` and `data-fi-action`, even when the form owns the action.
 

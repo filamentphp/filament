@@ -1568,14 +1568,14 @@ for (const confirm of [false, true]) {
         } else await expect(title).toBeFocused()
         await expect(title).toHaveValue('Kept draft')
         assert.equal(requests.length, 2)
-        if (confirm) await title.press('Enter')
-        await apply.click()
         if (confirm) {
+            await title.press('Enter')
             await expect(proceed).toBeVisible()
             assert.equal(requests.length, 2)
             await proceed.click()
-        }
+        } else await apply.click()
         await expect(title).toHaveAccessibleDescription('Title unavailable.')
+        assert.equal(requests.length, 3)
         assert.equal(requests[2].method, 'applySurface')
         assert.equal(requests[2].arguments.request.state.title, 'Kept draft')
         await dialog
@@ -1666,6 +1666,7 @@ test('three local editors reuse form keys while Escape dismisses only the active
 
 test('a lazy surface in Strict Mode targets each footer submission and protects the other dirty draft', async (context) => {
     const editor = modalButton('settings.edit')
+    editor.props.successRedirectUrl = '#published'
     editor.surfaces.modal.unsavedChangesAlert = true
     const content = surfaceContent({ name: 'Ada' }, [surfaceField()])
     content.schema.splice(1, 0, {
@@ -1696,6 +1697,7 @@ test('a lazy surface in Strict Mode targets each footer submission and protects 
                                 state: { name: 'Grace Hopper' },
                                 schema: [surfaceField('second')],
                             },
+                            completion: { close: false },
                         },
                     },
                 })
@@ -1723,11 +1725,14 @@ test('a lazy surface in Strict Mode targets each footer submission and protects 
     await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
     const discard = page.getByRole('alertdialog')
     await expect(discard).toBeVisible()
+    await expect(page).toHaveURL(/#published$/)
+    await page.evaluate(() => history.replaceState(null, '', '/'))
     await discard.getByRole('button', { name: 'Keep editing' }).click()
     await expect(inputs.last()).toHaveValue('Unsaved')
     await dialog.getByRole('button', { name: 'Save second' }).click()
     await expect(inputs.last()).toHaveValue('Grace Hopper')
     await expect(inputs.first()).toHaveValue('Saved')
+    assert.equal(new URL(page.url()).hash, '')
     assert.deepEqual(submissions, [
         ['applySurface', 'editor', 'Saved'],
         ['surface', 'second', 'Unsaved'],

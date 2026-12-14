@@ -174,7 +174,7 @@ impl Surfaces {
                         owner: &owner,
                         surface,
                     };
-                    Page::dispatch(&tree, mounted, request, dispatch)
+                    Page::dispatch(&tree, &mounted, request, dispatch)
                         .await?
                         .map(Into::into)
                         .ok_or_else(|| laravel::abort(404))
@@ -447,7 +447,9 @@ impl Dispatch<'_> {
     pub(crate) fn close(self) -> Option<bool> {
         match self {
             Self::Page => None,
-            Self::Mounted { surface, .. } => Some(surface.close),
+            Self::Mounted { surface, .. } => {
+                Some(surface.close && (surface.apply.is_none() || self.applies()))
+            }
         }
     }
 

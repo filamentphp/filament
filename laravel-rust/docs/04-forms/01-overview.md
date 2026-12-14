@@ -122,6 +122,8 @@ Form::new("settings")
 
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `fill_using()` loads.
 
+In `submit_using()` or `submit_result_using()`, use `context.arguments()` to read the [submit action's arguments](../schemas/actions#submitting-another-entry) separately from the validated fields. On a page form or a form submitted independently in a modal, these arguments apply only to the submit handler. They override matching opening arguments without changing the form state. Validate them before use and authorize the requested operation on the server.
+
 If the handler succeeds but reloading or rendering the form returns an error, Filament reports the error on the server and tells the user the save succeeded without returning stale form data. Reload the page before making more changes. Retrying the submission could repeat the write.
 
 Return `Err` for failures in your callbacks. If `fill_using()` or rendering panics after the save, Laravel can return `500` even though the write succeeded. A panic that aborts the process prevents any response. Check whether the change was saved before retrying.

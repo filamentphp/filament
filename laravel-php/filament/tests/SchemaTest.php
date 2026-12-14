@@ -427,7 +427,7 @@ it('renders schema button presentations and executes their own actions without a
                 return 'Refreshed';
             }),
         Action::make('documentation')->button()->iconButton()->link()->action(static fn (): never => throw new RuntimeException('Replaced action ran'))->url('/docs'),
-        Action::make('open-documentation')->link()->button()->iconButton()->icon('external-link')->url('/docs'),
+        Action::make('open-documentation')->link()->button()->iconButton()->icon('heroicon-arrow-top-right-on-square')->url('/docs'),
         Action::make('disabled')->disabled()->action(static fn (): never => throw new RuntimeException('Disabled action ran')),
         Action::make('hidden')->hidden()->action(static fn (): never => throw new RuntimeException('Hidden action ran')),
     ])])->register();
@@ -441,7 +441,7 @@ it('renders schema button presentations and executes their own actions without a
         ->assertJsonPath('props.page.schema.1.props.presentation', 'link')
         ->assertJsonPath('props.page.schema.1.props.action', null)
         ->assertJsonPath('props.page.schema.2.props.presentation', 'icon')
-        ->assertJsonPath('props.page.schema.2.props.icon', 'external-link');
+        ->assertJsonPath('props.page.schema.2.props.icon', 'heroicon-arrow-top-right-on-square');
     expect($calls)->toBe(0);
     $this->postJson('/admin/dashboard', ['component' => 'refresh', 'method' => 'action', 'state' => (object) []])
         ->assertOk()->assertJsonPath('result', 'Refreshed');
@@ -1014,20 +1014,20 @@ it('does not dispatch an action against an ancestor item replaced by its pending
     expect($called)->toBe(1);
 })->with(['ordinary action' => false, 'modal Apply' => true]);
 
-it('accepts false as a successful surface result and rejects with `ValidationException`', function (): void {
+it('accepts `false` as a successful surface result and rejects validation errors before the handoff', function (): void {
     $reject = false;
     Panel::make('admin')->pages([Page::make('dashboard')->schema([
         Action::make('edit')
             ->modal(Modal::make()->schema([
                 Form::make('editor')->submitActionLabel(null)->schema([TextInput::make('title')->required()])
-                    ->submitUsing(static fn (): bool => false),
-            ])->applyUsing(form: 'editor', callback: static function (mixed $result) use (&$reject): bool {
-                if ($reject) {
-                    throw ValidationException::withMessages(['title' => 'This draft cannot be applied.']);
-                }
+                    ->submitUsing(static function () use (&$reject): bool {
+                        if ($reject) {
+                            throw ValidationException::withMessages(['title' => 'This draft cannot be applied.']);
+                        }
 
-                return $result;
-            })),
+                        return false;
+                    }),
+            ])->applyUsing(form: 'editor', callback: static fn (bool $result): bool => $result)),
     ])])->register();
 
     $request = [
@@ -1192,13 +1192,13 @@ it('mounts and applies a named surface on a generic custom component', function 
 
                     return [Text::make('Review this draft.'), Form::make('editor')->submitActionLabel(null)
                         ->fillUsing(static fn (array $arguments): array => ['title' => $title . ' ' . $arguments['record']])
-                        ->schema([TextInput::make('title')->required()])
-                        ->submitUsing(static fn (array $arguments): string => $arguments['record'])];
+                        ->schema([TextInput::make('title')->required()->rules(static fn (array $arguments): array => $arguments['record'] === 'Selected' ? ['string'] : ['prohibited'])])
+                        ->submitUsing(static fn (array $arguments): array => $arguments)];
                 })
-                ->applyUsing(form: 'editor', callback: static function (array $data, mixed $result, Set $set, array $arguments): string {
+                ->applyUsing(form: 'editor', callback: static function (array $data, array $result, Set $set, array $arguments): array {
                     $set('title', $data['title']);
 
-                    return $result . ':' . $arguments['record'];
+                    return [$result, $arguments];
                 })),
         ]),
     ])])->register();
@@ -1214,11 +1214,14 @@ it('mounts and applies a named surface on a generic custom component', function 
     ])->assertOk()->assertJsonFragment(['title' => 'Unsaved Selected']);
     $this->postJson('/admin/dashboard', [
         'component' => 'settings.card', 'method' => 'applySurface', 'state' => ['title' => 'Unsaved'],
-        'arguments' => ['surface' => 'details', 'key' => 'details', 'mount' => ['record' => 'Selected'], 'request' => [
+        'arguments' => ['surface' => 'details', 'key' => 'details', 'mount' => ['record' => 'Selected', 'source' => 'Card'], 'request' => [
             'component' => 'editor', 'method' => 'submit', 'state' => ['title' => 'Changed'],
-            'arguments' => (object) [], 'updated' => [], 'old' => (object) [],
+            'arguments' => ['record' => 'Submitted', 'another' => true], 'updated' => [], 'old' => (object) [],
         ]],
-    ])->assertOk()->assertJsonPath('state.title', 'Changed')->assertJsonPath('result.result', 'Selected:Selected')
+    ])->assertOk()->assertJsonPath('state.title', 'Changed')->assertJsonPath('result.result', [
+        ['record' => 'Submitted', 'source' => 'Card', 'another' => true],
+        ['record' => 'Selected', 'source' => 'Card'],
+    ])
         ->assertJsonPath('result.completion.close', true);
 });
 

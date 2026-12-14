@@ -219,11 +219,11 @@ abstract class Surface
      * @param  array<string, mixed>  $arguments
      * @return array{Context, Tree, Schema}
      */
-    protected function mount(Context $context, array $arguments, Component $owner): array
+    protected function mount(Context $context, array $arguments, Component $owner, ?string $name = null): array
     {
         $context = $context->withArguments($arguments);
         $schema = $this->resolveSchema($owner, $context);
-        $context = $context->forSurface();
+        $context = $context->forSurface($name);
         $footer = $this->footerSlot($owner);
         $layout = $footer->getSchema();
         $components = $layout->getComponents();
@@ -317,7 +317,7 @@ abstract class Surface
         $request['updated'] ??= [];
         $request['old'] ??= [];
         $mount = $this->mountArguments($arguments);
-        [$mounted, $tree] = $this->mount($context, $mount, $owner);
+        [$mounted, $tree] = $this->mount($context, $mount, $owner, $name);
         $entry = $tree->formFor($request['component']);
 
         if ($entry?->component instanceof Form) {
@@ -338,7 +338,7 @@ abstract class Surface
             );
 
             if ($isSubmit && isset($response['submitted'])) {
-                $response['completion'] = ['close' => $this->shouldCloseAfterSubmit];
+                $response['completion'] = ['close' => $this->shouldCloseAfterSubmit && ($this->applyForm === null || $isApply)];
             }
 
             return $response;

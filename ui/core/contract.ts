@@ -424,7 +424,7 @@ export interface ActionProps {
     requiresConfirmation?: boolean
     /** Validate the enclosing draft before opening as well as on execution. */
     validateParentForm?: boolean
-    /** A local form key, or true to submit the primary form or run the opening operation. */
+    /** A local form key, or true for the enclosing form, primary form or opening operation, in that order. */
     submit?: string | true | null
     close?: boolean
 }

@@ -235,7 +235,8 @@ impl Modal {
         self
     }
 
-    /// Closes on successful submission, by default.
+    /// Closes on successful submission by default. With [`Modal::apply_using`],
+    /// only the named form can close the modal on submission.
     #[must_use]
     pub fn close_after_submit(mut self, close: bool) -> Self {
         self.surface.close = close;

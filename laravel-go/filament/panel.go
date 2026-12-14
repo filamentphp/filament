@@ -254,8 +254,9 @@ type methodRequest struct {
 	parentValidated bool
 
 	// Follow only dispatched surfaces to the form that actually saved.
-	nested *methodRequest
-	saved  bool
+	nested  *methodRequest
+	saved   bool
+	applied bool
 }
 
 // maxMethodBody is the largest body, in bytes, of a request that calls a
@@ -323,7 +324,7 @@ func (p *Panel) callMethod(page *Page) web.Handler {
 					request = request.nested
 					depth++
 				}
-				if !request.saved {
+				if !request.saved && !request.applied {
 					return
 				}
 				var failure error

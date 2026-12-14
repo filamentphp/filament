@@ -121,7 +121,9 @@ If the action opens a confirmation or an editor, Filament runs pending field hoo
 
 In a nested editor, use `context.ancestor()` to read a detached snapshot of the next outer owner. Repeat it for deeper nesting. These drafts are untrusted.
 
-For both direct actions and action forms, Filament checks the limit after validation and returns HTTP 429 when it is exceeded. `before()` runs before your method and `after()` only after it succeeds. Return `Err(context.halt())` to stop and keep the dialog open or `Err(context.cancel())` to stop and dismiss it. Neither applies the action's draft changes or runs success effects.
+For both direct actions and action forms, Filament checks the limit after validation and returns HTTP 429 when it is exceeded. `before()` runs before your method and `after()` only after it succeeds. Both hooks require an action handler. Put them on the action that runs the method, not on a button that only submits a form, opens a dialog, navigates or closes a dialog.
+
+Return `Err(context.halt())` to stop and keep the dialog open or `Err(context.cancel())` to stop and dismiss it. Neither applies the action's draft changes or runs success effects.
 
 With the `database` feature and a configured driver, `database_transaction(true)` wraps both hooks and the action in a Laravel transaction on the default connection. Errors, halts and cancellations roll it back. This does not undo external effects such as sending email or writes on other connections. Use Laravel's `db::after_commit()` for work that depends on a successful commit.
 
@@ -237,6 +239,8 @@ Action::new("editTitle")
 
 The handler receives validated, transformed data, **not method or opening arguments**. There is no direct method that skips validation. `context.get()`, `context.set()` and the subject refer to the immediate owner. A nested editor changes only its immediate parent draft; another handoff is needed to reach the original form.
 
+If your handler adds repeater items to the owner, check the owner's item limit **before** writing to the database. Filament checks that limit after the action transaction ends. If the change exceeds the limit, the user can retry the edit and repeat the write. Alternatively, save in an explicit form's `submit_using()` and use `apply_using()` only to update the draft.
+
 You can still use `modal()` to customize the dialog and its footer. Keep the form definition in one place: don't combine `Action::schema()` with `Modal::schema()`, `Modal::fill()` or `Modal::apply_using()`. Use an [explicit form](#editing-an-isolated-draft-in-a-modal) instead if you need persistence or multiple forms.
 
 To [preview fields](../infolists/overview#showing-a-form-summary) alongside the inputs, pass a `Schema` with `from_state(true)` to `schema()`. Its entries read the editor's draft, not the owner's. You can also bind a [subject](../infolists/overview#reading-structured-data) to the schema to display read-only values without adding them to the submitted data.
@@ -350,9 +354,11 @@ Action::new("editTitle")
 
 `apply_using()` submits that form, including its pending hooks, validation and optional `submit_using()` or persistence, then runs the handoff in the owner. The handoff receives the transformed data. Use `submit_result_using()` instead of `submit_using()` to return a serializable result from a mounted form. `context.submit_result()` gives you that result, or `null` without one. Keep results safe for the browser. The explicit form's own callbacks use its state and subject, not the owner's.
 
-Return `laravel::validation::InvalidInput` with [field errors](../forms/overview#returning-validation-errors-from-the-submit-handler) to reject a submission. For repeater items, use submitted positions, not browser keys. Filament discards rejected handoff writes and subject replacements. It cannot undo in-place mutations, database writes or other side effects: there is no transaction spanning persistence and a later handoff. Authorize access before loading or writing records and enforce your application's conflict policy.
+Return `laravel::validation::InvalidInput` with [field errors](../forms/overview#returning-validation-errors-from-the-submit-handler) to reject a submission. For repeater items, use submitted positions, not browser keys. If the form only edits a draft, the handoff can return these errors so the user can correct the draft and try again. Filament discards the rejected changes to the owner's draft and any subject replacements.
 
-If a write succeeds but a later step fails, Filament reports that the submitted form was saved without reloading. This includes a denied handoff after saving, a result that can't be serialized to JSON, or an error rendering the owner. Reload the page before making more changes. Retrying could repeat the write. Returning `InvalidInput` to reject the handoff still shows validation errors.
+There is no transaction spanning the form's save and the handoff. Filament cannot undo database writes, in-place mutations or other side effects. Authorize access before loading or writing records and enforce your application's conflict policy.
+
+Once persistence, `submit_using()` or `submit_result_using()` succeeds, a rejected handoff reports the submitted form as saved without reloading. This applies even if the handoff returns `InvalidInput`, `halt()` or `cancel()`. A result that can't be serialized to JSON or an error rendering the owner after a successful write also requires a reload. Reload the page instead of retrying the submission, which could repeat the write.
 
 ### Initializing from the current owner draft
 
@@ -406,7 +412,8 @@ use filament::schemas::{Action, Modal};
 
 Modal::new()
     .footer([
-        Action::new("applyTitle")
+        Action::new("submit")
+            .label("Apply title")
             .requires_confirmation(true)
             .submit_form("editor"),
         Action::new("discard")
@@ -416,9 +423,13 @@ Modal::new()
 
 `requires_confirmation(true)` opens a second modal before submitting `editor`. Cancelling the confirmation returns to the untouched draft. Confirming submits the editor and, by default, success closes both modals. A footer action with its own `action()` doesn't submit the editor: success closes its confirmation and leaves the editor open by default.
 
-Use this footer with the explicit `editor` above. `submit_form()` targets the exact local form key, never an ancestor. `submit()` confirms the opening operation or submits the primary form created by `Action::schema()` with a writing method or selected by `apply_using()`. It doesn't guess which form to submit. Hide an internal Save button with `submit_action_label("")`.
+Use this footer with the explicit `editor` above. `submit_form()` targets the exact local form key, never an ancestor. In a form's body, `submit()` submits the enclosing form. In a modal footer, `submit()` confirms the opening operation or submits the primary form created by `Action::schema()` with a writing method or selected by `apply_using()`.
 
-`close()` dismisses only the current surface. `unsaved_changes_alert(true)` asks before discarding dirty drafts. Validation failures leave the draft open. Success closes it unless you set `close_after_submit(false)`. Forms using `ModelPersistence` reload saved records, including newly created related records, so another save can update the same rows. Other forms keep the normalized draft as a clean baseline without rerunning `fill_using()`.
+If you hide the form's built-in Save button with `submit_action_label("")`, give a submit action directly in the replacement footer the key `submit` to make it the Enter key target for that form. Filament doesn't infer an Enter target from other action names.
+
+`close()` dismisses only the current surface. `unsaved_changes_alert(true)` asks before discarding dirty drafts. Validation failures leave the draft open. A successful submission closes the modal unless you set `close_after_submit(false)`. If `apply_using()` selects a primary form, submitting any other form always leaves the modal open.
+
+Forms using `ModelPersistence` reload saved records, including newly created related records, so another save can update the same rows. Other forms keep the normalized draft as a clean baseline without rerunning `fill_using()`.
 
 Dismissal discards edits; reopening creates a fresh instance. Changing the modal's `key()` invalidates earlier instances. Dismissing or navigating away cannot undo server side effects.
 
@@ -447,7 +458,9 @@ Use `parent_form("details.editor")` to choose a different form by its exact loca
 
 ### Submitting another entry
 
-To keep an editor open for another submission, call `reset_form_after_submit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, or `[]` to reset every field. The submitter arguments override opening arguments for that submission. They remain separate from validated fields.
+To keep an editor open for another submission, call `reset_form_after_submit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, or `[]` to reset every field.
+
+Use `arguments()` on the submit action to pass options to the [form's submit handler](../forms/overview#submitting-a-form). Read them with `context.arguments()`. They override matching opening arguments for that submission and remain separate from validated fields. Treat them as untrusted input.
 
 ```rust
 use filament::schemas::{Action, Modal};

@@ -269,7 +269,8 @@ func (a *ActionBase[Self]) URL[V string | func(*Context) (string, error) | Expre
 	return a.self
 }
 
-// Submit targets a local form, or the enclosing surface's primary operation.
+// Submit targets a local form. By default it submits the enclosing form,
+// or the primary form or opening operation in a modal footer.
 func (a *ActionBase[Self]) Submit(form ...string) Self {
 	if len(form) > 1 {
 		panic("filament: Submit takes at most one local form key")
@@ -499,6 +500,9 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	}
 	if a.options["resetFormAfterSubmit"] != nil && a.submit == nil {
 		return nil, errors.New("filament: ResetFormAfterSubmit requires a submit action")
+	}
+	if (a.before != nil || a.after != nil) && a.handler.call == nil {
+		return nil, errors.New("filament: Before and After require an action handler")
 	}
 	if a.validateParent && !a.handler.writes {
 		return nil, errors.New("filament: ValidateParentForm requires a writing action")

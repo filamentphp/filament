@@ -33,7 +33,10 @@ export interface WriteRequest {
 
 /** A writing method to run: the form's own, or a component's. */
 type Call = Pick<WriteRequest, 'component' | 'method' | 'arguments'> & {
-    repeat?: boolean
+    repeat?: NonNullable<MethodResponse['submitted']> & {
+        retain: string[]
+        surfaces?: MethodResponse['surfaces']
+    }
 }
 
 export function hasValidationErrors(response: MethodResponse) {
@@ -145,14 +148,6 @@ export class FormUpdates {
         this.serverValues = serverValues
     }
 
-    /** A repeat submission starts a new draft, independent of the last saved values. */
-    resetBaseline(values: Record<string, FormValue>) {
-        this.initialValues.clear()
-        this.serverValues = values
-        this.changes = []
-        this.batch++
-    }
-
     /** Adds `name` to the changes to send and returns their batch for a delayed update. */
     changed(name: string): number {
         this.changes = [...this.changes.filter((other) => other !== name), name]
@@ -190,7 +185,7 @@ export class FormUpdates {
      */
     submit(
         methodArguments?: Record<string, unknown>,
-        repeat = false,
+        repeat?: Call['repeat'],
     ): Promise<MethodResponse<unknown>> {
         return this.enqueue({
             method: 'submit',
@@ -434,7 +429,7 @@ export class FormUpdates {
                     ),
                 },
                 controller.signal,
-                repeat,
+                !!repeat,
             )
         } catch (error) {
             if (
@@ -503,6 +498,20 @@ export class FormUpdates {
         }
 
         try {
+            // A queued submit can send newer values than the ones visible at click time.
+            if (repeat && response.submitted) {
+                const state = { ...repeat.state }
+                for (const path of repeat.retain) {
+                    if (Object.hasOwn(state, path) && Object.hasOwn(sent, path))
+                        state[path] = sent[path]
+                }
+                response = {
+                    ...response,
+                    submitted: { state, schema: repeat.schema },
+                    surfaces: repeat.surfaces,
+                }
+            }
+
             // A submit's response holds every value as it loads again, so the
             // values it doesn't hold go; an update's, only those its hooks
             // changed.
