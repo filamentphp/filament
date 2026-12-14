@@ -980,7 +980,10 @@ async fn item_guards_use_the_same_schema_subject_when_rendering_and_handling_met
         .assert_inertia()
         .equals("page.schema.0.schema.0.schema.0.props.deletable", false)
         .equals("page.schema.0.schema.0.schema.0.props.duplicable", false)
-        .equals("page.schema.0.schema.0.schema.0.schema.0.schema.0.props.label", "Remove Ada Lovelace");
+        .equals(
+            "page.schema.0.schema.0.schema.0.schema.0.schema.0.props.label",
+            "Remove Ada Lovelace",
+        );
     for (component, method) in [
         ("settings.members", "delete"),
         ("settings.members", "duplicate"),

@@ -3,7 +3,7 @@
 mod common;
 
 use filament::expression::{state, when};
-use filament::forms::{Form, Repeater, RepeaterAction, TextInput};
+use filament::forms::{Form, Repeater, RepeaterAction, Select, TextInput};
 use filament::schemas::{
     Action, ActionGroup, ActionGroupItem, ActionSize, Component, CustomComponent, Gap,
     IconPosition, Method, Modal, ModalWidth, Section, Text,
@@ -677,13 +677,17 @@ async fn validating_actions_resolve_after_pending_ancestor_hooks_and_bubble_only
                 Component::from(TextInput::new("country")),
                 TextInput::new("city").required(true).into(),
                 Section::new("Tools")
+                    .disabled(state("status").is("Locked"))
                     .schema([review])
                     .after_state_updated(|context| async move {
                         context.set("status", "Done");
                         Ok(())
                     })
                     .into(),
-                TextInput::new("status").into(),
+                TextInput::new("status")
+                    .default("Locked")
+                    .disabled(state("city").is("Protected"))
+                    .into(),
             ])
             .after_state_updated(|context| async move {
                 context.set("city", context.get("country"));
@@ -706,11 +710,143 @@ async fn validating_actions_resolve_after_pending_ancestor_hooks_and_bubble_only
             .json(request(method, "Locked"))
             .await
             .assert_status(403);
+        app.post(METHODS)
+            .json(request(method, "Protected"))
+            .await
+            .assert_status(403);
     }
     let response = app.post(METHODS).json(request("action", "New")).await;
     let body = response.assert_ok().json();
     assert_eq!(body["result"], "New");
     assert_eq!(body["state"], json!({"city":"Reviewed", "status":"Done"}));
+}
+
+fn company_details() -> Section {
+    Section::new("Details").schema(|context: Context| async move {
+        if context.get("choice") == json!(["a"]) {
+            return Ok(vec![Component::from(
+                TextInput::new("company").required(true).default("Acme"),
+            )]);
+        }
+        Ok(Vec::new())
+    })
+}
+
+#[laravel::test]
+async fn actions_normalize_fields_when_their_mode_changes_even_after_pending_hooks() {
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(
+                TextInput::new("mode").after_state_updated(|context| async move {
+                    context.set("mode", "one");
+                    Ok(())
+                }),
+            ),
+            Section::new("Options")
+                .schema(|context: Context| async move {
+                    if context.get("mode") == "none" {
+                        return Ok(Vec::new());
+                    }
+                    Ok(vec![Component::from(
+                        Select::new("choice")
+                            .options([("a", "A")])
+                            .default("a")
+                            .multiple(state("mode").is("many")),
+                    )])
+                })
+                .into(),
+            company_details().into(),
+            Action::new("expandDraft")
+                .action(Method::write(|context, _: IgnoredAny| async move {
+                    context.set("mode", "many");
+                    Ok(context.get("choice"))
+                }))
+                .into(),
+            Action::new("expand")
+                .validate_parent_form(true)
+                .action(Method::write(|context, _: IgnoredAny| async move {
+                    context.set("mode", "many");
+                    Ok(context.parent_data().unwrap()["choice"].clone())
+                }))
+                .into(),
+        ]),
+    );
+
+    for request in [
+        json!({
+            "component":"settings.expand", "method":"action", "arguments":{},
+            "state":{"mode":"none"}, "updated":["mode"]
+        }),
+        common::call(
+            "settings.expandDraft",
+            "action",
+            json!({}),
+            json!({"mode":"one", "choice":"a"}),
+        ),
+    ] {
+        let response = app.post(METHODS).json(request).await;
+        let body = response.assert_ok().json();
+        assert_eq!(body["result"], "a");
+        assert_eq!(
+            body["state"],
+            json!({"mode":"many", "choice":["a"], "company":"Acme"})
+        );
+    }
+}
+
+#[laravel::test]
+async fn actions_can_change_the_select_mode_by_replacing_only_the_subject() {
+    let expand = |name, validate| {
+        Action::new(name)
+            .validate_parent_form(validate)
+            .action(Method::write(|context, _: IgnoredAny| async move {
+                context.replace_subject(true)?;
+                if context.arguments().get("cancel") == Some(&json!(true)) {
+                    return Err(context.cancel());
+                }
+                Ok(context.get("choice"))
+            }))
+    };
+    let app =
+        common::form_app(
+            Form::new("settings")
+                .subject(Subject::of::<bool>().resolve_using(|_| async { Ok(false) }))
+                .schema([
+                    Component::from(
+                        Select::new("choice").options([("a", "A")]).multiple(
+                            |context: Context| async move {
+                                Ok(*context.subject::<bool>()?.expect("mode"))
+                            },
+                        ),
+                    ),
+                    company_details().into(),
+                    Section::new("Tools")
+                        .schema([expand("expand", true), expand("expandDraft", false)])
+                        .after_state_updated(|_| async {
+                            panic!("replacing the subject is not a field edit")
+                        })
+                        .into(),
+                ]),
+        );
+    for component in ["settings.expand", "settings.expandDraft"] {
+        let request = |cancel: bool| {
+            common::call(
+                component,
+                "action",
+                json!({"cancel":cancel}),
+                json!({"choice":"a"}),
+            )
+        };
+        let response = app.post(METHODS).json(request(true)).await;
+        let body = response.assert_ok().json();
+        assert_eq!(body["outcome"], "cancel");
+        assert!(body.get("state").is_none());
+
+        let response = app.post(METHODS).json(request(false)).await;
+        let body = response.assert_ok().json();
+        assert_eq!(body["result"], "a");
+        assert_eq!(body["state"], json!({"choice":["a"], "company":"Acme"}));
+    }
 }
 
 #[laravel::test]

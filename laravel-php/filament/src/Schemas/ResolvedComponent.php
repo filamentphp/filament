@@ -54,6 +54,10 @@ class ResolvedComponent
         // An action can address its row, but ordinary descendant callbacks don't own the item selector.
         if ($this->component instanceof ActionTrigger) {
             foreach (array_reverse($this->ancestors) as $ancestor) {
+                if ($ancestor->component instanceof Field) {
+                    break;
+                }
+
                 if ($ancestor->component instanceof Item) {
                     $context = $context->withItem((string) $ancestor->component->getKey(), $ancestor->component->getIndex());
 

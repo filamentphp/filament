@@ -81,7 +81,9 @@ fn title_editor() -> Action {
                                 .schema(|context: Context| async move {
                                     if context.get("title") == "Business" {
                                         return Ok(vec![Component::from(
-                                            TextInput::new("company").required(true).default("Acme"),
+                                            TextInput::new("company")
+                                                .required(true)
+                                                .default("Acme"),
                                         )]);
                                     }
                                     Ok(Vec::new())

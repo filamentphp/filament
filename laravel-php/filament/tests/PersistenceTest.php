@@ -713,18 +713,20 @@ it('creates a new record when a hook replaces a whole item without `_record` on 
     expect($post->comments()->sole()->id)->not->toBe($original->id);
 });
 
-it('appends only explicitly written rows when a hook reveals a relationship', function (bool $retained): void {
+it('keeps stored or retained rows and appends only explicit writes when an action or hook reveals a relationship', function (bool $retained): void {
     $post = PersistedPost::create(['title' => 'Parent', 'notes' => [['body' => 'Helper']]]);
     $comment = $post->comments()->create(['body' => 'Stored', 'position' => 7]);
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
         TextInput::make('show')->submitted(false),
+        Action::make('reveal')->action(static fn (Set $set) => $set('show', 'yes')),
         TextInput::make('trigger')->live()->submitted(false)->afterStateUpdated(static function (Set $set): void {
             $set('show', 'yes');
             $set('notes.new.body', 'Added');
             $set('notes.2', ['body' => 'Another']);
             $set('notes.new.body', 'Updated');
         }),
-        Repeater::make('notes')->key('helper')->hidden()->submitted(false)->schema([TextInput::make('body')]),
+        Repeater::make('notes')->key('helper')->hidden()->submitted(false)
+            ->fillUsing(static fn (): array => [['body' => 'Template']])->schema([TextInput::make('body')]),
         Section::make('Notes')->schema(static fn (Get $get): array => $get('show') === 'yes' ? [
             Repeater::make('notes')->key('mapped')->relationship('comments')->itemLimit(3)->schema([
                 TextInput::make('body'),
@@ -742,9 +744,16 @@ it('appends only explicitly written rows when a hook reveals a relationship', fu
         ];
     }
 
+    $key = $retained ? 'kept' : '0';
+    $revealed = $this->postJson('/admin/persistence', [
+        'component' => 'form.reveal', 'method' => 'action', 'state' => $state,
+    ])->assertOk()->json('state');
+    expect([...$state, ...$revealed])->toMatchArray([
+        'notes' => [$key], "notes.{$key}._record" => $comment->id, "notes.{$key}.body" => $retained ? 'Draft' : 'Stored',
+    ]);
+
     $request = ['component' => 'form', 'updated' => ['trigger'], 'state' => $state];
     $changes = $this->postJson('/admin/persistence', [...$request, 'method' => 'afterStateUpdated'])->assertOk()->json('state');
-    $key = $retained ? 'kept' : '0';
     expect([...$state, ...$changes])->toMatchArray([
         'notes' => [$key, 'new', '2'],
         "notes.{$key}._record" => $comment->id, "notes.{$key}.body" => $retained ? 'Draft' : 'Stored',

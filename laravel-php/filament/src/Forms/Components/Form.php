@@ -777,9 +777,9 @@ class Form extends Component
                 $this->bubble($context, $state, $key, $updated, null, $memo, $bubbled, $request['component']);
                 $pendingUpdates = [];
                 $settled = $this->settleWrites($context, $key, $state, $before, $initial);
-                [$before, $tree] = $settled;
-                [, , $fields] = $this->resolved($context, $before, $key, $memo, $tree);
-                $state = $this->persistence === null ? clone $before : new HookState($before->all(), $fields, $request['state']);
+                [$draft, $tree] = $settled;
+                [, , $fields] = $this->resolved($context, $draft, $key, $memo, $tree);
+                $state = $this->persistence === null ? clone $draft : new HookState($draft->all(), $fields, $request['state']);
             }
 
             [, $methodTree] = $this->resolved($context, $state, $key, $memo);
@@ -858,8 +858,12 @@ class Form extends Component
             $this->bubble($context, $state, $key, $pendingUpdates, $changedComponent, $memo, $bubbled);
         }
 
-        if ($settled === null || $changedComponent !== null || $subjectsChanged) {
-            $settled = $this->settleWrites($context, $key, $state, $before, $initial);
+        $draftChanged = $changedComponent !== null || $subjectsChanged;
+
+        if ($settled === null || $draftChanged) {
+            // An action can change the input mode of an unchanged value, revealing more defaults.
+            $convertUnchanged = $draftChanged && ($result instanceof Submission || ($entry?->component instanceof Action && $request['method'] === 'action'));
+            $settled = $this->settleWrites($context, $key, $state, $convertUnchanged ? null : $before, $initial);
         }
         [$state, $afterTree, $locked, $seen] = $settled;
 
@@ -970,7 +974,7 @@ class Form extends Component
     }
 
     /** @return array{FormState, Tree, array<string, true>, array<string, true>} */
-    private function settleWrites(Context $context, string $key, FormState $written, FormState $before, ?FormState &$initial): array
+    private function settleWrites(Context $context, string $key, FormState $written, ?FormState $before, ?FormState &$initial): array
     {
         // Keep writes separate from defaults: conversion can reveal fields or protect values that defaults read.
         $originals = [];
@@ -990,9 +994,10 @@ class Form extends Component
                     continue;
                 }
 
-                $original = array_key_exists($path, $originals) ? $originals[$path] : $written->get($path);
+                $current = $written->get($path);
+                $original = array_key_exists($path, $originals) ? $originals[$path] : $current;
 
-                if ($before->has($path) && $original === $before->get($path)) {
+                if ($before?->has($path) && $original === $before->get($path)) {
                     continue;
                 }
 
@@ -1000,6 +1005,11 @@ class Form extends Component
                 $component = $field->component;
 
                 if ($component->getItemSchema() !== null) {
+                    continue;
+                }
+
+                // A revealed relationship may have restored a different row at a helper's path.
+                if ($written instanceof HookState && $current !== $state->get($path)) {
                     continue;
                 }
 

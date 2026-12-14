@@ -115,7 +115,7 @@ Action::new("preview")
     })
 ```
 
-Use `validate_parent_form(true)` only on a writing action (`Method::write()`) inside a form. It runs that form's field validation and submission transformations without saving or calling its submit handler. Invalid input halts the action and returns field errors to the owning form. Successful validation clears those errors. `context.parent_data()` contains the resulting data. `context.get()` still reads the draft.
+Use `validate_parent_form(true)` only on a writing action (`Method::write()`) inside a form. Filament runs pending field hooks and fills defaults for any fields they reveal. It then validates and transforms the submission without saving or calling the form's submit handler. Invalid input halts the action and returns field errors to the owning form. Successful validation clears those errors. `context.parent_data()` contains the resulting data. `context.get()` still reads the draft.
 
 If the action opens a confirmation or an editor, Filament runs pending field hooks and validates the owner **before opening**. Invalid input keeps you on the owning form. This check doesn't run the action, its `before()` or `after()` hooks, or consume its rate limit. Filament validates the current draft again when the action runs.
 

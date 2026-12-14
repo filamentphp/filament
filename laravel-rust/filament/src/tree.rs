@@ -989,7 +989,8 @@ impl Tree {
                     };
 
                     if node.renders_disabled {
-                        props.insert("disabled".to_owned(), Value::Bool(own.disabled || inherited.disabled));
+                        let disabled = own.disabled || inherited.disabled;
+                        props.insert("disabled".to_owned(), Value::Bool(disabled));
                         if let Some(expression) = inherited.disabled_expression(&own) {
                             expressions.insert("disabled".to_owned(), expression);
                         }

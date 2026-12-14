@@ -745,7 +745,12 @@ func (t *tree) hasHooks(index int) bool {
 // Only actions inherit selectors through ordinary components and slots.
 func (t *tree) actionItem(parent int) (string, int) {
 	for ; parent >= 0; parent = t.entries[parent].parent {
-		if item := &t.entries[parent]; item.item != "" {
+		item := &t.entries[parent]
+		if item.field != nil {
+			// A nested collection's add button doesn't belong to an item.
+			break
+		}
+		if item.item != "" {
 			return item.item, item.position
 		}
 	}

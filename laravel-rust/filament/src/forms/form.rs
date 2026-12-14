@@ -890,7 +890,6 @@ impl Form {
             })
         };
 
-        let validating = write.as_ref().is_some_and(|write| write.validate_parent);
         let ran = self
             .run_changes(
                 context,
@@ -901,15 +900,13 @@ impl Form {
                 write,
             )
             .await?;
-        let Some((mut response, render, written)) = ran else {
+        let Some((mut response, render, written, convert_all)) = ran else {
             return Ok(None);
         };
 
-        let after = if validating && written.holds(&tree.values) {
-            written
-        } else {
-            self.state_after_changes(context, key, &tree, &input, &written).await?
-        };
+        let after = self
+            .state_after_changes(context, key, &tree, &input, &written, convert_all)
+            .await?;
         let changes = self.changed_state(context, key, &input, &after).await?;
 
         if !changes.is_empty() {
@@ -951,6 +948,14 @@ impl Form {
         Some((tree.entries[index].method(name)?, Some(index)))
     }
 
+    fn changing(&self, context: &Context, tree: &Tree) -> Context {
+        let called = context.with_state(Arc::clone(&tree.values));
+        if self.persistence.is_some() {
+            called.state().track_writes();
+        }
+        called
+    }
+
     /// Runs the hooks and optional write. `tree` tracks the last settled values so a
     /// validating action's own changes aren't converted together with earlier hook writes.
     async fn run_changes(
@@ -961,17 +966,15 @@ impl Form {
         updated: &[String],
         old: &Map<String, Value>,
         write: Option<Write<'_>>,
-    ) -> laravel::Result<Option<(Value, Render, FormState)>> {
-        let mut called = context.with_state(Arc::clone(&tree.values));
-        if self.persistence.is_some() {
-            called.state().track_writes();
-        }
+    ) -> laravel::Result<Option<(Value, Render, FormState, bool)>> {
+        let mut called = self.changing(context, tree);
         // A field changed more than once counts in the place of its last change.
         let updated = last_changes(tree, updated)?;
         self.run_hooks(&called, key, &updated, old).await?;
         let mut bubbling: Vec<Changed> = updated.iter().cloned().map(Changed::Path).collect();
         let mut render = Render::after(tree, &updated, &called).await?;
         let mut response = json!({"result":null});
+        let mut convert_all = false;
 
         if let Some(write) = write {
             let mut bubbled = Vec::new();
@@ -982,12 +985,11 @@ impl Form {
                 bubbling.clear();
 
                 // Settle defaults and protected values as on submit, before rechecking the action.
-                let settled = self.state_after_changes(context, key, tree, write.input, called.state()).await?;
+                let settled = self
+                    .state_after_changes(context, key, tree, write.input, called.state(), false)
+                    .await?;
                 *tree = self.tree(context, key, &settled).await?;
-                called = context.sharing(&settled);
-                if self.persistence.is_some() {
-                    called.state().track_writes();
-                }
+                called = self.changing(context, tree);
             }
             let called = &called;
             let tree = self.tree(called, key, called.state()).await?;
@@ -1005,7 +1007,7 @@ impl Form {
                     .validate_parent(called, key, &write, &mut writing)
                     .await?
                 {
-                    return Ok(Some((invalid, Render::Form, called.state().clone())));
+                    return Ok(Some((invalid, Render::Form, called.state().clone(), false)));
                 }
                 response["errors"] = json!({});
             }
@@ -1027,20 +1029,15 @@ impl Form {
                 writing.publish_subject()
             };
 
-            // Roll back additions past the form's limit or a sibling repeater's limit.
-            let too_many = match self.holds_too_many_items(called, key, &before).await {
-                Ok(too_many) => too_many,
-                Err(error) => {
-                    if let Some(rollback) = rollback {
-                        rollback();
-                    }
-                    return Err(error);
-                }
-            };
-            let subject_changed = if too_many {
+            // Keep the replacement only when the form and its repeaters pass the item check.
+            let too_many = self.holds_too_many_items(called, key, &before).await;
+            let subject_changed = if matches!(too_many, Ok(false)) {
+                rollback.is_some()
+            } else {
                 if let Some(rollback) = rollback {
                     rollback();
                 }
+                too_many?;
                 called.state().restore(before.clone(), write_count);
                 if applying && !rejected {
                     reject_handoff(&mut method_response.result);
@@ -1048,44 +1045,38 @@ impl Form {
                     method_response = Value::Null.into();
                 }
                 false
-            } else {
-                rollback.is_some()
             };
             method_response.write_to(&mut response);
 
-            // A method that changed nothing, such as deleting an item another request already
-            // deleted, runs no hooks.
-            if let Some(index) = index
-                && !called.state().holds(&before)
-            {
+            // Only field methods without hooks can render partially.
+            let partial = index.filter(|&index| {
+                !applying
+                    && !subject_changed
+                    && tree.entries[index].field().is_some()
+                    && !tree.has_hooks(index)
+            });
+            render = render.and(partial.map(|_| vec![write.component]));
+
+            // An action may change how a sibling converts without editing that field.
+            // A successful subject replacement affects conversion but isn't a field edit.
+            let changed = !called.state().holds(&before);
+            convert_all =
+                (applying || method.mode == MethodMode::Action) && (changed || subject_changed);
+            if let Some(index) = index.filter(|_| changed) {
                 bubbling.push(Changed::Component {
-                    tree: Arc::clone(&tree),
+                    tree,
                     index,
                     bubbled,
                 });
             }
-
-            // Field methods can render partially, but owner handoffs and hooks can
-            // change siblings too.
-            render = render.and(
-                if !applying
-                    && !subject_changed
-                    && let Some(index) = index
-                    && tree.entries[index].field().is_some()
-                    && !tree.has_hooks(index)
-                {
-                    Some(vec![write.component])
-                } else {
-                    None
-                },
-            );
         }
 
         if !bubbling.is_empty() {
             self.run_bubbled(&called, key, &bubbling, None).await?;
         }
 
-        Ok(Some((response, render, called.state().clone())))
+        let written = called.state().clone();
+        Ok(Some((response, render, written, convert_all)))
     }
 
     // Hooks can replace the method or its item, hide the component or disable it.
@@ -1146,6 +1137,7 @@ impl Form {
         before: &Tree,
         input: &Map<String, Value>,
         written: &FormState,
+        convert_all: bool,
     ) -> laravel::Result<FormState> {
         let (held, writes) = written.finish_writes();
 
@@ -1177,8 +1169,18 @@ impl Form {
                     continue;
                 };
 
-                if get_path(&before.values, path) == Some(&value)
+                if (!convert_all && get_path(&before.values, path) == Some(&value))
                     || tree.path_from_server(path, context, &after).await?
+                {
+                    continue;
+                }
+
+                // A newly revealed relationship may have restored a different record at
+                // a helper's item key. Only explicit writes can override its loaded value.
+                if convert_all
+                    && self.persistence.is_some()
+                    && !source.wrote(path)
+                    && get_path(&held.snapshot(), path) != get_path(&after.snapshot(), path)
                 {
                     continue;
                 }

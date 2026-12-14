@@ -65,7 +65,10 @@ impl Lifecycle {
     fn wrap(self, method: Method, validated: bool) -> Method {
         let lifecycle = Arc::new(self);
         Method {
-            mode: method.mode,
+            mode: match method.mode {
+                MethodMode::Write => MethodMode::Action,
+                mode => mode,
+            },
             validate_parent: lifecycle.validate_parent,
             function: Arc::new(move |context, arguments| {
                 let lifecycle = Arc::clone(&lifecycle);

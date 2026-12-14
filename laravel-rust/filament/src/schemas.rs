@@ -950,13 +950,14 @@ impl fmt::Debug for Method {
 pub(crate) enum MethodMode {
     Read,
     Write,
+    Action,
     Isolated,
     Apply,
 }
 
 impl MethodMode {
     pub(crate) fn writes(self) -> bool {
-        matches!(self, Self::Write | Self::Apply)
+        matches!(self, Self::Write | Self::Action | Self::Apply)
     }
 }
 

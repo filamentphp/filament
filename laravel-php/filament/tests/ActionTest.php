@@ -4,6 +4,7 @@ use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
@@ -337,6 +338,46 @@ it('bubbles a pending change once before a validating action writes in the same 
     $this->postJson('/admin/dashboard', [
         'component' => 'settings.review', 'method' => 'action', 'state' => ['option' => 'New', 'title' => 'Edited'], 'updated' => ['option', 'title'], 'old' => ['option' => 'Old', 'title' => 'Draft'],
     ])->assertOk()->assertJsonPath('result', 'Edited!')->assertJsonPath('state.title', 'Reviewed');
+});
+
+it('resolves dependent defaults when an action changes a select mode', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('settings')->subject(['multiple' => false])->schema([
+            TextInput::make('mode')->afterStateUpdated(static fn (Set $set) => $set('mode', 'one')),
+            Section::make('Options')->schema(static fn (Get $get): array => $get('mode') === 'none' ? [] : [
+                Select::make('choice')->options(['a' => 'A'])->default('a')
+                    ->multiple(static fn (Get $get, array $subject): bool => $get('mode') === 'many' || $subject['multiple']),
+            ]),
+            Section::make('Details')->schema(static fn (Get $get): array => $get('choice') === ['a']
+                ? [TextInput::make('company')->required()->default('Acme')]
+                : []),
+            Action::make('direct')->action(static function (Get $get, Set $set): string {
+                $set('mode', 'many');
+
+                return $get('choice');
+            }),
+            Action::make('expand')->validateParentForm()->action(static function (Set $set, array $parentData): string {
+                $set('mode', 'many');
+
+                return $parentData['choice'];
+            }),
+            Action::make('replace')->validateParentForm()->action(static function (Context $context, array $parentData): string {
+                $context->replaceSubject(['multiple' => true]);
+
+                return $parentData['choice'];
+            }),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings.expand', 'method' => 'action', 'state' => ['mode' => 'none'], 'updated' => ['mode'],
+    ])->assertOk()->assertJsonPath('result', 'a')->assertJsonPath('state.choice', ['a'])->assertJsonPath('state.company', 'Acme');
+
+    foreach (['expand', 'replace', 'direct'] as $action) {
+        $this->postJson('/admin/dashboard', [
+            'component' => "settings.{$action}", 'method' => 'action', 'state' => ['mode' => 'one', 'choice' => 'a'],
+        ])->assertOk()->assertJsonPath('result', 'a')->assertJsonPath('state.choice', ['a'])->assertJsonPath('state.company', 'Acme');
+    }
 });
 
 it('binds footer groups to the selected local form without changing other mounts of the same form', function (): void {

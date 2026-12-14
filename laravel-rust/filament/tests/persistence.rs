@@ -22,7 +22,7 @@ use filament::forms::{
 use filament::infolists::TextEntry;
 use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::props::Props;
-use filament::schemas::{Action, Component, Modal, Section};
+use filament::schemas::{Action, Component, Method, Modal, Section};
 use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::config::database::ConnectionConfig;
 use laravel::db;
@@ -1883,6 +1883,58 @@ async fn a_hook_can_reveal_stored_rows_or_supply_its_own_in_place_of_a_hidden_he
                 }));
         }).await;
     }
+}
+
+#[laravel::test]
+async fn an_action_revealing_a_relationship_keeps_loaded_rows_instead_of_a_populated_helper() {
+    let helper = Repeater::new("notes")
+        .key("helper")
+        .hidden(true)
+        .submitted(false)
+        .fill_using(|_, _| async { Ok(json!([{"body":"Template"}])) })
+        .schema([TextInput::new("body")]);
+    let editor = Section::new("Editor").schema(|context: Context| async move {
+        if context.get("show") != "yes" {
+            return Ok(Vec::new());
+        }
+        Ok(vec![Component::from(
+            Repeater::new("notes")
+                .key("mapped")
+                .relationship(Article::notes)
+                .schema([TextInput::new(Note::body)]),
+        )])
+    });
+    let reveal =
+        Action::new("reveal").action(Method::write(|context, arguments: Value| async move {
+            assert_eq!(context.get("notes.0.body"), "Template");
+            context.set("show", "yes");
+            if let Some(body) = arguments.get("body") {
+                context.set("notes.0.body", body.clone());
+            }
+            Ok(())
+        }));
+    let form = Form::new("settings")
+        .persistence(mapping().record_using(|_| async { Article::query().first_or_fail().await }))
+        .schema([
+            Component::from(TextInput::new("show").submitted(false)),
+            helper.into(),
+            editor.into(),
+            reveal.into(),
+        ]);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        let article = Article::create().title("Original").owner("server").await.expect("article");
+        let note = article.notes().create().body("Saved").await.expect("note");
+        for (arguments, expected) in [(json!({}), "Saved"), (json!({"body":"Written"}), "Written")] {
+            app.post(METHODS).json(common::call("settings.reveal", "action", arguments, json!({"show":"no"})))
+                .await.assert_ok().assert_json_path("state", json!({
+                    "show":"yes", "notes":["0"], "notes.0._record":note.id, "notes.0.body":expected
+                }));
+        }
+    }).await;
 }
 
 #[laravel::test]

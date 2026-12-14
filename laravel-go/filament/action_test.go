@@ -361,6 +361,98 @@ func TestParentValidationRestoresNewlyProtectedValuesBeforeResolvingTheAction(t 
 	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result", []any{"Original", "Original", "Original"})
 }
 
+func TestActionsResolveDependentDefaultsWhenTheyChangeASelectMode(t *testing.T) {
+	subject := filament.NewMapSubject(map[string]any{"multiple": false})
+	expand := filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+		ctx.Set("mode", "many")
+
+		return ctx.Get("choice"), nil
+	})
+	form := forms.NewForm("settings").Subject(subject).Schema([]filament.Component{
+		forms.NewTextInput("mode").AfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.Set("mode", "one")
+
+			return nil
+		}),
+		schemas.NewSection("Options").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("mode") == "none" {
+				return nil, nil
+			}
+
+			return []filament.Component{
+				forms.NewSelect("choice").Options([]forms.SelectOption{forms.NewSelectOption("a", "A")}).
+					Default("a").Multiple(func(ctx *filament.Context) (bool, error) {
+					settings, err := ctx.Subject[map[string]any]()
+					if err != nil || settings == nil {
+						return false, err
+					}
+
+					return ctx.String("mode") == "many" || (*settings)["multiple"] == true, nil
+				}),
+			}, nil
+		}),
+		schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			choices, _ := ctx.Get("choice").([]any)
+			if len(choices) != 1 || choices[0] != "a" {
+				return nil, nil
+			}
+
+			return []filament.Component{forms.NewTextInput("company").Required(true).Default("Acme")}, nil
+		}),
+		schemas.NewAction("direct").Action(expand),
+		schemas.NewAction("editor").Schema([]filament.Component{}).Action(expand),
+		schemas.NewAction("expand").ValidateParentForm(true).Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			ctx.Set("mode", "many")
+
+			return ctx.ParentData()["choice"], nil
+		})),
+		schemas.NewAction("replace").ValidateParentForm(true).Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			return ctx.ParentData()["choice"], ctx.ReplaceSubject(&map[string]any{"multiple": true})
+		})).AfterStateUpdated(func(*filament.Context) error {
+			t.Error("replacing the subject triggered a state hook")
+
+			return nil
+		}),
+	})
+	pending := call("settings.expand", "action", nil, map[string]any{"mode": "none"})
+	pending["updated"] = []string{"mode"}
+	state := map[string]any{"mode": "one", "choice": "a"}
+	for name, request := range map[string]map[string]any{
+		"pending hook":        pending,
+		"direct action":       call("settings.direct", "action", nil, state),
+		"validating action":   call("settings.expand", "action", nil, state),
+		"subject replacement": call("settings.replace", "action", nil, state),
+	} {
+		t.Run(name, func(t *testing.T) {
+			newPage(t, form).PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result", "a").
+				AssertJSONPath("state.choice", []string{"a"}).AssertJSONPath("state.company", "Acme")
+		})
+	}
+	arguments := map[string]any{"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, map[string]any{})}
+	newPage(t, form).PostJSON(methodsURL, call("settings.editor", "applySurface", arguments, state)).AssertOK().
+		AssertJSONPath("result.result", "a").AssertJSONPath("state.choice", []string{"a"}).AssertJSONPath("state.company", "Acme")
+}
+
+func TestAnActionKeepsEverySelectionWhenALaterFieldRestoresMultipleMode(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("mode"),
+		forms.NewSelect("choices").Multiple(func(ctx *filament.Context) (bool, error) {
+			_, multiple := ctx.Get("group").([]any)
+
+			return ctx.String("mode") == "initial" || multiple, nil
+		}),
+		forms.NewSelect("group").Multiple(filament.State("mode").Is("expanded")),
+		schemas.NewAction("expand").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			ctx.Set("mode", "expanded")
+
+			return nil, nil
+		})),
+	}))
+	state := map[string]any{"mode": "initial", "choices": []string{"a", "b"}, "group": "first"}
+	client.PostJSON(methodsURL, call("form.expand", "action", nil, state)).AssertOK().
+		AssertJSONPath("state.group", []string{"first"}).AssertJSONMissingPath("state.choices")
+}
+
 func TestAnActionCannotChangeItsParentValidationRequirementDuringPendingHooks(t *testing.T) {
 	toggle := func(ctx *filament.Context) error {
 		ctx.Set("validate", strconv.FormatBool(ctx.String("validate") != "true"))
@@ -852,6 +944,37 @@ func TestCustomizedRepeaterButtonsRunInTheirOwnScopeAndIgnoreOtherTargets(t *tes
 	}
 	client.PostJSON(methodsURL, call("form.members.a.@deleteButton.button", "action", nil, state)).AssertForbidden()
 	client.PostJSON(methodsURL, call("form.members.b.@moveDownButton.button", "action", nil, state)).AssertForbidden()
+}
+
+func TestNestedRepeaterActionsUseOnlyTheirOwnCollectionSelectorsAndKeepTheirSubjects(t *testing.T) {
+	configure := func(ctx *filament.Context, action *schemas.Action) (filament.Component, error) {
+		key, index := ctx.ItemKey(), ctx.ItemIndex()
+
+		return action.Label(func(ctx *filament.Context) (string, error) {
+			if ctx.ItemKey() != key || ctx.ItemIndex() != index {
+				t.Errorf("got item %q at %d, want the customizer's item %q at %d", ctx.ItemKey(), ctx.ItemIndex(), key, index)
+			}
+			subject, err := ctx.Subject[map[string]any]()
+			if err != nil || subject == nil {
+				return "", err
+			}
+			name, _ := (*subject)["name"].(string)
+
+			return name + ":" + ctx.ItemKey() + ":" + strconv.Itoa(ctx.ItemIndex()), nil
+		}), nil
+	}
+	members := forms.NewRepeater("members").AddActionUsing(configure).DeleteActionUsing(configure).
+		Schema(filament.NewSchema([]filament.Component{forms.NewTextInput("name")}).Subject(filament.NewMapSubject(map[string]any{"name": "Member"})))
+	teams := forms.NewRepeater("teams").Schema(filament.NewSchema([]filament.Component{members}).Subject(filament.NewMapSubject(map[string]any{"name": "Team"})))
+	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"teams": map[string]any{"outer": map[string]any{
+			"members": map[string]any{"inner": map[string]any{"name": "Ada"}},
+		}}}, nil
+	}).Schema([]filament.Component{teams}))
+	const collection = "page.schema.0.schema.0.schema.0.schema.0"
+	client.Get(editPage).AssertOK().
+		AssertProp(collection+".schema.0.schema.0.props.label", "Team::-1").
+		AssertProp(collection+".schema.1.schema.0.schema.0.props.label", "Member:inner:0")
 }
 
 func TestRepeaterActionsInheritItemSubjectsAndSelectorsWithoutExposingSelectorsToOrdinaryComponents(t *testing.T) {

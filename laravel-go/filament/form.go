@@ -774,6 +774,7 @@ const MaxHookedChanges = 100
 type formWrite struct {
 	identities       map[string]any
 	validatingAction *entry
+	convertUnchanged bool
 }
 
 // applied is what a request's changes did to a form: its values after them,
@@ -863,7 +864,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 
 			// A hook can reveal new fields or lock existing ones. Resolve the
 			// action against the same settled draft a submission would validate.
-			called.State, err = f.stateAfterChanges(ctx, key, input, resolved, called.State)
+			called.State, err = f.stateAfterChanges(ctx, key, input, resolved, called.State, false)
 			if err != nil {
 				return applied{}, true, err
 			}
@@ -892,7 +893,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 	}
 
 	if write != nil || hooked > 0 || !state.sameValues(called.State) {
-		settled, err := f.stateAfterChanges(ctx, key, input, resolved, called.State)
+		settled, err := f.stateAfterChanges(ctx, key, input, resolved, called.State, write != nil && write.convertUnchanged)
 		if err != nil {
 			return applied{}, true, err
 		}
@@ -902,7 +903,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 	return applied{state: called.State, render: render, result: result}, true, nil
 }
 
-func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input fieldSource, before *tree, after *FormState) (*FormState, error) {
+func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input fieldSource, before *tree, after *FormState, convertUnchanged bool) (*FormState, error) {
 	written := after.written
 	after.written = nil
 	var helpers map[string]bool
@@ -920,7 +921,25 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 		// Keep those edits unless the hook supplied a value or changed records.
 		canReplay := f.persistence != nil && !insidePaths(path, replaced)
 		if canReplay {
-			if field.relationship != nil && (!ok || helpers[path] && !insidePaths(path, written) && reflect.DeepEqual(value, before.values.Get(path))) {
+			if field.relationship != nil && helpers[path] && !insidePaths(path, written) {
+				// Only explicit writes belong to the relationship, even when
+				// conversion makes a write equal to the helper's original value.
+				edits := skeleton(itemKeys(value))
+				for name, explicit := range written {
+					if relative, child := strings.CutPrefix(name, path+"."); child && explicit {
+						edits = setIn(edits, strings.Split(relative, "."), after.Get(name)).(Items)
+					}
+				}
+				edits = slices.DeleteFunc(edits, func(item Item) bool {
+					return len(item.Values) == 0 && !written[path+"."+item.Key]
+				})
+				ok = len(edits) > 0
+				if ok {
+					after.Set(path, edits)
+					value = edits
+				}
+			}
+			if field.relationship != nil && !ok {
 				revealed[path] = true
 			}
 			if insidePaths(path, revealed) || !ok && field.ItemSchema() == nil {
@@ -1009,11 +1028,16 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 
 			seen[entry.path] = true
 
+			// A revealed relationship can replace a helper row at the same path.
+			if convertUnchanged && f.persistence != nil && !reflect.DeepEqual(after.Get(entry.path), restored.Get(entry.path)) {
+				continue
+			}
+
 			value, has := originals[entry.path]
 			if !has {
 				value, has = getPath(after, entry.path)
 				previous, had := getPath(before.values, entry.path)
-				if !has || had && reflect.DeepEqual(value, previous) {
+				if !has || !convertUnchanged && had && reflect.DeepEqual(value, previous) {
 					continue
 				}
 			}
@@ -1177,9 +1201,19 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 		render.add(nil)
 	}
 
+	// An action or surface handoff can change how an untouched field
+	// converts. A subject replacement alone doesn't trigger state hooks.
+	stateChanged := !before.sameValues(ctx.State)
+	if stateChanged || subjectsChanged {
+		write.convertUnchanged = nested != nil
+		if nested == nil && index >= 0 {
+			_, write.convertUnchanged = after.entries[index].component.(actionComponent)
+		}
+	}
+
 	// A delete button can remove itself. Remember the chain from the
 	// pre-write tree so hooks can start at its nearest surviving ancestor.
-	if !before.sameValues(ctx.State) {
+	if stateChanged {
 		for current := index; current >= 0; current = after.entries[current].parent {
 			changed = append(changed, &after.entries[current])
 		}

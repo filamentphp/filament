@@ -117,7 +117,7 @@ Action::make('clearDraft')
 
 Call `$action->halt()` to stop and leave the dialog open, or `$action->cancel()` to stop and dismiss it. Neither publishes action draft changes or signals success. `databaseTransaction()` wraps the hooks and handler on Laravel's default connection. Exceptions roll back, but halting and cancelling commit by default. Pass `true` to `halt()` or `cancel()` to roll back instead. This does not cover parent field hooks, explicit modal form persistence, session changes or other external side effects.
 
-Use `validateParentForm()` on a writing action to require a valid parent draft. Filament runs pending field hooks and validates before opening the action's modal, then validates again when the action runs. A direct action validates once. This never saves the parent or calls its `submitUsing()` handler. Errors appear on the parent form. Request `array $parentData` for the validated, transformed parent values, separately from the action's own `$data`.
+Use `validateParentForm()` on a writing action to require a valid parent draft. Filament validates before opening the action's modal and again when the action runs. A direct action validates once. Before validation, Filament runs pending field hooks and fills defaults for any fields they reveal. This never saves the parent or calls its `submitUsing()` handler. Errors appear on the parent form. Request `array $parentData` for the validated, transformed parent values, separately from the action's own `$data`.
 
 For nested actions, `$context->getAncestorDrafts()` returns snapshots of earlier surface owners, outermost first, excluding the current owner. These are **unvalidated drafts**, not submitted data. Use `Get` for the immediate owner.
 
