@@ -35,6 +35,7 @@ test('`filament()` indexes SVG directories, package icons and Iconify collection
         packages: [{ path: 'rating' }],
         icons: {
             brand: './resources/brand',
+            arrow: { icons: { up: { body: '<path />' } } },
             lucide: {
                 width: 24,
                 height: 24,
@@ -58,10 +59,11 @@ test('`filament()` indexes SVG directories, package icons and Iconify collection
     const packs = Array.from(index.matchAll(/import\('([^']+)'\)/g), ([, id]) =>
         plugin.load(plugin.resolveId(id)),
     )
-    assert.equal(packs.length, 4)
+    assert.equal(packs.length, 5)
     for (const name of [
         'rating-star',
         'app-new-order',
+        'arrow-up',
         'brand-logo',
         'lucide-left',
         'lucide-right',
@@ -90,15 +92,6 @@ test('`filament()` indexes SVG directories, package icons and Iconify collection
     assert.throws(
         () => styled.config({ root }),
         /embedded styles.*diagram-line/,
-    )
-
-    const [conflicting] = filament({
-        ...options,
-        icons: { arrow: { icons: { up: { body: '<path />' } } } },
-    })
-    assert.throws(
-        () => conflicting.config({ root }),
-        /Reserved Filament icon name: arrow-up/,
     )
 
     for (const prefix of ['heroicon', 'rating', '../other']) {

@@ -33,8 +33,6 @@ The icon's `size` selects both its display size and the matching solid artwork. 
 
 Use `heroicon-o-trash` for the 24px outline. To choose specific solid artwork regardless of display size, use `heroicon-c-trash` (micro), `heroicon-m-trash` (mini) or `heroicon-s-trash` (24px). If there's no micro version, Filament uses the mini version instead.
 
-You can also use `plus`, `trash`, `arrow-up`, `arrow-down`, `arrow-right`, `copy` (`heroicon-document-duplicate`) and `external-link` (`heroicon-arrow-top-right-on-square`). These names select solid artwork by size.
-
 ## Using dynamic names
 
 `hasIcon(name)` checks whether the name is registered without loading any artwork. For an unknown name, Filament warns during development. Icon-only schema buttons display their label while artwork loads or if it's unavailable. For your own controls, pass `fallback` to `Icon` to show text in those cases:
@@ -72,7 +70,7 @@ Keep the artwork self-contained. Filament gives each copy of an icon unique IDs 
 
 ## Registering icon sets
 
-In your Vite configuration, pass `icons` to `filament()`. Each key is a unique prefix starting with a lowercase letter and containing only lowercase letters and digits. Filament reserves the `heroicon` prefix and the [built-in names](#choosing-a-heroicon) such as `arrow-up`. Values are SVG directory paths relative to the Vite root or Iconify JSON collections. For example, install `@iconify-json/lucide` as a development dependency and register it alongside your own brand icons:
+In your Vite configuration, pass `icons` to `filament()`. Each key is a unique prefix starting with a lowercase letter and containing only lowercase letters and digits. Filament reserves the `heroicon` prefix. Values are SVG directory paths relative to the Vite root or Iconify JSON collections. For example, install `@iconify-json/lucide` as a development dependency and register it alongside your own brand icons:
 
 ```js
 import filament from '@filament-hq/ui-vite-plugin'

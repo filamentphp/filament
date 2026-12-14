@@ -154,16 +154,6 @@ export function iconModules(root, packages, options = {}) {
                     throw new Error(`Invalid Filament icon name: ${key}.`)
                 }
                 const name = `${prefix}-${key}`
-                if (
-                    [
-                        'arrow-up',
-                        'arrow-down',
-                        'arrow-right',
-                        'external-link',
-                    ].includes(name)
-                ) {
-                    throw new Error(`Reserved Filament icon name: ${name}.`)
-                }
                 const svg = icons.get(key)
                 if (/<style\b/i.test(svg)) {
                     throw new Error(

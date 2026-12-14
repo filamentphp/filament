@@ -51,7 +51,7 @@ for (const [operation, item, expected] of [
                         presentation: operation.startsWith('move')
                             ? 'icon'
                             : 'button',
-                        icon: 'plus',
+                        icon: 'heroicon-plus',
                         action: { method: 'action', writing: true },
                     },
                     {
@@ -1302,6 +1302,7 @@ test('`RepeaterItem` retains focus and edited values when moved to either bounda
         exact: true,
     })
     await expect(up).toBeFocused()
+    await expect(up.locator('svg')).toBeVisible()
     await expect(up).toHaveAttribute('aria-disabled', 'true')
     await up.press('Space')
     await up.press('ArrowRight')

@@ -471,7 +471,7 @@ export function RepeaterItem({
                   {
                       name: 'moveUpButton',
                       label: 'Move up',
-                      icon: 'arrow-up',
+                      icon: 'heroicon-m-arrow-up',
                       edit: () => ({ name, order: order(-1) }),
                       unavailable: index <= 0,
                       action: move(-1),
@@ -479,7 +479,7 @@ export function RepeaterItem({
                   {
                       name: 'moveDownButton',
                       label: 'Move down',
-                      icon: 'arrow-down',
+                      icon: 'heroicon-m-arrow-down',
                       edit: () => ({ name, order: order(1) }),
                       unavailable: index === items.length - 1,
                       action: move(1),
@@ -491,7 +491,7 @@ export function RepeaterItem({
                   {
                       name: 'duplicateButton',
                       label: 'Duplicate',
-                      icon: 'copy',
+                      icon: 'heroicon-m-document-duplicate',
                       edit: () => ({ name, copy: item }),
                       unavailable: !canDuplicate(schema, form.values),
                       action: action('duplicate', { item }),
@@ -503,7 +503,7 @@ export function RepeaterItem({
                   {
                       name: 'deleteButton',
                       label: 'Delete',
-                      icon: 'trash',
+                      icon: 'heroicon-m-trash',
                       edit: () => ({ name, remove: item }),
                       unavailable: false,
                       action: action('delete', { item }),

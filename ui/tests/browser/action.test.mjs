@@ -130,7 +130,7 @@ test('standalone schema buttons preserve link semantics, accessible icon names, 
                         props: {
                             label: 'Open documentation',
                             presentation: 'icon',
-                            icon: 'external-link',
+                            icon: 'heroicon-arrow-top-right-on-square',
                             url: '/docs',
                         },
                     },
@@ -567,7 +567,7 @@ test('a confirmed URL follows its expression color, keeps Cancel neutral and onl
         {
             label: 'Visit site',
             presentation: 'icon',
-            icon: 'external-link',
+            icon: 'heroicon-arrow-top-right-on-square',
             url: '/site',
         },
         {

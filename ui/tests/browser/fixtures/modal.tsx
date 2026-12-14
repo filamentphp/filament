@@ -42,7 +42,7 @@ function Workspace() {
             <Modal
                 heading="Project history"
                 eyebrow="Workspace"
-                icon="copy"
+                icon="heroicon-document-duplicate"
                 alignment="center"
                 width="sm"
                 slideOver

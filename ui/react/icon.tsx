@@ -15,15 +15,6 @@ export interface IconProps {
     fallback?: ReactNode
 }
 
-const aliases = {
-    plus: 'plus',
-    trash: 'trash',
-    copy: 'document-duplicate',
-    'arrow-up': 'arrow-up',
-    'arrow-down': 'arrow-down',
-    'arrow-right': 'arrow-right',
-    'external-link': 'arrow-top-right-on-square',
-}
 const heroicons = new Map(
     names.map((name, index) => [name, Math.floor(index / packSize)]),
 )
@@ -38,7 +29,7 @@ type Variant = keyof typeof dimensions
 function resolve(name: string, size: IconProps['size']) {
     if (!name || typeof name !== 'string') return
     const match = /^heroicon-(?:([cmso])-)?(.+)$/.exec(name)
-    const key = match?.[2] ?? ownValue(aliases, name)
+    const key = match?.[2]
     const pack = key && heroicons.get(key)
     if (!key || typeof pack !== 'number') {
         const load = custom.get(name)
