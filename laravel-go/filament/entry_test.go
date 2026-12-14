@@ -240,7 +240,8 @@ func TestEntryExpressionsNormalizeOnlyResultLiteralsAndScopeBothRules(t *testing
 		AssertProp("page.schema.0.schema.0.schema.1.expressions.state.entryState", []any{
 			map[string]any{"if": []any{
 				map[string]any{"eq": []any{path, map[string]any{"value": ""}}},
-				map[string]any{"value": "-9007199254740993"}, map[string]any{"value": nil},
+				map[string]any{"value": "-9007199254740993"},
+				map[string]any{"value": nil},
 			}},
 			map[string]any{
 				"switch": path,
@@ -323,7 +324,8 @@ func TestEntryExpressionsDecodeNamedResultsWithoutChangingComparisons(t *testing
 		AssertProp("page.schema.0.schema.1.props.state", 1).
 		AssertProp("page.schema.0.schema.1.expressions.state.entryState.0.if", []any{
 			map[string]any{"eq": []any{map[string]any{"state": "status"}, map[string]any{"value": "Active"}}},
-			map[string]any{"value": 1}, map[string]any{"value": 0},
+			map[string]any{"value": 1},
+			map[string]any{"value": 0},
 		}).
 		AssertProp("page.schema.0.schema.2.props.state", 1).
 		AssertProp("page.schema.0.schema.2.expressions.state.entryState.1.cases", []any{[]any{"Active", map[string]any{"value": 1}}}).
