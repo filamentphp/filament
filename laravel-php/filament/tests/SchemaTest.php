@@ -114,16 +114,65 @@ it('replaces `Text` styling callbacks and clears optional typography', function 
         ->assertJsonPath('props.page.schema.2.props.badge', true);
 });
 
-it('rejects non-boolean `Text::badge()` expression results', function (): void {
-    Panel::make('admin')->pages([
-        Page::make('dashboard')->schema([
-            Text::make('Published')->badge(Expression::when(Expression::all(), then: '0', otherwise: '1')),
+it('rejects non-boolean expression branches for `Text` and `Section` flags', function (string $componentClass, string $setting, Expression $expression): void {
+    $this->withoutExceptionHandling();
+
+    expect(function () use ($componentClass, $setting, $expression): void {
+        Panel::make('admin')->pages([
+            Page::make('dashboard')->schema([
+                $componentClass::make('Published')->{$setting}($expression),
+            ]),
+        ])->register();
+
+        $this->get('/admin/dashboard', ['X-Inertia' => 'true']);
+    })->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
+})->with([
+    [Text::class, 'badge'],
+    [Section::class, 'aside'],
+    [Section::class, 'collapsible'],
+    [Section::class, 'collapsed'],
+    [Section::class, 'hidden'],
+    [Section::class, 'visible'],
+])->with([
+    'selected string' => [Expression::when(Expression::all(), then: '0', otherwise: '1')],
+    'unselected then' => [Expression::when(Expression::any(), then: 'false', otherwise: false)],
+    'unselected otherwise' => [Expression::when(Expression::all(), then: true, otherwise: null)],
+    'unselected case' => [Expression::switch(Expression::value('chosen'), cases: [['other', 0], ['chosen', false]], otherwise: true)],
+    'unselected fallback' => [Expression::switch(Expression::value('chosen'), cases: [['chosen', true]], otherwise: [])],
+]);
+
+it('rejects invalid inherited `disabled()` branches before sending field expressions', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Form::make('profile')->schema([
+            Section::make('Locked')->disabled(Expression::all())->schema([
+                Section::make('Details')->disabled(Expression::when(Expression::all(), then: false, otherwise: 'false'))
+                    ->schema([TextInput::make('name')]),
+            ]),
         ]),
-    ])->register();
+    ])])->register();
     $this->withoutExceptionHandling();
 
     expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
         ->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
+});
+
+it('keeps explicit boolean logic and replaced visibility declarations', function (): void {
+    $text = Expression::when(Expression::all(), then: 'false', otherwise: 'true');
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        Section::make('Logic')->aside($text->not())->collapsible(Expression::all($text))->collapsed(Expression::any($text))
+            ->visible(Expression::switch(Expression::value('chosen'), cases: [['chosen', true]], otherwise: false)),
+        Section::make('Replaced')->hidden($text)->visible(static fn (): string => 'yes')->hidden(false),
+        Section::make('Callback')->visible(static fn (): string => '0'),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.aside', true)
+        ->assertJsonPath('props.page.schema.0.props.collapsible', false)
+        ->assertJsonPath('props.page.schema.0.props.collapsed', false)
+        ->assertJsonStructure(['props' => ['page' => ['schema' => [0 => ['hiddenWhen', 'expressions' => ['aside', 'collapsible', 'collapsed']]]]]])
+        ->assertJsonMissingPath('props.page.schema.1.hiddenWhen')
+        ->assertJsonPath('props.page.schema.1.props.heading', 'Replaced')
+        ->assertJsonPath('props.page.schema.2.hidden', true);
 });
 
 it('includes rejected `Text` styling values in errors', function (string $setting, string $value, string $source): void {
