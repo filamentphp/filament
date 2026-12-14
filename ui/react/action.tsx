@@ -182,7 +182,9 @@ export function Action({
     const formKey = submit === true ? activity?.applyForm : submit
     const primary = scope.defaultFooter && componentKey === 'footer.submit'
     const blocked =
-        disabled || operation.disabled || (validateParentForm && form?.uploading)
+        disabled ||
+        operation.disabled ||
+        (validateParentForm && form?.uploading)
     const unavailable =
         blocked ||
         operation.busy ||
@@ -512,7 +514,8 @@ export function Action({
                 cancelParentActions,
                 cancelParentActionsOnClose,
                 canStart: () =>
-                    dialogs?.get(address)?.canApply() ?? !latest.current.blocked,
+                    dialogs?.get(address)?.canApply() ??
+                    !latest.current.blocked,
                 succeeded,
                 failed,
                 action:

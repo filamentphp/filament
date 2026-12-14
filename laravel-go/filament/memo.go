@@ -34,6 +34,7 @@ func (p *Panel) withMemo(request *web.Request, page *Page) context.Context {
 
 func withMemo(ctx context.Context) context.Context {
 	request, _ := ctx.(*web.Request)
+
 	return context.WithValue(ctx, memoKey{}, &memo{
 		fills: map[string]*FormState{}, trees: map[string]*tree{}, subjects: map[string]resolvedSubject{},
 		request: request,

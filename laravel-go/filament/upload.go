@@ -304,7 +304,7 @@ func (t *tree) bindUpload(ctx context.Context, key string) BoundUpload {
 		return BoundUpload{err: err}
 	}
 	place := whereOf(ctx)
-	if !usable && !(place.validatingHidden && place.key == key) {
+	if !usable && (!place.validatingHidden || place.key != key) {
 		return BoundUpload{err: web.Errorf(http.StatusNotFound, "Upload unavailable.")}
 	}
 	here := t.contextFor(ctx, index, copyState(t.values))

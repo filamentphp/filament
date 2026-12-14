@@ -274,19 +274,51 @@
                                         "localItems": {
                                             "limit": 500,
                                             "fields": {
-                                                "contacts": { "limit": 100, "mode": "create" },
-                                                "codes": { "limit": 100, "mode": "copy" },
-                                                "records": { "limit": 100, "mode": "existing" },
-                                                "approvals": { "limit": 100, "mode": "server" },
-                                                "steps": { "limit": 100, "mode": "server" }
+                                                "contacts": {
+                                                    "limit": 100,
+                                                    "mode": "create"
+                                                },
+                                                "codes": {
+                                                    "limit": 100,
+                                                    "mode": "copy"
+                                                },
+                                                "records": {
+                                                    "limit": 100,
+                                                    "mode": "existing"
+                                                },
+                                                "approvals": {
+                                                    "limit": 100,
+                                                    "mode": "server"
+                                                },
+                                                "steps": {
+                                                    "limit": 100,
+                                                    "mode": "server"
+                                                }
                                             },
-                                            "state": { "contacts.__fi__.name": "New" },
+                                            "state": {
+                                                "contacts.__fi__.name": "New"
+                                            },
                                             "schema": [
-                                                { "hidden": true, "$etc": true },
-                                                { "key": "mixed.contacts", "$etc": true },
-                                                { "key": "mixed.codes", "$etc": true },
-                                                { "hidden": true, "$etc": true },
-                                                { "hidden": true, "$etc": true },
+                                                {
+                                                    "hidden": true,
+                                                    "$etc": true
+                                                },
+                                                {
+                                                    "key": "mixed.contacts",
+                                                    "$etc": true
+                                                },
+                                                {
+                                                    "key": "mixed.codes",
+                                                    "$etc": true
+                                                },
+                                                {
+                                                    "hidden": true,
+                                                    "$etc": true
+                                                },
+                                                {
+                                                    "hidden": true,
+                                                    "$etc": true
+                                                },
                                                 { "hidden": true, "$etc": true }
                                             ]
                                         }
@@ -297,7 +329,11 @@
                                     "key": "pinned",
                                     "props": {
                                         "submitActionLabel": "Save",
-                                        "state": { "contacts": ["0"], "contacts.0.name": "Ada", "teams": [] }
+                                        "state": {
+                                            "contacts": ["0"],
+                                            "contacts.0.name": "Ada",
+                                            "teams": []
+                                        }
                                     }
                                 }
                             ]

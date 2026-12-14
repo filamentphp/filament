@@ -44,7 +44,10 @@
                                         "localItems": {
                                             "limit": 500,
                                             "fields": {
-                                                "rows": { "limit": 100, "mode": "existing" }
+                                                "rows": {
+                                                    "limit": 100,
+                                                    "mode": "existing"
+                                                }
                                             }
                                         },
                                         "submitActionLabel": "Save"

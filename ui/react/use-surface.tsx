@@ -150,7 +150,10 @@ function initializeContent(
 }
 
 type OpeningOptions = OpeningAction &
-    Pick<Invocation, 'action' | 'color' | 'canStart' | 'succeeded' | 'failed' | 'source'> & {
+    Pick<
+        Invocation,
+        'action' | 'color' | 'canStart' | 'succeeded' | 'failed' | 'source'
+    > & {
         trigger?: HTMLElement
     }
 

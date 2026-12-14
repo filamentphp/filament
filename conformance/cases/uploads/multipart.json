@@ -95,7 +95,10 @@
                 "method": "POST",
                 "path": "/admin/upload-access",
                 "headers": { "X-Filament-Upload": "metadata" },
-                "json": { "component": "files.restricted", "reference": "$upload" }
+                "json": {
+                    "component": "files.restricted",
+                    "reference": "$upload"
+                }
             },
             "response": { "status": 403 }
         },
@@ -104,7 +107,10 @@
                 "method": "POST",
                 "path": "/admin/upload-access",
                 "headers": { "X-Filament-Upload": "metadata" },
-                "json": { "component": "files.receipts", "reference": "$upload" }
+                "json": {
+                    "component": "files.receipts",
+                    "reference": "$upload"
+                }
             },
             "response": { "status": 404 }
         },
@@ -122,7 +128,11 @@
                 "method": "POST",
                 "path": "/admin/upload-access",
                 "headers": { "X-Filament-Upload": "metadata" },
-                "json": { "component": "files.documents", "state": {}, "reference": "$upload" }
+                "json": {
+                    "component": "files.documents",
+                    "state": {},
+                    "reference": "$upload"
+                }
             },
             "response": {
                 "status": 200,
@@ -138,7 +148,11 @@
                 "method": "POST",
                 "path": "/admin/upload-access",
                 "headers": { "X-Filament-Upload": "upload" },
-                "fields": { "form": "files.archive", "component": "files.archive.documents", "state": "{}" },
+                "fields": {
+                    "form": "files.archive",
+                    "component": "files.archive.documents",
+                    "state": "{}"
+                },
                 "file": {
                     "name": "receipt.png",
                     "type": "image/png",
@@ -151,14 +165,24 @@
                     ]
                 }
             },
-            "response": { "status": 201, "json": { "reference": "$any", "size": 68, "mimeType": "image/png" } }
+            "response": {
+                "status": 201,
+                "json": {
+                    "reference": "$any",
+                    "size": 68,
+                    "mimeType": "image/png"
+                }
+            }
         },
         {
             "request": {
                 "method": "POST",
                 "path": "/admin/upload-access",
                 "headers": { "X-Filament-Upload": "metadata" },
-                "json": { "component": "files.documents", "reference": "$upload" }
+                "json": {
+                    "component": "files.documents",
+                    "reference": "$upload"
+                }
             },
             "response": { "status": 404 }
         }

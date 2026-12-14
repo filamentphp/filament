@@ -43,8 +43,10 @@ type FileUpload struct {
 	image                *FileUploadImage
 }
 
-var _ filament.Field = (*FileUpload)(nil)
-var _ filament.UploadComponent = (*FileUpload)(nil)
+var (
+	_ filament.Field           = (*FileUpload)(nil)
+	_ filament.UploadComponent = (*FileUpload)(nil)
+)
 
 var (
 	invalidFileName = regexp.MustCompile(`[\\/\x00-\x1f\x7f]`)

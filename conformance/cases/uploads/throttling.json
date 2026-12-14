@@ -7,7 +7,11 @@
                 "path": "/admin/upload-access",
                 "headers": { "X-Filament-Upload": "upload" },
                 "fields": { "component": "files.receipts" },
-                "file": { "name": "invalid.png", "type": "image/png", "bytes": [65] }
+                "file": {
+                    "name": "invalid.png",
+                    "type": "image/png",
+                    "bytes": [65]
+                }
             },
             "response": { "status": 422 }
         },
@@ -26,7 +30,11 @@
                 "path": "/admin/upload-access",
                 "headers": { "X-Filament-Upload": "upload" },
                 "fields": { "component": "files.receipts" },
-                "file": { "name": "again.png", "type": "image/png", "bytes": [66] }
+                "file": {
+                    "name": "again.png",
+                    "type": "image/png",
+                    "bytes": [66]
+                }
             },
             "response": { "status": 429 }
         },

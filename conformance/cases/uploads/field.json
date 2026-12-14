@@ -166,7 +166,10 @@
                 "method": "POST",
                 "path": "/admin/file-upload",
                 "headers": { "X-Filament-Upload": "upload" },
-                "fields": { "component": "files.cover", "state": "{\"cover\":null,\"photos\":[]}" },
+                "fields": {
+                    "component": "files.cover",
+                    "state": "{\"cover\":null,\"photos\":[]}"
+                },
                 "file": {
                     "name": "cover.png",
                     "type": "image/png",
@@ -200,7 +203,10 @@
                     "state": {
                         "cover": "$upload",
                         "photos": [
-                            { "reference": "uploads/photo.png", "name": "photo.png" }
+                            {
+                                "reference": "uploads/photo.png",
+                                "name": "photo.png"
+                            }
                         ]
                     }
                 }

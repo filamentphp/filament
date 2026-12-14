@@ -9,8 +9,16 @@ import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
 const draft = { title: 'Draft', receipt: 'original', invoice: null }
-const invoiceTarget = { form: 'project', component: 'project.invoice', state: draft }
-const receiptTarget = { form: 'project', component: 'project.receipt', state: draft }
+const invoiceTarget = {
+    form: 'project',
+    component: 'project.invoice',
+    state: draft,
+}
+const receiptTarget = {
+    form: 'project',
+    component: 'project.receipt',
+    state: draft,
+}
 
 // Use a real socket so Chromium reports upload progress and the server observes aborts.
 async function render(context) {

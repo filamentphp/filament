@@ -36,8 +36,10 @@ type receiptField struct {
 	policy *filament.Upload
 }
 
-var _ filament.Field = (*receiptField)(nil)
-var _ filament.UploadComponent = (*receiptField)(nil)
+var (
+	_ filament.Field           = (*receiptField)(nil)
+	_ filament.UploadComponent = (*receiptField)(nil)
+)
 
 func receipt(upload *filament.Upload) *receiptField {
 	field := &receiptField{policy: upload}

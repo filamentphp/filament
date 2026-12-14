@@ -614,8 +614,12 @@ func TestFileUploadsCheckInclusivePixelBoundsOnNewAndExistingImagesWithOrWithout
 		width, height int
 		valid         bool
 	}{
-		{8, 4, true}, {16, 10, true},
-		{7, 6, false}, {17, 6, false}, {12, 3, false}, {12, 11, false},
+		{8, 4, true},
+		{16, 10, true},
+		{7, 6, false},
+		{17, 6, false},
+		{12, 3, false},
+		{12, 11, false},
 	} {
 		photo := webtest.FakeImage("file", "photo.png", test.width, test.height)
 		if err := client.Disk("local").Put(client.Context(), photo.Name, photo.Content); err != nil {
