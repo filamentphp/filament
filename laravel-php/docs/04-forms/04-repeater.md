@@ -308,7 +308,11 @@ Repeater::make('members')
     ]);
 ```
 
-Confirming removes the item from the draft. It doesn't submit the form or immediately delete a related database record. The callback receives the default removal action in the item's context. Return it fluently or modify it without returning anything. You may inject `Get`, `Context` or application services as in field callbacks. Calling `modifyDeleteActionUsing()` again replaces the callback; passing `null` restores the default button. Pass a callback to [the action's `modal()` method](../03-schemas/03-actions.md#customizing-a-modal) to keep existing modal settings.
+Confirming removes the item from the draft. It doesn't submit the form or immediately delete a related database record. The callback receives the default removal action in the item's context. Return it fluently or modify it without returning anything.
+
+In all six action customization callbacks, `$state` holds the repeater's items, including when the repeater is nested. For an item action, `Get $get` reads that item's fields. For example, use `count($state)` for the number of members and `$get('name')` for the member being removed. You can also inject `Context` or application services.
+
+Calling `modifyDeleteActionUsing()` again replaces the callback; passing `null` restores the default button. Pass a callback to [the action's `modal()` method](../03-schemas/03-actions.md#customizing-a-modal) to keep existing modal settings.
 
 The confirmation condition and text accept fixed values, callbacks or expressions. Callbacks run during server rendering, not when the user opens the modal. Expressions follow the current item's draft values in the browser without a request. Prepared text is already available to the browser: do not put protected information in it and rely on the closed modal to conceal it.
 

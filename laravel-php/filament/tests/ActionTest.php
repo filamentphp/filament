@@ -39,12 +39,12 @@ it('renders nested action groups and keeps submitter defaults separate from open
                     ->icon('plus')->iconPosition('after')->size('sm')->outlined()->labeledFrom('md')
                     ->badge(static fn (): string => 'New')->tooltip('Add member')->keyBindings(['ctrl+i'])
                     ->extraAttributes(['data-testid' => 'invite'])->successNotificationTitle('Prepared')
-                    ->failureNotificationTitle('Failed')->successRedirectUrl('/')->dispatch('prepared')
+                    ->failureNotificationTitle('Failed')->successRedirectUrl('/')
                     ->schema([TextInput::make('email')])->action(static fn (array $arguments): array => $arguments)
                     ->modal(Modal::make()->width('lg')->alignment(static fn (): Alignment => Alignment::Center)->slideOverPosition('start')
                         ->stickyFooter()->stickyHeader()->closeByClickingAway(false)->closeByEscaping(false)
                         ->autofocus(false)->icon('plus')->eyebrow('Team access')->closeButton()
-                        ->extraFooterActions([Action::make('another')->submit()->arguments(['another' => true])->createAnother([])])),
+                        ->extraFooterActions([Action::make('another')->submit()->arguments(['another' => true])->resetFormAfterSubmit()])),
             ]),
             Action::make('guide')->url('/')->openUrlInNewTab()->postToUrl()->badge('Old')->badge(null),
         ]),
@@ -61,7 +61,7 @@ it('renders nested action groups and keeps submitter defaults separate from open
             'arguments' => ['source' => 'teams'], 'openFromUrl' => true, 'iconPosition' => 'after', 'size' => 'sm',
             'outlined' => true, 'labeledFrom' => 'md', 'badge' => 'New', 'tooltip' => 'Add member', 'keyBindings' => ['ctrl+i'],
             'extraAttributes' => ['data-testid' => 'invite'], 'successNotificationTitle' => 'Prepared',
-            'failureNotificationTitle' => 'Failed', 'successRedirectUrl' => '/', 'dispatch' => 'prepared',
+            'failureNotificationTitle' => 'Failed', 'successRedirectUrl' => '/',
         ])->and($invite['surfaces']['modal']['props'])->toMatchArray([
             'width' => 'lg', 'alignment' => 'center', 'slideOverPosition' => 'start', 'stickyHeader' => true, 'stickyFooter' => true,
             'closeByClickingAway' => false, 'closeByEscaping' => false, 'autofocus' => false, 'icon' => 'plus', 'eyebrow' => 'Team access', 'closeButton' => true,
@@ -69,7 +69,7 @@ it('renders nested action groups and keeps submitter defaults separate from open
 
     $this->postJson('/admin/dashboard', [
         'component' => 'tools.more.invite', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal'],
-    ])->assertOk()->assertJsonPath('result.schema.1.schema.1.props.createAnother', [])
+    ])->assertOk()->assertJsonPath('result.schema.1.schema.1.props.resetFormAfterSubmit', [])
         ->assertJsonPath('result.schema.1.schema.1.props.arguments', ['another' => true]);
 });
 
@@ -97,15 +97,15 @@ it('resolves string-backed icons on actions, groups and dialogs', function (): v
 
 it('omits only the dialog trigger without hiding its content from preparation', function (): void {
     Panel::make('admin')->pages([Page::make('dashboard')->schema([
-        Action::make('review')->trigger(false)->schema([Text::make('Details')]),
-        Action::make('help')->modal(Modal::make()->heading('Help'))->trigger(false)->trigger(),
-        Action::make('home')->trigger(false)->url('/'),
+        Action::make('review')->hiddenTrigger()->schema([Text::make('Details')]),
+        Action::make('help')->modal(Modal::make()->heading('Help'))->hiddenTrigger()->hiddenTrigger(false),
+        Action::make('home')->hiddenTrigger()->url('/'),
     ])])->register();
 
     $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.props.trigger', false)
-        ->assertJsonMissingPath('props.page.schema.1.props.trigger')
-        ->assertJsonMissingPath('props.page.schema.2.props.trigger');
+        ->assertJsonPath('props.page.schema.0.props.hiddenTrigger', true)
+        ->assertJsonMissingPath('props.page.schema.1.props.hiddenTrigger')
+        ->assertJsonMissingPath('props.page.schema.2.props.hiddenTrigger');
     $this->postJson('/admin/dashboard', ['component' => 'review', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']])
         ->assertOk()->assertJsonPath('result.schema.0.props.content', 'Details');
 });
@@ -240,7 +240,7 @@ it('stops direct and validated actions without publishing draft changes and roll
 
 it('reserves the primary footer key even after removing the submit action', function (): void {
     $modal = Modal::make()->modifySubmitActionUsing(static fn (): false => false)
-        ->extraFooterActions([Action::make('submit')->submit()->createAnother()]);
+        ->extraFooterActions([Action::make('submit')->submit()->resetFormAfterSubmit()]);
 
     expect(fn () => Schema::validate([Action::make('edit')->submit()->modal($modal)]))
         ->toThrow(LogicException::class, 'reserves the `submit` key');

@@ -760,18 +760,24 @@ it('prepares item-scoped delete confirmations without submitting or replacing re
 it('scopes nested add actions to the collection and delete actions to the inner item', function (): void {
     $label = static fn (Context $context): string => $context->getItemKey() ?? 'Collection';
     Panel::make('admin')->pages([Page::make('settings')->schema([
-        Form::make('form')->fillUsing(static fn (): array => ['members' => ['ada' => ['tasks' => ['first' => ['name' => 'Draft']]]]])
+        Form::make('form')->fillUsing(static fn (): array => ['members' => ['ada' => ['tasks' => [
+            'first' => ['name' => 'Draft'], 'second' => ['name' => 'Review'],
+        ]]]])
             ->schema([Repeater::make('members')->schema([
                 Repeater::make('tasks')->schema([TextInput::make('name')])
-                    ->modifyAddActionUsing(static fn (Action $action): Action => $action->label($label))
-                    ->modifyDeleteActionUsing(static fn (Action $action): Action => $action->label($label)),
+                    ->modifyAddActionUsing(static fn (Action $action, array $state): Action => $action
+                        ->label($label)->badge((string) count($state)))
+                    ->modifyDeleteActionUsing(static fn (Action $action, array $state, Get $get): Action => $action
+                        ->label($label)->tooltip('Remove ' . $get('name') . ' from ' . count($state) . ' tasks')),
             ])]),
     ])])->register();
 
     $tasks = 'props.page.schema.0.schema.0.schema.0.schema.0';
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath($tasks . '.schema.0.schema.0.props.label', 'Collection')
-        ->assertJsonPath($tasks . '.schema.1.schema.0.schema.0.props.label', 'first');
+        ->assertJsonPath($tasks . '.schema.0.schema.0.props.badge', '2')
+        ->assertJsonPath($tasks . '.schema.1.schema.0.schema.0.props.label', 'first')
+        ->assertJsonPath($tasks . '.schema.2.schema.0.schema.0.props.tooltip', 'Remove Review from 2 tasks');
 });
 
 it('replaces delete button configuration and can remove its confirmation', function (): void {

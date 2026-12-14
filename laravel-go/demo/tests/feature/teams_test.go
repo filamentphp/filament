@@ -25,7 +25,7 @@ func TestTeamsPreviewsTheSubmittedInvitationEmail(t *testing.T) {
 	const page = "/admin/teams"
 	const review = "page.schema.0.schema.1.schema.0.schema.1."
 	client := tests.New(t)
-	client.Get(page).AssertOK().AssertProp(review+"key", "shortcuts.tools.review").AssertProp(review+"props.trigger", false).
+	client.Get(page).AssertOK().AssertProp(review+"key", "shortcuts.tools.review").AssertProp(review+"props.hiddenTrigger", true).
 		AssertProp(review+"surfaces.modal.props.heading", "Invitation preview").AssertPropMissing(review + "surfaces.modal.content")
 	client.PostJSON(page, map[string]any{
 		"component": "shortcuts.tools.invite", "method": "applySurface",

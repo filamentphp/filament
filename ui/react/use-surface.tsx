@@ -65,7 +65,7 @@ interface Invocation extends OpeningAction {
     cancelParent?: (replacement?: ActionReplacement) => void
     color?: string | null
     canStart?: () => boolean
-    succeeded?: (result: unknown, repeat?: boolean) => void
+    succeeded?: (skipRedirect: boolean) => void
     failed?: () => void
     action?: (
         signal: AbortSignal,
@@ -457,7 +457,7 @@ function MountedSurface({
                 }
             },
             beginSubmit: (formKey) => {
-                // A sibling can open during the request or in a success listener.
+                // A sibling can open during the request.
                 if (
                     formKey === activity.applyForm &&
                     invocation.cancelParentActions
@@ -547,10 +547,7 @@ function MountedSurface({
                 else {
                     if (!response.completion || response.outcome === 'halt')
                         return
-                    invocation.succeeded?.(
-                        response.result,
-                        repeat || !!response.replacement,
-                    )
+                    invocation.succeeded?.(repeat || !!response.replacement)
                     if (
                         repeat ||
                         (!response.completion.close && !response.replacement)
@@ -680,7 +677,6 @@ function MountedSurface({
                                             !hasValidationErrors(response)
                                         ) {
                                             invocation.succeeded?.(
-                                                applied.result,
                                                 repeat || !!applied.replacement,
                                             )
                                             if (

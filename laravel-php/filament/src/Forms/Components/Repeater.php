@@ -190,7 +190,10 @@ class Repeater extends Field
                         $context = $context->withItem($item, $index);
                     }
 
-                    $configured = $context->evaluate($callback, $action, ['action' => $action]);
+                    $configured = $context->evaluate($callback, $action, [
+                        'action' => $action,
+                        'state' => $scope->get($this->getName()) ?? [],
+                    ]);
 
                     if ($configured !== null) {
                         if (! $configured instanceof Component) {

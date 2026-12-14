@@ -83,14 +83,7 @@ test('inline actions retain their semantics and nested menu actions return focus
     const link = page.getByRole('menuitem', { name: 'History' })
     const dialog = page.getByRole('alertdialog', { name: 'Archive project?' })
 
-    await page.evaluate(() =>
-        window.dispatchEvent(
-            new CustomEvent('filament:open-action', {
-                cancelable: true,
-                detail: { key: 'archive' },
-            }),
-        ),
-    )
+    await page.evaluate(() => window.openAction('archive'))
     await expect(dialog).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
@@ -133,7 +126,13 @@ test('an open draft survives the last menu item or its own trigger disappearing 
         key: 'settings.tools',
         props: { label: 'Tools' },
         schema: [
-            { ...editor, props: { ...editor.props, trigger } },
+            {
+                ...editor,
+                props: {
+                    ...editor.props,
+                    ...(!trigger && { hiddenTrigger: true }),
+                },
+            },
             ...(show
                 ? [
                       {
@@ -181,14 +180,7 @@ test('an open draft survives the last menu item or its own trigger disappearing 
         )
         await page.getByRole('textbox').fill(`Update ${index}`)
         await update
-        await page.evaluate(() =>
-            window.dispatchEvent(
-                new CustomEvent('filament:open-action', {
-                    cancelable: true,
-                    detail: { key: 'settings.tools.edit' },
-                }),
-            ),
-        )
+        await page.evaluate(() => window.openAction('settings.tools.edit'))
         const draft = page.getByRole('dialog').getByRole('textbox')
         await draft.fill('Unsaved')
         release.resolve([show, trigger])

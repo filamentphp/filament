@@ -475,7 +475,7 @@ export function Form({
                         const releaseSubmit =
                             activity?.beginSubmit(componentKey)
                         const submitter = submitters.get(event.currentTarget)
-                        const retained = submitter?.createAnother
+                        const retained = submitter?.resetFormAfterSubmit
                         const nextDraft = retained && {
                             ...state,
                             ...Object.fromEntries(

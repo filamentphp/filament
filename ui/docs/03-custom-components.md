@@ -94,7 +94,7 @@ registerComponents({ steps })
 
 Filament checks [schema visibility](#following-expressions) without calling child renderers. Returning `null` from a child doesn't tell its parent that the child is hidden. A replacement renderer doesn't inherit `hideWhenEmpty` from the built-in renderer.
 
-Set `isRegistration` on your renderer to a function of its fixed props when a component needs to mount without taking up a layout position. For example, a custom button renderer can use `props => props.trigger === false` to keep [triggerless actions](forms#replacing-an-action-after-success) available without adding a list item or grid cell.
+Set `isRegistration` on your renderer to a function of its fixed props when a component needs to mount without taking up a layout position. For example, a custom button renderer can use `props => props.hiddenTrigger === true` to keep [actions with hidden triggers](forms#replacing-an-action-after-success) available without adding a list item or grid cell.
 
 Set `layoutOnly: true` on a layout renderer to mount those registrations outside its visible content. This keeps an open draft when the layout disappears because its last visible item was hidden. Filament still checks the layout's visibility and `disabled` setting. Leave this unset when a component provides its own state, renders only some children or changes their context.
 

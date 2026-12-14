@@ -42,7 +42,7 @@ type ActionBase[Self any] struct {
 	submit                                          any
 	close                                           bool
 	parentForm                                      *string
-	withoutTrigger                                  bool
+	hiddenTrigger                                   bool
 	requiresConfirmation                            *Prop[bool]
 	actionSchema                                    *Schema
 	fill                                            map[string]any
@@ -202,20 +202,21 @@ func (a *ActionBase[Self]) PostToURL[V flagSetting](post V) Self {
 	return a.self
 }
 
-// CreateAnother resets the submitted editor except for the listed paths. Pass nil to clear.
-func (a *ActionBase[Self]) CreateAnother(retain []string) Self {
-	a.options.set("createAnother", slices.Clone(retain))
+// ResetFormAfterSubmit restores the opening state after success, retaining the
+// listed field paths. Pass an empty slice to reset every field or nil to disable.
+func (a *ActionBase[Self]) ResetFormAfterSubmit(retain []string) Self {
 	if retain == nil {
-		delete(a.options, "createAnother")
+		delete(a.options, "resetFormAfterSubmit")
+	} else {
+		a.options.set("resetFormAfterSubmit", slices.Clone(retain))
 	}
 
 	return a.self
 }
 
-// Trigger controls whether a dialog action renders its own button. Unlike
-// Hidden, disabling the trigger leaves the dialog available to other actions.
-func (a *ActionBase[Self]) Trigger(enabled bool) Self {
-	a.withoutTrigger = !enabled
+// HiddenTrigger hides only the button, so another action can still open the dialog.
+func (a *ActionBase[Self]) HiddenTrigger(hidden bool) Self {
+	a.hiddenTrigger = hidden
 	return a.self
 }
 
@@ -240,12 +241,6 @@ func (a *ActionBase[Self]) FailureNotificationTitle[V textSetting](title V) Self
 // SuccessRedirectURL navigates to a trusted URL after success.
 func (a *ActionBase[Self]) SuccessRedirectURL[V textSetting](url V) Self {
 	a.options.set("successRedirectUrl", MapProp(NewProp[string](url), wire.TextOrNull))
-	return a.self
-}
-
-// Dispatch sends a browser event with the action result after success.
-func (a *ActionBase[Self]) Dispatch[V textSetting](event V) Self {
-	a.options.set("dispatch", MapProp(NewProp[string](event), wire.TextOrNull))
 	return a.self
 }
 
@@ -426,8 +421,8 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 	}
 	if a.opensModal() {
 		props["surface"] = "modal"
-		if a.withoutTrigger {
-			props["trigger"] = false
+		if a.hiddenTrigger {
+			props["hiddenTrigger"] = true
 		}
 		modal := a.surfaces["modal"]
 		if a.requiresConfirmation != nil && a.hasOperation() && a.actionSchema == nil && (modal == nil || (!modal.hasBody() && modal.apply == nil)) {
@@ -502,8 +497,8 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	if a.key == "" {
 		return nil, errors.New("filament: an action needs a key")
 	}
-	if a.options["createAnother"] != nil && a.submit == nil {
-		return nil, errors.New("filament: CreateAnother requires a submit action")
+	if a.options["resetFormAfterSubmit"] != nil && a.submit == nil {
+		return nil, errors.New("filament: ResetFormAfterSubmit requires a submit action")
 	}
 	if a.validateParent && !a.handler.writes {
 		return nil, errors.New("filament: ValidateParentForm requires a writing action")

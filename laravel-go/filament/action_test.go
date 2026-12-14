@@ -30,7 +30,7 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{schemas.NewAction(""), "needs a key"},
 		{schemas.NewActionGroup(""), "needs a key"},
 		{schemas.NewActionGroup("tools").Schema([]filament.Component{schemas.NewText("Other")}), "only actions"},
-		{schemas.NewAction("edit").CreateAnother([]string{}), "requires a submit"},
+		{schemas.NewAction("edit").ResetFormAfterSubmit([]string{}), "requires a submit"},
 		{schemas.NewAction("check").ValidateParentForm(true).Action(handler), "requires a surrounding form"},
 		{forms.NewForm("parent").Schema([]filament.Component{schemas.NewAction("check").ValidateParentForm(true).Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return nil, nil }))}), "requires a writing action"},
 		{forms.NewForm("parent").Schema([]filament.Component{schemas.NewAction("check").Submit().ValidateParentForm(true)}), "requires a writing action"},
@@ -68,7 +68,7 @@ func TestActionGroupsNestKeysAndPreserveOptionalSettings(t *testing.T) {
 	modal := schemas.NewModal().Width("lg").StickyHeader(false).StickyFooter(true).CloseButton(true).
 		Alignment(filament.AlignmentCenter).SlideOverPosition("start").CloseByClickingAway(false).
 		CloseByEscaping(false).Autofocus(false).Icon("plus").Eyebrow("Team access").
-		ExtraFooterActions(schemas.NewAction("another").Submit().CreateAnother([]string{}).Arguments(map[string]any{"another": true}))
+		ExtraFooterActions(schemas.NewAction("another").Submit().ResetFormAfterSubmit([]string{}).Arguments(map[string]any{"another": true}))
 	client := newPage(t, schemas.NewActionGroup("tools").Color(filament.ColorIndigo).Icon("plus").Schema([]filament.Component{
 		schemas.NewActionGroup("more").ButtonGroup(true).Schema([]filament.Component{
 			schemas.NewAction("help").Size("sm").Outlined(true).IconPosition("after").LabeledFrom("md").
@@ -86,7 +86,7 @@ func TestActionGroupsNestKeysAndPreserveOptionalSettings(t *testing.T) {
 		AssertProp(action+"key", "tools.more.help").AssertProp(action+"props.size", "sm").AssertProp(action+"props.badge", "New").
 		AssertProp(action+"props.openFromUrl", true).AssertProp(action+"props.postToUrl", false).AssertProp(action+"props.extraAttributes.data-topic", "teams").
 		AssertProp(dialog+"props.width", "lg").AssertProp(dialog+"props.slideOver", true).AssertProp(dialog+"props.closeByEscaping", false).
-		AssertProp(dialog+"content.schema.0.schema.1.props.createAnother", []string{}).AssertProp(dialog+"content.schema.0.schema.1.props.arguments.another", true).
+		AssertProp(dialog+"content.schema.0.schema.1.props.resetFormAfterSubmit", []string{}).AssertProp(dialog+"content.schema.0.schema.1.props.arguments.another", true).
 		AssertPropMissing(root + "schema.0.schema.1.surfaces.modal.props.slideOver").AssertPropMissing(root + "schema.0.schema.1.props.badge")
 }
 
@@ -217,7 +217,7 @@ func TestAConfirmedActionOnlyReplacesItsOwnInvocationInsideASurface(t *testing.T
 			return false, nil
 		}))
 	client := newPage(t, schemas.NewAction("open").Schema([]filament.Component{
-		confirm, schemas.NewAction("review").Trigger(false).Modal(schemas.NewModal().Heading("Review")),
+		confirm, schemas.NewAction("review").HiddenTrigger(true).Modal(schemas.NewModal().Heading("Review")),
 	}))
 	arguments := map[string]any{"review": true}
 	request := call("open", "readSurface", map[string]any{
@@ -724,14 +724,14 @@ func TestModalAndActionTargetKeysCannotBeEmpty(t *testing.T) {
 
 func TestOnlyDialogActionsCanOmitTheirTriggerWithoutHidingTheDialog(t *testing.T) {
 	client := newPage(t,
-		schemas.NewAction("review").Trigger(false).Schema([]filament.Component{schemas.NewText("Preview")}),
-		schemas.NewAction("confirm").RequiresConfirmation(true).Trigger(false).Trigger(true),
-		schemas.NewAction("visit").Trigger(false).URL("/admin"),
+		schemas.NewAction("review").HiddenTrigger(true).Schema([]filament.Component{schemas.NewText("Preview")}),
+		schemas.NewAction("confirm").RequiresConfirmation(true).HiddenTrigger(true).HiddenTrigger(false),
+		schemas.NewAction("visit").HiddenTrigger(true).URL("/admin"),
 		schemas.NewAction("hidden").Modal(schemas.NewModal().Heading("Hidden")).Hidden(true),
 	)
-	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.trigger", false).
-		AssertProp("page.schema.0.surfaces.modal.key", "modal").AssertPropMissing("page.schema.1.props.trigger").
-		AssertPropMissing("page.schema.2.props.trigger").AssertProp("page.schema.3.hidden", true)
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.hiddenTrigger", true).
+		AssertProp("page.schema.0.surfaces.modal.key", "modal").AssertPropMissing("page.schema.1.props.hiddenTrigger").
+		AssertPropMissing("page.schema.2.props.hiddenTrigger").AssertProp("page.schema.3.hidden", true)
 	client.PostJSON(methodsURL, call("review", "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertOK().
 		AssertJSONPath("result.schema.0.props.content", "Preview")
 	client.PostJSON(methodsURL, call("hidden", "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertNotFound()
@@ -863,7 +863,7 @@ func TestModalFooterActionsUseTheChosenLocalFormWithoutChangingSharedSchemas(t *
 
 						return ctx.ParentData()["title"], nil
 					})),
-				schemas.NewAction("preview").Trigger(false).Modal(schemas.NewModal().Heading("Preview")),
+				schemas.NewAction("preview").HiddenTrigger(true).Modal(schemas.NewModal().Heading("Preview")),
 			}, nil
 		})
 	reset := schemas.NewAction("reset").ParentForm("missing").ParentForm(true).

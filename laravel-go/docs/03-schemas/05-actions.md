@@ -77,13 +77,13 @@ Outside a form there is no owner draft or automatic rerender. Use `NewMethod()` 
 
 `Arguments(map[string]any{"mode": "preview"})` supplies browser defaults, not trusted server values. A direct action receives the actual request arguments. A form action receives validated form data instead. In both cases, `ctx.MountArguments()` returns a copy of the untrusted arguments. Check permissions independently of these values.
 
-Set `SuccessNotificationTitle()` or `FailureNotificationTitle()` for feedback. After success, `Dispatch("article-saved")` sends a browser event on `window` with the result in `detail`. `SuccessRedirectURL()` navigates to a trusted destination. These settings don't turn a handler result of `false` into an error.
+To show notifications, set `SuccessNotificationTitle()` or `FailureNotificationTitle()`. To redirect after success, pass a trusted URL to `SuccessRedirectURL()`. These settings don't turn a handler result of `false` into an error.
 
-<DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle() Dispatch() SuccessRedirectURL()" expressions="browser" />
+<DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle() SuccessRedirectURL()" expressions="browser" />
 
 ### Controlling execution
 
-Use `AuthorizeUsing()` to check access on direct requests and each request to mount or use the action's modal. For example, allow only signed-in users to prepare a preview:
+Use `AuthorizeUsing()` to check access on direct requests and each request to mount or use the action's modal. For example, allow only signed-in users to validate a draft without saving it:
 
 ```go
 import (
@@ -93,16 +93,16 @@ import (
 	"go.laravel.com/rate"
 )
 
-schemas.NewAction("preview").
+schemas.NewAction("validateDraft").
 	AuthorizeUsing(func(ctx *filament.Context) error {
 		return auth.Allow(auth.ID(ctx.Request()) != "")
 	}).
 	RateLimit(rate.PerMinute(10)).
 	ValidateParentForm(true).
-	Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
-		return ctx.String("title"), nil
+	Action(filament.NewWriteMethod(func(_ *filament.Context, _ struct{}) (bool, error) {
+		return true, nil
 	})).
-	Dispatch("preview-ready")
+	SuccessNotificationTitle("Draft is valid")
 ```
 
 Return a Laravel `*auth.Denial`, for example from `auth.Allow(false)` or a policy, to hide the trigger and modal content. Requests to a denied action return HTTP 404. A permitted action still respects `Lazy(false)`. Authorize URL destinations separately and check individual records selected by submitted data in the handler.
@@ -233,6 +233,8 @@ schemas.NewAction("editTitle").
 
 The handler receives validated, transformed data, not the opening arguments. It cannot run as a direct method that skips validation. `ctx.Get()`, `ctx.Set()` and the subject address the immediate owner, not the editor.
 
+To [preview fields](../05-infolists/01-overview.md#showing-a-form-summary) alongside the inputs, pass a `filament.NewSchema()` with `FromState(true)` to `Schema()`. Its entries read the editor's draft and don't add anything to the submitted data.
+
 You can still use `Modal()` to [customize the dialog](#configuring-the-dialog) and its footer. Don't combine an action schema with a URL, read method, footer command or the modal's own `Schema()`, `Fill()` or `ApplyUsing()`. For dynamic layouts, multiple forms or persistence, [define explicit forms on the modal instead](#editing-an-isolated-draft-in-a-modal).
 
 [Browser bindings](#initializing-from-the-current-owner-draft) use the destination field's browser representation and don't rerun field conversions. For server-side initialization, replace the map with a callback. It reads a copy of the opening owner's draft and can access `ctx.MountArguments()`. Its result goes through the normal form fill process, including field defaults and `FillUsing()` conversions. Preparation is lazy by default. Keep this callback read-only and authorize access before returning data:
@@ -288,7 +290,7 @@ schemas.NewActionGroup("tools").
 				return nil, nil
 			})),
 		schemas.NewAction("review").
-			Trigger(false).
+			HiddenTrigger(true).
 			Modal(schemas.NewModal().
 				Heading("Invitation preview").
 				Icon(filament.HeroiconEnvelope)).
@@ -303,9 +305,9 @@ schemas.NewActionGroup("tools").
 	})
 ```
 
-`Trigger(false)` removes the dialog's button without hiding the action. `Trigger(true)` restores it. Keep the preview lazy so its content can read `ctx.MountArguments()`. These values pass through the browser, even when they came from a validated form. Authorize the target independently and check any record selectors before loading data.
+Unlike `Hidden(true)`, `HiddenTrigger(true)` hides only the dialog's button. Use `HiddenTrigger(false)` to restore it. Keep the preview lazy so its content can read `ctx.MountArguments()`. These values pass through the browser, even when they came from a validated form. Authorize the target independently and check any record selectors before loading data.
 
-You can request a replacement from an action handler or its `Before()` or `After()` hook. Pass `nil` for no arguments. The last request applies only to that invocation. It doesn't change the result, skip hooks or interrupt a transaction. Errors, `filament.ErrHalt` and `filament.ErrCancel` prevent replacement. A submit button with `CreateAnother()` resets the editor instead of opening the replacement.
+You can request a replacement from an action handler or its `Before()` or `After()` hook. Pass `nil` for no arguments. The last request applies only to that invocation. It doesn't change the result, skip hooks or interrupt a transaction. Errors, `filament.ErrHalt` and `filament.ErrCancel` prevent replacement. A submit button with `ResetFormAfterSubmit()` resets the editor instead of opening the replacement.
 
 ## Editing an isolated draft in a modal
 
@@ -373,7 +375,7 @@ Return `nil` from `ModifyCancelActionUsing()` or `ModifySubmitActionUsing()` to 
 
 An explicit `Label()` overrides the corresponding modal label; otherwise the label follows the opening action's state. The submit callback only runs if the modal has an operation or a primary form. Keep these callbacks free of side effects: they run when Filament checks or builds the schema, not on click.
 
-To prepare another entry after success, add a submit action with `CreateAnother()`. The browser resets the form to its opening values except for the listed field paths. Pass `[]string{}` to retain nothing or `nil` to disable the reset. The submitter's arguments override matching opening arguments on apply, separately from validated form data:
+To keep an editor open for another submission, call `ResetFormAfterSubmit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, `[]string{}` to reset every field or `nil` to disable the reset. The submitter's arguments override matching opening arguments on apply, separately from validated form data:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/schemas"
@@ -382,7 +384,7 @@ schemas.NewAction("another").
 	Label("Invite and add another").
 	Submit().
 	Arguments(map[string]any{"another": true}).
-	CreateAnother([]string{"role"})
+	ResetFormAfterSubmit([]string{"role"})
 ```
 
 `Footer()` replaces the entire footer with a component slice or `*Schema` whose actions own their labels. It takes precedence over the extra actions and skips both customization callbacks:

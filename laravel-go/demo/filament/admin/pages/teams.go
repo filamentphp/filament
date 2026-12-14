@@ -84,7 +84,7 @@ func teamShortcuts() *schemas.ActionGroup {
 				Modal(schemas.NewModal().Heading("Invite member").Width("lg").StickyFooter(true).CloseButton(true).
 					Description("Preview an invitation without sending an email.").
 					Eyebrow("Team access").SubmitActionLabel("Invite").ExtraFooterActions(
-					schemas.NewAction("another").Label("Invite and add another").Submit().CreateAnother([]string{}),
+					schemas.NewAction("another").Label("Invite and add another").Submit().ResetFormAfterSubmit([]string{}),
 				)).
 				SuccessNotificationTitle("Invitation prepared").
 				Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
@@ -92,7 +92,7 @@ func teamShortcuts() *schemas.ActionGroup {
 
 					return nil, nil
 				})),
-			schemas.NewAction("review").Trigger(false).
+			schemas.NewAction("review").HiddenTrigger(true).
 				Modal(schemas.NewModal().Heading("Invitation preview").Icon(filament.HeroiconEnvelope)).
 				Schema([]filament.Component{
 					schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {

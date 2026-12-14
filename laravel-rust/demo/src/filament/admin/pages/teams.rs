@@ -155,13 +155,13 @@ fn tools() -> ActionGroup {
                 .extra_footer_actions([Action::new("another")
                     .label("Invite and add another")
                     .submit()
-                    .create_another([])]),
+                    .reset_form_after_submit([])]),
         )
         .action(Method::write(|context, data: Invitation| async move {
             context.replace_action("review", json!({"email": data.email}))
         }))
         .success_notification_title("Invitation prepared");
-    let review = Action::new("review").trigger(false).modal(
+    let review = Action::new("review").hidden_trigger(true).modal(
         Modal::new()
             .heading("Invitation preview")
             .icon(Heroicon::Envelope)

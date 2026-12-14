@@ -918,7 +918,7 @@ test('a confirmed append closes and focuses the new item when the action drops i
                     'settings.members.@addButton.button',
                     {
                         label: 'Add member',
-                        trigger: !items.length,
+                        ...(items.length > 0 && { hiddenTrigger: true }),
                         action: {
                             method: 'action',
                             writing: true,

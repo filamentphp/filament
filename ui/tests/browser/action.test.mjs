@@ -195,7 +195,7 @@ test('standalone schema buttons preserve link semantics, accessible icon names, 
     )
 })
 
-test('a shortcut opens a confirmation and only success dispatches its result', async (context) => {
+test('a shortcut opens a confirmation and only success redirects', async (context) => {
     const calls = []
     const page = await renderRepeater(
         context,
@@ -216,7 +216,7 @@ test('a shortcut opens a confirmation and only success dispatches its result', a
                     label: 'Publish',
                     keyBindings: ['ctrl+shift+p'],
                     arguments: { record: 7 },
-                    dispatch: 'published',
+                    successRedirectUrl: '#published',
                     action: { method: 'action', writing: false },
                 },
                 {
@@ -229,32 +229,23 @@ test('a shortcut opens a confirmation and only success dispatches its result', a
             ),
         },
     )
-    await page.evaluate(() => {
-        window.results = []
-        window.addEventListener('published', (event) =>
-            window.results.push(event.detail),
-        )
-    })
     const trigger = page.getByRole('button', { name: 'Publish' })
     const proceed = page.getByRole('button', { name: 'Proceed' })
     await trigger.press('Control+Shift+p')
     await proceed.click()
     await expect(proceed).toBeEnabled()
+    assert.equal(new URL(page.url()).hash, '')
     await proceed.click()
     await expect(proceed).toBeHidden()
-    assert.deepEqual(await page.evaluate(() => window.results), [])
-    await page.evaluate(() =>
-        window.dispatchEvent(
-            new CustomEvent('filament:open-action', {
-                cancelable: true,
-                detail: { key: 'publish', mount: { record: 8 } },
-            }),
-        ),
+    assert.equal(new URL(page.url()).hash, '')
+    assert.equal(
+        await page.evaluate(() => window.openAction('publish', { record: 8 })),
+        true,
     )
     await proceed.click()
     await expect(proceed).toBeHidden()
     assert.deepEqual(calls, [{ record: 7 }, { record: 7 }, { record: 8 }])
-    assert.deepEqual(await page.evaluate(() => window.results), [42])
+    await expect(page).toHaveURL(/#published$/)
 })
 
 test('a repeat submitter retains selected values without leaking its arguments to the primary submitter', async (context) => {
@@ -273,7 +264,7 @@ test('a repeat submitter retains selected values without leaking its arguments t
             label: 'Repeat',
             submit: true,
             arguments: { repeat: true },
-            createAnother: ['role'],
+            resetFormAfterSubmit: ['role'],
         },
     })
     action.surfaces.modal.content = content
@@ -322,12 +313,12 @@ test('a repeat submitter retains selected values without leaking its arguments t
 })
 
 for (const repeat of [true, false]) {
-    test(`a detached ${repeat ? 'repeat' : 'primary'} submission publishes its result and ${repeat ? 'skips' : 'opens'} the replacement instead of redirecting`, async (context) => {
+    test(`a detached ${repeat ? 'repeat' : 'primary'} submission shows a notification and ${repeat ? 'skips' : 'opens'} the replacement instead of redirecting`, async (context) => {
         const editor = modalButton('settings.invite')
         editor.props.successRedirectUrl = '#finished'
-        editor.props.dispatch = 'invited'
+        editor.props.successNotificationTitle = 'Invitation prepared'
         const content = surfaceContent({ name: 'Ada' }, [surfaceField()])
-        if (repeat) content.schema[1].schema[0].props.createAnother = []
+        if (repeat) content.schema[1].schema[0].props.resetFormAfterSubmit = []
         editor.surfaces.modal.content = content
         const page = await renderRepeater(
             context,
@@ -351,12 +342,6 @@ for (const repeat of [true, false]) {
                 }),
             { component: editor, state: { name: 'Team' } },
         )
-        await page.evaluate(() => {
-            window.results = []
-            window.addEventListener('invited', (event) =>
-                window.results.push(event.detail),
-            )
-        })
         const trigger = page.locator('[data-fi-action="settings.invite"]')
         await trigger.click()
         await page
@@ -365,7 +350,12 @@ for (const repeat of [true, false]) {
             .click()
         await expect(trigger).toHaveCount(0)
         await expect(page.getByRole('alertdialog')).toHaveCount(repeat ? 0 : 1)
-        assert.deepEqual(await page.evaluate(() => window.results), [42])
+        await expect(
+            page.getByRole('listitem', {
+                name: 'Invitation prepared',
+                includeHidden: true,
+            }),
+        ).toBeVisible()
         assert.equal(new URL(page.url()).hash, '')
     })
 }
@@ -505,7 +495,7 @@ test('parent validation blocks direct and modal actions and preserves the editor
     ).toBeVisible()
 })
 
-test('a write can remove its own trigger, dispatch the result once and open a newly available dialog', async (context) => {
+test('a write can remove its own trigger, notify once and open a newly available dialog', async (context) => {
     const page = await renderRepeater(
         context,
         (route) =>
@@ -547,29 +537,28 @@ test('a write can remove its own trigger, dispatch the result once and open a ne
                     actionName: 'draft.publish',
                     label: 'Publish',
                     action: { method: 'action', writing: true },
-                    dispatch: 'published',
+                    successNotificationTitle: 'Draft published',
                     successRedirectUrl: '/unwanted',
                 },
             },
         },
     )
-    await page.evaluate(() => {
-        window.results = []
-        window.addEventListener('published', (event) =>
-            window.results.push(event.detail),
-        )
-    })
     const publish = page.getByRole('button', { name: 'Publish' })
     await publish.click()
     await expect(page.getByRole('alertdialog')).toBeVisible()
+    await expect(
+        page.getByRole('listitem', {
+            name: 'Draft published',
+            includeHidden: true,
+        }),
+    ).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
     await expect(publish).toHaveCount(0)
     await expect(
         page.getByRole('button', { name: /Tools|Drafts/ }),
     ).toHaveCount(0)
-    await expect(page.getByRole('list')).toHaveCount(0)
-    assert.deepEqual(await page.evaluate(() => window.results), [17])
+    await expect(page.locator('form').getByRole('list')).toHaveCount(0)
 })
 
 test('a confirmed URL follows its expression color, keeps Cancel neutral and only navigates on agreement', async (context) => {
@@ -1088,7 +1077,7 @@ function reviewAction(key) {
         key,
         {
             label: 'Review',
-            trigger: false,
+            hiddenTrigger: true,
             arguments: { source: 'draft', record: 1 },
             action: { method: 'action', writing: true },
         },
@@ -1463,14 +1452,7 @@ for (const confirmation of [true, false]) {
         )
         await dialog.getByRole('button', { name: 'Apply' }).click()
         await pending
-        await page.evaluate(() =>
-            window.dispatchEvent(
-                new CustomEvent('filament:open-action', {
-                    cancelable: true,
-                    detail: { key: 'footer.rename' },
-                }),
-            ),
-        )
+        await page.evaluate(() => window.openAction('footer.rename'))
         const draft = page
             .getByRole('dialog', { name: 'Rename' })
             .getByRole('textbox')
@@ -1581,15 +1563,7 @@ test('an editor waiting to close after a footer action refuses new drafts until 
     await pending
     await page.getByRole('button', { name: 'Archive' }).click()
     await expect(page.getByRole('textbox')).toBeDisabled()
-    const accepted = await page.evaluate(
-        () =>
-            !window.dispatchEvent(
-                new CustomEvent('filament:open-action', {
-                    cancelable: true,
-                    detail: { key: 'editor.rename' },
-                }),
-            ),
-    )
+    const accepted = await page.evaluate(() => window.openAction('editor.rename'))
     assert.equal(accepted, false)
     release.resolve()
     await expect(edit).toBeFocused()

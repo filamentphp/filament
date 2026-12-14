@@ -120,7 +120,7 @@ registerBuiltIns({
         )) satisfies ComponentRenderer<SchemaComponentProps['button']>,
         {
             isRegistration: (props: SchemaComponentProps['button']) =>
-                props.trigger === false,
+                props.hiddenTrigger === true,
         },
     ),
     'action-group': Object.assign(

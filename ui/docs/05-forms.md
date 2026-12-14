@@ -237,7 +237,7 @@ With `openFromUrl` enabled, visiting `?action=tools.invite` opens the page actio
 
 ### Replacing an action after success
 
-A successful action can return `replacement: { action: 'review', arguments: { record: 42 } }` beside its `result`. For `applySurface`, these belong to the completed inner response. Filament looks up the key relative to the action's owner in the updated schema. It merges the supplied arguments over the next dialog's defaults and opens it without running its handler. Set `trigger: false` to register a dialog without rendering its button. Unlike a hidden action, it remains available to `openAction()` and replacements.
+A successful action can return `replacement: { action: 'review', arguments: { record: 42 } }` beside its `result`. For `applySurface`, these belong to the completed inner response. Filament looks up the key relative to the action's owner in the updated schema. It merges the supplied arguments over the next dialog's defaults and opens it without running its handler. Set `hiddenTrigger: true` to register a dialog without rendering its button. Unlike a hidden action, it remains available to `openAction()` and replacements.
 
 A nested replacement keeps its parent draft. If the action cancels parents on success, Filament looks for the next action beside the outermost cancelled parent instead. A replacement takes precedence over a success redirect. Validation errors, `halt`, `cancel` and repeat submissions prevent replacement. A missing, disabled or direct target cannot open and never runs automatically.
 
@@ -258,7 +258,9 @@ The server validates the local form, then runs its optional submit callback or p
 
 The outer method response's `result` contains the inner `SurfaceResponse`. Its application `result` is preserved independently of optional `completion: { close: boolean }`. HTTP success, truthiness of `result`, and `submitted` alone are not close signals. `false` is valid application output; Laravel PHP callbacks reject with `ValidationException` instead. Successful form submissions set explicit completion. The default closes the surface; `closeAfterSubmit(false)` keeps it open with the new clean baseline. Errors leave the draft open. If a save succeeds but the server cannot refresh or encode the response, return `savedWithoutReload` at the submitting form's depth. The editor stays open and blocks repeat submissions until the page reloads.
 
-An explicit `outcome` of `halt` keeps the dialog open; `cancel` closes it without reporting success. A successful action can show a notification, dispatch a window event with its result as `detail`, or redirect. Validation errors do not trigger success effects. A footer submitter with `createAnother` starts a fresh draft after a successful submission and retains only the named field paths. Pass an empty list to reset every field to its opening value.
+An explicit `outcome` of `halt` keeps the dialog open; `cancel` closes it without reporting success. A successful action can show a notification or redirect. Validation errors do not trigger success effects.
+
+A footer submitter with `resetFormAfterSubmit` starts a fresh draft after a successful submission. Set `resetFormAfterSubmit: []` to restore the opening state or `resetFormAfterSubmit: ['role']` to retain the current role and reset the other fields. Omit the setting for ordinary submission.
 
 ### Managing footers and lifetime
 

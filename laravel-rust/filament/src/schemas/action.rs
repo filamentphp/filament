@@ -190,12 +190,12 @@ pub struct Action {
     settings: Box<ActionSettings>,
     lifecycle: Box<Lifecycle>,
     arguments: Option<Map<String, Value>>,
-    create_another: Option<Vec<String>>,
+    reset_form_after_submit: Option<Vec<String>>,
     label: Prop<String>,
     icon: Prop<String>,
     color: Option<Prop<Color>>,
     presentation: Presentation,
-    trigger: bool,
+    hidden_trigger: bool,
     operation: Option<Operation>,
     schema: Option<Schema>,
     fill: Option<Fill>,
@@ -234,8 +234,6 @@ super::optional_settings!(Action, ActionSettings,
     failure_notification_title: Option<String> => "failureNotificationTitle",
     /// Navigates after success.
     success_redirect_url: Option<String> => "successRedirectUrl",
-    /// Dispatches a browser event after success.
-    dispatch: Option<String> => "dispatch",
 );
 
 impl Action {
@@ -251,11 +249,11 @@ impl Action {
             settings: Box::default(),
             lifecycle: Box::default(),
             arguments: None,
-            create_another: None,
+            reset_form_after_submit: None,
             icon: "".into(),
             color: None,
             presentation: Presentation::Button,
-            trigger: true,
+            hidden_trigger: false,
             operation: None,
             schema: None,
             fill: None,
@@ -282,10 +280,13 @@ impl Action {
         self
     }
 
-    /// Resets the form after success except for the listed field paths.
+    /// Resets the form to its opening state after success, retaining the listed field paths.
     #[must_use]
-    pub fn create_another<'a>(mut self, paths: impl IntoIterator<Item = &'a str>) -> Self {
-        self.create_another = Some(paths.into_iter().map(str::to_owned).collect());
+    pub fn reset_form_after_submit<'a>(
+        mut self,
+        retain: impl IntoIterator<Item = &'a str>,
+    ) -> Self {
+        self.reset_form_after_submit = Some(retain.into_iter().map(str::to_owned).collect());
         self
     }
 
@@ -427,10 +428,10 @@ impl Action {
         self
     }
 
-    /// Shows the dialog's trigger. Hiding it still allows another action to open the dialog.
+    /// Hides only the button, so another action can still open the dialog.
     #[must_use]
-    pub fn trigger(mut self, enabled: bool) -> Self {
-        self.trigger = enabled;
+    pub fn hidden_trigger(mut self, hidden: bool) -> Self {
+        self.hidden_trigger = hidden;
         self
     }
 
@@ -574,8 +575,10 @@ impl Action {
         if self.component.key.as_deref().is_none_or(str::is_empty) {
             return Err("an action needs a key");
         }
-        if self.create_another.is_some() && !matches!(self.operation, Some(Operation::Submit(_))) {
-            return Err("create_another() requires a submit action");
+        if self.reset_form_after_submit.is_some()
+            && !matches!(self.operation, Some(Operation::Submit(_)))
+        {
+            return Err("reset_form_after_submit() requires a submit action");
         }
         if self.lifecycle.validate_parent
             && !matches!(&self.operation, Some(Operation::Call(method, _)) if method.mode.writes())
@@ -621,8 +624,8 @@ impl Action {
         }
         if self.component.surfaces.has_modal() {
             props = props.insert("surface", "modal");
-            if !self.trigger {
-                props = props.insert("trigger", false);
+            if self.hidden_trigger {
+                props = props.insert("hiddenTrigger", true);
             }
             if validate_parent {
                 self.component.methods.insert(
@@ -728,8 +731,8 @@ impl From<Action> for Component {
         if let Some(arguments) = action.arguments {
             base = base.insert("arguments", arguments);
         }
-        if let Some(paths) = action.create_another {
-            base = base.insert("createAnother", paths);
+        if let Some(paths) = action.reset_form_after_submit {
+            base = base.insert("resetFormAfterSubmit", paths);
         }
         if action.component.surfaces.has_modal()
             || action

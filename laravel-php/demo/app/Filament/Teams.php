@@ -116,7 +116,7 @@ class Teams extends Page
                         Action::make('another')
                             ->label('Invite and add another')
                             ->submit()
-                            ->createAnother(),
+                            ->resetFormAfterSubmit(),
                     ]))
                 ->action(static function (Action $action, array $data): string {
                     $email = Arr::string($data, 'email');
@@ -126,7 +126,7 @@ class Teams extends Page
                 })
                 ->successNotificationTitle('Invitation prepared'),
             Action::make('review')
-                ->trigger(false)
+                ->hiddenTrigger()
                 ->modal(Modal::make()->heading('Invitation preview')->icon(Heroicon::Envelope))
                 ->schema(static fn (array $arguments): array => [
                     Text::make(is_string($arguments['email'] ?? null) ? 'Prepared for ' . $arguments['email'] : 'No recipient selected.'),

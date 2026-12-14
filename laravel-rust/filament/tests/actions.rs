@@ -120,7 +120,7 @@ async fn nested_groups_render_optional_settings_and_address_their_actions() {
                 .close_button(false)
                 .extra_footer_actions([Action::new("another")
                     .submit()
-                    .create_another([])
+                    .reset_form_after_submit([])
                     .arguments([("another", true)])]),
         )
         .schema([TextInput::new("title").required(true)])
@@ -155,7 +155,7 @@ async fn nested_groups_render_optional_settings_and_address_their_actions() {
     assert_eq!(modal["props"]["closeButton"], false);
     assert!(modal["props"].get("stickyHeader").is_none());
     let another = &modal["content"]["schema"][1]["schema"][1]["props"];
-    assert_eq!(another["createAnother"], json!([]));
+    assert_eq!(another["resetFormAfterSubmit"], json!([]));
     assert_eq!(another["arguments"], json!({"another":true}));
     let response = app
         .post(METHODS)
@@ -181,15 +181,15 @@ async fn confirmation_and_parent_cancellation_settings_can_be_replaced_or_cleare
         Form::new("settings").schema([
             Action::new("visit")
                 .action(Method::write(|_, _: IgnoredAny| async { Ok(()) }))
-                .trigger(false)
+                .hidden_trigger(true)
                 .modal(Modal::new().heading("Keep this heading"))
-                .trigger(true)
+                .hidden_trigger(false)
                 .requires_confirmation(true)
                 .cancel_parent_actions("editor")
                 .cancel_parent_actions(true)
                 .cancel_parent_actions_on_close("editor"),
             Action::new("back")
-                .trigger(false)
+                .hidden_trigger(true)
                 .requires_confirmation(true)
                 .requires_confirmation(false)
                 .cancel_parent_actions(true)
@@ -197,7 +197,7 @@ async fn confirmation_and_parent_cancellation_settings_can_be_replaced_or_cleare
                 .cancel_parent_actions_on_close("editor")
                 .cancel_parent_actions_on_close(false),
             Action::new("rename")
-                .trigger(false)
+                .hidden_trigger(true)
                 .schema([TextInput::new("title")])
                 .requires_confirmation(false)
                 .action(Method::write(|_, _: Rename| async { Ok(()) })),
@@ -211,11 +211,11 @@ async fn confirmation_and_parent_cancellation_settings_can_be_replaced_or_cleare
         "Keep this heading"
     );
     assert_eq!(actions[0]["props"]["requiresConfirmation"], true);
-    assert!(actions[0]["props"].get("trigger").is_none());
+    assert!(actions[0]["props"].get("hiddenTrigger").is_none());
     assert_eq!(actions[0]["props"]["cancelParentActions"], true);
     assert_eq!(actions[0]["props"]["cancelParentActionsOnClose"], "editor");
     for name in [
-        "trigger",
+        "hiddenTrigger",
         "surface",
         "actionName",
         "cancelParentActions",
@@ -224,7 +224,7 @@ async fn confirmation_and_parent_cancellation_settings_can_be_replaced_or_cleare
         assert!(actions[1]["props"].get(name).is_none());
     }
     assert_eq!(actions[2]["props"]["actionName"], "rename");
-    assert_eq!(actions[2]["props"]["trigger"], false);
+    assert_eq!(actions[2]["props"]["hiddenTrigger"], true);
     assert_eq!(actions[2]["surfaces"]["modal"]["applyForm"], "form");
     assert!(actions[2]["props"].get("requiresConfirmation").is_none());
 }

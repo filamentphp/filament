@@ -376,7 +376,7 @@ export interface ActionGroupProps {
 export interface ActionProps {
     label: string
     /** Register the dialog without rendering a control. */
-    trigger?: false
+    hiddenTrigger?: true
     arguments?: Record<string, unknown>
     size?: 'sm' | 'md' | 'lg'
     outlined?: boolean
@@ -388,14 +388,13 @@ export interface ActionProps {
     extraAttributes?: Record<string, string>
     openUrlInNewTab?: boolean
     postToUrl?: boolean
-    /** On successful submission reset to opening values, retaining these field paths. */
-    createAnother?: string[]
+    /** On successful submission reset to the opening state, retaining these field paths. */
+    resetFormAfterSubmit?: string[]
     /** Allow opening this dialog via the action query parameter. */
     openFromUrl?: boolean
     successNotificationTitle?: string | null
     failureNotificationTitle?: string | null
     successRedirectUrl?: string | null
-    dispatch?: string | null
     /** Local key for dialogs and actions whose own key contains a dot. */
     actionName?: string
     modalLabel?: 'submit' | 'cancel'

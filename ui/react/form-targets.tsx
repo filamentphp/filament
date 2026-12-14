@@ -11,7 +11,7 @@ import {
 import type { ActionProps, ActionReplacement } from '../core/contract'
 import { ActionNotifications } from './action-effects'
 
-export type Submitter = Pick<ActionProps, 'arguments' | 'createAnother'>
+export type Submitter = Pick<ActionProps, 'arguments' | 'resetFormAfterSubmit'>
 
 // `requestSubmit()` dispatches synchronously, even for a footer outside the form.
 export const submitters = new WeakMap<HTMLFormElement, Submitter>()

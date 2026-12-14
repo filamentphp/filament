@@ -85,9 +85,9 @@ Action::make('reset-title')
 
 Place this example inside a form with a `title` field. The callback supports the same utility injection as other schema callbacks, including `Get`, `Set`, `Context`, the request, the bound subject and application services. The operation setters `action()`, `url()`, `submit()` and `close()` replace the previous operation; `action(null)` clears the operation. Modal configuration is independent: `modal()` or `requiresConfirmation()` wraps whichever operation is configured, in either call order. You may pass `Method::make(...)` for a reading method or `Method::write(...)` explicitly.
 
-The button prevents repeated execution while a request is pending. A failed writing request inside a form uses the form's error display; a reading action or standalone button displays a safe error beside itself. To show notifications, set `successNotificationTitle()` or `failureNotificationTitle()`. On success, `dispatch('team-updated')` sends a browser event on `window` with the result in `detail`, and `successRedirectUrl('/admin/teams')` redirects. Choose trusted URLs and event names.
+The button prevents repeated execution while a request is pending. A failed writing request inside a form uses the form's error display; a reading action or standalone button displays a safe error beside itself. To show notifications, set `successNotificationTitle()` or `failureNotificationTitle()`. To redirect after success, pass a trusted URL to `successRedirectUrl('/admin/teams')`.
 
-<DynamicSetting language="php" methods="successNotificationTitle() failureNotificationTitle() dispatch() successRedirectUrl()" expressions="browser" />
+<DynamicSetting language="php" methods="successNotificationTitle() failureNotificationTitle() successRedirectUrl()" expressions="browser" />
 
 ### Authorizing and controlling execution
 
@@ -235,7 +235,11 @@ Action::make('editTitle')
     });
 ```
 
-Place this action inside a form with a `title` field. An array passed to `fillForm()` selects opening values from its current browser draft using the same [binding rules](#initializing-from-the-current-owner-draft) as an explicit form. In the handler, `Get`, `Set` and the subject refer to the immediate owner, so applying this edit changes only the parent's title. Throw `ValidationException::withMessages()` to reject the edit. Filament discards rejected draft writes and subject replacements, but cannot undo database writes, other side effects or in-place changes to objects.
+Place this action inside a form with a `title` field. An array passed to `fillForm()` initializes the editor from the owner's current state using the same [binding rules](#initializing-from-the-current-owner-draft) as an explicit form.
+
+To [preview fields](../05-infolists/01-overview.md#showing-entries-alongside-fields) alongside the inputs, pass a `Schema` with `fromState()` to `schema()`. Its entries read the editor's draft and don't add anything to the submitted `$data`.
+
+In the action handler, `Get`, `Set`, `$formState` and the subject refer to the immediate owner, so applying this edit changes only the parent's title. Throw `ValidationException::withMessages()` to reject the edit. Filament discards rejected draft writes and subject replacements, but cannot undo database writes, other side effects or in-place changes to objects.
 
 To prepare values in PHP instead, pass a callback to `fillForm()`. Its result goes through normal form filling, including field transformations and conversion to browser values. `schema()` accepts an array, a `Schema` or a callback returning either:
 
@@ -289,7 +293,7 @@ ActionGroup::make('tools')
                 $action->replace('review', ['email' => $data['email']]);
             }),
         Action::make('review')
-            ->trigger(false)
+            ->hiddenTrigger()
             ->modal(Modal::make()
                 ->heading('Invitation preview')
                 ->icon(Heroicon::Envelope))
@@ -299,11 +303,11 @@ ActionGroup::make('tools')
     ]);
 ```
 
-Unlike `hidden()`, `trigger(false)` removes only the dialog's button. Call `trigger()` to restore it. Keep the preview lazy so its schema can read `$arguments` when it opens. **These arguments pass through the browser**, even when they came from validated data. Authorize the next action independently and check any record identifiers before loading data.
+Unlike `hidden()`, `hiddenTrigger()` hides only the dialog's button. Call `hiddenTrigger(false)` to restore it. Keep the preview lazy so its schema can read `$arguments` when it opens. **These arguments pass through the browser**, even when they came from validated data. Authorize the next action independently and check any record identifiers before loading data.
 
 You can request a replacement in the handler or its `before()` or `after()` hook. The last request applies only to that invocation. It doesn't change the result, skip hooks or interrupt a transaction. Failures, `halt()` and `cancel()` prevent replacement.
 
-A replacement opens instead of following `successRedirectUrl()`. A submitter with `createAnother()` resets the editor instead of opening the next dialog.
+A replacement opens instead of following `successRedirectUrl()`. A submitter with `resetFormAfterSubmit()` resets the editor instead of opening the next dialog.
 
 ## Editing an isolated draft in a modal
 
@@ -376,7 +380,7 @@ Modal::make()
 
 Use this example with a primary form and a separate `previewForm` in the same modal. Each callback receives a fresh `Action`. Modify it without returning anything, return it fluently, return a replacement `Action` or return `false` to remove it. The keys stay `cancel` and `submit`. Calling `label()` on the action overrides the modal's label. A replacement action supplies its own operation. Pass `null` to either customization method to restore the default. These callbacks can run during schema validation and again when mounting, so keep them free of side effects. A modal without a submit action skips its callback.
 
-To keep an editor open for another entry, add a submitter with `createAnother()`. On success the browser resets the form to opening values. Pass a list of field paths to retain particular values or `null` to restore ordinary submission.
+To keep an editor open for another submission, call `resetFormAfterSubmit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, or `null` to disable the reset. For example, keep the selected role for the next invitation:
 
 ```php
 use Filament\Schemas\Components\Action;
@@ -385,7 +389,7 @@ Action::make('another')
     ->label('Invite and add another')
     ->submit()
     ->arguments(['another' => true])
-    ->createAnother(['role']);
+    ->resetFormAfterSubmit(retain: ['role']);
 ```
 
 To replace the whole footer, pass an array or `Schema` to `footer()`. This skips the default action callbacks and ignores extra footer actions, regardless of call order:

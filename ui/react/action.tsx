@@ -100,7 +100,7 @@ export function ButtonScope({
 /** A schema control whose presentation is independent of navigation and server actions. */
 export function Action({
     componentKey,
-    trigger: showTrigger,
+    hiddenTrigger,
     arguments: defaults,
     size,
     outlined,
@@ -113,11 +113,10 @@ export function Action({
     postToUrl,
     openUrlInNewTab,
     openFromUrl,
-    createAnother,
+    resetFormAfterSubmit,
     successNotificationTitle,
     failureNotificationTitle,
     successRedirectUrl,
-    dispatch,
     label,
     actionName,
     modalLabel,
@@ -200,18 +199,16 @@ export function Action({
         (close ? 'gray' : 'primary')
     const name = scope.labelSuffix ? `${text} ${scope.labelSuffix}` : text
     const safeUrl = navigationUrl(url)
-    const keys = showTrigger === false ? undefined : keyBindings?.join(' ')
+    const keys = hiddenTrigger ? undefined : keyBindings?.join(' ')
     const hint = useShortcutHint(keys ?? '')
     useShortcut(unavailable ? null : keys, () => element.current?.click(), {
         description: text,
         layer: activity ? element : undefined,
     })
-    const succeeded = (result: unknown, stay = false) => {
+    const succeeded = (skipRedirect: boolean) => {
         if (successNotificationTitle) notify?.success(successNotificationTitle)
-        if (dispatch)
-            window.dispatchEvent(new CustomEvent(dispatch, { detail: result }))
         const redirect = navigationUrl(successRedirectUrl)
-        if (redirect && !stay) window.location.assign(redirect)
+        if (redirect && !skipRedirect) window.location.assign(redirect)
     }
     const failed = () => {
         if (failureNotificationTitle) notify?.error(failureNotificationTitle)
@@ -220,7 +217,7 @@ export function Action({
     const identity = JSON.stringify([
         safeUrl,
         defaults,
-        createAnother,
+        resetFormAfterSubmit,
         postToUrl,
         openUrlInNewTab,
         actionName,
@@ -323,7 +320,7 @@ export function Action({
                         )
                     submitters.set(target, {
                         arguments: supplied,
-                        createAnother,
+                        resetFormAfterSubmit,
                     })
                     try {
                         target.requestSubmit()
@@ -400,7 +397,7 @@ export function Action({
             }
             if (response.outcome) return response.outcome
             if (safeUrl) navigate(safeUrl, { postToUrl, openUrlInNewTab })
-            if (action) succeeded(response.result, !!response.replacement)
+            if (action) succeeded(!!response.replacement)
             if (signal && !detached) return response.replacement
             if (
                 response.replacement ||
@@ -580,7 +577,7 @@ export function Action({
         }
     })
 
-    if (showTrigger === false) return null
+    if (hiddenTrigger) return null
 
     const graphic = hasIcon(icon) ? (
         <Icon

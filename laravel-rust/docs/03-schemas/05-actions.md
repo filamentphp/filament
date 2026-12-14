@@ -83,9 +83,9 @@ Authorize each operation on the server. Visibility and confirmation are not perm
 
 Use `arguments([("format", "csv")])` for public defaults. The browser sends them when opening a modal or calling the method. Read the actual arguments with `context.arguments()`. The caller can change or omit any of them. Never use them as proof of access.
 
-Use `success_notification_title()`, `failure_notification_title()`, `success_redirect_url()` and `dispatch()` to configure browser notifications, navigation and a success event. Use trusted URLs and event names.
+To show notifications, set `success_notification_title()` or `failure_notification_title()`. To redirect after success, pass a trusted URL to `success_redirect_url()`.
 
-<DynamicSetting language="rust" methods="success_notification_title() failure_notification_title() success_redirect_url() dispatch()" expressions="browser" />
+<DynamicSetting language="rust" methods="success_notification_title() failure_notification_title() success_redirect_url()" expressions="browser" />
 
 ### Controlling execution
 
@@ -301,7 +301,7 @@ ActionGroup::new("tools")
                 Ok(())
             })),
         Action::new("review")
-            .trigger(false)
+            .hidden_trigger(true)
             .modal(Modal::new()
                 .heading("Invitation preview")
                 .icon(Heroicon::Envelope)
@@ -312,9 +312,9 @@ ActionGroup::new("tools")
     ])
 ```
 
-Unlike `hidden(true)`, `trigger(false)` removes only the dialog's button. Use `trigger(true)` to restore it. Keep the preview lazy so its schema can read `context.arguments()` when it opens. These arguments pass through the browser, even when they came from validated data. Authorize the next action independently and check any record identifiers before loading data.
+Unlike `hidden(true)`, `hidden_trigger(true)` hides only the dialog's button. Use `hidden_trigger(false)` to restore it. Keep the preview lazy so its schema can read `context.arguments()` when it opens. These arguments pass through the browser, even when they came from validated data. Authorize the next action independently and check any record identifiers before loading data.
 
-You can request a replacement in the handler or its `before()` or `after()` hook. Pass `json!({})` for no arguments. The last request applies only to that invocation. It doesn't change the result, skip hooks or interrupt a transaction. Errors, `halt()` and `cancel()` prevent replacement. A submitter with `create_another()` resets the editor instead of opening the next dialog.
+You can request a replacement in the handler or its `before()` or `after()` hook. Pass `json!({})` for no arguments. The last request applies only to that invocation. It doesn't change the result, skip hooks or interrupt a transaction. Errors, `halt()` and `cancel()` prevent replacement. A submitter with `reset_form_after_submit()` resets the editor instead of opening the next dialog.
 
 ## Editing an isolated draft in a modal
 
@@ -447,7 +447,7 @@ Use `parent_form("details.editor")` to choose a different form by its exact loca
 
 ### Submitting another entry
 
-Put `create_another()` on a submitter to reset the editor to opening values after success, retaining only the listed field paths. Pass `[]` to retain nothing. The submitter arguments override opening arguments for that submission. They remain separate from validated fields.
+To keep an editor open for another submission, call `reset_form_after_submit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, or `[]` to reset every field. The submitter arguments override opening arguments for that submission. They remain separate from validated fields.
 
 ```rust
 use filament::schemas::{Action, Modal};
@@ -456,7 +456,7 @@ Modal::new()
     .extra_footer_actions([Action::new("another")
         .label("Invite and add another")
         .submit()
-        .create_another(["role"])
+        .reset_form_after_submit(["role"])
         .arguments([("another", true)])])
 ```
 

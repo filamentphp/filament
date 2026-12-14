@@ -39,7 +39,7 @@ class Action extends ActionTrigger
 
     protected bool $closesSurface = false;
 
-    protected bool $hasTrigger = true;
+    protected bool $hasHiddenTrigger = false;
 
     protected string $presentation = 'button';
 
@@ -123,9 +123,9 @@ class Action extends ActionTrigger
     }
 
     /** @param list<string> | null $retain */
-    public function createAnother(?array $retain = []): static
+    public function resetFormAfterSubmit(?array $retain = []): static
     {
-        return $this->option('createAnother', $retain);
+        return $this->option('resetFormAfterSubmit', $retain);
     }
 
     public function openFromUrl(bool $condition = true): static
@@ -133,9 +133,9 @@ class Action extends ActionTrigger
         return $this->option('openFromUrl', $condition);
     }
 
-    public function trigger(bool $condition = true): static
+    public function hiddenTrigger(bool $condition = true): static
     {
-        $this->hasTrigger = $condition;
+        $this->hasHiddenTrigger = $condition;
 
         return $this;
     }
@@ -153,11 +153,6 @@ class Action extends ActionTrigger
     public function successRedirectUrl(string | Expression | Closure | null $url): static
     {
         return $this->option('successRedirectUrl', $url);
-    }
-
-    public function dispatch(string | Expression | Closure | null $event): static
-    {
-        return $this->option('dispatch', $event);
     }
 
     /** @param string | Expression<string> | Closure $label */
@@ -371,8 +366,8 @@ class Action extends ActionTrigger
     {
         parent::validate();
 
-        if (isset($this->options['createAnother']) && $this->submitsForm === null) {
-            throw new LogicException('createAnother() requires a submit action.');
+        if (isset($this->options['resetFormAfterSubmit']) && $this->submitsForm === null) {
+            throw new LogicException('resetFormAfterSubmit() requires a submit action.');
         }
 
         if ($this->shouldValidateParentForm() && ! $this->action?->isWriting()) {
@@ -436,7 +431,7 @@ class Action extends ActionTrigger
             ...($hasModal ? ['surface' => 'modal'] : []),
             ...($this->shouldValidateParentForm() ? ['validateParentForm' => true] : []),
             ...($hasModal || str_contains($this->getKey() ?? '', '.') ? ['actionName' => $this->getKey()] : []),
-            ...(! $this->hasTrigger && $hasModal ? ['trigger' => false] : []),
+            ...($this->hasHiddenTrigger && $hasModal ? ['hiddenTrigger' => true] : []),
             ...($conditional ? ['requiresConfirmation' => $context->prop('requiresConfirmation', $this->requiresConfirmation, $this)] : []),
             ...($this->cancelParentActions !== false ? ['cancelParentActions' => $this->cancelParentActions] : []),
             ...($this->cancelParentActionsOnClose !== false ? ['cancelParentActionsOnClose' => $this->cancelParentActionsOnClose] : []),

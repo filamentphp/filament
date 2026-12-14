@@ -1,4 +1,5 @@
 import {
+    openAction,
     registerComponents,
     Schema,
     type SchemaComponent,
@@ -16,8 +17,11 @@ import { MethodsUrlContext } from '../../../react/call-method'
 declare global {
     interface Window {
         exampleSchema: SchemaComponent[]
+        openAction: typeof openAction
     }
 }
+
+window.openAction = openAction
 
 function SurfaceLauncher({
     componentKey,

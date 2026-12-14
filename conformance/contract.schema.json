@@ -1799,9 +1799,9 @@
                 "label": {
                     "type": "string"
                 },
-                "trigger": {
+                "hiddenTrigger": {
                     "type": "boolean",
-                    "const": false,
+                    "const": true,
                     "description": "Register the dialog without rendering a control."
                 },
                 "arguments": {
@@ -1864,12 +1864,12 @@
                 "postToUrl": {
                     "type": "boolean"
                 },
-                "createAnother": {
+                "resetFormAfterSubmit": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     },
-                    "description": "On successful submission reset to opening values, retaining these field paths."
+                    "description": "On successful submission reset to the opening state, retaining these field paths."
                 },
                 "openFromUrl": {
                     "type": "boolean",
@@ -1888,12 +1888,6 @@
                     ]
                 },
                 "successRedirectUrl": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "dispatch": {
                     "type": [
                         "string",
                         "null"
