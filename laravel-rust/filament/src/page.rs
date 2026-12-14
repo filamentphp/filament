@@ -3,6 +3,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::context::ActionStop;
 use crate::forms::FormState;
 use crate::panel::MethodRequest;
 use crate::schema::{Dispatch, MethodMode, Node, SchemaLayout};
@@ -161,6 +162,20 @@ impl Page {
     }
 
     pub(crate) async fn dispatch(
+        tree: &Tree,
+        context: Context,
+        request: MethodRequest,
+        dispatch: Dispatch<'_>,
+    ) -> laravel::Result<Option<Value>> {
+        match Self::execute(tree, context, request, dispatch).await {
+            Err(ref error) if let Some(stop) = error.downcast_ref::<ActionStop>() => {
+                Ok(Some(json!({"result":null, "outcome":stop.0})))
+            }
+            result => result,
+        }
+    }
+
+    async fn execute(
         tree: &Tree,
         context: Context,
         request: MethodRequest,

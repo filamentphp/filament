@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
+use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 use laravel::http::Request;
@@ -7,6 +8,17 @@ use serde_json::{Map, Value};
 use crate::forms::{FormState, item_keys, relative};
 use crate::subject::{Replacement, Scope};
 use crate::tree::Memo;
+
+#[derive(Debug)]
+pub(crate) struct ActionStop(pub(crate) &'static str);
+
+impl fmt::Display for ActionStop {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl std::error::Error for ActionStop {}
 
 /// What a callback runs with, such as a select's options closure: the request, and the values
 /// of the form around the component. Callbacks take it as their only argument besides their own
@@ -44,6 +56,7 @@ pub struct Context {
     submit_result: Option<Arc<Value>>,
     mount_depth: usize,
     mount_owner: Option<Arc<Context>>,
+    pub(crate) parent_data: Option<Arc<Value>>,
     pub(crate) saved: Arc<OnceLock<(String, usize)>>,
     pub(crate) fill_paths: Arc<HashMap<String, BTreeSet<String>>>,
     state: FormState,
@@ -82,6 +95,7 @@ impl Context {
             submit_result: None,
             mount_depth: 0,
             mount_owner: None,
+            parent_data: None,
             saved: Arc::default(),
             fill_paths: Arc::default(),
             state: FormState::default(),
@@ -96,10 +110,34 @@ impl Context {
         }
     }
 
-    /// The untrusted opening arguments of the current surface, empty outside it.
+    /// The untrusted arguments of the current action or surface.
     #[must_use]
     pub fn arguments(&self) -> &Map<String, Value> {
         &self.arguments
+    }
+
+    /// Returns an error that stops this action without closing its dialog.
+    pub fn halt(&self) -> laravel::Error {
+        ActionStop("halt").into()
+    }
+
+    /// Returns an error that stops this action and dismisses its dialog.
+    pub fn cancel(&self) -> laravel::Error {
+        ActionStop("cancel").into()
+    }
+
+    /// A detached snapshot of the enclosing surface's owner, if any.
+    #[must_use]
+    pub fn ancestor(&self) -> Option<Self> {
+        self.mount_owner
+            .as_ref()
+            .map(|owner| owner.with_state(owner.state.snapshot()))
+    }
+
+    /// The validated owner form data when `validate_parent_form(true)` was requested.
+    #[must_use]
+    pub fn parent_data(&self) -> Option<&Value> {
+        self.parent_data.as_deref()
     }
 
     /// The explicit form's result during an owner handoff, otherwise `null`.

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"go.laravel.com/auth"
 )
 
 // A tree is a schema resolved for one request: each component with its
@@ -327,12 +329,27 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 		}
 
 		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent}
+		if action, ok := component.(*Action); ok && action.validateParent && len(t.rootKeys) == 0 {
+			// Startup walks into forms; live form trees already have root keys.
+			ancestor := parent
+			for ancestor >= 0 && t.entries[ancestor].form() == nil {
+				ancestor = t.entries[ancestor].parent
+			}
+			if ancestor < 0 {
+				return errors.New("filament: ValidateParentForm requires a surrounding form")
+			}
+		}
 		surfaces, err := surfacesOf(component)
 		if err != nil {
 			return err
 		}
 		here.surfaces = surfaces
 		if len(surfaces) > 0 {
+			for _, modal := range surfaces {
+				if modal.footer == nil && slices.ContainsFunc(modal.extraFooterActions, func(action *Action) bool { return action.key == "submit" }) {
+					return errors.New("filament: the default footer reserves the submit key for its primary action")
+				}
+			}
 			for name := range here.methods() {
 				if _, reserved := surfaces.method(name); reserved {
 					return errors.New("filament: a surface owner cannot override surface transport methods")
@@ -583,6 +600,21 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			children = children.snapshot()
 			t.entries[index].schemaLayout = settings.childLayout.apply(children.layout)
 			components := children.children()
+			if _, group := component.(*ActionGroup); group {
+				if settings.key == "" {
+					return errors.New("filament: an action group needs a key")
+				}
+				if len(settings.slots) > 0 {
+					return errors.New("filament: an action group cannot contain slots")
+				}
+				for _, child := range components {
+					switch child.(type) {
+					case *Action, *ActionGroup:
+					default:
+						return errors.New("filament: an action group can contain only actions and action groups")
+					}
+				}
+			}
 			if len(settings.slots) > 0 {
 				namedChildren := make([]Component, 0, len(settings.slots)+len(components))
 				for _, slot := range settings.slots {
@@ -812,9 +844,11 @@ func (t *tree) own(ctx context.Context, index int, state *FormState) (ownFlags, 
 	entry := &t.entries[index]
 
 	hidden, disabled := entry.settings()
+	action, _ := entry.component.(*Action)
+	checksAccess := action != nil && action.authorize != nil
 
 	// Fixed settings need no callback, so no comparison of the state.
-	if !hidden.dynamic() && !disabled.dynamic() {
+	if !checksAccess && !hidden.dynamic() && !disabled.dynamic() {
 		return ownFlags{hidden: hidden.value, disabled: disabled.value}, nil
 	}
 
@@ -824,6 +858,15 @@ func (t *tree) own(ctx context.Context, index int, state *FormState) (ownFlags, 
 	}
 
 	around := t.contextFor(ctx, index, state)
+	if checksAccess {
+		err := action.authorize(newContext(around, state))
+		if _, denied := errors.AsType[*auth.Denial](err); denied {
+			return ownFlags{hidden: true}, nil
+		}
+		if err != nil {
+			return ownFlags{}, err
+		}
+	}
 
 	var (
 		flags ownFlags

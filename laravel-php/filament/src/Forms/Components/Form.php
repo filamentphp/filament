@@ -12,6 +12,8 @@ use Filament\Forms\State;
 use Filament\Forms\Submission;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
+use Filament\Schema\ActionInterrupted;
+use Filament\Schema\Components\Action;
 use Filament\Schema\Components\Component;
 use Filament\Schema\ResolvedComponent;
 use Filament\Schema\Tree;
@@ -683,7 +685,11 @@ class Form extends Component
             if (! $method->isWriting()) {
                 abort_if(! $method->isReading() && ($isDisabled || $entry->isDisabled($context, $state)), 403, 'This component is disabled.');
 
-                return ['result' => $method->call($entry->context($context, $state), $request['arguments'], $entry->component)];
+                try {
+                    return ['result' => $method->call($entry->context($context, $state), $request['arguments'], $entry->component)];
+                } catch (ActionInterrupted $interruption) {
+                    return ['result' => null, 'outcome' => $interruption->outcome];
+                }
             }
 
             abort_if($isDisabled || $entry->isDisabled($context, $state), 403, 'This component is disabled.');
@@ -737,6 +743,7 @@ class Form extends Component
         $result = null;
         $changedComponent = null;
         $subjectsChanged = false;
+        $actionResponse = [];
 
         if ($method !== null) {
             [, $methodTree] = $this->resolved($context, $state, $key, $memo);
@@ -753,9 +760,28 @@ class Form extends Component
             abort_if($isDisabled || $entry->isDisabled($context, $state), 403, 'This component is disabled.');
             $beforeMethod = clone $state;
             $writing = $entry->context($context, $state, true)->writingSubjects();
-            $result = $method->call($writing, $request['arguments'], $entry->component);
 
-            if ($result instanceof Submission && ! $result->isAccepted()) {
+            if ($entry->component instanceof Action && $entry->component->shouldValidateParentForm() && in_array($request['method'], ['action', 'applySurface'], true)) {
+                $parentData = new State;
+                $actionResponse = $this->handleSubmit($context, $state, $key, $request['state'], $result, null, $parentData);
+                $writing = $writing->withParentData($parentData->all());
+            }
+
+            if ($actionResponse !== []) {
+                if ($request['method'] === 'applySurface') {
+                    $result = new Submission(['result' => null, 'outcome' => 'halt']);
+                } else {
+                    $actionResponse['outcome'] = 'halt';
+                }
+            } else {
+                try {
+                    $result = $method->call($writing, $request['arguments'], $entry->component);
+                } catch (ActionInterrupted $interruption) {
+                    $actionResponse['outcome'] = $interruption->outcome;
+                }
+            }
+
+            if ($actionResponse !== [] || ($result instanceof Submission && ! $result->isAccepted())) {
                 $state = $beforeMethod;
             } else {
                 $rollbackSubjects = $writing->publishSubjects($subjectsChanged);
@@ -781,6 +807,10 @@ class Form extends Component
             if ($subjectsChanged) {
                 // Components resolved for the replaced subjects may differ, even for the same values.
                 $memo = null;
+            }
+
+            if (isset($parentData)) {
+                $actionResponse['errors'] ??= (object) [];
             }
         }
 
@@ -871,7 +901,7 @@ class Form extends Component
         }
 
         $afterTree = $this->tree($context, $browserState, $key);
-        $response = ['result' => $result];
+        $response = ['result' => $result, ...$actionResponse];
         $changes = [];
         $replaced = [];
         $flat = $afterTree->flat($context, $browserState);
@@ -909,7 +939,11 @@ class Form extends Component
         }
 
         if ($isForm && $request['method'] === 'submit') {
-            $errors = $this->handleSubmit($context, $state, $key, $request['state'], $result, $afterSubmit);
+            try {
+                $errors = $this->handleSubmit($context, $state, $key, $request['state'], $result, $afterSubmit);
+            } catch (ActionInterrupted $interruption) {
+                $errors = ['outcome' => $interruption->outcome];
+            }
             $response['result'] = $isMounted ? $result : null;
 
             if ($errors === []) {
@@ -1022,11 +1056,11 @@ class Form extends Component
      * @param  array<string, mixed>  $input
      * @return array{errors?: object, formErrors?: list<string>}
      */
-    protected function handleSubmit(Context $context, State $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit): array
+    protected function handleSubmit(Context $context, State $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?State $validateOnly = null): array
     {
         $tree = $this->tree($context, $state, $key);
         $locked = array_fill_keys($this->lockedPaths($tree, $context, $state), true);
-        $values = new State;
+        $values = $validateOnly ?? new State;
         $errors = [];
         $submitted = [];
         $validationValues = new State;
@@ -1202,6 +1236,10 @@ class Form extends Component
             if ($canMap) {
                 $itemPaths[$path] = array_map(static fn (string | int $key): string => (string) $key . ($name === null ? '' : '.' . $name), array_keys($keyed));
             }
+        }
+
+        if ($validateOnly !== null) {
+            return [];
         }
 
         try {

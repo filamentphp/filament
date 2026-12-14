@@ -25,7 +25,7 @@ import { useComponentMethod } from './component-methods'
 import { Confirmation } from './confirmation'
 import { FormContext, type FormTransport } from './form'
 import { FormTargets } from './form-targets'
-import { failureMessage } from './form-updates'
+import { failureMessage, hasValidationErrors } from './form-updates'
 import { ModalSurface } from './modal-surface'
 import {
     invocationArguments,
@@ -56,10 +56,13 @@ interface Invocation extends OpeningAction {
     restoreFocus: boolean
     cancelParent?: () => void
     color?: string | null
+    succeeded?: (result: unknown, repeat?: boolean) => void
+    failed?: () => void
     action?: (
         signal: AbortSignal,
         confirmation: Invocation['confirmation'],
-    ) => Promise<void>
+        submitArguments?: Record<string, unknown>,
+    ) => Promise<void | 'halt' | 'cancel'>
 }
 
 /** Each opening owns its baseline, including values captured before lazy preparation. */
@@ -138,7 +141,7 @@ function initializeContent(
 }
 
 type OpeningOptions = OpeningAction &
-    Pick<Invocation, 'action' | 'color'> & {
+    Pick<Invocation, 'action' | 'color' | 'succeeded' | 'failed'> & {
         trigger?: HTMLElement
     }
 
@@ -436,7 +439,7 @@ function MountedSurface({
                     if (!finish()) setPending(true)
                 }
             },
-            submit: async () => {
+            submit: async (submitArguments) => {
                 guard()
                 if (activity.isBusy())
                     throw new Error('Wait for the current change to finish.')
@@ -444,20 +447,33 @@ function MountedSurface({
                     throw new Error('This surface has no opening operation.')
                 const release = activity.beginSubmit(false)
                 try {
-                    await invocation.action(
+                    const outcome = await invocation.action(
                         controller.current.signal,
                         invocation.confirmation,
+                        submitArguments,
                     )
                     guard()
-                    if (latest.current.definition.closeAfterSubmit !== false)
+                    if (outcome === 'halt') return
+                    if (outcome === 'cancel')
+                        closeWhenSettled.current = 'cancelled'
+                    else if (
+                        latest.current.definition.closeAfterSubmit !== false
+                    )
                         closeWhenSettled.current = 'submitted'
                 } finally {
                     release()
                 }
             },
-            completed: (response) => {
-                if (!response.completion?.close) return
-                closeWhenSettled.current = 'submitted'
+            completed: (response, repeat) => {
+                if (response.outcome === 'cancel')
+                    closeWhenSettled.current = 'cancelled'
+                else {
+                    if (!response.completion || response.outcome === 'halt')
+                        return
+                    invocation.succeeded?.(response.result, repeat)
+                    if (repeat || !response.completion.close) return
+                    closeWhenSettled.current = 'submitted'
+                }
                 finish()
             },
         }),
@@ -475,6 +491,30 @@ function MountedSurface({
             lifetime.abort()
         }
     }, [])
+
+    useEffect(() => {
+        if (!open || !definition.unsavedChangesAlert) return
+        const dirty = () => [...dirties.values()].some((check) => check())
+        const unload = (event: BeforeUnloadEvent) => {
+            if (!dirty()) return
+            event.preventDefault()
+            event.returnValue = true
+        }
+        const before = (event: Event) => {
+            if (
+                !event.defaultPrevented &&
+                dirty() &&
+                !window.confirm('Discard unsaved changes?')
+            )
+                event.preventDefault()
+        }
+        window.addEventListener('beforeunload', unload)
+        document.addEventListener('inertia:before', before)
+        return () => {
+            window.removeEventListener('beforeunload', unload)
+            document.removeEventListener('inertia:before', before)
+        }
+    }, [open, definition.unsavedChangesAlert, dirties])
 
     useEffect(() => {
         if (invocation.content) return
@@ -507,7 +547,7 @@ function MountedSurface({
 
     const transport = useMemo<FormTransport>(
         () =>
-            async (request, signal, mode = 'read') => {
+            async (request, signal, mode = 'read', repeat) => {
                 guard()
                 signal?.throwIfAborted()
                 const execution = new AbortController()
@@ -530,6 +570,10 @@ function MountedSurface({
                         request.method === 'submit'
                     let response: SurfaceResponse
                     if (applies) {
+                        methodArguments.mount = {
+                            ...invocation.arguments,
+                            ...request.arguments,
+                        }
                         const execute = () =>
                             latest.current.methods.write(
                                 'applySurface',
@@ -537,15 +581,41 @@ function MountedSurface({
                                 {
                                     signal: execution.signal,
                                     isCurrent: invocation.scope.isCurrent,
+                                    onDetached: ({ result }) => {
+                                        const applied =
+                                            result as SurfaceResponse
+                                        if (
+                                            applied?.completion &&
+                                            !applied.outcome
+                                        )
+                                            invocation.succeeded?.(
+                                                applied.result,
+                                                repeat,
+                                            )
+                                    },
                                 },
                             )
-                        const ownerResponse = latest.current.operation.run
-                            ? await latest.current.operation.run(
-                                  execute,
-                                  componentKey,
-                              )
-                            : await execute()
-                        response = ownerResponse.result as SurfaceResponse
+                        try {
+                            const ownerResponse = latest.current.operation.run
+                                ? await latest.current.operation.run(
+                                      execute,
+                                      componentKey,
+                                  )
+                                : await execute()
+                            response = ownerResponse.result as SurfaceResponse
+                            if (hasValidationErrors(ownerResponse)) {
+                                response = {
+                                    result: null,
+                                    outcome: 'halt',
+                                    formErrors: [
+                                        'Correct the errors in the surrounding form before continuing.',
+                                    ],
+                                }
+                            }
+                        } catch (failure) {
+                            if (!execution.signal.aborted) invocation.failed?.()
+                            throw failure
+                        }
                     } else {
                         response =
                             await latest.current.methods.call<SurfaceResponse>(

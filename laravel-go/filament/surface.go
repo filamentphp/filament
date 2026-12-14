@@ -97,6 +97,7 @@ func (m *Modal) mount(ctx *Context, mount map[string]any) (*Context, *tree, sche
 	}
 	local := newContext(withMemo(ctx.Context), nil)
 	memoOf(local).request = ctx.Request()
+	memoOf(local).owner = ctx
 	local.mount = mount
 	resolved, err := resolveTree(m.components(schema, &owner), nil, resolveMode{live: true, ctx: local, state: local.State})
 	if err != nil {

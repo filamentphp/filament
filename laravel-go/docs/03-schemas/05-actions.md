@@ -20,7 +20,35 @@ Choose `Button()` (the default), `Link()` or `IconButton()` independently of the
 
 Use `Color()` on a button, link or icon button to choose a semantic color such as `filament.ColorDanger`, a Tailwind palette such as `filament.ColorIndigo`, or a [custom stylesheet color](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces) such as `filament.Color("navy")`. Call `WithoutColor()` to restore the default for that action. Keep the label meaningful without relying on color alone.
 
-<DynamicSetting language="go" methods="Label() Icon() Color() URL() Hidden() Disabled()" expressions="browser" />
+Use `Size("sm")`, `Size("md")` or `Size("lg")` and `Outlined(true)` to style a button. Place the icon `"before"` or `"after"` the label with `IconPosition()`. `LabeledFrom("md")` hides the visible label below the breakpoint (`"sm"`, `"md"` or `"lg"`). Keep an informative label and recognizable icon. `Tooltip()` adds a hint and `Badge()` adds short status text.
+
+`KeyBindings("alt+h")` assigns a keyboard shortcut. Avoid conflicts with browser and assistive technology shortcuts. Use `ExtraAttributes(map[string]string{"data-topic": "help"})` for additional attributes such as a test selector. The UI filters attributes; don't rely on inline event handlers.
+
+Use `OpenURLInNewTab(true)` with `URL()` to open a new tab. `PostToURL(true)` submits a form to a trusted same-origin destination. Protect and authorize the destination independently, including CSRF validation. The UI includes `_token` when the root view provides a `csrf-token` meta tag.
+
+<DynamicSetting language="go" methods="Label() Icon() Color() URL() Hidden() Disabled() Size() Outlined() IconPosition() LabeledFrom() Tooltip() Badge() OpenURLInNewTab() PostToURL()" expressions="browser" />
+
+## Grouping actions
+
+Give each group a local key. Its schema accepts only actions and other action groups. The following dropdown contains `tools.help` and `tools.home`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewActionGroup("tools").
+	Label("Team tools").
+	Schema([]filament.Component{
+		filament.NewAction("help").
+			Icon("arrow-right").
+			URL("/help"),
+		filament.NewAction("home").
+			URL("/"),
+	})
+```
+
+Set `ButtonGroup(true)` to show adjacent buttons instead. You can set the group's own `Icon()` and `Color()` or hide or disable the whole group.
+
+<DynamicSetting language="go" methods="Label() ButtonGroup() Icon() Color() Hidden() Disabled()" expressions="browser" />
 
 ## Running a server action
 
@@ -40,6 +68,45 @@ filament.NewAction("reset-title").
 Outside a form there is no owner draft or automatic rerender. Use `NewMethod()` for a read that doesn't flush pending changes or write state. The typed input is the untrusted method arguments unless you [require a form](#collecting-input-before-running-an-action). Authorize every operation in your handler or application service. Visibility and confirmation aren't permission checks. Results aren't automatically displayed or used for redirects.
 
 `Action()`, `URL()`, `Submit()` and `Close()` replace the previous operation. `Action(filament.Method{})` clears it. Configure a modal before or after the operation.
+
+`Arguments(map[string]any{"mode": "preview"})` supplies browser defaults, not trusted server values. A direct action receives the actual request arguments. A form action receives validated form data instead. In both cases, `ctx.MountArguments()` returns a copy of the untrusted arguments. Check permissions independently of these values.
+
+Set `SuccessNotificationTitle()` or `FailureNotificationTitle()` for feedback. After success, `Dispatch("article-saved")` sends a browser event on `window` with the result in `detail`. `SuccessRedirectURL()` navigates to a trusted destination. These settings don't turn a handler result of `false` into an error.
+
+<DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle() Dispatch() SuccessRedirectURL()" expressions="browser" />
+
+### Controlling execution
+
+Use `AuthorizeUsing()` to check access on direct requests and each request to mount or use the action's modal. For example, allow only signed-in users to prepare a preview:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+	"go.laravel.com/rate"
+)
+
+filament.NewAction("preview").
+	AuthorizeUsing(func(ctx *filament.Context) error {
+		return auth.Allow(auth.ID(ctx.Request()) != "")
+	}).
+	RateLimit(rate.PerMinute(10)).
+	ValidateParentForm(true).
+	Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+		return ctx.String("title"), nil
+	})).
+	Dispatch("preview-ready")
+```
+
+Return a Laravel `*auth.Denial`, for example from `auth.Allow(false)` or a policy, to hide the trigger and modal content. Requests to a denied action return HTTP 404. A permitted action still respects `Lazy(false)`. Authorize URL destinations separately and check individual records selected by submitted data in the handler.
+
+Use `ValidateParentForm(true)` only on a writing action (`filament.NewWriteMethod()`) inside a form. It validates and transforms that form's submission before execution without saving or calling its submit handler. Invalid input halts the action and returns field errors to the owning form. Successful validation clears those errors. `ctx.ParentData()` returns a copy of the validated, transformed data. `ctx.Get()` still reads the draft.
+
+`RateLimit()` accepts Laravel rate limits and counts executions per page path and local action key for each signed-in user or guest IP. Use a shared cache store in production. Throttled requests return HTTP 429.
+
+`Before()` and `After()` take `func(ctx *filament.Context) error` and share the handler's draft. The first runs after form validation; the second runs only if the handler succeeded. Return `filament.ErrHalt` from a hook or as the handler error to stop and leave the editor open, or `filament.ErrCancel` to dismiss it. Neither reports success.
+
+`DatabaseTransaction(true)` wraps both hooks and the handler in one Laravel database transaction. Pass `ctx` to queries so they participate. Errors, including both interruptions, roll it back. This doesn't cover field hooks, explicit modal form persistence, later rendering or external effects such as sending mail.
 
 ## Asking for confirmation
 
@@ -66,7 +133,7 @@ A configured modal opens by default. A false condition skips a simple confirmati
 
 The default Confirm or Apply button inherits the opening action's color, including when the action collects form input. If you replace the footer, set the color on each footer action separately.
 
-Opening a simple confirmation or cancelling sends no request. Confirmation runs the configured operation. The dialog contains keyboard focus, returns it on dismissal and blocks repeated confirmation while pending. A failed request leaves the dialog open.
+Opening a preloaded confirmation or cancelling sends no request. Confirmation runs the configured operation. The dialog contains keyboard focus, returns it on dismissal and blocks repeated confirmation while pending. A failed request leaves the dialog open.
 
 Callbacks prepare presentation text in the owner's scope when the server renders the schema. Expressions follow draft values in the browser. **Even a closed lazy modal exposes this text.** Never use a closed dialog to conceal protected information.
 
@@ -169,9 +236,19 @@ filament.NewAction("edit-title").
 
 Form callbacks use their own state and subject. `ctx.MountArguments()` returns a copy of the opening arguments separately from validated data. Treat them as untrusted selectors. Keep schema and fill callbacks read-only and authorize before exposing data: requests reconstruct the surface and can run these callbacks again.
 
-<DynamicSetting language="go" methods="Heading() Description() SubmitActionLabel() CancelActionLabel() SlideOver()" expressions="browser" />
+`ctx.AncestorDraft(1)` returns a copy of the draft that owns the current surface. Increase the level to read outer drafts. Missing levels return `nil`. In an action form's handler, `ctx.State` is already the immediate owner, so level one reads the next owner out. Treat all drafts as unvalidated input.
+
+### Configuring the dialog
+
+On `NewModal()`, set `Width()` to `"sm"`, `"md"`, `"lg"`, `"xl"`, `"2xl"`, `"4xl"` or `"full"`. Use `Alignment()` with `filament.AlignmentStart`, `filament.AlignmentCenter` or `filament.AlignmentEnd`. Add an `Icon()` or `Eyebrow()` to the header. `SlideOverPosition("start")` changes a slide-over from the end edge to the start edge.
+
+Use `StickyHeader(true)` and `StickyFooter(true)` for long content. `CloseButton()`, `CloseByClickingAway()` and `CloseByEscaping()` control dismissal. Keep a keyboard-accessible way to close the dialog, especially when customizing the footer. `Autofocus()` controls initial focus.
+
+<DynamicSetting language="go" methods="Heading() Description() SubmitActionLabel() CancelActionLabel() SlideOver() Width() Alignment() SlideOverPosition() Icon() Eyebrow() StickyHeader() StickyFooter() CloseButton() CloseByClickingAway() CloseByEscaping() Autofocus()" expressions="browser" />
 
 ### Customizing the footer
+
+The default footer reserves the `submit` key for the primary action, even if you remove it. Give extra actions distinct keys so pressing Enter never triggers an alternative submission.
 
 The default footer offers Cancel and Confirm for a confirmation, Cancel and Apply for an editor with a handoff, otherwise Close. Use `CancelActionUsing()` and `SubmitActionUsing()` to modify the supplied actions. `ExtraFooterActions()` places additional actions between them:
 
@@ -192,6 +269,18 @@ filament.NewModal().
 On the opening action, the equivalent methods are `ModalCancelActionUsing()`, `ExtraModalFooterActions()` and `ModalSubmitActionUsing()`.
 
 Return `nil` to remove a control. Filament keeps the local keys `cancel` and `submit`. An explicit `Label()` overrides the corresponding modal label; otherwise the label follows the opening action's state. The submit callback only runs if the modal has an operation or a primary form. Keep these callbacks free of side effects: they run when Filament checks or builds the schema, not on click.
+
+To prepare another entry after success, add a submit action with `CreateAnother()`. The browser resets the form to its opening values except for the listed field paths. Pass `[]string{}` to retain nothing or `nil` to disable the reset. The submitter's arguments override matching opening arguments on apply, separately from validated form data:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewAction("another").
+	Label("Invite and add another").
+	Submit().
+	Arguments(map[string]any{"another": true}).
+	CreateAnother([]string{"role"})
+```
 
 `Footer()` replaces the entire footer with a component slice or `*Schema` whose actions own their labels. It takes precedence over the extra actions and skips both customization callbacks:
 
@@ -229,6 +318,10 @@ Both methods accept `true` for all ancestors, `false` to clear that setting, or 
 These bindings overlay browser values after normal preparation. They don't rerun server conversions, hooks or fill callbacks. Supply the destination's browser representation. Bind only existing editable leaf fields, not collections, item identities or protected fields. A binding that hides or disables a destination rejects opening. Bindings don't authorize or replace server validation.
 
 ### Choosing when and where to open content
+
+Set `OpenFromURL(true)` on the opening action to let `?action=tools.invite` open the dialog with that absolute key. This doesn't run a direct action. Never include form data in the URL.
+
+<DynamicSetting language="go" methods="OpenFromURL()" expressions="browser" />
 
 A body schema or callback defaults to lazy preparation. `Lazy(false)` includes the content in the owner's response, with no opening arguments, so opening needs no request. It increases the payload and exposes content even while closed. Use lazy preparation for argument-dependent schemas, fresh server reads or fill transformations. `Lazy(true)` also requests preparation for a confirmation without a body. For read-only content, use `Schema()` with `NewText()` and omit the form.
 

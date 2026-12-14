@@ -20,10 +20,15 @@ import type {
 import { Button } from './button'
 import { sameValue } from '../core/expression'
 import { callMethod, MethodsUrlContext } from './call-method'
-import { failureMessage, FormUpdates, type WriteOptions } from './form-updates'
+import {
+    failureMessage,
+    FormUpdates,
+    hasValidationErrors,
+    type WriteOptions,
+} from './form-updates'
 import { Schema } from './schema'
 import { fieldNames, reconcileValues, shownValues } from './schema-values'
-import { FormTargetsContext } from './form-targets'
+import { FormTargetsContext, submitters } from './form-targets'
 import { SurfaceOwner } from './use-surface'
 import {
     MethodTransportContext,
@@ -34,6 +39,7 @@ export type FormTransport = (
     request: Parameters<typeof callMethod>[1],
     signal?: AbortSignal,
     mode?: 'read' | 'isolated' | 'write',
+    repeat?: boolean,
 ) => Promise<MethodResponse<unknown>>
 
 interface FormContextValue {
@@ -53,16 +59,16 @@ interface FormContextValue {
     errors: Partial<Record<string, string>>
     /**
      * Runs the method `method` of the component at the absolute key `key`, with
-     * the form's values, and resolves to its result. Methods only read, so
+     * the form's values, and resolves to its response. Methods only read, so
      * they run alongside the form's updates.
      */
-    call: <Result>(
+    call: (
         key: string,
         method: string,
         methodArguments: Record<string, unknown>,
         signal: AbortSignal,
         mode?: 'read' | 'isolated',
-    ) => Promise<Result>
+    ) => Promise<MethodResponse>
     /**
      * Runs the writing method `method` of the component at the absolute key
      * `key`, such as a repeater's `add`, in turn with the form's updates, and
@@ -111,7 +117,8 @@ export function Form({
     const methodsUrl = useContext(MethodsUrlContext)
     const inheritedTransport = useContext(MethodTransportContext)
     const activity = useContext(SurfaceActivityContext)
-    const { forms, setSaved } = useContext(FormTargetsContext)!
+    const { forms, primarySubmitters, setSaved } =
+        useContext(FormTargetsContext)!
     const send = useMemo<FormTransport>(
         () =>
             inheritedTransport ??
@@ -203,7 +210,7 @@ export function Form({
                             setResetVersion((version) => version + 1)
                         setValues(next, schema)
                     }),
-                send: (request, signal) =>
+                send: (request, signal, repeat) =>
                     send(
                         {
                             component: request.component ?? componentKey,
@@ -215,6 +222,7 @@ export function Form({
                         },
                         signal,
                         'write',
+                        repeat,
                     ),
                 failed: (error) => setFailure(failureMessage(error)),
                 succeeded: () => setFailure(null),
@@ -328,27 +336,38 @@ export function Form({
                         )
                     }
 
-                    return pending.write(key, method, methodArguments, options)
+                    return pending
+                        .write(key, method, methodArguments, options)
+                        .then((response) => {
+                            if (
+                                response.errors ||
+                                response.formErrors?.length
+                            ) {
+                                setErrors(response.errors ?? {})
+                                setFormErrors(response.formErrors ?? [])
+                                revealsInvalidFields.current =
+                                    hasValidationErrors(response)
+                            }
+                            return response
+                        })
                 },
-                call: async <Result,>(
+                call: (
                     key: string,
                     method: string,
                     methodArguments: Record<string, unknown>,
                     signal: AbortSignal,
                     mode: 'read' | 'isolated' = 'read',
                 ) =>
-                    (
-                        await send(
-                            {
-                                component: key,
-                                method,
-                                arguments: methodArguments,
-                                state: latestValues.current,
-                            },
-                            signal,
-                            mode,
-                        )
-                    ).result as Result,
+                    send(
+                        {
+                            component: key,
+                            method,
+                            arguments: methodArguments,
+                            state: latestValues.current,
+                        },
+                        signal,
+                        mode,
+                    ),
             }}
         >
             <SurfaceOwner
@@ -383,29 +402,55 @@ export function Form({
                         }
                         setStatus('saving')
                         const releaseSubmit = activity?.beginSubmit()
+                        const submitter = submitters.get(event.currentTarget)
+                        const retained = submitter?.createAnother
+                        const nextDraft = retained && {
+                            ...state,
+                            ...Object.fromEntries(
+                                Object.entries(latestValues.current).filter(
+                                    ([path]) =>
+                                        retained.includes(path) &&
+                                        Object.hasOwn(state, path),
+                                ),
+                            ),
+                        }
                         void pending
-                            .submit()
+                            .submit(submitter?.arguments, !!nextDraft)
                             .then(
                                 (response) => {
                                     setErrors(response.errors ?? {})
                                     setFormErrors(response.formErrors ?? [])
 
-                                    if (response.savedWithoutReload) {
+                                    if (response.outcome) {
+                                        activity?.completed(response)
+                                        setStatus('idle')
+                                    } else if (response.savedWithoutReload) {
                                         setSaved(componentKey, true)
                                         baseline.current = latestValues.current
                                         setStatus('savedWithoutReload')
-                                    } else if (
-                                        response.errors ||
-                                        response.formErrors?.length
-                                    ) {
+                                    } else if (hasValidationErrors(response)) {
                                         revealsInvalidFields.current = true
                                         setStatus('idle')
                                     } else {
                                         if (response.submitted) {
-                                            baseline.current =
-                                                response.submitted.state
+                                            if (nextDraft) {
+                                                setValues(
+                                                    nextDraft,
+                                                    initialSchema,
+                                                )
+                                                pending.resetBaseline(
+                                                    latestValues.current,
+                                                )
+                                                latestSurfaces.current =
+                                                    initialSurfaces
+                                                setSurfaces(initialSurfaces)
+                                            }
+                                            baseline.current = nextDraft
+                                                ? latestValues.current
+                                                : response.submitted.state
                                             activity?.completed(
                                                 response as SurfaceResponse,
+                                                !!nextDraft,
                                             )
                                         }
                                         setStatus('saved')
@@ -416,9 +461,17 @@ export function Form({
                             .finally(releaseSubmit)
                     }}
                 >
-                    {/* Without a default submitter, Enter in a single input bypasses footer actions. */}
+                    {/* Route Enter through the actual footer action, including its confirmation and arguments. */}
                     {activity && submitActionLabel === null && (
-                        <button type="submit" disabled hidden />
+                        <button
+                            type="submit"
+                            hidden
+                            disabled={blocked}
+                            onClick={(event) => {
+                                event.preventDefault()
+                                primarySubmitters.get(componentKey)?.click()
+                            }}
+                        />
                     )}
                     <Schema schema={schema} layout={layout} />
                     <div className="fi-sc-actions">

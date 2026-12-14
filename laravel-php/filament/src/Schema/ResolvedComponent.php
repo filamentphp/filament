@@ -6,6 +6,7 @@ use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
 use Filament\Forms\State;
+use Filament\Schema\Components\Action;
 use Filament\Schema\Components\Component;
 use Filament\Subject\SubjectScope;
 
@@ -75,7 +76,9 @@ class ResolvedComponent
 
     public function isServerHidden(Context $context, State $state): bool
     {
-        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getHiddenExpression() === null && $entry->component->isHidden($entry->context($context, $state)->withExpressionValues(null)));
+        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getHiddenExpression() === null
+            ? $entry->component->isHidden($entry->context($context, $state)->withExpressionValues(null))
+            : $entry->component instanceof Action && ! $entry->component->isAuthorized($entry->context($context, $state)));
     }
 
     public function isServerDisabled(Context $context, State $state): bool

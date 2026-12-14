@@ -615,7 +615,13 @@ impl Tree {
             _ => return Ok(OwnFlags::default()),
         };
 
-        if let (Some(hidden), Some(disabled)) = (hidden.value(), disabled.value()) {
+        let authorized = match entry.component.as_ref().map(|component| &*component.0) {
+            Some(Inner::Node(node)) => node.authorized.as_ref(),
+            _ => None,
+        };
+        if authorized.is_none()
+            && let (Some(hidden), Some(disabled)) = (hidden.value(), disabled.value())
+        {
             return Ok(OwnFlags {
                 hidden: *hidden,
                 disabled: *disabled,
@@ -630,20 +636,30 @@ impl Tree {
         }
 
         let context = self.at(context, index);
-        let flags = OwnFlags {
-            hidden: match self.hidden_by_closure.get(&index) {
-                Some(hidden) if remembered => *hidden,
-                // A closure runs without the withheld paths, as [`withheld`] runs it, since
-                // they depend on it. An expression reads them as the browser does.
-                _ if !hidden.is_expression() => {
-                    let without = context.with_paths(Arc::clone(&self.items), Arc::default(), None);
-                    hidden.resolve_in(&without, state).await?
-                }
-                _ => hidden.resolve_in(&context, state).await?,
-            },
-            disabled: disabled.resolve_in(&context, state).await?,
-            hidden_when: hidden.expression_at(&entry.container),
-            disabled_when: disabled.expression_at(&entry.container),
+        let flags = if let Some(authorized) = authorized
+            && !authorized.resolve_in(&context, state).await?
+        {
+            OwnFlags {
+                hidden: true,
+                ..OwnFlags::default()
+            }
+        } else {
+            OwnFlags {
+                hidden: match self.hidden_by_closure.get(&index) {
+                    Some(hidden) if remembered => *hidden,
+                    // A closure runs without the withheld paths, as [`withheld`] runs it, since
+                    // they depend on it. An expression reads them as the browser does.
+                    _ if !hidden.is_expression() => {
+                        let without =
+                            context.with_paths(Arc::clone(&self.items), Arc::default(), None);
+                        hidden.resolve_in(&without, state).await?
+                    }
+                    _ => hidden.resolve_in(&context, state).await?,
+                },
+                disabled: disabled.resolve_in(&context, state).await?,
+                hidden_when: hidden.expression_at(&entry.container),
+                disabled_when: disabled.expression_at(&entry.container),
+            }
         };
 
         if remembered {

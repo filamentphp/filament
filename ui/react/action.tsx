@@ -1,20 +1,28 @@
 import { ToolbarButton, ToolbarLink } from '@ui-sdk/react/toolbar'
+import { useShortcut, useShortcutHint } from '@ui-sdk/react/shortcuts'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import {
     createContext,
     type HTMLAttributes,
+    type ReactElement,
     type ReactNode,
     useContext,
+    useEffect,
     useLayoutEffect,
     useRef,
     useState,
 } from 'react'
 
 import type { ActionProps, MethodResponse, ModalProps } from '../core/contract'
+import { navigate, navigationUrl, NotificationsContext } from './action-effects'
+import { useActionGroup } from './action-group'
+import { ActionIcon, hasIcon } from './action-icon'
+import { Badge } from './badge'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
 import { FormContext } from './form'
-import { failureMessage } from './form-updates'
-import { FormTargetsContext } from './form-targets'
+import { failureMessage, hasValidationErrors } from './form-updates'
+import { FormTargetsContext, submitters } from './form-targets'
 import {
     invocationArguments,
     type OperationOptions,
@@ -26,6 +34,7 @@ import { useSurface } from './use-surface'
 
 interface ButtonScope {
     modalLabels?: ModalProps
+    defaultFooter?: boolean
     submitActionColor?: string | null
     appendTo?: string
     toolbar?: boolean
@@ -78,19 +87,26 @@ export function ButtonScope({
     )
 }
 
-const icons: Record<string, string> = {
-    plus: 'M12 5v14M5 12h14',
-    trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',
-    copy: 'M9 9h12v12H9zM15 9V3H3v12h6',
-    'arrow-up': 'M12 20V4M5 11l7-7 7 7',
-    'arrow-down': 'M12 4v16M5 13l7 7 7-7',
-    'arrow-right': 'M4 12h16M13 5l7 7-7 7',
-    'external-link': 'M14 3h7v7M21 3L10 14M10 3H3v18h18v-7',
-}
-
 /** A schema control whose presentation is independent of navigation and server actions. */
 export function Action({
     componentKey,
+    arguments: defaults,
+    size,
+    outlined,
+    iconPosition,
+    labeledFrom,
+    badge,
+    tooltip,
+    keyBindings,
+    extraAttributes,
+    postToUrl,
+    openUrlInNewTab,
+    openFromUrl,
+    createAnother,
+    successNotificationTitle,
+    failureNotificationTitle,
+    successRedirectUrl,
+    dispatch,
     label,
     actionName,
     modalLabel,
@@ -108,6 +124,9 @@ export function Action({
     close,
 }: ActionProps & { componentKey: string }) {
     const surface = requiresConfirmation ? configuredSurface : null
+    const group = useActionGroup()
+    const notify = useContext(NotificationsContext)
+    const element = useRef<HTMLElement | null>(null)
     const scope = useContext(ButtonScopeContext)
     const operation = useContext(OperationScopeContext)
     const surfaces = useSurface(componentKey)
@@ -133,6 +152,7 @@ export function Action({
     }, [operation.lifetime, appendTo ? undefined : form?.resetVersion])
 
     const formKey = submit === true ? activity?.applyForm : submit
+    const primary = scope.defaultFooter && componentKey === 'footer.submit'
     const blocked = disabled || operation.disabled
     const unavailable =
         blocked ||
@@ -144,23 +164,34 @@ export function Action({
     const text = (modalText ?? label).trim() || 'Continue'
     const buttonColor =
         color ??
-        (componentKey === 'footer.submit'
-            ? scope.submitActionColor
-            : undefined) ??
+        (primary ? scope.submitActionColor : undefined) ??
         scope.color ??
         (close ? 'gray' : 'primary')
     const name = scope.labelSuffix ? `${text} ${scope.labelSuffix}` : text
-    const safeUrl =
-        url &&
-        URL.canParse(url, 'https://filament.invalid') &&
-        ['http:', 'https:', 'mailto:', 'tel:'].includes(
-            new URL(url, 'https://filament.invalid').protocol,
-        )
-            ? url
-            : null
+    const safeUrl = navigationUrl(url)
+    const keys = keyBindings?.join(' ')
+    const hint = useShortcutHint(keys ?? '')
+    useShortcut(unavailable ? null : keys, () => element.current?.click(), {
+        description: text,
+        layer: activity ? element : undefined,
+    })
+    const succeeded = (result: unknown, repeat = false) => {
+        if (successNotificationTitle) notify?.success(successNotificationTitle)
+        if (dispatch)
+            window.dispatchEvent(new CustomEvent(dispatch, { detail: result }))
+        const redirect = navigationUrl(successRedirectUrl)
+        if (redirect && !repeat) window.location.assign(redirect)
+    }
+    const failed = () => {
+        if (failureNotificationTitle) notify?.error(failureNotificationTitle)
+    }
 
     const identity = JSON.stringify([
         safeUrl,
+        defaults,
+        createAnother,
+        postToUrl,
+        openUrlInNewTab,
         actionName,
         cancelParentActions,
         cancelParentActionsOnClose,
@@ -182,6 +213,7 @@ export function Action({
     const execute = async (
         signal?: AbortSignal,
         confirmation?: OperationOptions['confirmation'],
+        supplied = defaults,
     ) => {
         if (
             signal &&
@@ -218,7 +250,7 @@ export function Action({
                             throw new Error(
                                 'This button must be inside a surface.',
                             )
-                        await activity.submit()
+                        await activity.submit(supplied)
                         return { result: null }
                     }
                     const target = targets?.forms.get(formKey)
@@ -226,7 +258,15 @@ export function Action({
                         throw new Error(
                             `The form \`${formKey}\` is not mounted.`,
                         )
-                    target.requestSubmit()
+                    submitters.set(target, {
+                        arguments: supplied,
+                        createAnother,
+                    })
+                    try {
+                        target.requestSubmit()
+                    } finally {
+                        submitters.delete(target)
+                    }
                     return { result: null }
                 }
 
@@ -242,7 +282,7 @@ export function Action({
 
                 if (!action) return { result: null }
                 const methodArguments = invocationArguments(
-                    action.arguments,
+                    { ...action.arguments, ...supplied },
                     operation.arguments,
                 )
                 try {
@@ -257,37 +297,61 @@ export function Action({
                                     !latest.current.blocked &&
                                     latest.current.identity === identity,
                                 isCurrent: operation.isCurrent,
+                                onDetached: (response) => {
+                                    if (
+                                        !response.outcome &&
+                                        !hasValidationErrors(response)
+                                    )
+                                        succeeded(response.result)
+                                },
                             },
                         )
-                    return {
-                        result: await methods.call(
-                            action.method,
-                            methodArguments,
-                            executionSignal,
-                        ),
-                    }
+                    return await methods.read(
+                        action.method,
+                        methodArguments,
+                        executionSignal,
+                    )
                 } catch (failure) {
                     executionSignal.throwIfAborted()
                     reportedByForm = Boolean(form && action.writing)
                     throw new Error(failureMessage(failure))
                 }
             }
-            if (operation.run && action)
-                await operation.run(invoke, action.component ?? componentKey, {
-                    expectsItemChange: !!action.repeaterOperation,
-                    confirmation,
-                })
-            else await invoke()
+            const response =
+                operation.run && action
+                    ? await operation.run(
+                          invoke,
+                          action.component ?? componentKey,
+                          {
+                              expectsItemChange: !!action.repeaterOperation,
+                              confirmation,
+                          },
+                      )
+                    : await invoke()
             executionSignal.throwIfAborted()
-            if (safeUrl) window.location.assign(safeUrl)
+            if (signal && hasValidationErrors(response))
+                throw new Error(
+                    'Correct the errors in the surrounding form before continuing.',
+                )
+            if (response.outcome) return response.outcome
+            if (safeUrl) navigate(safeUrl, { postToUrl, openUrlInNewTab })
+            if (action) succeeded(response.result)
             cancelParents?.()
         } catch (failure) {
             executionSignal.throwIfAborted()
+            failed()
             const message =
                 failure instanceof Error
                     ? failure.message
                     : failureMessage(failure)
-            if ((!surface || signal?.aborted) && !reportedByForm) {
+            if (
+                group &&
+                !surface &&
+                !failureNotificationTitle &&
+                !reportedByForm
+            ) {
+                notify?.error(message)
+            } else if ((!surface || signal?.aborted) && !reportedByForm) {
                 if (form && action?.writing) form.reportFailure(message)
                 else setError(message)
             }
@@ -302,36 +366,109 @@ export function Action({
         }
     }
 
+    const open = (trigger?: HTMLElement, mount?: Record<string, unknown>) => {
+        if (!surface || unavailable) return
+        setError(null)
+        try {
+            const supplied = { ...defaults, ...mount }
+            surfaces.open(surface, supplied, {
+                trigger: group?.trigger() ?? trigger,
+                color: buttonColor,
+                actionName,
+                cancelParentActions,
+                cancelParentActionsOnClose,
+                succeeded,
+                failed,
+                action:
+                    action || safeUrl || submit || close
+                        ? (signal, confirmation, submitArguments) =>
+                              execute(signal, confirmation, {
+                                  ...supplied,
+                                  ...submitArguments,
+                              })
+                        : undefined,
+            })
+        } catch (failure) {
+            setError(
+                failure instanceof Error
+                    ? failure.message
+                    : failureMessage(failure),
+            )
+        }
+    }
+    const openedFromUrl = useRef(false)
+    useEffect(() => {
+        if (!surface || unavailable || !componentKey) return
+        if (
+            openFromUrl &&
+            !activity &&
+            !openedFromUrl.current &&
+            new URLSearchParams(location.search).get('action') === componentKey
+        ) {
+            openedFromUrl.current = true
+            open(element.current ?? undefined)
+        }
+        const listener = (event: Event) => {
+            if (
+                !(event instanceof CustomEvent) ||
+                event.defaultPrevented ||
+                event.detail?.key !== componentKey
+            )
+                return
+            event.preventDefault()
+            open(undefined, event.detail.mount)
+        }
+        window.addEventListener('filament:open-action', listener)
+        return () =>
+            window.removeEventListener('filament:open-action', listener)
+    })
+
+    const graphic = hasIcon(icon) ? <ActionIcon icon={icon} /> : null
     const content = (
         <>
-            {icon && icons[icon] && (
-                <svg
-                    className="fi-btn-icon"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    aria-hidden="true"
-                >
-                    <path d={icons[icon]} />
-                </svg>
-            )}
-            {(presentation !== 'icon' || !icon || !icons[icon]) && text}
+            {iconPosition !== 'after' && graphic}
+            {(presentation !== 'icon' || !graphic || group) &&
+                (labeledFrom && graphic && !group ? (
+                    <span className="fi-btn-label" data-from={labeledFrom}>
+                        {text}
+                    </span>
+                ) : (
+                    text
+                ))}
+            {iconPosition === 'after' && graphic}
+            {badge && <Badge color={buttonColor}>{badge}</Badge>}
         </>
     )
-    const attributes = {
-        ...(scope.componentKey === undefined ||
-        scope.componentKey === componentKey
+    const scoped =
+        scope.componentKey === undefined || scope.componentKey === componentKey
             ? scope.attributes
-            : {}),
+            : undefined
+    const attributes = {
+        ...Object.fromEntries(
+            Object.entries(extraAttributes ?? {}).filter(([key]) =>
+                /^(?:id|title|aria-describedby|data-(?!fi-)[\w-]+)$/.test(key),
+            ),
+        ),
+        ...scoped,
+        ref: (node: HTMLElement | null) => {
+            element.current = node
+            if (primary && formKey && targets) {
+                if (node) targets.primarySubmitters.set(formKey, node)
+                else targets.primarySubmitters.delete(formKey)
+            }
+            scoped?.ref?.(node)
+        },
+        size,
+        'aria-keyshortcuts': keys ? hint.ariaKeyshortcuts : undefined,
         color: buttonColor,
         variant:
-            presentation === 'link'
+            presentation === 'link' || outlined
                 ? ('outlined' as const)
                 : ('solid' as const),
         className: [
             presentation === 'link' && 'fi-btn-link',
-            presentation === 'icon' && 'fi-btn-icon-only',
+            presentation === 'icon' && !group && 'fi-btn-icon-only',
+            extraAttributes?.class,
             scope.className,
         ]
             .filter(Boolean)
@@ -342,17 +479,39 @@ export function Action({
         'aria-label': name,
         'aria-busy': pending || undefined,
         'aria-haspopup': surface ? ('dialog' as const) : undefined,
+        'data-fi-action': componentKey || undefined,
         'data-fi-surface-close': close ? '' : undefined,
     }
 
-    if (safeUrl && !surface) {
+    const wrap = (control: ReactElement, link: boolean) => {
+        if (group) return group.wrap(control, link)
+        if (!tooltip) return control
+        return (
+            <Tooltip>
+                <TooltipTrigger render={control} />
+                <TooltipContent className="fi-btn-tooltip">
+                    {tooltip}
+                </TooltipContent>
+            </Tooltip>
+        )
+    }
+    if (safeUrl && !surface && !postToUrl) {
         const link = (
-            <Button {...attributes} render={<a href={safeUrl} />}>
+            <Button
+                {...attributes}
+                render={
+                    <a
+                        href={safeUrl}
+                        target={openUrlInNewTab ? '_blank' : undefined}
+                        rel={openUrlInNewTab ? 'noopener' : undefined}
+                    />
+                }
+            >
                 {content}
             </Button>
         )
 
-        return scope.toolbar ? <ToolbarLink render={link} /> : link
+        return wrap(scope.toolbar ? <ToolbarLink render={link} /> : link, true)
     }
 
     const trigger = (
@@ -364,30 +523,7 @@ export function Action({
                     void execute().catch(() => {})
                     return
                 }
-                setError(null)
-                try {
-                    surfaces.open(
-                        surface,
-                        {},
-                        {
-                            trigger: event.currentTarget,
-                            color: buttonColor,
-                            actionName,
-                            cancelParentActions,
-                            cancelParentActionsOnClose,
-                            action:
-                                action || safeUrl || submit || close
-                                    ? execute
-                                    : undefined,
-                        },
-                    )
-                } catch (failure) {
-                    setError(
-                        failure instanceof Error
-                            ? failure.message
-                            : failureMessage(failure),
-                    )
-                }
+                open(event.currentTarget)
             }}
         >
             {content}
@@ -396,10 +532,13 @@ export function Action({
 
     return (
         <>
-            {scope.toolbar ? (
-                <ToolbarButton disabled={unavailable} render={trigger} />
-            ) : (
-                trigger
+            {wrap(
+                scope.toolbar ? (
+                    <ToolbarButton disabled={unavailable} render={trigger} />
+                ) : (
+                    trigger
+                ),
+                false,
             )}
             {error && (
                 <p className="fi-modal-error" role="alert">

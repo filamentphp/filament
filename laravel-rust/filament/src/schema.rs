@@ -1,6 +1,7 @@
 //! Schemas: trees of components that make up a page's content.
 
 mod action;
+mod action_group;
 mod layout;
 mod modal;
 mod section;
@@ -23,13 +24,43 @@ use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject};
 
-pub use action::{Action, ParentActions};
+pub use action::{Action, ActionSize, IconPosition, ParentActions};
+pub use action_group::{ActionGroup, ActionGroupItem};
 pub(crate) use layout::SchemaLayout;
 pub use layout::{Breakpoint, Gap, Responsive, Span};
-pub use modal::Modal;
+pub use modal::{Modal, ModalWidth, SlideOverPosition};
 pub use section::{HeadingLevel, Section};
 pub(crate) use surface::{Dispatch, Surfaces};
 pub use text::{Text, TextSize, TextWeight};
+
+// Optional settings must preserve explicit false values without sending defaults.
+macro_rules! optional_settings {
+    ($owner:ident, $settings:ident, $($(#[$documentation:meta])* $field:ident: $kind:ty => $name:literal),+ $(,)?) => {
+        #[derive(Clone, Debug, Default)]
+        struct $settings {
+            $($field: Option<Prop<$kind>>,)+
+        }
+
+        impl $settings {
+            async fn render(&self, mut props: Props, context: &Context) -> laravel::Result<Props> {
+                $(if let Some(value) = &self.$field {
+                    props = props.prop($name, value, context).await?;
+                })+
+                Ok(props)
+            }
+        }
+
+        impl $owner {
+            $($(#[$documentation])*
+            #[must_use]
+            pub fn $field(mut self, value: impl Into<Prop<$kind>>) -> Self {
+                self.settings.$field = Some(value.into());
+                self
+            })+
+        }
+    };
+}
+use optional_settings;
 
 /// A reusable collection of components and its presentation, without a key or state scope.
 #[derive(Clone, Debug)]
@@ -361,6 +392,7 @@ pub struct CustomComponent {
     pub(crate) methods: BTreeMap<String, Method>,
     pub(crate) surfaces: Surfaces,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
+    pub(crate) authorized: Option<Arc<Prop<bool>>>,
     /// Whether it's hidden, with everything inside it.
     pub(crate) hidden: Prop<bool>,
     /// Whether it's disabled, with every field inside it.
@@ -409,6 +441,7 @@ impl CustomComponent {
             methods: BTreeMap::new(),
             surfaces: Surfaces::default(),
             after_state_updated: None,
+            authorized: None,
             hidden: Prop::fixed(false),
             disabled: Prop::fixed(false),
         }
@@ -720,6 +753,7 @@ impl Error for ResultSerializationError {}
 pub struct Method {
     function: MethodFn,
     pub(crate) mode: MethodMode,
+    pub(crate) validate_parent: bool,
 }
 
 impl Method {
@@ -779,7 +813,11 @@ impl Method {
             })
         });
 
-        Self { function, mode }
+        Self {
+            function,
+            mode,
+            validate_parent: false,
+        }
     }
 
     pub(crate) fn call(

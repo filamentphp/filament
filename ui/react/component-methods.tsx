@@ -28,40 +28,36 @@ export function useComponentMethod(key: string) {
     const transport = useContext(MethodTransportContext)
     const activity = useContext(SurfaceActivityContext)
 
+    const read = (
+        method: string,
+        methodArguments: Record<string, unknown>,
+        signal: AbortSignal,
+        mode: 'read' | 'isolated' = 'read',
+    ): Promise<MethodResponse> => {
+        if (form) {
+            return form.call(key, method, methodArguments, signal, mode)
+        }
+
+        return (
+            transport ??
+            ((request, signal) => callMethod(methodsUrl, request, signal))
+        )(
+            {
+                component: key,
+                method,
+                arguments: methodArguments,
+                state: {},
+            },
+            signal,
+            mode,
+        )
+    }
+
     return {
+        read,
         call: async <Result,>(
-            method: string,
-            methodArguments: Record<string, unknown>,
-            signal: AbortSignal,
-            mode: 'read' | 'isolated' = 'read',
-        ): Promise<Result> => {
-            if (form) {
-                return form.call<Result>(
-                    key,
-                    method,
-                    methodArguments,
-                    signal,
-                    mode,
-                )
-            }
-
-            const response = await (
-                transport ??
-                ((request, signal) =>
-                    callMethod<Result>(methodsUrl, request, signal))
-            )(
-                {
-                    component: key,
-                    method,
-                    arguments: methodArguments,
-                    state: {},
-                },
-                signal,
-                mode,
-            )
-
-            return response.result as Result
-        },
+            ...parameters: Parameters<typeof read>
+        ): Promise<Result> => (await read(...parameters)).result as Result,
         write: (
             method: string,
             methodArguments: Record<string, unknown>,

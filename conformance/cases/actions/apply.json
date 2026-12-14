@@ -14,6 +14,10 @@
             "response": { "status": 200, "json": { "schema": "$any", "result": { "result": null, "errors": { "title": "$any" } } } }
         },
         {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "applySurface", "state": { "title": "Draft", "other": "", "members": [] }, "arguments": { "surface": "modal", "key": "modal", "request": { "component": "form", "method": "submit", "arguments": {}, "state": { "title": "Cancel" } } } } },
+            "response": { "status": 200, "json": { "schema": "$any", "result": { "result": null, "outcome": "cancel" } } }
+        },
+        {
             "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "applySurface", "state": { "title": "Draft", "other": "", "members": [] }, "arguments": { "surface": "modal", "key": "modal", "mount": { "title": "Opening" }, "request": { "component": "form", "method": "submit", "arguments": { "title": "Argument" }, "state": { "title": "Edited", "extra": "Discarded" } } } } },
             "response": { "status": 200, "json": { "schema": "$any", "state": { "title": "Edited" }, "result": { "result": false, "submitted": { "state": { "title": "Edited" }, "schema": "$any" }, "completion": { "close": false } } } }
         },

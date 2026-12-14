@@ -29,7 +29,8 @@ func Teams() *filament.Page {
 	return filament.NewPage("teams").Title("Teams").Schema([]filament.Component{
 		filament.NewSection("Workspace teams").Description("Organize your teams and the people in each one.").Schema([]filament.Component{
 			form,
-			filament.NewSection("Schema buttons").Columns(3).Schema([]filament.Component{
+			teamShortcuts(),
+			filament.NewSection("Demo controls").Columns(3).Schema([]filament.Component{
 				filament.NewAction("reset-teams").Label("Reset demo").RequiresConfirmation(true).
 					ModalHeading("Reset the demo?").ModalDescription("Discard saved demo teams and reload this page to see the defaults.").
 					Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
@@ -39,12 +40,35 @@ func Teams() *filament.Page {
 				filament.NewAction("view-projects").Link().URL("/admin/projects"),
 				filament.NewAction("open-dashboard").IconButton().Icon("arrow-right").URL("/admin/dashboard"),
 			}),
-			filament.NewAction("team-drafts-help").Label("How team drafts work").
+			filament.NewAction("team-drafts-help").Label("How team drafts work").OpenFromURL(true).
 				Modal(filament.NewModal().Lazy(false)).ModalHeading("Working with team drafts").Schema([]filament.Component{
 				filament.NewText("Member editors update only your unsaved team draft. The nested name editor updates only the member editor."),
 				filament.NewText("Apply the member changes, then choose Save teams to keep them. Cancel an editor to leave its owner draft unchanged."),
 			}),
 		}),
+	})
+}
+
+func teamShortcuts() *filament.ActionGroup {
+	return filament.NewActionGroup("shortcuts").Label("Shortcuts").ButtonGroup(true).Schema([]filament.Component{
+		filament.NewActionGroup("tools").Label("Team tools").Schema([]filament.Component{
+			filament.NewAction("invite").Label("Invite member").Icon("plus").OpenFromURL(true).
+				Schema([]filament.Component{filament.NewTextInput("email").Label("Email").Email().Required(true)}).
+				Modal(filament.NewModal().Heading("Invite member").Width("lg").StickyFooter(true).CloseButton(true).
+					Description("Preview an invitation without sending an email.").
+					Eyebrow("Team access").SubmitActionLabel("Invite").ExtraFooterActions(
+					filament.NewAction("another").Label("Invite and add another").Submit().CreateAnother([]string{}),
+				)).
+				SuccessNotificationTitle("Invitation prepared").
+				Action(filament.NewWriteMethod(func(*filament.Context, map[string]string) (any, error) { return nil, nil })),
+			filament.NewActionGroup("more").Label("More").Schema([]filament.Component{
+				filament.NewAction("guide").Label("Team guide").Link().URL("/admin/teams?action=team-drafts-help").OpenURLInNewTab(true),
+			}),
+		}),
+		filament.NewAction("help").Label("Help").Outlined(true).Size("sm").Badge("New").
+			Icon("arrow-right").IconPosition("after").Tooltip("View team help").
+			RequiresConfirmation(true).ModalHeading("View help?").URL("/admin/teams?action=team-drafts-help").OpenURLInNewTab(true),
+		filament.NewAction("home").Label("Home").Link().URL("/admin/dashboard"),
 	})
 }
 

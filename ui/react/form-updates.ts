@@ -30,7 +30,16 @@ export interface WriteRequest {
 }
 
 /** A writing method to run: the form's own, or a component's. */
-type Call = Pick<WriteRequest, 'component' | 'method' | 'arguments'>
+type Call = Pick<WriteRequest, 'component' | 'method' | 'arguments'> & {
+    repeat?: boolean
+}
+
+export function hasValidationErrors(response: MethodResponse) {
+    return Boolean(
+        response.formErrors?.length ||
+        (response.errors && Object.keys(response.errors).length),
+    )
+}
 
 export interface FormUpdatesOptions {
     /** The form's values now, by state path. */
@@ -47,6 +56,7 @@ export interface FormUpdatesOptions {
     send: (
         request: WriteRequest,
         signal: AbortSignal,
+        repeat?: boolean,
     ) => Promise<MethodResponse<unknown>>
     /** Reports a failed request. */
     failed: (error: unknown) => void
@@ -69,6 +79,8 @@ export type MethodGuard = (values: Record<string, FormValue>) => boolean
 
 export interface WriteOptions {
     signal?: AbortSignal
+    /** The accepted render removed the initiating control itself. */
+    onDetached?: (response: MethodResponse) => void
     canStart?: () => boolean
     isCurrent?: MethodGuard
     /** Appending depends on the owning list, not its current items. */
@@ -126,6 +138,13 @@ export class FormUpdates {
         this.serverValues = serverValues
     }
 
+    /** A repeat submission starts a new draft, independent of the last saved values. */
+    resetBaseline(values: Record<string, FormValue>) {
+        this.serverValues = values
+        this.changes = []
+        this.batch++
+    }
+
     /** Adds `name` to the changes to send and returns their batch for a delayed update. */
     changed(name: string): number {
         this.changes = [...this.changes.filter((other) => other !== name), name]
@@ -161,10 +180,15 @@ export class FormUpdates {
      * Submits the form with the changes when the request's turn comes, and
      * resolves to validation messages, a reloaded form or a save without a reload.
      */
-    submit(): Promise<MethodResponse<unknown>> {
-        return this.enqueue({ method: 'submit' }) as Promise<
-            MethodResponse<unknown>
-        >
+    submit(
+        methodArguments?: Record<string, unknown>,
+        repeat = false,
+    ): Promise<MethodResponse<unknown>> {
+        return this.enqueue({
+            method: 'submit',
+            arguments: methodArguments,
+            repeat,
+        }) as Promise<MethodResponse<unknown>>
     }
 
     /**
@@ -198,6 +222,7 @@ export class FormUpdates {
         {
             batch,
             signal,
+            onDetached,
             canStart,
             isCurrent,
             appendTo,
@@ -256,7 +281,7 @@ export class FormUpdates {
                     throw failure
                 }
 
-                return this.send(call, signal, isCurrent)
+                return this.send(call, signal, isCurrent, onDetached)
             })
             .finally(() => release?.())
         this.queue = task.catch(() => {})
@@ -265,9 +290,10 @@ export class FormUpdates {
     }
 
     private async send(
-        { component, method, arguments: methodArguments }: Call,
+        { component, method, arguments: methodArguments, repeat }: Call,
         signal?: AbortSignal,
         isCurrent?: MethodGuard,
+        onDetached?: WriteOptions['onDetached'],
     ): Promise<MethodResponse<unknown> | null> {
         this.destroyed.signal.throwIfAborted()
         signal?.throwIfAborted()
@@ -327,9 +353,8 @@ export class FormUpdates {
         try {
             response = await this.options.send(
                 {
-                    ...(component
-                        ? { component, arguments: methodArguments }
-                        : {}),
+                    ...(component ? { component } : {}),
+                    ...(methodArguments ? { arguments: methodArguments } : {}),
                     method,
                     state: sent,
                     updated,
@@ -341,6 +366,7 @@ export class FormUpdates {
                     ),
                 },
                 controller.signal,
+                repeat,
             )
         } catch (error) {
             if (
@@ -463,6 +489,8 @@ export class FormUpdates {
 
             this.showsRefusal = false
             this.options.succeeded()
+            if (signal?.aborted && !this.destroyed.signal.aborted)
+                onDetached?.(response)
 
             return response
         } catch (error) {

@@ -45,7 +45,13 @@
                                                     "unsavedChangesAlert": true,
                                                     "closeAfterSubmit": false,
                                                     "defaultFooter": false,
-                                                    "props": { "$etc": true, "slideOver": true, "heading": "Edit title" },
+                                                    "props": {
+                                                        "$etc": true, "slideOver": true, "heading": "Edit title",
+                                                        "width": "lg", "alignment": "center", "slideOverPosition": "start",
+                                                        "stickyHeader": true, "stickyFooter": true, "closeButton": false,
+                                                        "closeByClickingAway": false, "closeByEscaping": false, "autofocus": false,
+                                                        "icon": "pencil", "eyebrow": "Settings"
+                                                    },
                                                     "content": {
                                                         "fill": { "form": { "title": { "state": "title" } } },
                                                         "schema": [
@@ -58,7 +64,21 @@
                                         },
                                         "$any",
                                         { "$etc": true, "schema": [{ "key": "settings.visit", "type": "button", "props": { "$etc": true, "disabled": true } }] },
-                                        { "$etc": true, "schema": [{ "$etc": true, "key": "settings.finish" }] }
+                                        { "$etc": true, "schema": [{ "$etc": true, "key": "settings.finish" }] },
+                                        {
+                                            "$etc": true, "type": "action-group", "key": "settings.tools",
+                                            "props": { "label": "Tools", "icon": "plus", "color": "warning", "disabled": false },
+                                            "expressions": { "disabled": { "eq": [{ "state": "title" }, { "value": "Locked" }] } },
+                                            "schema": [{
+                                                "$etc": true, "type": "action-group", "key": "settings.tools.reports",
+                                                "props": { "label": "Reports", "buttonGroup": true, "disabled": false },
+                                                "schema": [{
+                                                    "$etc": true, "type": "button", "key": "settings.tools.reports.export",
+                                                    "props": { "$etc": true, "arguments": { "format": "csv" }, "disabled": false, "action": { "method": "action", "writing": true } },
+                                                    "expressions": { "disabled": { "eq": [{ "state": "title" }, { "value": "Locked" }] } }
+                                                }]
+                                            }]
+                                        }
                                     ]
                                 },
                                 {

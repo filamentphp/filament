@@ -1,6 +1,8 @@
 use filament::expression::{state, when};
-use filament::forms::{Form, Repeater, TextInput};
-use filament::schema::{Action, Component, Method, Modal, Section, Text};
+use filament::forms::{Alignment, Form, Repeater, TextInput};
+use filament::schema::{
+    Action, ActionGroup, Component, Method, Modal, ModalWidth, Section, SlideOverPosition, Text,
+};
 use filament::{Color, Context, Page};
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
@@ -14,7 +16,10 @@ struct Rename {
 
 fn title_editor() -> Action {
     let rename = Method::write(|context: Context, data: Rename| async move {
-        context.set("title", data.title);
+        context.set("title", data.title.as_str());
+        if data.title == "Cancel" {
+            return Err(context.cancel());
+        }
         Ok(false)
     });
     Action::new("editTitle")
@@ -26,6 +31,17 @@ fn title_editor() -> Action {
         .modal(
             Modal::new()
                 .slide_over(true)
+                .width(ModalWidth::Lg)
+                .alignment(Alignment::Center)
+                .slide_over_position(SlideOverPosition::Start)
+                .sticky_header(true)
+                .sticky_footer(true)
+                .close_button(false)
+                .close_by_clicking_away(false)
+                .close_by_escaping(false)
+                .autofocus(false)
+                .icon("pencil")
+                .eyebrow("Settings")
                 .lazy(false)
                 .unsaved_changes_alert(true)
                 .close_after_submit(false)
@@ -82,8 +98,8 @@ fn reset_action() -> Action {
         ))
 }
 
-pub(super) fn page() -> Page {
-    let settings = Form::new("settings").schema([
+fn settings() -> Form {
+    Form::new("settings").schema([
         Component::from(TextInput::new("title")),
         TextInput::new("other").required(true).into(),
         reset_action().into(),
@@ -124,7 +140,31 @@ pub(super) fn page() -> Page {
                 Ok(())
             })
             .into(),
-    ]);
+        ActionGroup::new("tools")
+            .icon("plus")
+            .color(Color::Warning)
+            .disabled(state("title").is("Locked"))
+            .schema([ActionGroup::new("reports")
+                .button_group(true)
+                .schema(
+                    [Action::new("export")
+                        .arguments([("format", "csv")])
+                        .action(Method::write(
+                            |context: Context, _: IgnoredAny| async move {
+                                let format = context.arguments().get("format").cloned();
+                                if format.is_none() {
+                                    context.set("title", "Discarded");
+                                    return Err(context.halt());
+                                }
+                                Ok(format)
+                            },
+                        ))],
+                )])
+            .into(),
+    ])
+}
+
+pub(super) fn page() -> Page {
     let history = Section::new("History").key("history").surface(
         "details",
         Modal::new()
@@ -158,7 +198,7 @@ pub(super) fn page() -> Page {
                 .color(|_: Context| async { Ok(Color::named("navy")) })
                 .url("/admin/projects"),
         ),
-        settings.into(),
+        settings().into(),
         history.into(),
         Action::new("settings.preview")
             .action(Method::new(|_: Context, _: IgnoredAny| async {

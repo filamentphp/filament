@@ -39,6 +39,41 @@ function Workspace() {
                     <p key={index}>Published revision {index + 1}</p>
                 ))}
             </Modal>
+            <Modal
+                heading="Project history"
+                eyebrow="Workspace"
+                icon="copy"
+                alignment="center"
+                width="sm"
+                slideOver
+                slideOverPosition="start"
+                stickyHeader
+                stickyFooter
+                closeButton
+                closeByClickingAway={false}
+                closeByEscaping={false}
+                autofocus
+                trigger={<Button>History</Button>}
+            >
+                <div>
+                    <input aria-label="Search revisions" />
+                    {Array.from({ length: 40 }, (_, index) => (
+                        <p key={index}>Revision {index + 1}</p>
+                    ))}
+                </div>
+                <div className="fi-modal-footer">
+                    <Modal
+                        alert
+                        heading="Restore revision?"
+                        trigger={<Button>Restore</Button>}
+                        closeByClickingAway
+                        closeButton={false}
+                        autofocus={false}
+                    >
+                        <input aria-label="Reason" />
+                    </Modal>
+                </div>
+            </Modal>
             <Confirmation
                 open={publishing}
                 onOpenChange={setPublishing}

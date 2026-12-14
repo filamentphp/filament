@@ -17,6 +17,7 @@ use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\Components\Action;
+use Filament\Schema\Components\ActionGroup;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
@@ -1456,8 +1457,12 @@ class ConformanceFixture
 
     protected static function actionsPage(): Page
     {
-        $rename = static function (Context $context, array $data): bool {
+        $rename = static function (Context $context, Action $action, array $data): bool {
             $context->set('title', $data['title']);
+
+            if ($data['title'] === 'Cancel') {
+                $action->cancel();
+            }
 
             return false;
         };
@@ -1484,7 +1489,10 @@ class ConformanceFixture
                 Action::make('editTitle')
                     ->color(Expression::when(Expression::state('title')->is('Draft'), then: 'success', otherwise: 'warning'))
                     ->modal(Modal::make()->slideOver()->lazy(false)->unsavedChangesAlert()->closeAfterSubmit(false)
-                    ->footer([Action::make('apply')->submit(), Action::make('cancel')->close()]))
+                        ->width('lg')->alignment('center')->slideOverPosition('start')
+                        ->stickyHeader()->stickyFooter()->closeButton(false)->closeByClickingAway(false)
+                        ->closeByEscaping(false)->autofocus(false)->icon('pencil')->eyebrow('Settings')
+                        ->footer([Action::make('apply')->submit(), Action::make('cancel')->close()]))
                     ->schema([
                         TextInput::make('title')->required()->label(static function (Context $context): string {
                             abort_if($context->get('title') === 'Unrenderable', 403);
@@ -1521,6 +1529,20 @@ class ConformanceFixture
                 ])->afterStateUpdated(static function (Context $context): void {
                     $context->set('other', 'Finished');
                 }),
+                ActionGroup::make('tools')->icon('plus')->color('warning')
+                    ->disabled(Expression::state('title')->is('Locked'))->schema([
+                        ActionGroup::make('reports')->buttonGroup()->schema([
+                            Action::make('export')->arguments(['format' => 'csv'])
+                                ->action(static function (Context $context, Action $action, array $arguments): mixed {
+                                    if (! array_key_exists('format', $arguments)) {
+                                        $context->set('title', 'Discarded');
+                                        $action->halt();
+                                    }
+
+                                    return $arguments['format'];
+                                }),
+                        ]),
+                    ]),
             ]),
             Section::make('History')->key('history')->surface('details', Modal::make()->key('v2')
                 ->schema(static fn (array $arguments): array => [

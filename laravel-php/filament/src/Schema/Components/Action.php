@@ -2,19 +2,19 @@
 
 namespace Filament\Schema\Components;
 
-use BackedEnum;
 use Closure;
-use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Schema;
+use Filament\Schema\Concerns\RunsActions;
 use Filament\Schema\Method;
 use Filament\Schema\Modal;
-use Illuminate\Support\Str;
 use LogicException;
 
-class Action extends Component
+class Action extends ActionTrigger
 {
+    use RunsActions;
+
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
     /** @var Schema | Closure(mixed ...): (list<Component> | Schema) | null */
@@ -26,7 +26,8 @@ class Action extends Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool | null */
     protected bool | Expression | Closure | null $requiresConfirmation = null;
 
-    protected string | Expression | Closure $label;
+    /** @var array<string, mixed> */
+    protected array $options = [];
 
     protected ?string $modalLabel = null;
 
@@ -40,35 +41,122 @@ class Action extends Component
 
     protected string $presentation = 'button';
 
-    protected string | Expression | Closure | null $icon = null;
-
-    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
-    protected string | BackedEnum | Expression | Closure | null $color = null;
-
     protected string | Expression | Closure | null $url = null;
 
     protected ?Method $action = null;
 
     protected ?string $repeaterOperation = null;
 
-    public function __construct(string $key)
+    protected function option(string $name, mixed $value): static
     {
-        $this->key = $key;
-        $this->label = Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab(Str::afterLast($key, '.'))));
+        if ($value === null) {
+            unset($this->options[$name]);
+        } else {
+            $this->options[$name] = $value;
+        }
+
+        return $this;
     }
 
-    public static function make(string $key): static
+    /** @param array<string, mixed> | Closure | null $arguments */
+    public function arguments(array | Closure | null $arguments): static
     {
-        return app(static::class, ['key' => $key]);
+        return $this->option('arguments', $arguments);
+    }
+
+    /** @param 'sm' | 'md' | 'lg' | null $size */
+    public function size(?string $size): static
+    {
+        return $this->option('size', $size);
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function outlined(bool | Expression | Closure $condition = true): static
+    {
+        return $this->option('outlined', $condition);
+    }
+
+    /** @param 'before' | 'after' | null $position */
+    public function iconPosition(?string $position): static
+    {
+        return $this->option('iconPosition', $position);
+    }
+
+    /** @param 'sm' | 'md' | 'lg' | null $breakpoint */
+    public function labeledFrom(?string $breakpoint): static
+    {
+        return $this->option('labeledFrom', $breakpoint);
+    }
+
+    public function tooltip(string | Expression | Closure | null $tooltip): static
+    {
+        return $this->option('tooltip', $tooltip);
+    }
+
+    public function badge(string | Expression | Closure | null $badge): static
+    {
+        return $this->option('badge', $badge);
+    }
+
+    /** @param list<string> | null $bindings */
+    public function keyBindings(?array $bindings): static
+    {
+        return $this->option('keyBindings', $bindings);
+    }
+
+    /** @param array<string, string> | null $attributes */
+    public function extraAttributes(?array $attributes): static
+    {
+        return $this->option('extraAttributes', $attributes);
+    }
+
+    public function openUrlInNewTab(bool $condition = true): static
+    {
+        return $this->option('openUrlInNewTab', $condition);
+    }
+
+    public function postToUrl(bool $condition = true): static
+    {
+        return $this->option('postToUrl', $condition);
+    }
+
+    /** @param list<string> | null $retain */
+    public function createAnother(?array $retain = []): static
+    {
+        return $this->option('createAnother', $retain);
+    }
+
+    public function openFromUrl(bool $condition = true): static
+    {
+        return $this->option('openFromUrl', $condition);
+    }
+
+    public function successNotificationTitle(string | Expression | Closure | null $title): static
+    {
+        return $this->option('successNotificationTitle', $title);
+    }
+
+    public function failureNotificationTitle(string | Expression | Closure | null $title): static
+    {
+        return $this->option('failureNotificationTitle', $title);
+    }
+
+    public function successRedirectUrl(string | Expression | Closure | null $url): static
+    {
+        return $this->option('successRedirectUrl', $url);
+    }
+
+    public function dispatch(string | Expression | Closure | null $event): static
+    {
+        return $this->option('dispatch', $event);
     }
 
     /** @param string | Expression<string> | Closure $label */
     public function label(string | Expression | Closure $label): static
     {
-        $this->label = $label;
         $this->modalLabel = null;
 
-        return $this;
+        return parent::label($label);
     }
 
     /** @internal */
@@ -212,7 +300,7 @@ class Action extends Component
             $modal = $modal->withActionSchema(
                 $this->actionSchema,
                 $this->fillForm,
-                $this->action,
+                $this->actionMethod(),
                 is_string($this->label) ? $this->label : 'Details',
             );
         } elseif ($this->hasOperation()) {
@@ -299,26 +387,16 @@ class Action extends Component
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $icon */
-    public function icon(string | Expression | Closure | null $icon): static
-    {
-        $this->icon = $icon;
-
-        return $this;
-    }
-
-    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null $color */
-    public function color(string | BackedEnum | Expression | Closure | null $color): static
-    {
-        $this->color = $color;
-
-        return $this;
-    }
-
     public function validate(): void
     {
-        if ($this->key === null || $this->key === '') {
-            throw new LogicException('An action needs a key.');
+        parent::validate();
+
+        if (isset($this->options['createAnother']) && $this->submitsForm === null) {
+            throw new LogicException('createAnother() requires a submit action.');
+        }
+
+        if ($this->shouldValidateParentForm() && ! $this->action?->isWriting()) {
+            throw new LogicException('validateParentForm() requires a writing action.');
         }
 
         if ($this->cancelParentActions === '' || $this->cancelParentActionsOnClose === '') {
@@ -337,29 +415,30 @@ class Action extends Component
     public function getMethods(): array
     {
         // Form handlers must only be reachable after validation through `applySurface`.
-        return [...parent::getMethods(), ...($this->actionSchema === null && $this->action !== null ? ['action' => $this->action] : [])];
+        return [...parent::getMethods(), ...($this->actionSchema === null && ($method = $this->actionMethod()) !== null ? ['action' => $method] : [])];
     }
 
     public function getProps(Context $context): array
     {
-        $icon = $context->prop('icon', $this->icon, $this);
+        $props = parent::getProps($context);
 
-        if ($this->presentation === 'icon' && $icon === null) {
+        if ($this->presentation === 'icon' && ! isset($props['icon'])) {
             throw new LogicException('An icon button needs an icon.');
         }
 
-        $color = $context->prop('color', $this->color, $this);
+        foreach ($this->options as $name => $option) {
+            $value = $context->prop($name, $option, $this);
+            $props[$name] = in_array($name, ['arguments', 'extraAttributes'], true) ? (object) $value : $value;
+        }
+
         $conditional = $this->requiresConfirmation !== null && $this->hasModal() && $this->hasOperation() && $this->actionSchema === null
             && (! isset($this->surfaces['modal']) || ! $this->configuredModal()->hasBody());
 
         return [
-            'label' => $context->prop('label', $this->label, $this),
+            ...$props,
             ...($this->modalLabel !== null ? ['modalLabel' => $this->modalLabel] : []),
             'presentation' => $this->presentation,
-            'icon' => $icon,
-            ...($this->color !== null ? ['color' => $color === null ? null : Color::resolveName($color, 'action')] : []),
             'url' => $context->prop('url', $this->url, $this),
-            'disabled' => $this->isDisabled($context),
             'action' => $this->actionSchema === null && $this->action !== null ? [
                 'method' => 'action',
                 'writing' => $this->action->isWriting(),

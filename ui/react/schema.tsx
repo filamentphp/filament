@@ -10,6 +10,7 @@ import type {
 } from '../core/contract'
 import { evaluate } from '../core/expression'
 import { Action } from './action'
+import { ActionGroup } from './action-group'
 import {
     type ComponentRenderer,
     components,
@@ -51,6 +52,12 @@ registerBuiltIns({
         _schema,
         key,
     ) => <Action {...props} componentKey={key} />,
+    'action-group': Object.assign(
+        (props: SchemaComponentProps['action-group'], children: ReactNode) => (
+            <ActionGroup {...props}>{children}</ActionGroup>
+        ),
+        { requiresVisibleChildren: true },
+    ),
     form: Object.assign(
         ((
             props: SchemaComponentProps['form'],
@@ -168,9 +175,11 @@ function SchemaBody({
     const form = useContext(FormContext)
     const values = form?.shownValues ?? noValues
     const keys = renderKeys(schema)
-    const isVisible = (node: SchemaComponent) =>
+    const isVisible = (node: SchemaComponent): boolean =>
         !node.hidden &&
-        !(node.hiddenWhen && evaluate(node.hiddenWhen, values) === true)
+        !(node.hiddenWhen && evaluate(node.hiddenWhen, values) === true) &&
+        (!components.get(node.type)?.requiresVisibleChildren ||
+            !!node.schema?.some(isVisible))
 
     return (
         <div
@@ -191,11 +200,7 @@ function SchemaBody({
                 }
 
                 // A hidden component keeps its place, so it shows again in it.
-                if (
-                    component.hidden ||
-                    (component.hiddenWhen &&
-                        evaluate(component.hiddenWhen, values) === true)
-                ) {
+                if (component.hidden || !isVisible(component)) {
                     return <Fragment key={keys[index]} />
                 }
 

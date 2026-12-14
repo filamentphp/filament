@@ -23,6 +23,37 @@ Use `column_span()` or `column_span_full()` to set the button's width in the [pa
 
 <DynamicSetting language="rust" methods="label() icon() color() url() hidden() disabled()" expressions="browser" />
 
+### Grouping actions
+
+Use `ActionGroup` for a dropdown. Its key prefixes each child's address. Its `schema()` accepts only actions and groups. For a mixed list, convert the first item using `ActionGroupItem::from()` and the rest using `.into()`:
+
+```rust
+use filament::schema::{Action, ActionGroup, ActionGroupItem, ActionSize, IconPosition};
+
+let help = Action::new("help")
+    .size(ActionSize::Sm)
+    .outlined(true)
+    .badge("New")
+    .icon("arrow-right")
+    .icon_position(IconPosition::After)
+    .labeled_from(ActionSize::Md)
+    .tooltip("View team help")
+    .url("/help")
+    .open_url_in_new_tab(true);
+
+let more = ActionGroup::new("more")
+    .schema([Action::new("home")
+        .url("/")]);
+
+ActionGroup::new("tools")
+    .label("Team tools")
+    .schema([ActionGroupItem::from(help), more.into()])
+```
+
+Use `button_group(true)` for adjacent buttons instead. Set `icon()` and `color()` on the group to style the trigger. `hidden()` and `disabled()` apply to the group and its children. On individual actions, use `key_bindings(["mod+i"])` for shortcuts and `extra_attributes([("data-testid", "invite")])` for additional attributes. Use `post_to_url(true)` for a POST destination instead of following a link. Authorize the destination itself.
+
+<DynamicSetting language="rust" methods="size() outlined() badge() icon_position() labeled_from() tooltip() open_url_in_new_tab() post_to_url() key_bindings() extra_attributes() button_group()" expressions="browser" />
+
 ## Running a server action
 
 Use a writing method to edit a draft without submitting or validating its surrounding form. Place this action inside a form with a `title` field:
@@ -45,6 +76,48 @@ Writing methods run after pending field hooks. Outside a form there is no owner 
 Authorize each operation on the server. Visibility and confirmation are not permission checks. A successful result, including `false`, is application data, not an automatic notification, redirect or rejection.
 
 `action()`, `url()`, `submit()`, `submit_form()` and `close()` replace one another. `action(None)` clears the operation. An action's `schema()` opens in a modal rather than rendering alongside the button.
+
+Use `arguments([("format", "csv")])` for public defaults. The browser sends them when opening a modal or calling the method. Read the actual arguments with `context.arguments()`. The caller can change or omit any of them. Never use them as proof of access.
+
+Use `success_notification_title()`, `failure_notification_title()`, `success_redirect_url()` and `dispatch()` to configure browser notifications, navigation and a success event. Use trusted URLs and event names.
+
+<DynamicSetting language="rust" methods="success_notification_title() failure_notification_title() success_redirect_url() dispatch()" expressions="browser" />
+
+### Controlling execution
+
+Use `authorize()` to hide an unavailable action and reject attempts to call or open it. Check the current user and record on the server, not browser state. A denied action behaves like a missing component. Use `rate_limit()` with a trusted Laravel cache key. A fixed key shares a limit across users; use a callback returning a key based on the authenticated user's ID for a per-user limit.
+
+```rust
+use filament::Context;
+use filament::schema::{Action, Method};
+use laravel::rate_limit::Limit;
+use serde::de::IgnoredAny;
+
+Action::new("preview")
+    .validate_parent_form(true)
+    .rate_limit("reports:preview", Limit::per_minute(30))
+    .before(|context: Context| async move {
+        if context.get("status") == "archived" {
+            return Err(context.halt());
+        }
+        Ok(())
+    })
+    .action(Method::write(|context: Context, _: IgnoredAny| async move {
+        Ok(context.parent_data().cloned())
+    }))
+    .after(|context: Context| async move {
+        context.set("status", "previewed");
+        Ok(())
+    })
+```
+
+Use `validate_parent_form(true)` only on a writing action (`Method::write()`) inside a form. It runs that form's field validation and submission transformations without saving or calling its submit handler. Invalid input halts the action and returns field errors to the owning form. Successful validation clears those errors. `context.parent_data()` contains the resulting data. `context.get()` still reads the draft.
+
+In a nested editor, use `context.ancestor()` to read a detached snapshot of the next outer owner. Repeat it for deeper nesting. These drafts are untrusted.
+
+For both direct actions and action forms, Filament checks the limit after validation and returns HTTP 429 when it is exceeded. `before()` runs before your method and `after()` only after it succeeds. Return `Err(context.halt())` to stop and keep the dialog open or `Err(context.cancel())` to stop and dismiss it. Neither applies the action's draft changes or runs success effects.
+
+With the `database` feature and a configured driver, `database_transaction(true)` wraps both hooks and the action in a Laravel transaction on the default connection. Errors, halts and cancellations roll it back. This does not undo external effects such as sending email or writes on other connections. Use Laravel's `db::after_commit()` for work that depends on a successful commit.
 
 ## Asking for confirmation
 
@@ -75,6 +148,32 @@ A configured modal opens by default. For a simple operation, `requires_confirmat
 Use `modal()` for advanced settings. It replaces earlier modal settings; subsequent calls such as `modal_heading()` update that same modal. `modal(None)` clears those settings. Neither changes the confirmation condition, the action's own schema or its initial values.
 
 Presentation callbacks run during owner rendering, not on opening. Expressions follow browser edits. Prepared text is available even when the dialog is closed, so never include secrets.
+
+### Configuring the dialog
+
+```rust
+use filament::forms::Alignment;
+use filament::schema::{Modal, ModalWidth, SlideOverPosition};
+
+Modal::new()
+    .width(ModalWidth::Lg)
+    .alignment(Alignment::Start)
+    .slide_over(true)
+    .slide_over_position(SlideOverPosition::Start)
+    .sticky_header(true)
+    .sticky_footer(true)
+    .icon("plus")
+    .eyebrow("Team access")
+    .heading("Invite member")
+    .close_button(true)
+    .close_by_clicking_away(false)
+    .close_by_escaping(true)
+    .autofocus(true)
+```
+
+Keep an accessible way to dismiss the dialog if you disable the close button, outside clicks or Escape. To allow a direct link, set `open_from_url(true)` on the opening action and use its absolute key, for example `?action=tools.invite`. Never put sensitive values in the URL.
+
+<DynamicSetting language="rust" methods="width() alignment() slide_over_position() sticky_header() sticky_footer() icon() eyebrow() close_button() close_by_clicking_away() close_by_escaping() autofocus() open_from_url()" expressions="browser" />
 
 ## Collecting input before running an action
 
@@ -202,6 +301,8 @@ Serialized content is exposed while closed and has no opening arguments during r
 
 ### Customizing the footer
 
+The default footer reserves the `submit` key for the primary action, even if you remove it. Give extra actions distinct keys so pressing Enter never triggers an alternative submission.
+
 The default footer offers Cancel and Confirm for confirmation, Cancel and Apply for an editor with a primary form, otherwise Close. Use `cancel_action_using()` and `submit_action_using()` to customize the default actions. Return `Some(action)` to keep the action or `None` to remove it. `extra_footer_actions()` replaces the actions between them:
 
 ```rust
@@ -240,6 +341,21 @@ Use this footer with the explicit `editor` above. `submit_form()` targets the ex
 `close()` dismisses only the current surface. `unsaved_changes_alert(true)` asks before discarding dirty drafts. Validation failures leave the draft open. Success closes it unless you set `close_after_submit(false)`. Forms using `ModelPersistence` reload saved records, including newly created related records, so another save can update the same rows. Other forms keep the normalized draft as a clean baseline without rerunning `fill_using()`.
 
 Dismissal discards edits; reopening creates a fresh instance. Changing the modal's `key()` invalidates earlier instances. Dismissing or navigating away cannot undo server side effects.
+
+### Submitting another entry
+
+Put `create_another()` on a submitter to reset the editor to opening values after success, retaining only the listed field paths. Pass `[]` to retain nothing. The submitter arguments override opening arguments for that submission. They remain separate from validated fields.
+
+```rust
+use filament::schema::{Action, Modal};
+
+Modal::new()
+    .extra_footer_actions([Action::new("another")
+        .label("Invite and add another")
+        .submit()
+        .create_another(["role"])
+        .arguments([("another", true)])])
+```
 
 ### Cancelling parent actions
 

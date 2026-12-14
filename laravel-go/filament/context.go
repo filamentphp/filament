@@ -34,7 +34,8 @@ type Context struct {
 	// as one from [TextInput.AfterStateUpdated], changes in it.
 	State *FormState
 
-	mount map[string]any
+	mount      map[string]any
+	parentData *FormState
 
 	// Old is, in an after-state-updated hook, the field's value before the
 	// change: the value the server last saw, or nil when the browser didn't
@@ -56,6 +57,32 @@ func (c *Context) MountArguments() map[string]any {
 	arguments, _ := cloneValue(c.mount).(map[string]any)
 
 	return arguments
+}
+
+// ParentData returns a copy of the enclosing form's validated, transformed
+// submission, or nil when the action didn't request parent validation.
+func (c *Context) ParentData() map[string]any {
+	if c.parentData == nil {
+		return nil
+	}
+
+	return c.parentData.All()
+}
+
+// AncestorDraft returns a copy of an outer surface owner's unvalidated state,
+// starting at one for the immediate owner, or nil if that level doesn't exist.
+func (c *Context) AncestorDraft(level int) *FormState {
+	if level < 1 {
+		return nil
+	}
+	for range level {
+		memo := memoOf(c)
+		if memo == nil || memo.owner == nil {
+			return nil
+		}
+		c = memo.owner
+	}
+	return copyState(c.State)
 }
 
 // ItemKey returns the nearest item's stable key or an empty string outside an item.

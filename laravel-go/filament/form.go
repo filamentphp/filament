@@ -287,13 +287,12 @@ func (f *Form) render(ctx context.Context, key string, fill map[string]any) (wir
 // nested by state path, to the submit handler, each after its
 // SubmitUsing callback, and each repeater's as a list of its
 // items. It returns the validation messages, or nil once the handler succeeded.
-func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse) (*submissionErrors, error) {
+func (f *Form) handleSubmit(ctx context.Context, key string, state, values *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse) (*submissionErrors, error) {
 	resolved, err := f.tree(ctx, key, state)
 	if err != nil {
 		return nil, err
 	}
 
-	values := NewFormState(nil)
 	invalid := map[string]string{}
 	persisted := map[int]bool{}
 	paths := submittedLists{}
@@ -505,7 +504,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, r
 	}
 
 	var declared []Component
-	if f.persistence != nil {
+	if response != nil && f.persistence != nil {
 		if err := resolved.checkRelationshipPaths(0); err != nil {
 			return nil, err
 		}
@@ -571,6 +570,11 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, r
 		values.Set(entry.path, submittedValue)
 	}
 
+	// Parent validation collects the transformed values but never saves them.
+	if response == nil {
+		return nil, nil
+	}
+
 	// The handler's own validation errors show under the fields they name,
 	// as the form's do.
 	var result any
@@ -584,11 +588,15 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, r
 	request.saved = err == nil && (f.submitUsing != nil || f.persistence != nil)
 	if err == nil && surface != nil && surface.applying {
 		result, err = surface.modal.apply(surface.owner, values, result)
+		if outcome, interrupted := result.(actionOutcome); interrupted {
+			response.Outcome = string(outcome)
+			return nil, nil
+		}
 		request.saved = request.saved || err == nil
 	}
 
 	if inputError, ok := errors.AsType[*web.InputError](err); ok && len(inputError.Fields) > 0 {
-		failure := &submissionErrors{Errors: invalid}
+		failure := &submissionErrors{}
 		for path, messages := range inputError.Fields.All() {
 			field, mapped := paths.field(path)
 			if !mapped {
@@ -596,6 +604,9 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState, r
 			} else if _, seen := invalid[field]; !seen && len(messages) > 0 {
 				invalid[field] = messages[0]
 			}
+		}
+		if len(invalid) > 0 {
+			failure.Errors = invalid
 		}
 
 		return failure, nil
@@ -678,7 +689,8 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest, sur
 			return response, true, errForbiddenSurface()
 		}
 		if !method.writes {
-			response.Result, err = method.call(here, request.Arguments)
+			result, err := method.call(here, request.Arguments)
+			response.setResult(result, request.Method)
 			return response, true, err
 		}
 		if request.Component != key {
@@ -693,7 +705,10 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest, sur
 		return response, ok, err
 	}
 
-	response.Result = applied.result
+	response.setResult(applied.result, request.Method)
+	if request.parentValidated {
+		response.submissionErrors = &submissionErrors{Errors: map[string]string{}}
+	}
 	submitting := request.Component == key && request.Method == submit
 
 	if applied.restore {
@@ -713,8 +728,8 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest, sur
 	}
 
 	if submitting {
-		response.submissionErrors, err = f.handleSubmit(ctx, key, applied.state, request, surface, &response)
-		if err != nil {
+		response.submissionErrors, err = f.handleSubmit(ctx, key, applied.state, NewFormState(nil), request, surface, &response)
+		if err != nil || response.Outcome != "" {
 			return response, true, err
 		}
 		if response.submissionErrors == nil {
@@ -1013,6 +1028,21 @@ func (f *Form) lookup(ctx *Context, key string, request *methodRequest, resolved
 	if usable, _, err := resolved.usable(ctx, index, state, method.writes || method.isolated); !usable {
 		return Method{}, nil, err != nil, err
 	}
+	if action, ok := resolved.entries[index].component.(*Action); ok && action.validateParent && (request.Method == "action" || request.Method == "applySurface") {
+		call := method.call
+		method.call = func(here *Context, arguments map[string]any) (any, error) {
+			here.parentData = NewFormState(nil)
+			failure, err := f.handleSubmit(ctx, key, here.State, here.parentData, request, nil, nil)
+			if err != nil {
+				return nil, err
+			}
+			if failure != nil {
+				return failure, nil
+			}
+			request.parentValidated = true
+			return call(here, arguments)
+		}
+	}
 
 	return method, resolved.contextFor(ctx, index, state), true, nil
 }
@@ -1047,7 +1077,8 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, ident
 		return nil, nil, true, err
 	}
 	nested, _ := result.(*methodResponse)
-	if nested != nil && nested.Submitted == nil {
+	_, interrupted := result.(actionOutcome)
+	if interrupted || (nested != nil && nested.Submitted == nil) {
 		ctx.State = before
 		render.add(nil)
 

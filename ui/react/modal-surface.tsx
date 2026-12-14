@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
 import type {
     ModalProps,
@@ -6,7 +6,7 @@ import type {
     SurfaceContent,
 } from '../core/contract'
 import { ButtonScopeContext } from './action'
-import { Modal } from './modal'
+import { Modal, modalFieldSelector } from './modal'
 import { OperationScopeContext } from './operation-scope'
 import { Schema } from './schema'
 
@@ -33,6 +33,26 @@ export function ModalSurface({
     open: boolean
     onClosed: () => void
 }) {
+    const fieldset = useRef<HTMLFieldSetElement>(null)
+    const preparing = useRef(!content)
+
+    useLayoutEffect(() => {
+        if (!content || !preparing.current) return
+        preparing.current = false
+
+        // Don't take focus back if the user moved it during preparation.
+        const dialog = fieldset.current?.parentElement
+        if (open && props.autofocus && dialog === document.activeElement) {
+            dialog
+                ?.querySelector<HTMLElement>(
+                    definition.action
+                        ? '[data-fi-surface-close]'
+                        : modalFieldSelector,
+                )
+                ?.focus()
+        }
+    }, [content, definition.action, open, props.autofocus])
+
     const body =
         content?.schema.filter(
             (node) => node.type !== 'slot' || node.props.slot !== 'footer',
@@ -56,6 +76,7 @@ export function ModalSurface({
                 <>
                     {body.length > 0 && (
                         <fieldset
+                            ref={fieldset}
                             className="fi-surface-content"
                             disabled={pending}
                         >
@@ -70,9 +91,8 @@ export function ModalSurface({
                             <ButtonScopeContext.Provider
                                 value={{
                                     modalLabels: props,
-                                    submitActionColor: definition.defaultFooter
-                                        ? submitActionColor
-                                        : undefined,
+                                    defaultFooter: definition.defaultFooter,
+                                    submitActionColor,
                                 }}
                             >
                                 <Schema schema={footer} />

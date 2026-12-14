@@ -9,6 +9,7 @@ import (
 
 // Modal presents an independently mounted schema as a dialog or slideover.
 type Modal struct {
+	options                                                    actionOptions
 	key                                                        string
 	schema                                                     Prop[*Schema]
 	actionForm                                                 *Action
@@ -20,7 +21,6 @@ type Modal struct {
 	operation, unsavedChangesAlert, keepOpen                   bool
 	applyForm                                                  string
 	apply                                                      func(*Context, *FormState, any) (any, error)
-	slideOver                                                  Prop[bool]
 	heading, description, submitActionLabel, cancelActionLabel Prop[string]
 }
 
@@ -110,7 +110,74 @@ func (m *Modal) ApplyUsing[T, Result any](form string, apply func(ctx *Context, 
 
 // SlideOver presents the same dialog at the end edge of the screen.
 func (m *Modal) SlideOver[V bool | func(*Context) (bool, error) | Expression[bool]](slideOver V) *Modal {
-	m.slideOver = NewProp[bool](slideOver)
+	m.options.set("slideOver", NewProp[bool](slideOver))
+
+	return m
+}
+
+// Width sets the maximum width from sm through full.
+func (m *Modal) Width[V textSetting](width V) *Modal {
+	m.options.set("width", actionChoice[string]{NewProp[string](width), []string{"sm", "md", "lg", "xl", "2xl", "4xl", "full"}})
+	return m
+}
+
+// Alignment positions the modal heading and controls.
+func (m *Modal) Alignment[V Alignment | func(*Context) (Alignment, error) | Expression[Alignment]](alignment V) *Modal {
+	m.options.set("alignment", actionChoice[Alignment]{NewProp[Alignment](alignment), []Alignment{AlignmentStart, AlignmentCenter, AlignmentEnd}})
+	return m
+}
+
+// SlideOverPosition selects the start or end edge of the screen.
+func (m *Modal) SlideOverPosition[V textSetting](position V) *Modal {
+	m.options.set("slideOverPosition", actionChoice[string]{NewProp[string](position), []string{"start", "end"}})
+	return m
+}
+
+// StickyHeader keeps the heading visible while scrolling.
+func (m *Modal) StickyHeader[V flagSetting](sticky V) *Modal {
+	m.options.set("stickyHeader", NewProp[bool](sticky))
+	return m
+}
+
+// StickyFooter keeps the footer actions visible while scrolling.
+func (m *Modal) StickyFooter[V flagSetting](sticky V) *Modal {
+	m.options.set("stickyFooter", NewProp[bool](sticky))
+	return m
+}
+
+// CloseButton shows a dismissal button in the header.
+func (m *Modal) CloseButton[V flagSetting](show V) *Modal {
+	m.options.set("closeButton", NewProp[bool](show))
+	return m
+}
+
+// CloseByClickingAway allows clicking outside the dialog to dismiss it.
+func (m *Modal) CloseByClickingAway[V flagSetting](close V) *Modal {
+	m.options.set("closeByClickingAway", NewProp[bool](close))
+	return m
+}
+
+// CloseByEscaping allows the Escape key to dismiss the dialog.
+func (m *Modal) CloseByEscaping[V flagSetting](close V) *Modal {
+	m.options.set("closeByEscaping", NewProp[bool](close))
+	return m
+}
+
+// Autofocus controls initial focus when opening the dialog.
+func (m *Modal) Autofocus[V flagSetting](focus V) *Modal {
+	m.options.set("autofocus", NewProp[bool](focus))
+	return m
+}
+
+// Icon adds an icon to the modal header.
+func (m *Modal) Icon[V textSetting](icon V) *Modal {
+	m.options.set("icon", MapProp(NewProp[string](icon), textOrNull))
+	return m
+}
+
+// Eyebrow adds a short label above the heading.
+func (m *Modal) Eyebrow[V textSetting](eyebrow V) *Modal {
+	m.options.set("eyebrow", MapProp(NewProp[string](eyebrow), textOrNull))
 
 	return m
 }
@@ -211,10 +278,12 @@ func (m *Modal) definition(ctx *Context, name string) (modalDefinition, error) {
 
 		return setting
 	}
-	props, expressions, err := resolveProps(ctx, map[string]any{
-		"heading": fallback(m.heading, heading), "description": MapProp(m.description, textOrNull), "slideOver": m.slideOver,
+	settings := map[string]any{
+		"heading": fallback(m.heading, heading), "description": MapProp(m.description, textOrNull),
 		"submitActionLabel": fallback(m.submitActionLabel, confirm), "cancelActionLabel": fallback(m.cancelActionLabel, cancel),
-	})
+	}
+	maps.Copy(settings, m.options)
+	props, expressions, err := resolveProps(ctx, settings)
 	if err != nil {
 		return modalDefinition{}, err
 	}

@@ -59,6 +59,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 // methodResponse is what a component's method sends back, as
 // `MethodResponse` in `ui/core/contract.ts` types it.
 type methodResponse struct {
+	Outcome    string                     `json:"outcome,omitempty"`
 	Surfaces   map[string]modalDefinition `json:"surfaces,omitempty"`
 	Completion *completion                `json:"completion,omitempty"`
 	Result     any                        `json:"result"`
@@ -70,8 +71,25 @@ type methodResponse struct {
 }
 
 type submissionErrors struct {
-	Errors     map[string]string `json:"errors,omitempty"`
+	Errors     map[string]string `json:"errors,omitzero"`
 	FormErrors []string          `json:"formErrors,omitempty"`
+}
+
+func (r *methodResponse) setResult(result any, method string) {
+	switch value := result.(type) {
+	case actionOutcome:
+		r.Outcome = string(value)
+	case *submissionErrors:
+		r.submissionErrors = value
+		// Parent errors belong to the owner, but the interruption belongs to the editor.
+		if method == "applySurface" {
+			r.Result = &methodResponse{Outcome: "halt"}
+		} else {
+			r.Outcome = "halt"
+		}
+	default:
+		r.Result = result
+	}
 }
 
 // submittedForm is a form after a submit succeeded: its values and
@@ -155,8 +173,9 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	if method.writes {
 		called = called.writing()
 	}
-	response.Result, err = method.call(called, request.Arguments)
-	if nested, _ := response.Result.(*methodResponse); err == nil && (nested == nil || nested.Submitted != nil) {
+	result, err := method.call(called, request.Arguments)
+	response.setResult(result, request.Method)
+	if nested, _ := response.Result.(*methodResponse); err == nil && response.Outcome == "" && (nested == nil || nested.Submitted != nil) {
 		called.publishSubjects()
 	}
 

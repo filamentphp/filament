@@ -1,0 +1,163 @@
+<?php
+
+namespace Filament\Schema\Concerns;
+
+use Closure;
+use Filament\Context;
+use Filament\Schema\ActionInterrupted;
+use Filament\Schema\Method;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
+use LogicException;
+
+trait RunsActions
+{
+    protected bool | string | Closure $authorization = true;
+
+    protected int | Closure | null $rateLimit = null;
+
+    protected int $decaySeconds = 60;
+
+    protected bool | Closure $usesDatabaseTransaction = false;
+
+    protected ?Closure $before = null;
+
+    protected ?Closure $after = null;
+
+    protected bool $validatesParentForm = false;
+
+    public function authorize(bool | string | Closure $condition = true): static
+    {
+        $this->authorization = $condition;
+
+        return $this;
+    }
+
+    public function isAuthorized(Context $context): bool
+    {
+        if (is_string($this->authorization)) {
+            return Gate::allows($this->authorization, $context->getSubject() ?? $context->getSubjectType() ?? []);
+        }
+
+        $response = $this->evaluate($this->authorization, $context);
+
+        return $response instanceof Response ? $response->allowed() : $response === true;
+    }
+
+    public function isHidden(Context $context): bool
+    {
+        return ! $this->isAuthorized($context) || parent::isHidden($context);
+    }
+
+    public function rateLimit(int | Closure | null $maxAttempts, int $decaySeconds = 60): static
+    {
+        $this->rateLimit = $maxAttempts;
+        $this->decaySeconds = $decaySeconds;
+
+        return $this;
+    }
+
+    public function databaseTransaction(bool | Closure $condition = true): static
+    {
+        $this->usesDatabaseTransaction = $condition;
+
+        return $this;
+    }
+
+    public function validateParentForm(bool $condition = true): static
+    {
+        $this->validatesParentForm = $condition;
+
+        return $this;
+    }
+
+    public function shouldValidateParentForm(): bool
+    {
+        return $this->validatesParentForm;
+    }
+
+    public function before(?Closure $callback): static
+    {
+        $this->before = $callback;
+
+        return $this;
+    }
+
+    public function after(?Closure $callback): static
+    {
+        $this->after = $callback;
+
+        return $this;
+    }
+
+    public function halt(bool $shouldRollBackDatabaseTransaction = false): never
+    {
+        throw new ActionInterrupted('halt', $shouldRollBackDatabaseTransaction);
+    }
+
+    public function cancel(bool $shouldRollBackDatabaseTransaction = false): never
+    {
+        throw new ActionInterrupted('cancel', $shouldRollBackDatabaseTransaction);
+    }
+
+    protected function actionMethod(): ?Method
+    {
+        if ($this->action === null) {
+            return null;
+        }
+
+        return $this->action->isWriting() ? Method::write($this->execute(...)) : Method::make($this->execute(...));
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     * @param  array<array-key, mixed>  $data
+     */
+    protected function execute(Context $context, array $arguments, array $data = []): mixed
+    {
+        if ($this->validatesParentForm && $context->getParentData() === null) {
+            throw new LogicException('validateParentForm() requires a writing action inside a form.');
+        }
+
+        $context = $context->withArguments($arguments);
+        $parameters = ['action' => $this, 'data' => $data, 'parentData' => $context->getParentData()];
+        $maxAttempts = $this->rateLimit instanceof Closure ? $this->evaluate($this->rateLimit, $context->inside(''), $parameters) : $this->rateLimit;
+
+        if ($maxAttempts !== null) {
+            $request = $context->request;
+            $user = $request->user();
+            $identity = $user instanceof Authenticatable ? $user->getAuthIdentifier() : $request->ip();
+            $key = 'filament:action:' . hash('sha256', serialize([$request->path(), $this->key, $identity]));
+            abort_if(RateLimiter::increment($key, $this->decaySeconds) > $maxAttempts, 429);
+        }
+
+        $run = function () use ($context, $arguments, $parameters): mixed {
+            $this->evaluate($this->before, $context, $parameters);
+            $result = $this->action?->call($context, $arguments, $this, $parameters);
+            $this->evaluate($this->after, $context, [...$parameters, 'result' => $result]);
+
+            return $result;
+        };
+
+        if ($this->usesDatabaseTransaction === false || ! $this->evaluate($this->usesDatabaseTransaction, $context->inside(''), $parameters)) {
+            return $run();
+        }
+
+        $result = DB::transaction(static function () use ($run): mixed {
+            try {
+                return $run();
+            } catch (ActionInterrupted $interruption) {
+                if ($interruption->rollBack) {
+                    throw $interruption;
+                }
+
+                return $interruption;
+            }
+        });
+
+        return $result instanceof ActionInterrupted ? throw $result : $result;
+    }
+}

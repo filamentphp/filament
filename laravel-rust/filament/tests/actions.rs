@@ -4,14 +4,23 @@ mod common;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, RepeaterAction, TextInput};
-use filament::schema::{Action, Component, CustomComponent, Gap, Method, Modal, Section, Text};
+use filament::schema::{
+    Action, ActionGroup, ActionSize, Component, CustomComponent, Gap, IconPosition, Method, Modal,
+    ModalWidth, Section, Text,
+};
 use filament::{Color, Context, Page, Panel, Schema, Subject};
+#[cfg(feature = "database")]
+use laravel::db;
+use laravel::rate_limit::Limit;
 use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
 use common::{METHODS, PAGE};
+
+#[cfg(feature = "database")]
+db::migrations!(fn migrations = "tests/fixtures/persistence");
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,6 +60,82 @@ async fn action_colors_resolve_on_the_opening_action_and_can_be_cleared() {
             "success",
         );
     assert!(page.prop("page.schema.0.schema.3.props.color").is_none());
+}
+
+#[laravel::test]
+async fn nested_groups_render_optional_settings_and_address_their_actions() {
+    let action = Action::new("invite")
+        .arguments([("another", false)])
+        .open_from_url(true)
+        .icon("plus")
+        .icon_position(IconPosition::After)
+        .size(ActionSize::Sm)
+        .outlined(true)
+        .outlined(false)
+        .success_notification_title("Prepared")
+        .key_bindings(["mod+i"])
+        .extra_attributes([("data-flag", "yes")])
+        .modal(
+            Modal::new()
+                .lazy(false)
+                .sticky_footer(true)
+                .width(ModalWidth::TwoXl)
+                .close_button(false)
+                .extra_footer_actions([Action::new("another")
+                    .submit()
+                    .create_another([])
+                    .arguments([("another", true)])]),
+        )
+        .schema([TextInput::new("title").required(true)])
+        .action(Method::write(|context, _: Rename| async move {
+            Ok(context.arguments().clone())
+        }));
+    let app = common::form_app(
+        Form::new("form").schema([ActionGroup::new("tools")
+            .schema([ActionGroup::new("more").button_group(true).schema([action])])]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let group = page.prop("page.schema.0.schema.0").unwrap();
+    assert_eq!(group["type"], "action-group");
+    assert!(group["props"].get("buttonGroup").is_none());
+    let nested = &group["schema"][0];
+    assert_eq!(nested["props"]["buttonGroup"], true);
+    let invite = &nested["schema"][0];
+    assert_eq!(invite["key"], "form.tools.more.invite");
+    let props = &invite["props"];
+    assert_eq!(props["arguments"], json!({"another":false}));
+    assert_eq!(props["size"], "sm");
+    assert_eq!(props["iconPosition"], "after");
+    assert_eq!(props["outlined"], false);
+    assert_eq!(props["openFromUrl"], true);
+    assert_eq!(props["keyBindings"], json!(["mod+i"]));
+    assert_eq!(props["extraAttributes"], json!({"data-flag":"yes"}));
+    assert!(props.get("badge").is_none());
+    let modal = &invite["surfaces"]["modal"];
+    assert_eq!(modal["props"]["width"], "2xl");
+    assert_eq!(modal["props"]["stickyFooter"], true);
+    assert_eq!(modal["props"]["closeButton"], false);
+    assert!(modal["props"].get("stickyHeader").is_none());
+    let another = &modal["content"]["schema"][1]["schema"][1]["props"];
+    assert_eq!(another["createAnother"], json!([]));
+    assert_eq!(another["arguments"], json!({"another":true}));
+    let response = app
+        .post(METHODS)
+        .json(common::call(
+            "form.tools.more.invite",
+            "applySurface",
+            json!({
+                "surface":"modal", "key":"modal", "mount":{"another":true},
+                "request":common::call("form", "submit", json!({}), json!({"title":"Draft"}))
+            }),
+            json!({}),
+        ))
+        .await;
+    assert_eq!(
+        response.assert_ok().json()["result"]["result"],
+        json!({"another":true})
+    );
 }
 
 #[laravel::test]
@@ -318,6 +403,176 @@ async fn an_action_decodes_transformed_input_separately_from_mount_and_method_ar
         body["result"]["submitted"]["state"],
         json!({"title":"edited"})
     );
+}
+
+#[laravel::test]
+async fn actions_validate_without_saving_the_parent_and_limit_executions_after_validation() {
+    let submitted = common::Submitted::default();
+    let action = Action::new("preview")
+        .validate_parent_form(true)
+        .rate_limit("preview", Limit::per_minute(1))
+        .before(|context| async move {
+            context.set("title", "before");
+            Ok(())
+        })
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            assert_eq!(context.get("title"), "before");
+            assert_eq!(context.arguments()["from"], "browser");
+            context.set("title", "action");
+            Ok(context.parent_data().cloned())
+        }))
+        .after(|context| async move {
+            assert_eq!(context.get("title"), "action");
+            context.set("title", "after");
+            Ok(())
+        });
+    let app = common::form_app(submitted.form().schema([
+        Component::from(TextInput::new("title").required(true)),
+        action.into(),
+    ]));
+    let preview = |title: &str| {
+        common::call(
+            "settings.preview",
+            "action",
+            json!({"from":"browser"}),
+            json!({"title":title}),
+        )
+    };
+    let invalid = app.post(METHODS).json(preview("")).await;
+    let body = invalid.assert_ok().json();
+    assert_eq!(body["outcome"], "halt");
+    assert!(body["errors"]["title"].is_string());
+    let response = app.post(METHODS).json(preview("Draft")).await;
+    let body = response.assert_ok().json();
+    assert_eq!(body["errors"], json!({}));
+    assert_eq!(body["result"], json!({"title":"Draft"}));
+    assert_eq!(body["state"]["title"], "after");
+    app.post(METHODS)
+        .json(preview("Draft"))
+        .await
+        .assert_status(429);
+    assert!(submitted.get().is_none());
+}
+
+#[laravel::test]
+async fn denied_actions_are_hidden_and_cannot_be_opened_or_called() {
+    let app = common::form_app(
+        Form::new("form").schema([Action::new("remove")
+            .authorize(|_: Context| async { Ok(false) })
+            .visible(true)
+            .requires_confirmation(true)
+            .action(Method::write(|_, _: IgnoredAny| async { Ok(()) }))]),
+    );
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.hidden", true);
+    for method in ["action", "prepareSurface"] {
+        app.post(METHODS)
+            .json(common::call(
+                "form.remove",
+                method,
+                json!({"surface":"modal"}),
+                json!({}),
+            ))
+            .await
+            .assert_status(404);
+    }
+}
+
+#[laravel::test]
+async fn stopped_actions_discard_changes_and_signal_the_executing_surface_only() {
+    let app = common::form_app(
+        Form::new("form").schema([
+            Component::from(TextInput::new("title").required(true)),
+            Action::new("stop")
+                .before(|context| async move { Err(context.halt()) })
+                .action(Method::write::<_, (), _, _>(|_, _: IgnoredAny| async {
+                    panic!("halted action ran")
+                }))
+                .into(),
+            Action::new("rename")
+                .schema([TextInput::new("title").required(true)])
+                .validate_parent_form(true)
+                .action(Method::write(|context, data: Rename| async move {
+                    assert_eq!(context.parent_data().unwrap()["title"], "Draft");
+                    context.set("title", data.title);
+                    Ok(())
+                }))
+                .after(|context| async move { Err(context.cancel()) })
+                .into(),
+        ]),
+    );
+    let response = app
+        .post(METHODS)
+        .json(common::call(
+            "form.stop",
+            "action",
+            json!({}),
+            json!({"title":"Draft"}),
+        ))
+        .await;
+    let body = response.assert_ok().json();
+    assert_eq!(body["outcome"], "halt");
+    assert!(body["result"].is_null());
+    assert!(body["schema"].is_array());
+    assert!(body.get("state").is_none());
+    let rename = |title: &str| {
+        common::call(
+            "form.rename",
+            "applySurface",
+            json!({
+                "surface":"modal", "key":"modal",
+                "request":common::call("form", "submit", json!({}), json!({"title":"Changed"}))
+            }),
+            json!({"title":title}),
+        )
+    };
+    let invalid = app.post(METHODS).json(rename("")).await;
+    let body = invalid.assert_ok().json();
+    assert_eq!(body["result"], json!({"outcome":"halt","result":null}));
+    assert!(body["errors"]["title"].is_string());
+    let response = app.post(METHODS).json(rename("Draft")).await;
+    let body = response.assert_ok().json();
+    assert_eq!(body["errors"], json!({}));
+    assert_eq!(body["result"], json!({"outcome":"cancel","result":null}));
+    assert!(body.get("state").is_none());
+}
+
+#[cfg(feature = "database")]
+#[laravel::test]
+async fn a_transaction_commits_the_action_and_hooks_together_unless_stopped() {
+    let publish = Action::new("publish")
+        .database_transaction(true)
+        .before(|_| async {
+            db::query!("INSERT INTO persisted_articles (title, owner) VALUES ('Before', 'server')")
+                .insert()
+                .await?;
+            Ok(())
+        })
+        .action(Method::write(|_, _: IgnoredAny| async {
+            db::query!("INSERT INTO persisted_articles (title, owner) VALUES ('Action', 'server')")
+                .insert()
+                .await?;
+            Ok(())
+        }))
+        .after(|context| async move {
+            if context.arguments()["cancel"] == true {
+                return Err(context.cancel());
+            }
+            Ok(())
+        });
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").schema([publish])])])
+            .with_migrations(migrations())
+            .create();
+    let request =
+        |cancel: bool| common::call("publish", "action", json!({"cancel":cancel}), json!({}));
+    let cancelled = app.post(METHODS).json(request(true)).await;
+    assert_eq!(cancelled.assert_ok().json()["outcome"], "cancel");
+    app.assert_database_count("persisted_articles", 0).await;
+    app.post(METHODS).json(request(false)).await.assert_ok();
+    app.assert_database_count("persisted_articles", 2).await;
 }
 
 #[laravel::test]
@@ -707,9 +962,18 @@ async fn a_delete_form_cannot_override_the_opening_record_identity() {
 }
 
 #[laravel::test]
-async fn invalid_actions_and_fixed_surface_schemas_fail_startup_without_invoking_callbacks() {
+async fn invalid_actions_and_fixed_surface_schemas_fail_startup() {
     for component in [
         Component::from(Action::new("bad").schema([TextInput::new("name")]).url("/")),
+        Form::new("settings")
+            .schema([Action::new("bad")
+                .validate_parent_form(true)
+                .action(Method::new(|_, _: IgnoredAny| async { Ok(()) }))])
+            .into(),
+        Action::new("bad")
+            .submit()
+            .validate_parent_form(true)
+            .into(),
         Action::new("bad")
             .schema([Text::new("Body")])
             .submit()
@@ -753,6 +1017,14 @@ async fn invalid_actions_and_fixed_surface_schemas_fail_startup_without_invoking
             .modal(Modal::new().extra_footer_actions([Action::new("submit")]))
             .into(),
         Action::new("bad")
+            .submit()
+            .modal(
+                Modal::new()
+                    .submit_action_using(|_| None)
+                    .extra_footer_actions([Action::new("submit").submit()]),
+            )
+            .into(),
+        Action::new("bad")
             .schema([TextInput::new("name")])
             .action(Method::new(|_, _: IgnoredAny| async { Ok(()) }))
             .into(),
@@ -783,6 +1055,10 @@ async fn invalid_actions_and_fixed_surface_schemas_fail_startup_without_invoking
             common::app([Panel::new("admin").pages([Page::new("settings").schema([component])])]);
         let _ = app.boot().await.expect_err("invalid configuration");
     }
+}
+
+#[laravel::test]
+async fn startup_does_not_invoke_surface_schema_callbacks() {
     let modal = Modal::new().schema(|_: Context| async {
         Err::<Vec<Component>, _>(laravel::Error::msg("must not run"))
     });

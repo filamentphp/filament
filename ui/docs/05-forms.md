@@ -151,6 +151,10 @@ Opening and cancelling a prepared confirmation make no request. Agreeing runs th
 
 Schema actions use the same [theme colors](06-colors.md) as `Button`. An explicit `color` also sets the default confirm or apply button's color when you open a modal. Cancel stays neutral. Set colors on custom footer actions individually.
 
+### Testing actions in a browser
+
+Prefer role and accessible name when testing what users can find. To target an action independently of its translated label or presentation, use its absolute schema key, for example `[data-fi-action="shortcuts.tools.invite"]`. Scope the selector to the relevant dialog when several editors use the same local key, such as `footer.submit`. Open a dropdown before clicking its items. Check the outcome in the UI or saved data, not just whether the dialog closed, since cancellation also closes it.
+
 ## Using dialogs in custom views
 
 The public React `Confirmation` component accepts `heading`, nullable `description`, `confirmLabel`, `cancelLabel`, an optional `color` for its confirm button, an optional `slideOver` boolean, an optional `trigger` element that forwards props and its ref, and an async `action`. It also supports controlled `open` / `onOpenChange` props and a `disabled` trigger. It renders an accessible confirmation without a backend schema or registered server operation. Resolving the action closes it; rejecting keeps it open and displays the error's message, which must be safe to show to the user. A confirmation is an interaction safeguard, not authorization.
@@ -194,6 +198,22 @@ With preloaded `content`, opening sends no preparation request, and no content D
 
 Only existing editable leaf fields are supported, including prepared collection descendants. Bindings cannot replace collections, create rows or set identities or protected fields. Destinations must remain visible and enabled after reconciliation. Bindings do not run server fill callbacks, conversions, hooks or schema generation. They never authorize server writes or replace normal validation and protected-state restoration.
 
+### Opening an action from a custom view
+
+Use `openAction()` to open a mounted schema action by its absolute key. You can override its default arguments for one opening. The action must have an available dialog. A direct operation never runs through this helper.
+
+```tsx
+import { openAction } from '@filament-hq/ui/react'
+
+export function Invite() {
+    return <button type="button" onClick={() => openAction('tools.invite', { team: 42 })}>Invite</button>
+}
+```
+
+With `openFromUrl` enabled, visiting `?action=tools.invite` opens the page action's dialog. Keep the preparation callback read-only. Treat all arguments as browser input, resolve records on the server and check access before returning data or writing. A submitter can override arguments for its submission without changing later submissions.
+
+`keyBindings` uses UI SDK shortcut syntax, such as `mod+enter`. A custom trigger can supply `id`, `class`, `title`, `aria-describedby` and non-reserved `data-*` attributes through `extraAttributes`. `postToUrl` submits a native same-origin form. When the application uses a form CSRF token, expose it in a `csrf-token` meta tag. A regular URL renders a link unless an operation must run first.
+
 ### Routing descendant operations
 
 Each descendant request tunnels through its immediate surface owner using `{ surface, key, mount, request }`. `surface` selects the definition, `key` identifies its configured version, `mount` holds captured arguments and `request` is an ordinary component-method request with local keys, state and arguments. Nested surfaces repeat this envelope at each boundary rather than addressing an outer form directly.
@@ -207,7 +227,11 @@ The server validates the local form, then runs its optional submit callback or p
 
 The outer method response's `result` contains the inner `SurfaceResponse`. Its application `result` is preserved independently of optional `completion: { close: boolean }`. HTTP success, truthiness of `result`, and `submitted` alone are not close signals. `false` is valid application output; Laravel PHP callbacks reject with `ValidationException` instead. Successful form submissions set explicit completion. The default closes the surface; `closeAfterSubmit(false)` keeps it open with the new clean baseline. Errors leave the draft open. If a save succeeds but the server cannot refresh or encode the response, return `savedWithoutReload` at the submitting form's depth. The editor stays open and blocks repeat submissions until the page reloads.
 
+An explicit `outcome` of `halt` keeps the dialog open; `cancel` closes it without reporting success. A successful action can show a notification, dispatch a window event with its result as `detail`, or redirect. Validation errors do not trigger success effects. A footer submitter with `createAnother` starts a fresh draft after a successful submission and retains only the named field paths. Pass an empty list to reset every field to its opening value.
+
 ### Managing footers and lifetime
+
+When a modal form hides its built-in submit button, pressing Enter in a single-line input activates the standard footer's submit action for that form, including its arguments and confirmation. If you remove that action or replace the entire footer, Enter does not choose a replacement automatically.
 
 All three implementations render a named `Action` through the `button` renderer. An action form sets `applyForm`; the server exposes the handler only through validation. In a footer, `submit: 'editor'` targets that exact local form. `submit: true` submits `applyForm` if configured, otherwise it runs the opening operation. It never chooses an adjacent form by position. `close: true` requests local dismissal. The default footer is Cancel and Confirm for an opening operation, Cancel and Apply with a primary form, otherwise Close. Default labels resolve in the owner's state scope. Custom footer actions have surface-local scopes.
 

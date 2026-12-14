@@ -12,8 +12,8 @@ export interface SurfaceActivity {
     close: () => boolean
     childOpened: () => void
     cancellation: (target: string | true) => (() => void) | undefined
-    submit: () => Promise<void>
-    completed: (response: SurfaceResponse) => void
+    submit: (submitArguments?: Record<string, unknown>) => Promise<void>
+    completed: (response: SurfaceResponse, repeat?: boolean) => void
 }
 
 export const SurfaceActivityContext = createContext<SurfaceActivity | null>(

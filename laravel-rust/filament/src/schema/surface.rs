@@ -67,6 +67,7 @@ impl Surfaces {
             if modal.surface.key.as_deref() == Some("") {
                 return Err(laravel::Error::msg("a surface key cannot be empty"));
             }
+            modal.validate_footer()?;
             if startup {
                 let schema = Surface::content(
                     modal.surface.schema.value().cloned().unwrap_or_default(),
@@ -106,6 +107,14 @@ impl Surfaces {
         let surfaces = Arc::clone(&self.0);
         Some(Method {
             mode,
+            validate_parent: mode == MethodMode::Apply
+                && surfaces.values().any(|modal| {
+                    modal
+                        .surface
+                        .apply
+                        .as_ref()
+                        .is_some_and(|(_, method)| method.validate_parent)
+                }),
             function: Arc::new(move |context, mut arguments| {
                 let surfaces = Arc::clone(&surfaces);
                 Box::pin(async move {

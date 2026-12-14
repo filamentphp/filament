@@ -56,6 +56,37 @@ class Context
     /** @var array<string, mixed> */
     protected array $arguments = [];
 
+    /** @var array<array-key, mixed> | null */
+    protected ?array $parentData = null;
+
+    /** @var list<array<array-key, mixed>> */
+    protected array $ancestorDrafts = [];
+
+    /**
+     * @internal
+     *
+     * @param  array<array-key, mixed>  $data
+     */
+    public function withParentData(array $data): static
+    {
+        $context = clone $this;
+        $context->parentData = $data;
+
+        return $context;
+    }
+
+    /** @return array<array-key, mixed> | null */
+    public function getParentData(): ?array
+    {
+        return $this->parentData;
+    }
+
+    /** @return list<array<array-key, mixed>> Outermost first, excluding the current draft. */
+    public function getAncestorDrafts(): array
+    {
+        return $this->ancestorDrafts;
+    }
+
     /**
      * @param  array<string, mixed>  $arguments
      *
@@ -73,6 +104,7 @@ class Context
     public function forSurface(): static
     {
         $context = app(static::class, ['request' => $this->request])->withArguments($this->arguments);
+        $context->ancestorDrafts = [...$this->ancestorDrafts, $this->state->all()];
         $arguments = $this->wireRequest->arguments ?? null;
 
         if ($arguments instanceof stdClass && ($arguments->request ?? null) instanceof stdClass) {

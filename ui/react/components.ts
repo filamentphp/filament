@@ -25,6 +25,8 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
     slots: Record<string, ReactNode>,
     surfaces?: Record<string, ModalSurfaceDefinition>,
 ) => ReactNode) & {
+    /** Omit the entire group when no visible command remains. */
+    requiresVisibleChildren?: boolean
     /** Mounts its surfaces inside its own state provider instead of the surrounding one. */
     ownsSurfaces?: boolean
     /** Converts a surviving field's value when its effective props change, before requests read it. */

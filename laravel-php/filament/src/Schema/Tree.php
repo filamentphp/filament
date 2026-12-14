@@ -278,7 +278,11 @@ class Tree
             $here = $here->writingSubjects();
         }
 
-        return ['result' => $method->call($here, $request['arguments'], $entry->component)];
+        try {
+            return ['result' => $method->call($here, $request['arguments'], $entry->component)];
+        } catch (ActionInterrupted $interruption) {
+            return ['result' => null, 'outcome' => $interruption->outcome];
+        }
     }
 
     public function expressionValue(Context $context, State $state, string $path): mixed

@@ -452,6 +452,60 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "action-group"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ActionGroupProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        },
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "form"
                         },
                         "key": {
@@ -1057,6 +1111,63 @@
                 "slideOver": {
                     "type": "boolean"
                 },
+                "width": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl",
+                        "4xl",
+                        "full"
+                    ]
+                },
+                "alignment": {
+                    "type": "string",
+                    "enum": [
+                        "start",
+                        "center",
+                        "end"
+                    ]
+                },
+                "slideOverPosition": {
+                    "type": "string",
+                    "enum": [
+                        "start",
+                        "end"
+                    ]
+                },
+                "stickyHeader": {
+                    "type": "boolean"
+                },
+                "stickyFooter": {
+                    "type": "boolean"
+                },
+                "closeButton": {
+                    "type": "boolean"
+                },
+                "closeByClickingAway": {
+                    "type": "boolean"
+                },
+                "closeByEscaping": {
+                    "type": "boolean"
+                },
+                "autofocus": {
+                    "type": "boolean"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "eyebrow": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
                 "heading": {
                     "type": "string"
                 },
@@ -1185,6 +1296,101 @@
             "properties": {
                 "label": {
                     "type": "string"
+                },
+                "arguments": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "size": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                    ]
+                },
+                "outlined": {
+                    "type": "boolean"
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ]
+                },
+                "labeledFrom": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "badge": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "keyBindings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "extraAttributes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
+                },
+                "postToUrl": {
+                    "type": "boolean"
+                },
+                "createAnother": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "On successful submission reset to opening values, retaining these field paths."
+                },
+                "openFromUrl": {
+                    "type": "boolean",
+                    "description": "Allow opening this dialog via the action query parameter."
+                },
+                "successNotificationTitle": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "failureNotificationTitle": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "successRedirectUrl": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "dispatch": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
                 },
                 "actionName": {
                     "type": "string",
@@ -1331,6 +1537,40 @@
             ],
             "additionalProperties": false,
             "description": "A schema button, styled independently of whether it navigates or runs a method."
+        },
+        "ActionGroupProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "buttonGroup": {
+                    "type": "boolean"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "disabled": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label"
+            ],
+            "additionalProperties": false
         },
         "FormProps": {
             "type": "object",
@@ -1939,6 +2179,7 @@
                             "slot",
                             "text",
                             "button",
+                            "action-group",
                             "form",
                             "text-input",
                             "select",
@@ -2047,6 +2288,9 @@
                 "button": {
                     "$ref": "#/definitions/ActionProps"
                 },
+                "action-group": {
+                    "$ref": "#/definitions/ActionGroupProps"
+                },
                 "form": {
                     "$ref": "#/definitions/FormProps"
                 },
@@ -2068,6 +2312,7 @@
                 "slot",
                 "text",
                 "button",
+                "action-group",
                 "form",
                 "text-input",
                 "select",
@@ -2103,6 +2348,13 @@
             "type": "object",
             "properties": {
                 "result": {},
+                "outcome": {
+                    "type": "string",
+                    "enum": [
+                        "halt",
+                        "cancel"
+                    ]
+                },
                 "state": {
                     "type": "object",
                     "additionalProperties": {
@@ -2264,6 +2516,13 @@
             "type": "object",
             "properties": {
                 "result": {},
+                "outcome": {
+                    "type": "string",
+                    "enum": [
+                        "halt",
+                        "cancel"
+                    ]
+                },
                 "state": {
                     "type": "object",
                     "additionalProperties": {

@@ -11,6 +11,7 @@ use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Schema;
 use Filament\Schema\Components\Action;
+use Filament\Schema\Components\ActionGroup;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
 use Filament\Schema\Modal;
@@ -46,7 +47,8 @@ class Teams extends Page
                                     $this->members(),
                                 ]),
                         ]),
-                    Section::make('Schema buttons')->columns(3)->schema([
+                    $this->shortcuts(),
+                    Section::make('Demo controls')->columns(3)->schema([
                         Action::make('reset-teams')->label('Reset demo')
                             ->requiresConfirmation()
                             ->modalHeading('Reset the demo?')
@@ -56,6 +58,7 @@ class Teams extends Page
                         Action::make('open-dashboard')->iconButton()->icon('arrow-right')->url('/admin/dashboard'),
                     ]),
                     Action::make('team-drafts-help')->label('How team drafts work')
+                        ->openFromUrl()
                         ->modal(Modal::make()->lazy(false))
                         ->modalHeading('Working with team drafts')
                         ->schema([
@@ -63,6 +66,55 @@ class Teams extends Page
                             Text::make('Apply the member changes, then choose Save teams to keep them. Cancel an editor to leave its owner draft unchanged.'),
                         ]),
                 ]),
+        ]);
+    }
+
+    protected function tools(): ActionGroup
+    {
+        return ActionGroup::make('tools')->label('Team tools')->schema([
+            Action::make('invite')
+                ->label('Invite member')
+                ->icon('plus')
+                ->openFromUrl()
+                ->schema([TextInput::make('email')->label('Email')->email()->required()])
+                ->modal(Modal::make()
+                    ->heading('Invite member')
+                    ->description('Preview an invitation without sending an email.')
+                    ->width('lg')
+                    ->stickyFooter()
+                    ->closeButton()
+                    ->eyebrow('Team access')
+                    ->submitActionLabel('Invite')
+                    ->extraFooterActions([
+                        Action::make('another')
+                            ->label('Invite and add another')
+                            ->submit()
+                            ->createAnother(),
+                    ]))
+                ->action(static fn (array $data) => $data['email'])
+                ->successNotificationTitle('Invitation prepared'),
+            ActionGroup::make('more')->label('More')->schema([
+                Action::make('guide')->label('Team guide')->link()->url('/admin/teams?action=team-drafts-help')->openUrlInNewTab(),
+            ]),
+        ]);
+    }
+
+    protected function shortcuts(): ActionGroup
+    {
+        return ActionGroup::make('shortcuts')->label('Shortcuts')->buttonGroup()->schema([
+            $this->tools(),
+            Action::make('help')
+                ->label('Help')
+                ->outlined()
+                ->size('sm')
+                ->badge('New')
+                ->icon('arrow-right')
+                ->iconPosition('after')
+                ->tooltip('View team help')
+                ->requiresConfirmation()
+                ->modalHeading('View help?')
+                ->url('/admin/teams?action=team-drafts-help')->openUrlInNewTab(),
+            Action::make('home')->label('Home')->link()->url('/admin/dashboard'),
         ]);
     }
 

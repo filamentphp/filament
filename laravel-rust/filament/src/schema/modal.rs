@@ -2,16 +2,60 @@ use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::surface::Surface;
 use super::{Action, ComponentSchema, Method, Schema};
 use crate::Context;
 use crate::expression::Operand;
-use crate::forms::non_empty;
+use crate::forms::{Alignment, non_empty};
 use crate::props::{Prop, Props};
+
+/// The maximum width of a modal.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModalWidth {
+    /// Small.
+    Sm,
+    /// Medium.
+    Md,
+    /// Large.
+    Lg,
+    /// Extra large.
+    Xl,
+    /// Double extra large.
+    #[serde(rename = "2xl")]
+    TwoXl,
+    /// Quadruple extra large.
+    #[serde(rename = "4xl")]
+    FourXl,
+    /// Full width.
+    Full,
+}
+
+impl From<ModalWidth> for Prop<ModalWidth> {
+    fn from(width: ModalWidth) -> Self {
+        Self::fixed(width)
+    }
+}
+
+/// Which edge a slide-over opens from.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SlideOverPosition {
+    /// The leading edge.
+    Start,
+    /// The trailing edge.
+    End,
+}
+
+impl From<SlideOverPosition> for Prop<SlideOverPosition> {
+    fn from(position: SlideOverPosition) -> Self {
+        Self::fixed(position)
+    }
+}
 
 #[derive(Clone)]
 struct Customize(Arc<dyn Fn(Action) -> Option<Action> + Send + Sync>);
@@ -34,8 +78,35 @@ pub struct Modal {
     submit_action: Option<Customize>,
     cancel_action: Option<Customize>,
     extra_footer_actions: Vec<Action>,
-    slide_over: Prop<bool>,
+    settings: Box<ModalSettings>,
 }
+
+super::optional_settings!(Modal, ModalSettings,
+    /// Opens a slide-over instead of a centered dialog.
+    slide_over: bool => "slideOver",
+    /// Sets the dialog width.
+    width: ModalWidth => "width",
+    /// Aligns the dialog content.
+    alignment: Alignment => "alignment",
+    /// Chooses the slide-over edge.
+    slide_over_position: SlideOverPosition => "slideOverPosition",
+    /// Keeps the header visible while scrolling.
+    sticky_header: bool => "stickyHeader",
+    /// Keeps the footer visible while scrolling.
+    sticky_footer: bool => "stickyFooter",
+    /// Shows the close button.
+    close_button: bool => "closeButton",
+    /// Allows dismissal by clicking outside the dialog.
+    close_by_clicking_away: bool => "closeByClickingAway",
+    /// Allows dismissal with Escape.
+    close_by_escaping: bool => "closeByEscaping",
+    /// Automatically focuses the first input.
+    autofocus: bool => "autofocus",
+    /// Sets the dialog icon.
+    icon: Option<String> => "icon",
+    /// Sets the text above the heading.
+    eyebrow: Option<String> => "eyebrow",
+);
 
 impl Modal {
     /// Creates a centered modal with a default footer.
@@ -51,7 +122,7 @@ impl Modal {
             submit_action: None,
             cancel_action: None,
             extra_footer_actions: Vec::new(),
-            slide_over: false.into(),
+            settings: Box::default(),
         }
     }
 
@@ -59,13 +130,6 @@ impl Modal {
     #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.surface.key = Some(key.into());
-        self
-    }
-
-    /// Presents the dialog at the end edge of the screen.
-    #[must_use]
-    pub fn slide_over(mut self, enabled: impl Into<Prop<bool>>) -> Self {
-        self.slide_over = enabled.into();
         self
     }
 
@@ -215,6 +279,20 @@ impl Modal {
         if self.has_submit() { "Cancel" } else { "Close" }
     }
 
+    pub(super) fn validate_footer(&self) -> laravel::Result<()> {
+        if self.surface.footer.is_none()
+            && self
+                .extra_footer_actions
+                .iter()
+                .any(|action| action.key() == Some("submit"))
+        {
+            return Err(laravel::Error::msg(
+                "the default footer reserves the submit key for its primary action",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn footer_schema(&self) -> Schema {
         if let Some(footer) = &self.surface.footer {
             return footer.clone();
@@ -253,8 +331,6 @@ impl Modal {
             "Details"
         };
         let props = Props::new()
-            .prop("slideOver", &self.slide_over, context)
-            .await?
             .prop(
                 "heading",
                 self.heading.as_ref().unwrap_or(&heading.into()),
@@ -279,6 +355,7 @@ impl Modal {
                 context,
             )
             .await?;
+        let props = self.settings.render(props, context).await?;
         let mut definition = json!({
             "props":props.values, "expressions":props.expressions,
             "key":surface.key.as_deref().unwrap_or(name), "applyForm":surface.apply.as_ref().map(|(key,_)| key),

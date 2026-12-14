@@ -32,6 +32,39 @@ Use `color()` on a button, link or icon button to choose a semantic color such a
 
 <DynamicSetting language="php" methods="label() icon() color() url() hidden() disabled()" expressions="browser" />
 
+## Grouping and styling actions
+
+Use a keyed `ActionGroup` for a dropdown, or call `buttonGroup()` to display the actions together. Its `schema()` can contain only actions and other action groups. The group key becomes part of each child's address, not its state path.
+
+```php
+use Filament\Schema\Components\Action;
+use Filament\Schema\Components\ActionGroup;
+
+ActionGroup::make('tools')
+    ->label('Team tools')
+    ->buttonGroup()
+    ->schema([
+        Action::make('help')
+            ->outlined()
+            ->size('sm')
+            ->icon('arrow-right')
+            ->iconPosition('after')
+            ->labeledFrom('md')
+            ->badge('New')
+            ->tooltip('View team help')
+            ->url('/help')
+            ->openUrlInNewTab(),
+        Action::make('home')
+            ->url('/'),
+    ]);
+```
+
+`size()` and `labeledFrom()` accept `sm`, `md` or `lg`. Keep a meaningful label when showing just an icon below a breakpoint. Use `keyBindings(['ctrl+i'])` for shortcuts and `extraAttributes(['data-testid' => 'invite'])` for additional attributes. The frontend filters attributes; don't rely on arbitrary HTML being applied. Groups also accept `label()`, `icon()`, `color()`, `hidden()` and `disabled()`.
+
+<DynamicSetting language="php" methods="outlined() badge() tooltip()" expressions="browser" />
+
+Use `postToUrl()` for same-origin POST navigation instead of a GET link. Provide a `csrf-token` meta tag in your root view for Laravel's CSRF check. Authorize the destination route independently.
+
 ## Running a server action
 
 A closure passed to `action()` is a writing method. Inside a form, it runs with pending field hooks and current draft state, without submitting or validating the surrounding form. Outside a form, it has no owner draft and does not rerender other components. Authorize the operation in your callback or application service. Visibility and confirmation are not permission checks.
@@ -48,7 +81,41 @@ Action::make('reset-title')
 
 Place this example inside a form with a `title` field. The callback supports the same utility injection as other schema callbacks, including `Get`, `Set`, `Context`, the request, the bound subject and application services. The operation setters `action()`, `url()`, `submit()` and `close()` replace the previous operation; `action(null)` clears the operation. Modal configuration is independent: `modal()` or `requiresConfirmation()` wraps whichever operation is configured, in either call order. You may pass `Method::make(...)` for a reading method or `Method::write(...)` explicitly.
 
-The button prevents repeated execution while a request is pending. A failed writing request inside a form uses the form's error display; a reading action or standalone button displays a safe error beside itself. Results are not automatically rendered as notifications, redirects or downloads.
+The button prevents repeated execution while a request is pending. A failed writing request inside a form uses the form's error display; a reading action or standalone button displays a safe error beside itself. To show notifications, set `successNotificationTitle()` or `failureNotificationTitle()`. On success, `dispatch('team-updated')` sends a browser event on `window` with the result in `detail`, and `successRedirectUrl('/admin/teams')` redirects. Choose trusted URLs and event names.
+
+<DynamicSetting language="php" methods="successNotificationTitle() failureNotificationTitle() dispatch() successRedirectUrl()" expressions="browser" />
+
+### Authorizing and controlling execution
+
+Pass a Laravel Gate ability to `authorize()` to check the bound subject, or supply a boolean or callback returning a boolean or Laravel authorization response. Filament hides denied actions and checks again on requests, including preparation. Check any specific record selected by browser input in your handler, too.
+
+```php
+use Filament\Schema\Components\Action;
+use Illuminate\Http\Request;
+
+Action::make('clearDraft')
+    ->authorize('clear-draft')
+    ->rateLimit(5)
+    ->before(static function (Action $action, Request $request): void {
+        if (! $request->session()->has('draft')) {
+            $action->cancel();
+        }
+    })
+    ->action(static function (Request $request): void {
+        $request->session()->forget('draft');
+    })
+    ->successNotificationTitle('Draft cleared');
+```
+
+`rateLimit(5, decaySeconds: 60)` allows five executions after validation per page path, local action key and user (IP address for guests). It uses Laravel's rate limiter. Pass `null` to remove it. `before()` runs after validation and rate limiting. `after()` runs if the handler returns normally and can request `$result`. Both receive the same utilities as the handler.
+
+<DynamicSetting language="php" methods="authorize() rateLimit() databaseTransaction()" expressions="none" />
+
+Call `$action->halt()` to stop and leave the dialog open, or `$action->cancel()` to stop and dismiss it. Neither publishes action draft changes or signals success. `databaseTransaction()` wraps the hooks and handler on Laravel's default connection. Exceptions roll back, but halting and cancelling commit by default. Pass `true` to `halt()` or `cancel()` to roll back instead. This does not cover parent field hooks, explicit modal form persistence, session changes or other external side effects.
+
+Use `validateParentForm()` only on a writing action inside a form. Pass a closure or `Method::write()` to `action()`. Filament validates the owning form before execution without saving or running its `submitUsing()` handler. Invalid input halts the action and returns field errors to the owning form. Successful validation clears those errors. Request `array $parentData` for the transformed values, separately from the action's `$data`.
+
+For nested actions, `$context->getAncestorDrafts()` returns snapshots of earlier surface owners, outermost first, excluding the current owner. These are **unvalidated drafts**, not submitted data. Use `Get` for the immediate owner.
 
 ## Asking for confirmation
 
@@ -83,6 +150,12 @@ Confirmation is an interaction safeguard, not a server permission check. A confi
 Use `modal()` for more control. Passing a `Modal` replaces the previous modal configuration, including earlier presentation settings. Calling `modalHeading()` or another presentation method afterwards updates that setting only, without changing another action sharing the same `Modal`. `modal(null)` clears the configuration. Neither call changes the confirmation condition, action schema or fill.
 
 With no body schema, the default modal opens without a preparation request; `lazy(true)` explicitly requests preparation. A body schema or schema callback defaults to lazy preparation; use `lazy(false)` for request-free opening when its content can be prepared during rendering.
+
+On `Modal`, use `width()` (`sm`, `md`, `lg`, `xl`, `2xl`, `4xl` or `full`), `alignment()` (`start`, `center` or `end`), `icon()` and `eyebrow()` to customize the presentation. `slideOverPosition('start')` changes the edge of a slideover. Use `stickyHeader()` or `stickyFooter()` for long content. `closeButton()`, `closeByClickingAway(false)`, `closeByEscaping(false)` and `autofocus(false)` control dismissal and initial focus. Always provide a keyboard-accessible way to dismiss the dialog.
+
+<DynamicSetting language="php" methods="icon() eyebrow() stickyHeader() stickyFooter() closeButton() closeByClickingAway() closeByEscaping() autofocus()" expressions="browser" />
+
+Call `openFromUrl()` on the opening action to allow a query such as `?action=tools.invite` to open its dialog by absolute key. This does not run the action. Never put draft values or sensitive data in the URL.
 
 You can add read-only content and replace the confirmation footer without replacing the button's action:
 
@@ -156,6 +229,10 @@ Action::make('editTitle')
 
 Both callbacks can request the opening owner's `Get`, subject and mount `$arguments`. By default Filament prepares the schema when the modal opens. With `Modal::make()->lazy(false)`, PHP prepares it during rendering without opening arguments. Keep these callbacks read-only: they may run again on later requests. Treat arguments and draft values as untrusted and authorize access before loading data.
 
+Use `arguments(['source' => 'teams'])` to provide browser defaults for direct execution or opening a modal. A submitter's arguments override matching mount arguments on Apply. **The browser can change or omit every argument.** Validate `$arguments` separately from form input and never use their presence as proof that a particular button was clicked.
+
+<DynamicSetting language="php" methods="arguments()" expressions="none" />
+
 `schema()` and `fillForm()` replace their own settings independently. Pass `null` to clear each one. `fillForm()` requires an action schema and a writing handler. Without an operation, an action schema shows [read-only content](#showing-read-only-content). Do not combine it with a URL, reading method, footer command or a modal's own `schema()`, `fill()` or `applyUsing()`. Use the explicit API below for more complex layouts.
 
 ## Editing an isolated draft in a modal
@@ -208,6 +285,8 @@ Cancel, Escape and outside dismissal discard the draft; reopening creates a fres
 
 ### Customizing the footer
 
+The default footer reserves the `submit` key for the primary action, even if you remove it. Give extra actions distinct keys so pressing Enter never triggers an alternative submission.
+
 The default footer contains Cancel and Confirm for a confirmation, Cancel and Apply with an action form or `applyUsing()`, otherwise Close. `modalSubmitActionLabel()` and `modalCancelActionLabel()` customize these labels in the opening component's state scope; passing `null` restores the default.
 
 Use `modalCancelActionUsing()` and `modalSubmitActionUsing()` to customize the default actions. `extraModalFooterActions()` inserts actions after Cancel or Close and before any submit action. On an explicit `Modal`, use `cancelActionUsing()`, `submitActionUsing()` and `extraFooterActions()`:
@@ -226,6 +305,18 @@ Modal::make()
 ```
 
 Use this example with a primary form and a separate `previewForm` in the same modal. Each callback receives a fresh `Action`. Modify it without returning anything, return it fluently, return a replacement `Action` or return `false` to remove it. The keys stay `cancel` and `submit`. Calling `label()` on the action overrides the modal's label. A replacement action supplies its own operation. Pass `null` to either customization method to restore the default. These callbacks can run during schema validation and again when mounting, so keep them free of side effects. A modal without a submit action skips its callback.
+
+To keep an editor open for another entry, add a submitter with `createAnother()`. On success the browser resets the form to opening values. Pass a list of field paths to retain particular values or `null` to restore ordinary submission.
+
+```php
+use Filament\Schema\Components\Action;
+
+Action::make('another')
+    ->label('Invite and add another')
+    ->submit()
+    ->arguments(['another' => true])
+    ->createAnother(['role']);
+```
 
 To replace the whole footer, pass an array or `Schema` to `footer()`. This skips the default action callbacks and ignores extra footer actions, regardless of call order:
 

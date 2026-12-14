@@ -2,6 +2,7 @@
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export type {
     Color,
+    ActionGroupProps,
     ActionProps,
     ModalProps,
     ModalSurfaceDefinition,
@@ -48,6 +49,8 @@ export {
 } from './disclosure'
 export { Modal } from './modal'
 export { Action } from './action'
+export { openAction } from './action-effects'
+export { ActionGroup } from './action-group'
 export { Confirmation } from './confirmation'
 export { SurfaceOwner, useSurface } from './use-surface'
 export { Section } from './section'

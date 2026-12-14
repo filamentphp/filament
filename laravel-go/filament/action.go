@@ -2,12 +2,20 @@ package filament
 
 import (
 	"errors"
+	"fmt"
 	"maps"
+	"slices"
+
+	"go.laravel.com/rate"
 )
 
 // Action is a keyed button. Its presentation, operation and modal are independent.
 type Action struct {
 	ComponentBase[*Action]
+	options                                         actionOptions
+	authorize, before, after                        func(*Context) error
+	limits                                          []rate.Limit
+	transaction, validateParent                     bool
 	label                                           anyProp
 	modalLabel                                      string
 	cancelParentActions, cancelParentActionsOnClose any
@@ -25,7 +33,7 @@ type Action struct {
 
 // NewAction uses its local key as the source of its default label.
 func NewAction(key string) *Action {
-	action := &Action{label: fixed(defaultLabel(key)), presentation: "button"}
+	action := &Action{label: fixed(defaultLabel(key))}
 	action.ComponentBase = NewComponentBase(action)
 
 	return action.Key(key)
@@ -56,6 +64,161 @@ func (a *Action) Color[V Color | func(*Context) (Color, error) | Expression[Colo
 
 // WithoutColor restores the default color for this action's context.
 func (a *Action) WithoutColor() *Action { a.color = nil; return a }
+
+type actionOptions map[string]any
+
+func (o actionOptions) props(ctx *Context, label anyProp, disabled Prop[bool]) map[string]any {
+	props := map[string]any{"label": label}
+	maps.Copy(props, o)
+	// Opt into the tree's inherited disabled state only when needed.
+	if disabled.dynamic() || disabled.value || ctx.where.disabled || len(ctx.where.disabledWhen) > 0 {
+		props["disabled"] = false
+	}
+
+	return props
+}
+
+func (o *actionOptions) set(name string, value any) {
+	if *o == nil {
+		*o = actionOptions{}
+	}
+	(*o)[name] = value
+}
+
+type textSetting interface {
+	string | func(*Context) (string, error) | Expression[string]
+}
+type flagSetting interface {
+	bool | func(*Context) (bool, error) | Expression[bool]
+}
+
+type actionChoice[T ~string] struct {
+	Prop[T]
+	choices []T
+}
+
+func (c actionChoice[T]) resolveProp(ctx *Context) (any, *expressionNode, error) {
+	value, err := c.Resolve(ctx)
+	if err == nil && !slices.Contains(c.choices, value) {
+		return nil, nil, fmt.Errorf("filament: unsupported action setting %q, expected one of %v", value, c.choices)
+	}
+
+	return value, c.exprAt(ctx.where.container), err
+}
+
+// Arguments supplies untrusted defaults to the browser, not server-side overrides.
+func (a *Action) Arguments(arguments map[string]any) *Action {
+	a.options.set("arguments", maps.Clone(arguments))
+	if arguments == nil {
+		delete(a.options, "arguments")
+	}
+	return a
+}
+
+// Size selects sm, md or lg.
+func (a *Action) Size[V textSetting](size V) *Action {
+	a.options.set("size", actionChoice[string]{NewProp[string](size), []string{"sm", "md", "lg"}})
+	return a
+}
+
+// Outlined uses a border instead of a solid background.
+func (a *Action) Outlined[V flagSetting](outlined V) *Action {
+	a.options.set("outlined", NewProp[bool](outlined))
+	return a
+}
+
+// IconPosition places the icon before or after the label.
+func (a *Action) IconPosition[V textSetting](position V) *Action {
+	a.options.set("iconPosition", actionChoice[string]{NewProp[string](position), []string{"before", "after"}})
+	return a
+}
+
+// LabeledFrom shows the label from the specified breakpoint upwards.
+func (a *Action) LabeledFrom[V textSetting](breakpoint V) *Action {
+	a.options.set("labeledFrom", actionChoice[string]{NewProp[string](breakpoint), []string{"sm", "md", "lg"}})
+	return a
+}
+
+// Tooltip supplements the accessible label with a hint.
+func (a *Action) Tooltip[V textSetting](tooltip V) *Action {
+	a.options.set("tooltip", MapProp(NewProp[string](tooltip), textOrNull))
+	return a
+}
+
+// Badge displays short status text alongside the label.
+func (a *Action) Badge[V textSetting](badge V) *Action {
+	a.options.set("badge", MapProp(NewProp[string](badge), textOrNull))
+	return a
+}
+
+// KeyBindings replaces the keyboard shortcuts for the action.
+func (a *Action) KeyBindings(bindings ...string) *Action {
+	a.options.set("keyBindings", slices.Clone(bindings))
+	if bindings == nil {
+		delete(a.options, "keyBindings")
+	}
+	return a
+}
+
+// ExtraAttributes supplies additional attributes from the UI's allowlist.
+func (a *Action) ExtraAttributes(attributes map[string]string) *Action {
+	a.options.set("extraAttributes", maps.Clone(attributes))
+	if attributes == nil {
+		delete(a.options, "extraAttributes")
+	}
+	return a
+}
+
+// OpenURLInNewTab targets a new browsing context for URL navigation.
+func (a *Action) OpenURLInNewTab[V flagSetting](open V) *Action {
+	a.options.set("openUrlInNewTab", NewProp[bool](open))
+	return a
+}
+
+// PostToURL submits a POST to the same-origin URL instead of following a link.
+func (a *Action) PostToURL[V flagSetting](post V) *Action {
+	a.options.set("postToUrl", NewProp[bool](post))
+	return a
+}
+
+// CreateAnother resets the submitted editor except for the listed paths. Pass nil to clear.
+func (a *Action) CreateAnother(retain []string) *Action {
+	a.options.set("createAnother", slices.Clone(retain))
+	if retain == nil {
+		delete(a.options, "createAnother")
+	}
+	return a
+}
+
+// OpenFromURL permits opening the dialog by its absolute key in the action query parameter.
+func (a *Action) OpenFromURL[V flagSetting](open V) *Action {
+	a.options.set("openFromUrl", NewProp[bool](open))
+	return a
+}
+
+// SuccessNotificationTitle displays a notification after successful execution.
+func (a *Action) SuccessNotificationTitle[V textSetting](title V) *Action {
+	a.options.set("successNotificationTitle", MapProp(NewProp[string](title), textOrNull))
+	return a
+}
+
+// FailureNotificationTitle displays a notification when execution fails.
+func (a *Action) FailureNotificationTitle[V textSetting](title V) *Action {
+	a.options.set("failureNotificationTitle", MapProp(NewProp[string](title), textOrNull))
+	return a
+}
+
+// SuccessRedirectURL navigates to a trusted URL after success.
+func (a *Action) SuccessRedirectURL[V textSetting](url V) *Action {
+	a.options.set("successRedirectUrl", MapProp(NewProp[string](url), textOrNull))
+	return a
+}
+
+// Dispatch sends a browser event with the action result after success.
+func (a *Action) Dispatch[V textSetting](event V) *Action {
+	a.options.set("dispatch", MapProp(NewProp[string](event), textOrNull))
+	return a
+}
 
 // Button restores the default presentation without changing the operation.
 func (a *Action) Button() *Action { a.presentation = "button"; return a }
@@ -209,7 +372,14 @@ func (a *Action) Methods() map[string]Method {
 		return nil
 	}
 
-	return map[string]Method{"action": a.handler}
+	method := a.handler
+	method.call = func(ctx *Context, arguments map[string]any) (any, error) {
+		ctx.mount = arguments
+
+		return a.execute(ctx, arguments)
+	}
+
+	return map[string]Method{"action": method}
 }
 
 // Render prepares presentation separately from the operation descriptor.
@@ -221,13 +391,15 @@ func (a *Action) Render(ctx *Context) (Node, error) {
 	if a.presentation == "icon" && icon == "" {
 		return Node{}, errors.New("filament: an icon button needs an icon")
 	}
-	props := map[string]any{
-		"label":        a.label,
-		"presentation": a.presentation,
-		"icon":         MapProp(Prop[string]{value: icon, expr: a.icon.expr, resolved: true}, textOrNull),
-		"url":          MapProp(a.url, textOrNull),
-		"disabled":     false,
-		"action":       nil,
+	props := a.options.props(ctx, a.label, a.disabled)
+	if a.presentation != "" {
+		props["presentation"] = a.presentation
+	}
+	if a.icon.dynamic() || icon != "" {
+		props["icon"] = MapProp(Prop[string]{value: icon, expr: a.icon.expr, resolved: true}, textOrNull)
+	}
+	if a.url.dynamic() || a.url.value != "" {
+		props["url"] = MapProp(a.url, textOrNull)
 	}
 	if a.color != nil {
 		color, err := resolveColor(ctx, *a.color, "action")
@@ -242,6 +414,9 @@ func (a *Action) Render(ctx *Context) (Node, error) {
 			operation["repeaterOperation"] = a.handler.repeaterOperation
 		}
 		props["action"] = operation
+	} else if a.actionSchema != nil && a.handler.writes {
+		// Explicitly withhold the direct method when validation is required.
+		props["action"] = nil
 	}
 	if a.opensModal() {
 		props["surface"] = "modal"
@@ -293,6 +468,7 @@ func (a *Action) opensModal() bool {
 func (a *Action) modalCopy() *Modal {
 	if original := a.surfaces["modal"]; original != nil {
 		modal := *original
+		modal.options = maps.Clone(original.options)
 		return &modal
 	}
 
@@ -302,6 +478,12 @@ func (a *Action) modalCopy() *Modal {
 func (a *Action) configuredSurfaces() (surfaceSet, error) {
 	if a.key == "" {
 		return nil, errors.New("filament: an action needs a key")
+	}
+	if a.options["createAnother"] != nil && a.submit == nil {
+		return nil, errors.New("filament: CreateAnother requires a submit action")
+	}
+	if a.validateParent && !a.handler.writes {
+		return nil, errors.New("filament: ValidateParentForm requires a writing action")
 	}
 	if a.cancelParentActions != nil && (a.submit != nil || a.close || a.url.dynamic() || a.url.value != "") {
 		return nil, errors.New("filament: only an independent action can cancel parent actions on success")
@@ -331,7 +513,7 @@ func (a *Action) configuredSurfaces() (surfaceSet, error) {
 			modal.actionForm = a
 			modal.applyForm = "form"
 			modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {
-				return a.handler.call(ctx, data.All())
+				return a.execute(ctx, data.All())
 			}
 			if len(a.fill) > 0 {
 				modal.fill = map[string]map[string]any{"form": a.fill}

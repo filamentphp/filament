@@ -1,0 +1,17 @@
+{
+    "description": "Nested actions use browser arguments rather than enforcing advertised defaults. Disabling the outer group prevents dispatch, and omitting the format halts the action.",
+    "steps": [
+        {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.tools.reports.export", "method": "action", "state": { "title": "Draft", "other": "", "members": [] }, "arguments": { "format": "pdf" } } },
+            "response": { "status": 200, "json": { "result": "pdf", "schema": "$any" } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.tools.reports.export", "method": "action", "state": { "title": "Locked", "other": "", "members": [] }, "arguments": { "format": "pdf" } } },
+            "response": { "status": 403 }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.tools.reports.export", "method": "action", "state": { "title": "Draft", "other": "", "members": [] } } },
+            "response": { "status": 200, "json": { "result": null, "outcome": "halt", "schema": "$any" } }
+        }
+    ]
+}

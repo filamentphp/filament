@@ -14,6 +14,9 @@ use LogicException;
 /** Presents separately mounted schema content as a modal. */
 class Modal extends Surface
 {
+    /** @var array<string, mixed> */
+    protected array $options = [];
+
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isSlideOver = false;
 
@@ -46,6 +49,94 @@ class Modal extends Surface
     public static function make(): static
     {
         return app(static::class);
+    }
+
+    /** @param 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl' | 'full' | null $width */
+    public function width(?string $width): static
+    {
+        $this->options['width'] = $width;
+
+        return $this;
+    }
+
+    /** @param 'start' | 'center' | 'end' | null $alignment */
+    public function alignment(?string $alignment): static
+    {
+        $this->options['alignment'] = $alignment;
+
+        return $this;
+    }
+
+    /** @param 'start' | 'end' | null $position */
+    public function slideOverPosition(?string $position): static
+    {
+        $this->options['slideOverPosition'] = $position;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function stickyHeader(bool | Expression | Closure $condition = true): static
+    {
+        $this->options['stickyHeader'] = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function stickyFooter(bool | Expression | Closure $condition = true): static
+    {
+        $this->options['stickyFooter'] = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function closeButton(bool | Expression | Closure $condition = true): static
+    {
+        $this->options['closeButton'] = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function closeByClickingAway(bool | Expression | Closure $condition = true): static
+    {
+        $this->options['closeByClickingAway'] = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function closeByEscaping(bool | Expression | Closure $condition = true): static
+    {
+        $this->options['closeByEscaping'] = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function autofocus(bool | Expression | Closure $condition = true): static
+    {
+        $this->options['autofocus'] = $condition;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $icon */
+    public function icon(string | Expression | Closure | null $icon): static
+    {
+        $this->options['icon'] = $icon;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $eyebrow */
+    public function eyebrow(string | Expression | Closure | null $eyebrow): static
+    {
+        $this->options['eyebrow'] = $eyebrow;
+
+        return $this;
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
@@ -112,6 +203,12 @@ class Modal extends Surface
 
     protected function defaultFooter(): Schema
     {
+        foreach ($this->extraFooterActions as $action) {
+            if ($action->getKey() === 'submit') {
+                throw new LogicException('The default footer reserves the `submit` key for its primary action.');
+            }
+        }
+
         $cancel = $this->footerAction('cancel', Action::make('cancel')->close()->modalLabel('cancel', $this->defaultCancelLabel()), $this->cancelActionUsing);
         $submit = $this->hasOperation || $this->applyForm !== null
             ? $this->footerAction('submit', Action::make('submit')->submit()->modalLabel('submit', $this->defaultSubmitLabel()), $this->submitActionUsing)
@@ -243,6 +340,12 @@ class Modal extends Surface
             'submitActionLabel' => $context->prop('submitActionLabel', $this->submitActionLabel ?? $this->defaultSubmitLabel()),
             'cancelActionLabel' => $context->prop('cancelActionLabel', $this->cancelActionLabel ?? $this->defaultCancelLabel()),
         ];
+
+        foreach ($this->options as $name => $value) {
+            if ($value !== null) {
+                $props[$name] = $context->prop($name, $value);
+            }
+        }
 
         return ['props' => $props, 'expressions' => (object) $context->getExpressions()];
     }

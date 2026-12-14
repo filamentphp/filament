@@ -75,6 +75,7 @@ export interface SchemaComponentProps {
     }
     text: TextProps
     button: ActionProps
+    'action-group': ActionGroupProps
     form: FormProps
     'text-input': TextInputFieldProps
     select: SelectFieldProps
@@ -198,6 +199,7 @@ export type SchemaComponent =
  */
 export interface MethodResponse<Result = unknown> {
     result: Result
+    outcome?: 'halt' | 'cancel'
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
     /** Validation messages by state path, from a form's `submit` that didn't save. */
@@ -263,6 +265,17 @@ export interface PreparedProps<Props> {
 /** The presentation and default footer labels of a modal. */
 export interface ModalProps {
     slideOver?: boolean
+    width?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl' | 'full'
+    alignment?: 'start' | 'center' | 'end'
+    slideOverPosition?: 'start' | 'end'
+    stickyHeader?: boolean
+    stickyFooter?: boolean
+    closeButton?: boolean
+    closeByClickingAway?: boolean
+    closeByEscaping?: boolean
+    autofocus?: boolean
+    icon?: string | null
+    eyebrow?: string | null
     heading: string
     description: string | null
     submitActionLabel: string
@@ -293,9 +306,36 @@ export interface ModalSurfaceDefinition extends PreparedProps<ModalProps> {
     content?: SurfaceContent
 }
 
+export interface ActionGroupProps {
+    label: string
+    buttonGroup?: boolean
+    icon?: string | null
+    color?: Color | null
+    disabled?: boolean
+}
+
 /** A schema button, styled independently of whether it navigates or runs a method. */
 export interface ActionProps {
     label: string
+    arguments?: Record<string, unknown>
+    size?: 'sm' | 'md' | 'lg'
+    outlined?: boolean
+    iconPosition?: 'before' | 'after'
+    labeledFrom?: 'sm' | 'md' | 'lg'
+    tooltip?: string | null
+    badge?: string | null
+    keyBindings?: string[]
+    extraAttributes?: Record<string, string>
+    openUrlInNewTab?: boolean
+    postToUrl?: boolean
+    /** On successful submission reset to opening values, retaining these field paths. */
+    createAnother?: string[]
+    /** Allow opening this dialog via the action query parameter. */
+    openFromUrl?: boolean
+    successNotificationTitle?: string | null
+    failureNotificationTitle?: string | null
+    successRedirectUrl?: string | null
+    dispatch?: string | null
     /** The local key of the action opening a modal, independent of its absolute address. */
     actionName?: string
     modalLabel?: 'submit' | 'cancel'

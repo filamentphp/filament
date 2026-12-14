@@ -6,6 +6,12 @@ import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
 import { addTheme, assertAccessible } from './fixtures/accessibility.mjs'
+import {
+    modalButton,
+    renderRepeater,
+    surfaceContent,
+    surfaceField,
+} from './fixtures/repeater.mjs'
 
 let browser
 let bundle
@@ -116,6 +122,84 @@ test('an uncontrolled modal without tabbable children keeps keyboard scrolling i
     assert.equal(await page.evaluate(() => window.scrollY), position)
     await page.keyboard.press('Home')
     await page.waitForFunction(() => window.scrollY === 0)
+})
+
+test('a customized slideover pins its actions and dismisses only the targeted dialog', async (context) => {
+    const page = await renderWorkspace(context, { width: 960, height: 568 })
+    await page.evaluate(() => (document.documentElement.dir = 'rtl'))
+    const trigger = page.getByRole('button', { name: 'History' })
+    const dialog = page.getByRole('dialog', { name: 'Project history' })
+    const search = dialog.getByRole('textbox')
+    const restore = dialog.getByRole('button', { name: 'Restore' })
+    const close = dialog.getByRole('button', { name: 'Close' })
+
+    await trigger.press('Enter')
+    await expect(search).toBeFocused()
+    await expect(dialog.getByText('Workspace', { exact: true })).toBeVisible()
+    await expect(restore).toBeInViewport({ ratio: 1 })
+    const panel = await dialog.boundingBox()
+    assert.equal(panel.x + panel.width, page.viewportSize().width)
+    assert.equal(panel.width, 24 * 16)
+    const action = await restore.boundingBox()
+    assert.ok(
+        Math.abs(action.x + action.width / 2 - panel.x - panel.width / 2) < 1,
+    )
+    await assertAccessible(page)
+
+    await page.keyboard.press('Escape')
+    await page.mouse.click(10, 10)
+    await expect(dialog).toBeVisible()
+    await restore.press('Enter')
+    const child = page.getByRole('alertdialog', { name: 'Restore revision?' })
+    await expect(child).toBeFocused()
+    await expect(child.getByRole('button', { name: 'Close' })).toHaveCount(0)
+    await page.mouse.click(10, 10)
+    await expect(child).toBeHidden()
+    await expect(restore).toBeFocused()
+
+    await page.keyboard.press('End')
+    await expect(dialog.getByText('Revision 40')).toBeInViewport({ ratio: 1 })
+    await expect(close).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Tab')
+    await expect(close).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(trigger).toBeFocused()
+})
+
+test('a prepared modal focuses its first field without stealing focus from the close button', async (context) => {
+    const component = modalButton('settings.edit')
+    component.surfaces.modal.props.autofocus = true
+    component.surfaces.modal.props.closeButton = true
+    const preparing = Promise.withResolvers()
+    context.after(() => preparing.resolve())
+    let attempts = 0
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            if (++attempts === 2) await preparing.promise
+            return route.fulfill({
+                json: {
+                    result: surfaceContent({ name: 'Ada' }, [surfaceField()]),
+                },
+            })
+        },
+        { component, state: {} },
+    )
+    await addTheme(page)
+    const trigger = page.getByRole('button', { name: 'Edit', exact: true })
+    const dialog = page.getByRole('dialog')
+    const close = dialog.getByRole('button', { name: 'Close' })
+    await trigger.press('Enter')
+    await expect(dialog.getByRole('textbox')).toBeFocused()
+    await close.click()
+    await expect(trigger).toBeFocused()
+    await expect(dialog).toHaveCount(0)
+
+    await trigger.press('Enter')
+    await close.focus()
+    preparing.resolve()
+    await expect(dialog.getByRole('textbox')).toBeVisible()
+    await expect(close).toBeFocused()
 })
 
 test('a controlled confirmation keeps long actions fully reachable at a narrow viewport', async (context) => {

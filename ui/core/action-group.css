@@ -1,0 +1,42 @@
+.fi-action-group > .fi-sc {
+    @apply flex flex-wrap items-center gap-3;
+}
+
+.fi-action-group-menu {
+    @apply rounded-fi-overlay bg-fi-surface text-fi-text p-fi-option-list m-0 min-w-44 overflow-y-auto;
+
+    --fi-color-surface: var(--fi-surface-bg);
+
+    max-width: min(24rem, var(--available-width));
+    max-height: var(--available-height);
+    border: 0;
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-overlay-shadow);
+
+    & > .fi-sc {
+        @apply gap-0;
+    }
+}
+
+.fi-btn.fi-action-group-item {
+    @apply rounded-fi-option p-fi-item w-full justify-start text-start;
+
+    box-shadow: none;
+
+    &[data-highlighted],
+    &[data-open] {
+        background-color: var(--fi-hover-fill);
+    }
+
+    &:focus-visible {
+        outline-offset: calc(-1 * var(--fi-focus-width));
+    }
+}
+
+.fi-action-group-subtrigger > svg:last-child {
+    @apply ms-auto;
+
+    &:dir(rtl) {
+        transform: scaleX(-1);
+    }
+}

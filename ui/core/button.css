@@ -110,3 +110,26 @@
 
     min-width: var(--fi-control-min-height);
 }
+
+.fi-btn-label {
+    @apply hidden;
+
+    &[data-from='sm'] {
+        @apply sm:inline;
+    }
+    &[data-from='md'] {
+        @apply md:inline;
+    }
+    &[data-from='lg'] {
+        @apply lg:inline;
+    }
+}
+
+.fi-btn-tooltip,
+.fi-action-notification {
+    @apply bg-fi-surface rounded-fi text-fi-tight max-w-xs px-3 py-2 wrap-anywhere;
+
+    color: var(--fi-text-color);
+    box-shadow: var(--fi-overlay-shadow);
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+}

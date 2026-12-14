@@ -1,6 +1,9 @@
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
-use filament::schema::{Action, Component, Method, Modal, Section, Text};
+use filament::schema::{
+    Action, ActionGroup, ActionGroupItem, ActionSize, Component, IconPosition, Method, Modal,
+    ModalWidth, Section, Text,
+};
 use filament::{Color, Context, Page};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -50,7 +53,7 @@ pub fn page() -> Page {
                 members().into(),
             ])]);
 
-    let buttons = Section::new("Schema buttons").columns(3).schema([
+    let buttons = Section::new("Demo controls").columns(3).schema([
         Action::new("reset-teams")
             .label("Reset demo")
             .requires_confirmation(true)
@@ -70,6 +73,7 @@ pub fn page() -> Page {
     ]);
 
     let help = Action::new("team-drafts-help").label("How team drafts work")
+        .open_from_url(true)
         .modal(Modal::new().lazy(false))
         .modal_heading("Working with team drafts")
         .schema([
@@ -77,11 +81,81 @@ pub fn page() -> Page {
             Text::new("Apply the member changes, then choose Save teams to keep them. Cancel an editor to leave its owner draft unchanged."),
         ]);
 
-    Page::new("teams")
-        .title("Teams")
-        .schema([Section::new("Workspace teams")
+    Page::new("teams").title("Teams").schema([Component::from(
+        Section::new("Workspace teams")
             .description("Organize your teams and the people in each one.")
-            .schema([Component::from(form), buttons.into(), help.into()])])
+            .schema([
+                Component::from(form),
+                shortcuts().into(),
+                buttons.into(),
+                help.into(),
+            ]),
+    )])
+}
+
+fn tools() -> ActionGroup {
+    let invite = Action::new("invite")
+        .label("Invite member")
+        .icon("plus")
+        .open_from_url(true)
+        .schema([TextInput::new("email")
+            .label("Email")
+            .email()
+            .required(true)])
+        .modal(
+            Modal::new()
+                .heading("Invite member")
+                .description("Preview an invitation without sending an email.")
+                .width(ModalWidth::Lg)
+                .sticky_footer(true)
+                .close_button(true)
+                .eyebrow("Team access")
+                .submit_action_label("Invite")
+                .extra_footer_actions([Action::new("another")
+                    .label("Invite and add another")
+                    .submit()
+                    .create_another([])]),
+        )
+        .action(Method::write(|_, _: IgnoredAny| async { Ok(()) }))
+        .success_notification_title("Invitation prepared");
+    let more = ActionGroup::new("more")
+        .label("More")
+        .schema([Action::new("guide")
+            .label("Team guide")
+            .link()
+            .url("/admin/teams?action=team-drafts-help")
+            .open_url_in_new_tab(true)]);
+
+    ActionGroup::new("tools")
+        .label("Team tools")
+        .schema([ActionGroupItem::from(invite), more.into()])
+}
+
+fn shortcuts() -> ActionGroup {
+    ActionGroup::new("shortcuts")
+        .label("Shortcuts")
+        .button_group(true)
+        .schema([
+            ActionGroupItem::from(tools()),
+            Action::new("help")
+                .label("Help")
+                .outlined(true)
+                .size(ActionSize::Sm)
+                .badge("New")
+                .icon("arrow-right")
+                .icon_position(IconPosition::After)
+                .tooltip("View team help")
+                .requires_confirmation(true)
+                .modal_heading("View help?")
+                .url("/admin/teams?action=team-drafts-help")
+                .open_url_in_new_tab(true)
+                .into(),
+            Action::new("home")
+                .label("Home")
+                .link()
+                .url("/admin/dashboard")
+                .into(),
+        ])
 }
 
 fn members() -> Repeater {

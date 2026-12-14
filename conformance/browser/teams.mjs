@@ -17,6 +17,81 @@ function memberNames(owner) {
 }
 
 for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
+    test(`Laravel ${implementation}: open team tools and prepare successive invitations`, async (context) => {
+        const url = new URL('/admin/teams', origins[index])
+        const browser = await chromium.launch()
+        context.after(() => browser.close())
+        const page = await browser.newPage()
+        const errors = []
+        page.on('pageerror', (error) => errors.push(error.message))
+        await page.goto(url.href)
+        const tools = button(page, 'Team tools')
+        await tools.click()
+        await page.getByRole('menuitem', { name: 'More' }).press('ArrowRight')
+        const guide = page.getByRole('menuitem', { name: 'Team guide' })
+        await expect(guide).toHaveAttribute('target', '_blank')
+        await guide.press('Escape')
+        await page.getByRole('menuitem', { name: 'Invite member' }).click()
+        const dialog = page.getByRole('dialog', {
+            name: 'Invite member',
+            exact: true,
+        })
+        const email = dialog.getByRole('textbox', { name: 'Email' })
+        const another = button(dialog, 'Invite and add another')
+        await another.click()
+        await expect(email).toHaveAttribute('aria-invalid', 'true')
+        await email.fill('ada@example.com')
+        const nextInvitation = () =>
+            page.waitForRequest(
+                (request) =>
+                    request.method() === 'POST' &&
+                    request.postDataJSON().method === 'applySurface',
+            )
+        const submitted = nextInvitation()
+        await another.click()
+        expect(
+            (await submitted).postDataJSON().arguments.request.state.email,
+        ).toBe('ada@example.com')
+        await expect(email).toHaveValue('')
+        await expect(
+            page.getByText('Invitation prepared', { exact: true }).first(),
+        ).toBeVisible()
+        await email.fill('grace@example.com')
+        await expect(button(dialog, 'Invite')).toBeEnabled()
+        const second = nextInvitation()
+        await email.press('Enter')
+        expect(
+            (await second).postDataJSON().arguments.request.state.email,
+        ).toBe('grace@example.com')
+        await expect(dialog).toBeHidden()
+        await expect(tools).toBeFocused()
+        await button(page, 'Help').hover()
+        await expect(page.getByRole('tooltip')).toHaveText('View team help')
+        await button(page, 'Help').click()
+        const confirmation = page.getByRole('alertdialog', {
+            name: 'View help?',
+        })
+        await button(confirmation, 'Cancel').click()
+        await expect(confirmation).toHaveCount(0)
+        expect(page.context().pages()).toHaveLength(1)
+        await button(page, 'Help').click()
+        const opened = page.waitForEvent('popup')
+        await button(confirmation, 'Confirm').click()
+        const help = await opened
+        await expect(
+            help.getByRole('dialog', { name: 'Working with team drafts' }),
+        ).toBeVisible()
+        await help.close()
+        await page.setViewportSize({ width: 390, height: 680 })
+        url.searchParams.set('action', 'shortcuts.tools.invite')
+        await page.goto(url.href)
+        await expect(email).toHaveValue('')
+        await expect(another).toBeInViewport({ ratio: 1 })
+        await button(dialog, 'Close').click()
+        await expect(dialog).toBeHidden()
+        expect(errors).toEqual([])
+    })
+
     test(`Laravel ${implementation}: edit, organize and save team members`, async (context) => {
         const url = new URL('/admin/teams', origins[index]).href
         const browser = await chromium.launch()

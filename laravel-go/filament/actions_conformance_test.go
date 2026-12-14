@@ -15,12 +15,18 @@ func actionsConformancePage() *filament.Page {
 
 	rename := filament.NewWriteMethod(func(ctx *filament.Context, data renameInput) (bool, error) {
 		ctx.Set("title", data.Title)
+		if data.Title == "Cancel" {
+			return false, filament.ErrCancel
+		}
 
 		return false, nil
 	})
 	editor := filament.NewAction("editTitle").
 		Color(filament.When(filament.State("title").Is("Draft"), filament.ColorSuccess, filament.ColorWarning)).
 		Modal(filament.NewModal().SlideOver(true).Lazy(false).UnsavedChangesAlert(true).CloseAfterSubmit(false).
+			Width("lg").Alignment(filament.AlignmentCenter).SlideOverPosition("start").
+			StickyHeader(true).StickyFooter(true).CloseButton(false).CloseByClickingAway(false).
+			CloseByEscaping(false).Autofocus(false).Icon("pencil").Eyebrow("Settings").
 			Footer([]filament.Component{filament.NewAction("apply").Submit(), filament.NewAction("cancel").Close()})).
 		Schema([]filament.Component{
 			filament.NewTextInput("title").Required(true).Label(func(context *filament.Context) (string, error) {
@@ -89,6 +95,22 @@ func actionsConformancePage() *filament.Page {
 			ctx.Set("other", "Finished")
 
 			return nil
+		}),
+		filament.NewActionGroup("tools").Icon("plus").Color(filament.ColorWarning).
+			Disabled(filament.State("title").Is("Locked")).Schema([]filament.Component{
+			filament.NewActionGroup("reports").ButtonGroup(true).Schema([]filament.Component{
+				filament.NewAction("export").Arguments(map[string]any{"format": "csv"}).
+					Action(filament.NewWriteMethod(func(context *filament.Context, _ struct{}) (any, error) {
+						format, present := context.MountArguments()["format"]
+						if !present {
+							context.Set("title", "Discarded")
+
+							return nil, filament.ErrHalt
+						}
+
+						return format, nil
+					})),
+			}),
 		}),
 	})
 	history := filament.NewSection("History").Key("history").Surface("details", filament.NewModal().Key("v2").

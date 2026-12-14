@@ -3,14 +3,103 @@ use std::future::Future;
 use std::mem;
 use std::sync::Arc;
 
-use serde::Serialize;
-use serde_json::json;
+use laravel::rate_limit::{self, Limit};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 
 use super::{Component, CustomComponent, Method, Modal, NodeProps, Responsive, Schema, Span};
 use crate::expression::Operand;
 use crate::forms::{Form, default_label, non_empty};
 use crate::props::{Prop, Props};
 use crate::{Color, Context};
+
+/// Button size or breakpoint at which a label appears.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ActionSize {
+    /// Small.
+    Sm,
+    /// Medium.
+    Md,
+    /// Large.
+    Lg,
+}
+
+impl From<ActionSize> for Prop<ActionSize> {
+    fn from(size: ActionSize) -> Self {
+        Self::fixed(size)
+    }
+}
+
+/// Position relative to the action label.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IconPosition {
+    /// Before the label.
+    Before,
+    /// After the label.
+    After,
+}
+
+impl From<IconPosition> for Prop<IconPosition> {
+    fn from(position: IconPosition) -> Self {
+        Self::fixed(position)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct Lifecycle {
+    before: Option<Method>,
+    after: Option<Method>,
+    limit: Option<(Prop<String>, Limit)>,
+    validate_parent: bool,
+    #[cfg(feature = "database")]
+    transaction: bool,
+}
+
+impl Lifecycle {
+    fn wrap(self, method: Method, validated: bool) -> Method {
+        let lifecycle = Arc::new(self);
+        Method {
+            mode: method.mode,
+            validate_parent: lifecycle.validate_parent,
+            function: Arc::new(move |context, arguments| {
+                let lifecycle = Arc::clone(&lifecycle);
+                let method = method.clone();
+                Box::pin(async move {
+                    let context = if validated {
+                        context
+                    } else {
+                        context.with_arguments(arguments.clone())
+                    };
+                    if lifecycle.validate_parent && context.parent_data().is_none() {
+                        return Err(laravel::Error::msg(
+                            "validate_parent_form() requires a surrounding form",
+                        ));
+                    }
+                    if let Some((key, limit)) = &lifecycle.limit {
+                        rate_limit::attempt(&key.resolve(&context).await?, *limit).await??;
+                    }
+                    let execute = async {
+                        if let Some(before) = &lifecycle.before {
+                            before.call(context.clone(), Map::new()).await?;
+                        }
+                        let result = method.call(context.clone(), arguments).await?;
+                        if let Some(after) = &lifecycle.after {
+                            after.call(context.clone(), Map::new()).await?;
+                        }
+                        Ok(result)
+                    };
+                    #[cfg(feature = "database")]
+                    if lifecycle.transaction {
+                        return laravel::db::transaction(async move |_| execute.await).await;
+                    }
+                    execute.await
+                })
+            }),
+        }
+    }
+}
 
 /// Which ancestor action drafts to discard on success or dismissal.
 #[derive(Clone, Debug, Serialize)]
@@ -66,6 +155,10 @@ enum Presentation {
 #[derive(Clone, Debug)]
 pub struct Action {
     component: CustomComponent,
+    settings: Box<ActionSettings>,
+    lifecycle: Box<Lifecycle>,
+    arguments: Option<Map<String, Value>>,
+    create_another: Option<Vec<String>>,
     label: Prop<String>,
     icon: Prop<String>,
     color: Option<Prop<Color>>,
@@ -79,6 +172,39 @@ pub struct Action {
     cancel_parent_actions_on_close: ParentActions,
 }
 
+super::optional_settings!(Action, ActionSettings,
+    /// Sets the button size.
+    size: ActionSize => "size",
+    /// Uses an outlined button.
+    outlined: bool => "outlined",
+    /// Positions the icon relative to the label.
+    icon_position: IconPosition => "iconPosition",
+    /// Shows the label from this breakpoint upwards.
+    labeled_from: ActionSize => "labeledFrom",
+    /// Sets the tooltip.
+    tooltip: Option<String> => "tooltip",
+    /// Sets the badge text.
+    badge: Option<String> => "badge",
+    /// Replaces keyboard shortcuts.
+    key_bindings: Vec<String> => "keyBindings",
+    /// Replaces additional HTML attributes.
+    extra_attributes: BTreeMap<String, String> => "extraAttributes",
+    /// Opens navigation in a new tab.
+    open_url_in_new_tab: bool => "openUrlInNewTab",
+    /// Submits a POST instead of following the URL.
+    post_to_url: bool => "postToUrl",
+    /// Allows opening the dialog from the action query parameter.
+    open_from_url: bool => "openFromUrl",
+    /// Sets the successful action notification title.
+    success_notification_title: Option<String> => "successNotificationTitle",
+    /// Sets the failed action notification title.
+    failure_notification_title: Option<String> => "failureNotificationTitle",
+    /// Navigates after success.
+    success_redirect_url: Option<String> => "successRedirectUrl",
+    /// Dispatches a browser event after success.
+    dispatch: Option<String> => "dispatch",
+);
+
 impl Action {
     /// Creates a button with a label inferred from its local key.
     #[must_use]
@@ -87,6 +213,10 @@ impl Action {
         Self {
             label: default_label(&name).into(),
             component: CustomComponent::new("button", ()).key(name),
+            settings: Box::default(),
+            lifecycle: Box::default(),
+            arguments: None,
+            create_another: None,
             icon: "".into(),
             color: None,
             presentation: Presentation::Button,
@@ -100,6 +230,83 @@ impl Action {
         }
     }
 
+    /// Sets public defaults sent back by the browser. Never trust their values.
+    #[must_use]
+    pub fn arguments(
+        mut self,
+        arguments: impl IntoIterator<Item = (impl Into<String>, impl Into<Value>)>,
+    ) -> Self {
+        self.arguments = Some(
+            arguments
+                .into_iter()
+                .map(|(key, value)| (key.into(), value.into()))
+                .collect(),
+        );
+        self
+    }
+
+    /// Resets the form after success except for the listed field paths.
+    #[must_use]
+    pub fn create_another<'a>(mut self, paths: impl IntoIterator<Item = &'a str>) -> Self {
+        self.create_another = Some(paths.into_iter().map(str::to_owned).collect());
+        self
+    }
+
+    /// Hides the action and prevents dispatch unless authorized on the server.
+    #[must_use]
+    pub fn authorize(mut self, authorized: impl Into<Prop<bool>>) -> Self {
+        self.component.authorized = Some(Arc::new(authorized.into()));
+        self
+    }
+
+    /// Limits executions using a trusted Laravel rate limiter key.
+    #[must_use]
+    pub fn rate_limit(mut self, key: impl Into<Prop<String>>, limit: Limit) -> Self {
+        self.lifecycle.limit = Some((key.into(), limit));
+        self
+    }
+
+    /// Validates the owner form without submitting or saving it.
+    #[must_use]
+    pub fn validate_parent_form(mut self, enabled: bool) -> Self {
+        self.lifecycle.validate_parent = enabled;
+        self
+    }
+
+    /// Runs both hooks and the action in a transaction on the default connection.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn database_transaction(mut self, enabled: bool) -> Self {
+        self.lifecycle.transaction = enabled;
+        self
+    }
+
+    /// Runs immediately before the handler, after validation.
+    #[must_use]
+    pub fn before<F, Fut>(mut self, hook: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        self.lifecycle.before = Some(Method::write(move |context, _: Map<String, Value>| {
+            hook(context)
+        }));
+        self
+    }
+
+    /// Runs after the handler succeeds, before committing.
+    #[must_use]
+    pub fn after<F, Fut>(mut self, hook: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        self.lifecycle.after = Some(Method::write(move |context, _: Map<String, Value>| {
+            hook(context)
+        }));
+        self
+    }
+
     pub(super) fn modal_button(key: &'static str, fallback: &'static str) -> Self {
         let mut action = Self::new(key).label(fallback);
         action.modal_label = Some(key);
@@ -109,6 +316,10 @@ impl Action {
     pub(super) fn footer_key(mut self, key: &'static str) -> Self {
         self.component.key = Some(key.to_owned());
         self
+    }
+
+    pub(super) fn key(&self) -> Option<&str> {
+        self.component.key.as_deref()
     }
 
     /// Sets the button's span in its parent schema.
@@ -367,9 +578,17 @@ impl Action {
         self
     }
 
-    fn configure(&mut self) -> Result<(), &'static str> {
+    fn validate(&self) -> Result<(), &'static str> {
         if self.component.key.as_deref().is_none_or(str::is_empty) {
             return Err("an action needs a key");
+        }
+        if self.create_another.is_some() && !matches!(self.operation, Some(Operation::Submit(_))) {
+            return Err("create_another() requires a submit action");
+        }
+        if self.lifecycle.validate_parent
+            && !matches!(&self.operation, Some(Operation::Call(method, _)) if method.mode.writes())
+        {
+            return Err("validate_parent_form() requires a writing action");
         }
         for target in [
             &self.cancel_parent_actions,
@@ -389,6 +608,14 @@ impl Action {
         }
         if self.fill.is_some() && (self.schema.is_none() || self.operation.is_none()) {
             return Err("filling an action form requires a schema and a writing action");
+        }
+        Ok(())
+    }
+
+    fn configure(&mut self) -> Result<(), &'static str> {
+        self.validate()?;
+        if let Some(Operation::Call(method, _)) = &mut self.operation {
+            *method = mem::take(&mut self.lifecycle).wrap(method.clone(), self.schema.is_some());
         }
         if let Some(schema) = self.schema.take() {
             self.requires_confirmation = None;
@@ -471,6 +698,12 @@ impl From<Action> for Component {
             return action.component.into();
         }
         let mut base = Props::new();
+        if let Some(arguments) = action.arguments {
+            base = base.insert("arguments", arguments);
+        }
+        if let Some(paths) = action.create_another {
+            base = base.insert("createAnother", paths);
+        }
         if action.component.surfaces.has_modal() {
             base = base
                 .insert("surface", "modal")
@@ -497,6 +730,7 @@ impl From<Action> for Component {
             action.operation,
             action.requires_confirmation,
             base,
+            action.settings,
         ));
         let presentation = action.presentation;
         action
@@ -504,7 +738,7 @@ impl From<Action> for Component {
             .props(move |context: Context| {
                 let settings = Arc::clone(&settings);
                 async move {
-                    let (label, icon, color, operation, confirmation, base) = &*settings;
+                    let (label, icon, color, operation, confirmation, base, optional) = &*settings;
                     let mut props = base
                         .clone()
                         .prop("label", label, &context)
@@ -526,6 +760,7 @@ impl From<Action> for Component {
                             .prop("requiresConfirmation", confirmation, &context)
                             .await?;
                     }
+                    props = optional.render(props, &context).await?;
                     Ok(match operation {
                         Some(Operation::Call(method, repeater)) => {
                             let mut action =

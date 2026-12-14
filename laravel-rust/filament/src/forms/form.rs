@@ -17,6 +17,7 @@ use super::{
     CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys, join, non_empty,
     relative, set_path,
 };
+use crate::context::ActionStop;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
 use crate::persistence::ModelPersistence;
@@ -373,6 +374,33 @@ impl Form {
         })
     }
 
+    async fn validate_parent(
+        &self,
+        context: &Context,
+        key: &str,
+        write: &Write<'_>,
+        action: &mut Context,
+    ) -> laravel::Result<Option<Value>> {
+        match self
+            .handle_submit(context, key, context.state(), write.input, None)
+            .await?
+        {
+            Submission::Accepted(data) => {
+                action.parent_data = Some(Arc::new(data));
+                Ok(None)
+            }
+            Submission::AfterCommitFailed(error) => Err(error),
+            Submission::Invalid(errors) => {
+                let mut response = json!({"result":null, "outcome":"halt"});
+                if write.mode == MethodMode::Apply {
+                    response = json!({"result":response});
+                }
+                response["errors"] = Value::Object(errors.fields);
+                Ok(Some(response))
+            }
+        }
+    }
+
     /// Validates `state` and passes the values of the enabled, visible fields that are submitted,
     /// and of the hidden or disabled ones that opt in, to the submit handler, each after its
     /// `submit_using()` callback, and each repeater's as a list of its items.
@@ -386,7 +414,7 @@ impl Form {
         key: &str,
         state: &FormState,
         input: &Map<String, Value>,
-        dispatch: Dispatch<'_>,
+        dispatch: Option<Dispatch<'_>>,
     ) -> laravel::Result<Submission> {
         let tree = self.tree(context, key, state).await?;
         let mut invalid = SubmissionErrors::default();
@@ -606,6 +634,9 @@ impl Form {
             set_path(&mut values, path, value);
         }
 
+        let Some(dispatch) = dispatch else {
+            return Ok(Submission::Accepted(Value::Object(values)));
+        };
         let writing = context.with_state(values.clone()).writing();
         let result = async {
             let result = match (&self.persistence, &self.submit_using) {
@@ -846,6 +877,7 @@ impl Form {
             }
 
             Some(Write {
+                input: &input,
                 component,
                 name,
                 mode: method.mode,
@@ -868,7 +900,7 @@ impl Form {
                 write,
             )
             .await?;
-        let Some((result, render)) = ran else {
+        let Some((mut response, render)) = ran else {
             return Ok(None);
         };
 
@@ -876,7 +908,6 @@ impl Form {
             .state_after_changes(context, key, &tree, &input, called.state())
             .await?;
         let changes = self.changed_state(context, key, &input, &after).await?;
-        let mut response = json!({ "result": result });
 
         if !changes.is_empty() {
             response["state"] = Value::Object(changes.clone());
@@ -929,7 +960,7 @@ impl Form {
         tree: &Tree,
         updated: &[String],
         old: &Map<String, Value>,
-        write: Option<Write>,
+        write: Option<Write<'_>>,
     ) -> laravel::Result<Option<(Value, Render)>> {
         // A field changed more than once counts in the place of its last change.
         let updated = last_changes(tree, updated);
@@ -950,37 +981,38 @@ impl Form {
         self.run_hooks(called, key, &updated, old).await?;
         let mut bubbling: Vec<Changed> = updated.iter().cloned().map(Changed::Path).collect();
         let mut render = Render::after(tree, &updated, called).await?;
-        let mut result = Value::Null;
+        let mut response = json!({"result":null});
 
         if let Some(write) = write {
-            // A schema callback may have replaced the method without changing the key.
             let tree = self.tree(called, key, called.state()).await?;
-            let Some((method, index)) = self.method(&tree, key, &write.component, &write.name)
+            let Some((method, index)) = self.resolve_write(&tree, called, key, &write).await?
             else {
                 return Ok(None);
             };
-            // The hooks may also have hidden or disabled it.
-            if method.mode != write.mode {
-                return Ok(None);
-            }
-            if let Some(index) = index
-                && !tree.usable(index, called, called.state(), true).await?
-            {
-                return Ok(None);
-            }
-            if index.map(|index| tree.identities(index, called.state())) != write.identities {
-                return Err(InvalidInput::new()
-                    .with("arguments", "The item has changed. Open the action again.")
-                    .into());
-            }
 
             let (before, write_count) = called.state().checkpoint();
-            let writing = index
+            let mut writing = index
                 .map_or_else(|| tree.root(called), |index| tree.at(called, index))
                 .writing();
-            result = method.call(writing.clone(), write.arguments).await?;
+            if method.validate_parent {
+                if let Some(invalid) = self
+                    .validate_parent(called, key, &write, &mut writing)
+                    .await?
+                {
+                    self.run_bubbled(called, key, &bubbling).await?;
+                    return Ok(Some((invalid, Render::Form)));
+                }
+                response["errors"] = json!({});
+            }
+            match method.call(writing.clone(), write.arguments).await {
+                Err(ref error) if let Some(stop) = error.downcast_ref::<ActionStop>() => {
+                    response["outcome"] = Value::from(stop.0);
+                }
+                result => response["result"] = result?,
+            }
             let applying = method.mode == MethodMode::Apply;
-            let rejected = applying && result.get("submitted").is_none();
+            let rejected = applying && response["result"].get("submitted").is_none()
+                || response.get("outcome").is_some();
             if rejected {
                 called.state().restore(before.clone(), write_count);
             }
@@ -1007,9 +1039,9 @@ impl Form {
                 }
                 called.state().restore(before.clone(), write_count);
                 if applying && !rejected {
-                    reject_handoff(&mut result);
+                    reject_handoff(&mut response["result"]);
                 } else if !applying {
-                    result = Value::Null;
+                    response["result"] = Value::Null;
                 }
                 false
             } else {
@@ -1045,7 +1077,34 @@ impl Form {
 
         self.run_bubbled(called, key, &bubbling).await?;
 
-        Ok(Some((result, render)))
+        Ok(Some((response, render)))
+    }
+
+    // Hooks can replace the method or its item, hide the component or disable it.
+    async fn resolve_write(
+        &self,
+        tree: &Tree,
+        called: &Context,
+        key: &str,
+        write: &Write<'_>,
+    ) -> laravel::Result<Option<(Method, Option<usize>)>> {
+        let Some((method, index)) = self.method(tree, key, &write.component, &write.name) else {
+            return Ok(None);
+        };
+        if method.mode != write.mode {
+            return Ok(None);
+        }
+        if let Some(index) = index
+            && !tree.usable(index, called, called.state(), true).await?
+        {
+            return Ok(None);
+        }
+        if index.map(|index| tree.identities(index, called.state())) != write.identities {
+            return Err(InvalidInput::new()
+                .with("arguments", "The item has changed. Open the action again.")
+                .into());
+        }
+        Ok(Some((method, index)))
     }
 
     async fn holds_too_many_items(
@@ -1151,7 +1210,7 @@ impl Form {
         dispatch: Dispatch<'_>,
     ) -> laravel::Result<bool> {
         match self
-            .handle_submit(context, key, after, input, dispatch)
+            .handle_submit(context, key, after, input, Some(dispatch))
             .await?
         {
             Submission::Invalid(errors) => {
@@ -1364,7 +1423,8 @@ fn handler_path(path: &str, lists: &HashMap<&str, SubmittedList<'_>>) -> Option<
 
 /// A writing method that a request calls: the absolute key of its component, the method and the
 /// arguments the browser sent.
-struct Write {
+struct Write<'a> {
+    input: &'a Map<String, Value>,
     component: String,
     name: String,
     mode: MethodMode,

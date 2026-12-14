@@ -194,6 +194,341 @@ test('standalone schema buttons preserve link semantics, accessible icon names, 
     )
 })
 
+test('a shortcut opens a confirmation and only success dispatches its result', async (context) => {
+    const calls = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            calls.push(route.request().postDataJSON().arguments)
+            return route.fulfill({
+                json: {
+                    result: 42,
+                    outcome: ['halt', 'cancel'][calls.length - 1],
+                },
+            })
+        },
+        {
+            inForm: false,
+            component: confirmedButton(
+                'publish',
+                {
+                    label: 'Publish',
+                    keyBindings: ['ctrl+shift+p'],
+                    arguments: { record: 7 },
+                    dispatch: 'published',
+                    action: { method: 'action', writing: false },
+                },
+                {
+                    props: {
+                        heading: 'Publish?',
+                        submitActionLabel: 'Proceed',
+                        cancelActionLabel: 'Cancel',
+                    },
+                },
+            ),
+        },
+    )
+    await page.evaluate(() => {
+        window.results = []
+        window.addEventListener('published', (event) =>
+            window.results.push(event.detail),
+        )
+    })
+    const trigger = page.getByRole('button', { name: 'Publish' })
+    const proceed = page.getByRole('button', { name: 'Proceed' })
+    await trigger.press('Control+Shift+p')
+    await proceed.click()
+    await expect(proceed).toBeEnabled()
+    await proceed.click()
+    await expect(proceed).toBeHidden()
+    assert.deepEqual(await page.evaluate(() => window.results), [])
+    await page.evaluate(() =>
+        window.dispatchEvent(
+            new CustomEvent('filament:open-action', {
+                cancelable: true,
+                detail: { key: 'publish', mount: { record: 8 } },
+            }),
+        ),
+    )
+    await proceed.click()
+    await expect(proceed).toBeHidden()
+    assert.deepEqual(calls, [{ record: 7 }, { record: 7 }, { record: 8 }])
+    assert.deepEqual(await page.evaluate(() => window.results), [42])
+})
+
+test('a repeat submitter retains selected values without leaking its arguments to the primary submitter', async (context) => {
+    const action = modalButton('invite')
+    const field = surfaceField()
+    const role = {
+        ...field,
+        key: 'editor.role',
+        props: { ...field.props, name: 'role', label: 'Role' },
+    }
+    const content = surfaceContent({ name: '', role: 'Reader' }, [field, role])
+    content.schema[1].schema.push({
+        type: 'button',
+        key: 'footer.repeat',
+        props: {
+            label: 'Repeat',
+            submit: true,
+            arguments: { repeat: true },
+            createAnother: ['role'],
+        },
+    })
+    action.surfaces.modal.content = content
+    action.props.arguments = { source: 'directory' }
+    const calls = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const { mount, request } = route.request().postDataJSON().arguments
+            calls.push({ mount, state: request.state })
+            return route.fulfill({
+                json: {
+                    result: {
+                        result: null,
+                        completion: { close: true },
+                        submitted: {
+                            state: request.state,
+                            schema: [field, role],
+                        },
+                    },
+                },
+            })
+        },
+        { inForm: false, component: action },
+    )
+    await page.getByRole('button', { name: 'Edit' }).click()
+    const name = page.getByLabel('Member name')
+    await name.fill('Ada')
+    await page.getByLabel('Role').fill('Editor')
+    await page.getByRole('button', { name: 'Repeat', exact: true }).click()
+    await expect(name).toHaveValue('')
+    await expect(page.getByLabel('Role')).toHaveValue('Editor')
+    await name.fill('Grace')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(name).toBeHidden()
+    assert.deepEqual(calls, [
+        {
+            mount: { source: 'directory', repeat: true },
+            state: { name: 'Ada', role: 'Editor' },
+        },
+        {
+            mount: { source: 'directory' },
+            state: { name: 'Grace', role: 'Editor' },
+        },
+    ])
+})
+
+test('a repeat submission that removes its trigger publishes its result without redirecting', async (context) => {
+    const editor = modalButton('settings.invite')
+    editor.props.successRedirectUrl = '#finished'
+    editor.props.dispatch = 'invited'
+    const content = surfaceContent({ name: 'Ada' }, [surfaceField()])
+    content.schema[1].schema[0].props.createAnother = []
+    editor.surfaces.modal.content = content
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            route.fulfill({
+                json: {
+                    schema: [surfaceField('settings')],
+                    result: {
+                        result: 42,
+                        submitted: {
+                            state: { name: 'Ada' },
+                            schema: [surfaceField()],
+                        },
+                        completion: { close: true },
+                    },
+                },
+            }),
+        { component: editor, state: { name: 'Team' } },
+    )
+    await page.evaluate(() => {
+        window.results = []
+        window.addEventListener('invited', (event) =>
+            window.results.push(event.detail),
+        )
+    })
+    const trigger = page.locator('[data-fi-action="settings.invite"]')
+    await trigger.click()
+    await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Apply' })
+        .click()
+    await expect(trigger).toHaveCount(0)
+    assert.deepEqual(await page.evaluate(() => window.results), [42])
+    assert.equal(new URL(page.url()).hash, '')
+})
+
+test('Enter follows a customized primary submitter without bypassing confirmation', async (context) => {
+    const editor = modalButton('edit')
+    const content = surfaceContent({ name: 'Ada' }, [surfaceField()])
+    content.schema[1].schema[0] = confirmedButton(
+        'footer.submit',
+        { label: 'Publish', submit: true, arguments: { publish: true } },
+        {
+            props: {
+                heading: 'Publish?',
+                submitActionLabel: 'Proceed',
+                cancelActionLabel: 'Back',
+            },
+        },
+    )
+    editor.surfaces.modal.defaultFooter = true
+    editor.surfaces.modal.content = content
+    const calls = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const { mount, request } = route.request().postDataJSON().arguments
+            calls.push(mount)
+            return route.fulfill({
+                json: {
+                    result: {
+                        result: null,
+                        submitted: {
+                            state: request.state,
+                            schema: [surfaceField()],
+                        },
+                        completion: { close: true },
+                    },
+                },
+            })
+        },
+        { inForm: false, component: editor },
+    )
+    await page.getByRole('button', { name: 'Edit' }).click()
+    await page.getByRole('textbox').press('Enter')
+    const confirmation = page.getByRole('alertdialog', { name: 'Publish?' })
+    await expect(confirmation).toBeVisible()
+    assert.deepEqual(calls, [])
+    await confirmation.getByRole('button', { name: 'Proceed' }).click()
+    await expect(page.getByRole('button', { name: 'Edit' })).toBeFocused()
+    assert.deepEqual(calls, [{ publish: true }])
+})
+
+test('parent validation blocks direct and modal actions and preserves the editor', async (context) => {
+    const edit = modalButton('settings.edit')
+    edit.surfaces.modal.content = surfaceContent({ name: 'Ada' }, [
+        surfaceField(),
+    ])
+    edit.props.successNotificationTitle = 'Published'
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const { method, state } = route.request().postDataJSON()
+            const apply = method === 'applySurface'
+            if (state.name === 'Team')
+                return route.fulfill({ json: { result: null, errors: {} } })
+            return route.fulfill({
+                json: {
+                    errors: { name: 'A team is required.' },
+                    ...(apply
+                        ? { result: { result: null, outcome: 'halt' } }
+                        : { result: null, outcome: 'halt' }),
+                },
+            })
+        },
+        {
+            state: { name: '' },
+            component: {
+                type: 'section',
+                props: { heading: 'Team' },
+                schema: [
+                    surfaceField('settings'),
+                    edit,
+                    confirmedButton(
+                        'settings.confirm',
+                        {
+                            label: 'Review',
+                            action: { method: 'action', writing: true },
+                        },
+                        {
+                            props: {
+                                heading: 'Review?',
+                                submitActionLabel: 'Proceed',
+                                cancelActionLabel: 'Cancel',
+                            },
+                        },
+                    ),
+                    {
+                        type: 'button',
+                        key: 'settings.publish',
+                        props: {
+                            label: 'Publish',
+                            action: { method: 'action', writing: true },
+                            successNotificationTitle: 'Published',
+                        },
+                    },
+                ],
+            },
+        },
+    )
+    await page.getByRole('button', { name: 'Publish' }).click()
+    await expect(page.getByRole('textbox')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+    )
+    await page.getByRole('button', { name: 'Edit' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('textbox').fill('Grace')
+    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('surrounding form')
+    await expect(dialog.getByRole('textbox')).toHaveValue('Grace')
+    await expect(page.getByText('Published', { exact: true })).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('button', { name: 'Review' }).click()
+    const confirmation = page.getByRole('alertdialog')
+    await confirmation.getByRole('button', { name: 'Proceed' }).click()
+    await expect(confirmation.getByRole('alert')).toContainText(
+        'surrounding form',
+    )
+    await confirmation.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('textbox').fill('Team')
+    await page.getByRole('button', { name: 'Publish' }).click()
+    await expect(page.getByRole('textbox')).not.toHaveAttribute(
+        'aria-invalid',
+        'true',
+    )
+    await expect(
+        page.getByText('Published', { exact: true }).first(),
+    ).toBeVisible()
+})
+
+test('a write can remove its own trigger and still dispatch the accepted result once', async (context) => {
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            route.fulfill({
+                json: { result: 17, schema: [surfaceField('settings')] },
+            }),
+        {
+            state: { name: 'Draft' },
+            component: {
+                type: 'button',
+                key: 'settings.publish',
+                props: {
+                    label: 'Publish',
+                    action: { method: 'action', writing: true },
+                    dispatch: 'published',
+                },
+            },
+        },
+    )
+    await page.evaluate(() => {
+        window.results = []
+        window.addEventListener('published', (event) =>
+            window.results.push(event.detail),
+        )
+    })
+    const publish = page.getByRole('button', { name: 'Publish' })
+    await publish.click()
+    await expect(publish).toHaveCount(0)
+    assert.deepEqual(await page.evaluate(() => window.results), [17])
+})
+
 test('a confirmed URL follows its expression color, keeps Cancel neutral and only navigates on agreement', async (context) => {
     const visit = confirmedButton(
         'settings.visit',
