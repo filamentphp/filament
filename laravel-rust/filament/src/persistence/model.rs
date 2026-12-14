@@ -18,8 +18,9 @@ use super::PersistentForm;
 use crate::forms::{
     CallbackFuture, FormState, RESOLVE_LIMIT, get_path, set_path, submitted_anyway,
 };
+use crate::infolists::EntryScope;
 use crate::props::Prop;
-use crate::schema::{Component, EntryScope, Inner};
+use crate::schema::{Component, Inner};
 use crate::tree::{self, Children, Mode, Tree};
 use crate::{Context, Schema, Subject};
 

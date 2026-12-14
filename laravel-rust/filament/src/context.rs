@@ -5,7 +5,7 @@ use laravel::http::Request;
 use serde_json::{Map, Value};
 
 use crate::forms::{FormState, get_path, item_keys, relative};
-use crate::schema::EntryScope;
+use crate::infolists::EntryScope;
 use crate::subject::{Replacement, Scope};
 use crate::tree::Memo;
 
@@ -329,7 +329,7 @@ impl Context {
         self.state.get_string(&relative(&self.container, &[], path))
     }
 
-    /// The resolved state, including any default, in an [`Entry`](crate::schema::Entry)'s
+    /// The resolved state, including any default, in an [`Entry`](crate::infolists::Entry)'s
     /// presentation and custom props callbacks. Elsewhere this is `null`.
     #[must_use]
     pub fn entry_state(&self) -> &Value {

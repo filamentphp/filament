@@ -1,21 +1,23 @@
 ---
-title: Entries
+title: Infolists
 ---
 
 ## Introduction
 
-Use `NewTextEntry()` to display a labelled value as plain text anywhere in a schema, with or without a form:
+Infolists are a family of read-only entries you can use in ordinary [schemas](../schemas/overview), on their own or alongside [form fields](../forms/overview). You don't need a separate container. Use `NewTextEntry()` to display a labelled value as plain text:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filament.NewTextEntry("account_owner").
-	State("Ada Lovelace")
+filament.NewSchema([]filament.Component{
+	filament.NewTextEntry("account_owner").
+		State("Ada Lovelace"),
+})
 ```
 
-`State()` sets the value the entry displays. The name supplies a label, here `Account owner`, and a path into [structured data](#reading-structured-data) or, if you opt in, [form state](#showing-a-form-summary). An entry has no form state of its own to fill, validate, submit or save. Use `Key()` if you need a [component key](overview#setting-component-keys).
+`State()` sets the value the entry displays. The name supplies a label, here `Account owner`, and a path into [structured data](#reading-structured-data) or, if you opt in, [form state](#showing-a-form-summary). An entry has no form state of its own to fill, validate, submit or save. Use `Key()` if you need a [component key](../schemas/overview#setting-component-keys).
 
-Authorize access before returning data to the browser, including links, tooltips and children. Use a server callback for `Hidden()` or `Visible()` to withhold content. A [browser expression](expressions) can hide content that the browser has already received. Never use form values as permission to show a record.
+Authorize access before returning data to the browser, including links, tooltips and children. Use a server callback for `Hidden()` or `Visible()` to withhold content. A [browser expression](../schemas/expressions) can hide content that the browser has already received. Never use form values as permission to show a record.
 
 <DynamicSetting language="go" methods="Hidden() Visible()" expressions="browser" />
 
@@ -43,7 +45,7 @@ Select a string, number, boolean or `nil`. Selecting a record, map or list fails
 
 ## Sharing a subject and nesting entries
 
-Use a layout's [state path](overview#nesting-state) to nest fields and entries together. Set `InlineLabel(true)` on a schema to put labels beside values by default:
+Use a layout's [state path](../schemas/overview#nesting-state) to nest fields and entries together. Set `InlineLabel(true)` on a schema to put labels beside values by default:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -172,7 +174,7 @@ In a [relationship repeater](../forms/persistence#saving-owned-relationships), e
 
 ## Showing a form summary
 
-Use `FromState(true)` to preview a field as the user types. To calculate a different value from form state, pass [expressions](expressions) to `State()` and `Default()`. Neither approach requires a live field:
+Use `FromState(true)` to preview a field as the user types. To calculate a different value from form state, pass [expressions](../schemas/expressions) to `State()` and `Default()`. Neither approach requires a live field:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -197,7 +199,7 @@ The delivery entry shows `Local` for York. For other cities the entry state is b
 
 Both the preview and `filament.State("city")` read the field at `address.city`. Field paths always use the full form container, even when you bind another subject. In a repeater, each item reads its own fields.
 
-`FromState(true)` reads only declared fields sent to the browser. Undeclared paths, withheld fields, lists and objects count as missing. Filament never falls back to the subject. Record selectors carried as repeater metadata aren't fields either, but an [explicit expression](expressions#building-expressions) can read them.
+`FromState(true)` reads only declared fields sent to the browser. Undeclared paths, withheld fields, lists and objects count as missing. Filament never falls back to the subject. Record selectors carried as repeater metadata aren't fields either, but an [explicit expression](../schemas/expressions#building-expressions) can read them.
 
 While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `ResolveState()` treats a direct `FromState(true)` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `ctx.Get("city")`.
 
@@ -263,7 +265,7 @@ Choose `aboveLabel`, `beforeLabel`, `afterLabel` or `belowLabel` around the labe
 
 ## Creating a custom entry
 
-Embed `EntryBase` in a [custom component](custom-components). Call `EntryProps(ctx)` once from `Render()` to get the common props, then add your own settings. For example, a `score` entry adds a numeric `maximum`:
+Embed `EntryBase` in a [custom component](../schemas/custom-components). Call `EntryProps(ctx)` once from `Render()` to get the common props, then add your own settings. For example, a `score` entry adds a numeric `maximum`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -309,4 +311,4 @@ NewScore("rating").
 	Maximum(5)
 ```
 
-Custom prop callbacks can read `ctx.EntryState()` too. You can use the same keys, visibility settings, schemas, slots and [component methods](custom-components#adding-methods) as other components. Register `score` with the [matching React renderer](../../../ui/docs/07-entries.md#creating-a-custom-entry).
+Custom prop callbacks can read `ctx.EntryState()` too. You can use the same keys, visibility settings, schemas, slots and [component methods](../schemas/custom-components#adding-methods) as other components. Register `score` with the [matching React renderer](../../../ui/docs/07-infolists.md#creating-a-custom-entry).

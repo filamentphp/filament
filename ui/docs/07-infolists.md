@@ -1,10 +1,10 @@
 ---
-title: Read-only entries
+title: Infolists
 ---
 
 ## Introduction
 
-Use `TextEntry` to show a labelled value as plain text anywhere in a schema. Configure it in [Laravel PHP](../../laravel-php/docs/03-schemas/04-entries.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/06-entries.md) or [Laravel Go](../../laravel-go/docs/03-schemas/06-entries.md). The same renderer works outside a panel with the [component styles](overview#importing-components-and-styles):
+An infolist is a group of read-only entries in an ordinary schema. You can mix entries with fields and layout components without adding a wrapper. Use `TextEntry` to show a labelled value as plain text. Configure it in [Laravel PHP](../../laravel-php/docs/05-infolists/01-overview.md), [Laravel Rust](../../laravel-rust/docs/05-infolists/01-overview.md) or [Laravel Go](../../laravel-go/docs/05-infolists/01-overview.md). The same renderer works outside a panel with the [component styles](overview#importing-components-and-styles):
 
 ```tsx
 import { Schema } from '@filament-hq/ui/react'

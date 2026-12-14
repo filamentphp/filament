@@ -1,19 +1,22 @@
 <?php
 
-namespace Filament\Schema\Components;
+namespace Filament\Infolists\Components;
 
 use ArrayAccess;
 use Closure;
+use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Alignment;
+use Filament\Schema\Components\Component;
+use Filament\Schema\Concerns\HasName;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Str;
 use LogicException;
 use ReflectionMethod;
 
 abstract class Entry extends Component
 {
+    use HasName;
+
     protected bool $hasState = false;
 
     // Keep `Stringable` objects intact until `getState()` can reject them instead of coercing records to JSON.
@@ -55,21 +58,11 @@ abstract class Entry extends Component
             throw new LogicException('Entry names must not contain blank segments.');
         }
 
-        $this->defaultLabel = Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab(Str::afterLast($name, '.'))));
+        $this->defaultLabel = static::generateDefaultLabel($name);
 
         if (static::isBlank($this->defaultLabel)) {
             throw new LogicException('An entry name must generate a nonblank label.');
         }
-    }
-
-    public static function make(string $name): static
-    {
-        return app(static::class, ['name' => $name]);
-    }
-
-    public function getName(): string
-    {
-        return $this->name;
     }
 
     protected function getEntryPath(Context $context): string

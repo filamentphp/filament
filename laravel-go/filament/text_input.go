@@ -603,16 +603,6 @@ func isDecimal(text string) bool {
 	return allDigits(whole) && (!hasFraction || allDigits(fraction))
 }
 
-// textOrNull returns text, or nil when it's empty, as the browser receives
-// an unset text.
-func textOrNull(text string) any {
-	if text == "" {
-		return nil
-	}
-
-	return text
-}
-
 // positiveOrNull returns number, or nil when it isn't positive, as the
 // browser receives no limit.
 func positiveOrNull(number int) any {

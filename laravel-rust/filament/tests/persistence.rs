@@ -19,9 +19,10 @@ use filament::forms::{
     BoxFuture, Field, FieldBase, FieldName, Form, Repeater, ResolvedField, Select, SelectOption,
     TextInput,
 };
+use filament::infolists::TextEntry;
 use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::props::Props;
-use filament::schema::{Component, Section, TextEntry};
+use filament::schema::{Component, Section};
 use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::config::database::ConnectionConfig;
 use laravel::db;

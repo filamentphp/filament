@@ -10,10 +10,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::item_count::ItemCount;
-use super::{BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, non_empty, to_text};
+use super::{BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, to_text};
 use crate::Context;
 use crate::expression::Expression;
-use crate::props::{Prop, Props};
+use crate::props::{Prop, Props, non_empty};
 use crate::schema::Method;
 
 type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;

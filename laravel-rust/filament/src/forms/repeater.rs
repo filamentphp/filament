@@ -1,33 +1,13 @@
 use std::collections::BTreeMap;
 
 use laravel::str;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::{BoxFuture, DEFAULT_ITEM_LIMIT, Field, FieldBase, Limit, ResolvedField, join};
 use crate::props::{Prop, Props};
 use crate::schema::{ComponentSchema, Gap, Method, Responsive};
-use crate::{Context, Schema};
-
-/// Where a [`Repeater`]'s add button or an [`Entry`](crate::schema::Entry)'s value sits.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[non_exhaustive]
-pub enum Alignment {
-    /// At the start of the line, as by default.
-    #[default]
-    Start,
-    /// In the middle.
-    Center,
-    /// At the end of the line.
-    End,
-}
-
-impl From<Alignment> for Prop<Alignment> {
-    fn from(alignment: Alignment) -> Self {
-        Self::fixed(alignment)
-    }
-}
+use crate::{Alignment, Context, Schema};
 
 /// A list of items that each hold the same fields, which the user adds, deletes, duplicates and
 /// reorders, unless [`Repeater::addable`], [`Repeater::deletable`], [`Repeater::duplicable`] or

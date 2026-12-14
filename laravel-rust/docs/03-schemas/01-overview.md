@@ -18,7 +18,7 @@ Page::new("dashboard")
 Filament provides these components:
 
 - [Sections](sections) group components under a heading.
-- [Entries](entries) display labelled, read-only values.
+- [Infolist entries](../infolists/overview) display labelled, read-only values.
 - Text shows a paragraph, with `Text::new("...")`. Change it with `content()`. It has the `key()`, `hidden()` and `visible()` methods a section has.
 - [Unordered lists](#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
@@ -302,7 +302,7 @@ Form::new("settings")
 
 The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `state_path("address")`, the submit handler receives `{ "address": { "city": "York" } }`.
 
-The same section also nests [read-only entries](entries#sharing-a-subject-and-nesting-entries). A `city` entry reads `address.city` from an inherited JSON subject, even outside a form. Binding a new subject on the section or its schema makes the entry read `city` from that subject instead, without changing the field's path.
+The same section also nests [read-only entries](../infolists/overview#sharing-a-subject-and-nesting-entries). A `city` entry reads `address.city` from an inherited JSON subject, even outside a form. Binding a new subject on the section or its schema makes the entry read `city` from that subject instead, without changing the field's path.
 
 Keys and state paths are separate on purpose: a section can nest the state of its fields without changing their keys, or have a key without nesting their state.
 

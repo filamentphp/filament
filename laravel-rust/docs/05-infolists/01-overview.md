@@ -1,21 +1,27 @@
 ---
-title: Entries
+title: Infolists
 ---
 
 ## Introduction
 
-Use `TextEntry` to display a labelled value as plain text anywhere in a schema, including beside editable fields. Set the entry's state directly with `state()`:
+Infolists are a family of read-only entries you can add directly to an ordinary [schema](../schemas/overview), on a page or alongside fields in a [form](../forms/overview). You don't need a separate container. For example, use `TextEntry` to display a labelled value as plain text:
 
 ```rust
-use filament::schema::TextEntry;
+use filament::Page;
+use filament::infolists::TextEntry;
 
-TextEntry::new("plan")
-    .state("Standard")
+Page::new("account")
+    .schema([
+        TextEntry::new("account_owner")
+            .state("Ada Lovelace"),
+    ])
 ```
 
-An entry doesn't register a field, validate input or add anything to the submitted data. Fields you place inside an entry still belong to the surrounding form. The entry has no key unless you set one with `key()`.
+`state()` sets the displayed value. The name supplies a label, here `Account owner`, and a path into [structured data](#reading-structured-data) or, if you opt in, [form state](#showing-a-form-summary).
 
-Authorize the user before returning data. A fixed `hidden(true)` or a server callback that hides the entry withholds its props and children. A [visibility expression](overview#hiding-components) hides content **already sent to the browser**. Never use a browser expression or untrusted form state to protect a value, link or tooltip.
+An entry doesn't register a field, validate input or add anything to the submitted data. Fields you place inside an entry still belong to the surrounding form. The entry has no [component key](../schemas/overview#setting-component-keys) unless you set one with `key()`.
+
+Authorize the user before returning data. A fixed `hidden(true)` or a server callback that hides the entry withholds its props and children. A [visibility expression](../schemas/overview#hiding-components) hides content **already sent to the browser**. Never use a browser expression or untrusted form state to protect a value, link or tooltip.
 
 <DynamicSetting language="rust" methods="hidden() visible()" expressions="browser" />
 
@@ -25,7 +31,7 @@ Pass a JSON object or list to `subject()` on a `Schema` or component. Entries re
 
 ```rust
 use filament::Schema;
-use filament::schema::TextEntry;
+use filament::infolists::TextEntry;
 use serde_json::json;
 
 Schema::new([TextEntry::new("customer.contacts.0.display_name")])
@@ -48,7 +54,8 @@ Use `state_path()` on a section to read entries from a branch of an inherited JS
 
 ```rust
 use filament::Schema;
-use filament::schema::{Section, TextEntry};
+use filament::infolists::TextEntry;
+use filament::schema::Section;
 use serde_json::json;
 
 let contact = Section::new("Primary contact")
@@ -69,7 +76,7 @@ Schema::new([
     .inline_label(true)
 ```
 
-Paths combine, so `name` reads `account.contacts.0.name`. A missing branch doesn't fall back to the root, a parent subject or form state. `state_path()` also [nests fields](overview#nesting-state), without changing component keys. Use a dotted entry name instead if you only want to change what that entry reads.
+Paths combine, so `name` reads `account.contacts.0.name`. A missing branch doesn't fall back to the root, a parent subject or form state. `state_path()` also [nests fields](../schemas/overview#nesting-state), without changing component keys. Use a dotted entry name instead if you only want to change what that entry reads.
 
 Binding a subject on a component or schema starts a new lookup root. For example, if you set `subject(json!({ "name": "Bea" }))` on the primary contact section or its body schema, `name` reads `Bea` directly. The surrounding paths still apply to fields and [form previews](#showing-a-form-summary). Set `inline_label(false)` on a child schema or an individual entry to override an inherited `true`.
 
@@ -82,7 +89,7 @@ Named slots inherit the component's subject and settings, not those on its body 
 Use `default()` to replace a missing value, `null`, an empty string or a string containing only Unicode whitespace. A blank default becomes `null`. Use `placeholder()` to show a hint when the value is still `null`:
 
 ```rust
-use filament::schema::TextEntry;
+use filament::infolists::TextEntry;
 use serde_json::Value;
 
 TextEntry::new("plan")
@@ -97,7 +104,7 @@ An explicit `state()` overrides the schema's source, even when it returns `Value
 
 <DynamicSetting language="rust" methods="state() default()" expressions="browser" />
 
-These callbacks return a `serde_json::Value`. A `default()` callback keeps the whole state calculation on the server, even if `state()` uses an [expression](expressions). If a fixed value, JSON subject or `state()` callback supplies a blank value, the browser can still follow a `default()` expression.
+These callbacks return a `serde_json::Value`. A `default()` callback keeps the whole state calculation on the server, even if `state()` uses an [expression](../schemas/expressions). If a fixed value, JSON subject or `state()` callback supplies a blank value, the browser can still follow a `default()` expression.
 
 > [!WARNING]
 > Every branch of a browser expression must return a scalar or `null`. The browser receives **all branches and any fixed default**, even when the current value makes them unnecessary. Never put private information in them.
@@ -111,7 +118,8 @@ For a model or other Rust struct, bind a [subject](../forms/subjects#resolving-a
 For example, pass `customer_details()` a `Subject::of::<Customer>()` whose resolver authorizes access to both the customer and its contact before returning them. You can read a related property directly, or bind a child subject to give its callbacks their own scope:
 
 ```rust
-use filament::schema::{Section, TextEntry};
+use filament::infolists::TextEntry;
+use filament::schema::Section;
 use filament::{Context, Subject};
 use laravel::OrAbort;
 use serde_json::json;
@@ -171,7 +179,8 @@ Use `from_state(true)` on a schema to preview fields as the user edits them. You
 use filament::Schema;
 use filament::expression::{state, when};
 use filament::forms::{Form, TextInput};
-use filament::schema::{Component, Section, TextEntry};
+use filament::infolists::TextEntry;
+use filament::schema::{Component, Section};
 
 let preview = Schema::new([
     TextEntry::new("city")
@@ -206,7 +215,8 @@ For example, calculate a summary with `context.get_string()`. The browser follow
 use filament::Context;
 use filament::expression::{state, when};
 use filament::forms::{Form, TextInput};
-use filament::schema::{Component, TextEntry};
+use filament::infolists::TextEntry;
+use filament::schema::Component;
 use serde_json::json;
 
 Form::new("edit")
@@ -231,8 +241,8 @@ Only `city` is submitted. A value sent by the browser as `summary` does not beco
 The label comes from the last segment of the path. Override it with `label()`. Blank labels use the generated text. Use `hidden_label(true)` to hide the visible label while keeping the group's accessible name, or `inline_label(true)` to place a visible label beside the value. Align the value with `Alignment::Start` (the default), `Alignment::Center` or `Alignment::End`:
 
 ```rust
-use filament::forms::Alignment;
-use filament::schema::TextEntry;
+use filament::Alignment;
+use filament::infolists::TextEntry;
 
 TextEntry::new("count")
     .state(12)
@@ -247,7 +257,7 @@ Use `tooltip()` for supplementary information, not essential instructions. In pr
 
 ```rust
 use filament::Context;
-use filament::schema::TextEntry;
+use filament::infolists::TextEntry;
 
 TextEntry::new("invoice_number")
     .state(42)
@@ -260,14 +270,15 @@ TextEntry::new("invoice_number")
 
 <DynamicSetting language="rust" methods="tooltip() url() open_url_in_new_tab()" expressions="browser" />
 
-The [UI](../../../ui/docs/07-entries.md#presenting-a-value) links only the displayed value or placeholder, and only for relative or HTTP(S) URLs. Validate untrusted destinations, including allowed hosts, before returning a URL. An empty URL, tooltip or placeholder clears that setting.
+The [UI](../../../ui/docs/07-infolists.md#presenting-a-value) links only the displayed value or placeholder, and only for relative or HTTP(S) URLs. Validate untrusted destinations, including allowed hosts, before returning a URL. An empty URL, tooltip or placeholder clears that setting.
 
 ## Adding content around an entry
 
 Use `schema()` for content below the value and `slot()` for a named position:
 
 ```rust
-use filament::schema::{Text, TextEntry};
+use filament::infolists::TextEntry;
+use filament::schema::Text;
 
 TextEntry::new("contact")
     .key("customer")
@@ -285,8 +296,9 @@ Use `aboveLabel`, `beforeLabel`, `afterLabel` and `belowLabel` around the label,
 Visibility, slot, body and sibling callbacks don't receive the displayed value through `context.entry_state()`. Instead, call `resolve_state(&context)` on a copy of the entry made before attaching those callbacks. For example, hide an absent plan and show a support note for a premium plan:
 
 ```rust
+use filament::infolists::TextEntry;
+use filament::schema::{Component, Text};
 use filament::{Context, Schema};
-use filament::schema::{Component, Text, TextEntry};
 use serde_json::json;
 
 let plan = TextEntry::new("plan");
@@ -319,10 +331,11 @@ Each explicit read recalculates the value and any needed default in the caller's
 
 ## Creating a custom entry
 
-Pass a [custom component](custom-components) to `Entry::custom()` to keep its type, methods, children and slots and add the common entry settings. For example, a `score` entry can send a numeric `maximum` alongside its value:
+Pass a [custom component](../schemas/custom-components) to `Entry::custom()` to keep its type, methods, children and slots and add the common entry settings. For example, a `score` entry can send a numeric `maximum` alongside its value:
 
 ```rust
-use filament::schema::{CustomComponent, Entry};
+use filament::infolists::Entry;
+use filament::schema::CustomComponent;
 use serde_json::json;
 
 let score = CustomComponent::new("score", json!({ "maximum": 5 }));
@@ -331,6 +344,6 @@ Entry::custom("rating", score)
     .state(4)
 ```
 
-The component's props callback can read `context.entry_state()` and return `Props` for extra settings that follow expressions. Don't reuse common entry prop names such as `state` and `label`. Register the [matching React renderer](../../../ui/docs/07-entries.md#creating-a-custom-entry) using `EntryProps` and `Entry`.
+The component's props callback can read `context.entry_state()` and return `Props` for extra settings that follow expressions. Don't reuse common entry prop names such as `state` and `label`. Register the [matching React renderer](../../../ui/docs/07-infolists.md#creating-a-custom-entry) using `EntryProps` and `Entry`.
 
 To give `Score` its own builder, store the result of `Entry::custom()` in a `component: Entry` field and call `filament::entry_builders!(Score)` on your type. This adds the same entry and schema methods as `TextEntry`. In `From<Score> for Component`, call `score.component.props(json!({ "maximum": score.maximum })).into()` to apply the final setting. `props()` replaces the custom props while keeping the common entry settings.

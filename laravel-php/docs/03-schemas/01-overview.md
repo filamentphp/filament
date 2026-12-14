@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-A schema arranges components inside a page or another component. You can use sections, text, [unordered lists](#showing-an-unordered-list), [read-only entries](04-entries.md), [forms and fields](../04-forms/01-overview.md), or your own components. For example, a section groups content under a heading:
+A schema arranges components inside a page or another component. You can use sections, text, [unordered lists](#showing-an-unordered-list), [infolist entries](../05-infolists/01-overview.md), [forms and fields](../04-forms/01-overview.md), or your own components. For example, a section groups content under a heading:
 
 ```php
 use Filament\Schema\Components\Section;
@@ -318,7 +318,7 @@ Section::make('Settings')
 
 The text's absolute key is `settings.summary`. Duplicate absolute keys are rejected. Keys identify components; they do not select application records or establish relationships.
 
-Use `statePath('address')` on a section to nest its fields and [entries](04-entries.md#sharing-a-subject-and-nesting-entries). A `city` field uses `address.city` in the form. A `city` entry reads `address.city` from the inherited subject, even outside a form. Binding a new subject on the section or its schema makes the entry read `city` from that subject without changing the field's path.
+Use `statePath('address')` on a section to nest its fields and [entries](../05-infolists/01-overview.md#sharing-a-subject-and-nesting-entries). A `city` field uses `address.city` in the form. A `city` entry reads `address.city` from the inherited subject, even outside a form. Binding a new subject on the section or its schema makes the entry read `city` from that subject without changing the field's path.
 
 Keys and state paths are fixed configuration, not callbacks or expressions.
 

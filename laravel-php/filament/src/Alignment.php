@@ -1,8 +1,7 @@
 <?php
 
-namespace Filament\Forms;
+namespace Filament;
 
-/** Where a repeater's add button sits under its items. */
 enum Alignment: string
 {
     case Start = 'start';

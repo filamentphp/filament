@@ -144,7 +144,7 @@ Section::new("Billing")
 
 ## Nesting the state of fields
 
-You may nest the state of the fields inside a section under a path using the `state_path()` method, so a `city` field has the state path `address.city`:
+Use `state_path()` to nest fields and [entry lookups](../infolists/overview#sharing-a-subject-and-nesting-entries) inside a section. Here a `city` field has the state path `address.city`:
 
 ```rust
 use filament::forms::TextInput;

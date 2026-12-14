@@ -1,14 +1,16 @@
 ---
-title: Read-only entries
+title: Infolists
 ---
 
 ## Introduction
 
-Use `TextEntry` to display a labelled value as plain text anywhere in a [schema](01-overview.md). For example, show the first contact's name from an array:
+An infolist displays read-only entries in an ordinary [schema](../03-schemas/01-overview.md). You can place entries alongside fields and layout components or use them on their own. You don't need a form or a separate infolist wrapper.
+
+Use `TextEntry` to display a labelled value as plain text. For example, show the first contact's name from an array:
 
 ```php
+use Filament\Infolists\Components\TextEntry;
 use Filament\Schema;
-use Filament\Schema\Components\TextEntry;
 
 Schema::make()
     ->subject([
@@ -19,7 +21,7 @@ Schema::make()
     ]);
 ```
 
-The entry displays “Ada” under “Display name”. Its name is a dot-separated lookup path with zero-based list indices, not a field name or a component key. Use `key()` separately when you need to [address the entry](01-overview.md#addressing-components).
+The entry displays “Ada” under “Display name”. Its name is a dot-separated lookup path with zero-based list indices, not a field name or a component key. Use `key()` separately when you need to [address the entry](../03-schemas/01-overview.md#addressing-components).
 
 Use `0`, `1`, `2` and so on for list indices. A segment such as `01` or `+1` can select a literal map key, but not a list item. Entry names must not contain empty or whitespace-only segments. `TextEntry::make()` also rejects names like `___` or `profile.---` that would generate a blank label.
 
@@ -36,8 +38,8 @@ With a fixed setting or server callback, `hidden()` and `visible()` can withhold
 Use `subject()` on a schema to share an array or object across its components. Use `statePath()` on a layout to scope its entries and fields. Set `inlineLabel()` on a schema to put labels beside values by default:
 
 ```php
+use Filament\Infolists\Components\TextEntry;
 use Filament\Schema;
-use Filament\Schema\Components\TextEntry;
 use Filament\Schema\Components\Section;
 
 Schema::make()
@@ -74,7 +76,7 @@ Use `inlineLabel(false)` on a child schema or individual entry to override an in
 Use `state()` to override the schema's source for one entry. This sets what the entry displays without writing to the form. If the state is missing, `null`, empty or only Unicode whitespace, `default()` supplies the entry's state. A blank default resolves to `null`. Use `placeholder()` to display a hint when the state is still `null`:
 
 ```php
-use Filament\Schema\Components\TextEntry;
+use Filament\Infolists\Components\TextEntry;
 
 TextEntry::make('plan')
     ->state(null)
@@ -102,7 +104,7 @@ For example, in an authenticated panel, bind the signed-in user to a section. Bi
 ```php
 use App\Models\Post;
 use App\Models\User;
-use Filament\Schema\Components\TextEntry;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Schema\Components\Section;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -135,8 +137,8 @@ Call `getState($context)` to calculate an entry's value in the current scope, in
 
 ```php
 use Filament\Context;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Schema;
-use Filament\Schema\Components\TextEntry;
 use Filament\Schema\Components\Text;
 
 $plan = TextEntry::make('plan');
@@ -163,8 +165,8 @@ In a repeater's `deletable()` and `duplicable()` callbacks, `getState($context)`
 Use `label()` to override the label generated from the last path segment. A blank label restores the generated one. Use `hiddenLabel()` to hide it visually while keeping an accessible name. Use `inlineLabel()` to place a visible label beside the value:
 
 ```php
-use Filament\Forms\Alignment;
-use Filament\Schema\Components\TextEntry;
+use Filament\Alignment;
+use Filament\Infolists\Components\TextEntry;
 
 TextEntry::make('account_owner')
     ->state('Ada')
@@ -189,9 +191,9 @@ An entry does not create form state, validate, submit or save a value. Use `from
 ```php
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Schema;
 use Filament\Schema\Components\Section;
-use Filament\Schema\Components\TextEntry;
 
 Form::make('edit')
     ->subject(['address' => ['city' => 'Bath']])
@@ -222,7 +224,7 @@ Use expressions in `state()` and `default()` to calculate a preview without `liv
 
 ```php
 use Filament\Expression;
-use Filament\Schema\Components\TextEntry;
+use Filament\Infolists\Components\TextEntry;
 
 TextEntry::make('delivery')
     ->state(Expression::when(
@@ -246,7 +248,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
-use Filament\Schema\Components\TextEntry;
+use Filament\Infolists\Components\TextEntry;
 
 Form::make('edit')
     ->schema([
@@ -267,7 +269,7 @@ Form::make('edit')
 Use `slot()` to place components around the label or value. The body passed to `schema()` follows the `belowContent` slot:
 
 ```php
-use Filament\Schema\Components\TextEntry;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Schema\Components\Text;
 
 TextEntry::make('contact')
@@ -277,7 +279,7 @@ TextEntry::make('contact')
     ->schema([Text::make('Available on weekdays')]);
 ```
 
-Use `aboveLabel`, `beforeLabel`, `afterLabel` and `belowLabel` around the label, or `aboveContent`, `beforeContent`, `afterContent` and `belowContent` around the value. The usual [slot and key rules](01-overview.md#composing-section-headers-and-footers) apply. Fields you place in a slot or the body still belong to the surrounding form.
+Use `aboveLabel`, `beforeLabel`, `afterLabel` and `belowLabel` around the label, or `aboveContent`, `beforeContent`, `afterContent` and `belowContent` around the value. The usual [slot and key rules](../03-schemas/01-overview.md#composing-section-headers-and-footers) apply. Fields you place in a slot or the body still belong to the surrounding form.
 
 <DynamicSetting language="php" methods="schema() slot()" expressions="none" />
 
@@ -287,7 +289,7 @@ Extend `Entry` and add your props to `parent::getProps($context)`. This keeps th
 
 ```php
 use Filament\Context;
-use Filament\Schema\Components\Entry;
+use Filament\Infolists\Components\Entry;
 
 class Score extends Entry
 {
@@ -318,6 +320,6 @@ Score::make('rating')
     ->maximum(5);
 ```
 
-Register the matching [React renderer for `score`](../../../ui/docs/07-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [server methods](01-overview.md#adding-server-methods) as other schema components.
+Register the matching [React renderer for `score`](../../../ui/docs/07-infolists.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [server methods](../03-schemas/01-overview.md#adding-server-methods) as other schema components.
 
 If you override `getState()`, Filament uses your result for rendering and presentation callbacks. The browser can't run your PHP code, so the value only updates on a server render.

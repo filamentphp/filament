@@ -1,4 +1,5 @@
-use super::{Component, CustomComponent, Entry};
+use super::Entry;
+use crate::schema::{Component, CustomComponent};
 
 /// Displays a labelled value as plain text without registering a form field.
 #[derive(Clone, Debug)]

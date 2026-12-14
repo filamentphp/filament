@@ -1,6 +1,7 @@
 // Components ship without CSS. Panels load a theme built on `@filament-hq/ui/theme.css`, and
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export type {
+    Alignment,
     Color,
     ColumnCount,
     ColumnSpan,
@@ -44,8 +45,8 @@ export {
 } from './disclosure'
 export { Section } from './section'
 export { Text } from './text'
-export { Entry } from './entry'
-export { TextEntry } from './text-entry'
+export { Entry } from './infolists/entry'
+export { TextEntry } from './infolists/text-entry'
 export { UnorderedList } from './unordered-list'
 export { Button, type ButtonProps } from './button'
 export { Badge, type BadgeProps } from './badge'

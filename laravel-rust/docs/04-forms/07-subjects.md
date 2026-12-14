@@ -4,7 +4,7 @@ title: Subjects
 
 ## Introduction
 
-A subject supplies a server-owned type and optional object to callbacks. It does not fill fields, save records, grant permissions or manage transactions. You may bind a model, service, another struct or a JSON value. [Entries](../schemas/entries#reading-structured-data) read JSON subjects by name. Forms without a subject work with data and services alone.
+A subject supplies a server-owned type and optional object to callbacks. It does not fill fields, save records, grant permissions or manage transactions. You may bind a model, service, another struct or a JSON value. [Entries](../infolists/overview#reading-structured-data) read JSON subjects by name. Forms without a subject work with data and services alone.
 
 Ordinary structs and string-named fields do not need Filament's `database` feature. The native model descriptors below need that feature and a Laravel database driver. To load and save models automatically, use [persistence](persistence) instead.
 

@@ -3,11 +3,10 @@ use std::sync::Arc;
 
 use serde_json::{Number, Value, json};
 
-use super::{Component, ComponentProps, CustomComponent, NodeProps};
-use crate::Context;
 use crate::expression::Node;
-use crate::forms::{Alignment, default_label, non_empty};
-use crate::props::{Prop, Props};
+use crate::props::{Prop, Props, default_label, non_empty};
+use crate::schema::{Component, ComponentProps, CustomComponent, NodeProps};
+use crate::{Alignment, Context};
 
 const MAX_SAFE_INTEGER: u128 = 9_007_199_254_740_991;
 
@@ -196,7 +195,8 @@ impl From<Entry> for Component {
 ///
 /// ```
 /// use filament::entry_builders;
-/// use filament::schema::{Component, CustomComponent, Entry};
+/// use filament::infolists::Entry;
+/// use filament::schema::{Component, CustomComponent};
 /// use serde_json::json;
 ///
 /// struct Score {
@@ -243,7 +243,7 @@ macro_rules! entry_builders {
             /// Overrides whether the label sits beside the value.
             inline_label: bool,
             /// Aligns the value within the entry.
-            alignment: $crate::forms::Alignment,
+            alignment: $crate::Alignment,
             /// Sets the tooltip shown on hover and focus.
             tooltip: ::std::string::String,
             /// Links the value to a relative or HTTP(S) URL. Validate untrusted destinations first.

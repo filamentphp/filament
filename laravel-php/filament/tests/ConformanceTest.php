@@ -1,9 +1,9 @@
 <?php
 
+use Filament\Alignment;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Alignment;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
@@ -12,15 +12,15 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
+use Filament\Infolists\Components\Entry;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schema\Components\Component;
-use Filament\Schema\Components\Entry;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
-use Filament\Schema\Components\TextEntry;
 use Filament\Schema\Components\UnorderedList;
 use Filament\Schema\Gap;
 use Filament\Schema\HeadingLevel;

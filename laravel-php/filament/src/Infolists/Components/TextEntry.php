@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Schema\Components;
+namespace Filament\Infolists\Components;
 
 class TextEntry extends Entry
 {

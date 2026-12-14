@@ -224,7 +224,7 @@ The new item gets its fields' defaults, and the repeater's `afterStateUpdated()`
 The add button sits at the start of the line under the items until you move it using `addActionAlignment()`:
 
 ```php
-use Filament\Forms\Alignment;
+use Filament\Alignment;
 use Filament\Forms\Components\Repeater;
 
 Repeater::make('members')

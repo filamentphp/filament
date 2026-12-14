@@ -1,10 +1,8 @@
 //! Schemas: trees of components that make up a page's content.
 
-mod entry;
 mod layout;
 mod section;
 mod text;
-mod text_entry;
 mod unordered_list;
 
 use std::collections::BTreeMap;
@@ -19,15 +17,14 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
+use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject};
 
-pub use entry::Entry;
 pub(crate) use layout::SchemaLayout;
 pub use layout::{Breakpoint, Gap, Responsive, Span};
 pub use section::{HeadingLevel, Section};
 pub use text::{Text, TextSize, TextWeight};
-pub use text_entry::TextEntry;
 pub use unordered_list::UnorderedList;
 
 /// A reusable collection of components and its presentation, without a key or state scope.
@@ -127,13 +124,6 @@ impl<ComponentType: Into<Component>, const N: usize> From<[ComponentType; N]> fo
     fn from(components: [ComponentType; N]) -> Self {
         Self::new(components)
     }
-}
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct EntryScope {
-    from_state: bool,
-    pub(crate) subject_path: Option<Arc<str>>,
-    inline_label: bool,
 }
 
 /// A fixed schema or a server callback accepted by component `schema()` builders.

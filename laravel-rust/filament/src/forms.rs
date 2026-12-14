@@ -379,7 +379,6 @@ mod text_input;
 use std::future::Future;
 use std::pin::Pin;
 
-use laravel::str::Str;
 use serde_json::Value;
 
 pub use after_state_updated::AfterStateUpdated;
@@ -394,7 +393,7 @@ pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_ITEM_LIMIT, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
-pub use repeater::{Alignment, Repeater};
+pub use repeater::Repeater;
 pub use select::{Select, SelectDefault, SelectOption};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
@@ -436,19 +435,4 @@ fn float_text(float: f64) -> String {
     }
 
     float.to_string()
-}
-
-/// `text`, or `None` when it's empty, so the frontend gets `null` as it does for an unset text.
-#[must_use]
-pub(crate) fn non_empty(text: String) -> Option<String> {
-    Some(text).filter(|text| !text.is_empty())
-}
-
-/// The label of a field or entry without one: the name after its last `.`, in kebab case as
-/// `Str::kebab()` makes it, with `-` and `_` as spaces and the first letter uppercased. So
-/// `owner_id` becomes "Owner id" and `siteName` becomes "Site name".
-pub(crate) fn default_label(name: &str) -> String {
-    let name = name.rsplit('.').next().unwrap_or(name);
-
-    name.kebab().replace(['-', '_'], " ").upper_first()
 }

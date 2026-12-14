@@ -17,14 +17,13 @@ use super::{
     CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys, join, relative,
     set_path,
 };
+use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
 use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
 use crate::props::Prop;
-use crate::schema::{
-    Breakpoint, Component, EntryScope, Gap, Inner, Method, Node, Responsive, Span,
-};
+use crate::schema::{Breakpoint, Component, Gap, Inner, Method, Node, Responsive, Span};
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};

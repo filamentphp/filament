@@ -2,8 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Component, ComponentSchema, CustomComponent};
 use crate::Context;
-use crate::forms::non_empty;
-use crate::props::{Prop, Props};
+use crate::props::{Prop, Props, non_empty};
 
 /// The semantic HTML heading element, independent of its appearance.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

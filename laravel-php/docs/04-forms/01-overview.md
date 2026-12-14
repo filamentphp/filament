@@ -214,7 +214,7 @@ Callbacks request only the arguments they need, in any order. Filament resolves 
 - `Get $get` and `Set $set`, from `Filament\Forms`, or the names `$get` and `$set`, provide invokable relative-state utilities.
 - `Request $request` or `$request` provides the native Laravel request.
 - A component class type or `$component` provides the current component instance.
-- `$state` provides the current field's state. In an [entry's presentation callbacks](../03-schemas/04-entries.md#setting-defaults-and-placeholders), it provides the entry's resolved state.
+- `$state` provides the current field's state. In an [entry's presentation callbacks](../05-infolists/01-overview.md#setting-defaults-and-placeholders), it provides the entry's resolved state.
 - `FormState $formState`, from `Filament\Forms`, or `$formState` provides the whole form. Its `get()` and `set()` methods take paths from the root of the form, even inside a repeater item.
 - `$old` provides the previous field value in a change hook, or `null` when none is available. `$data` is available to form submit handlers; `$arguments` is available to registered method callbacks. Browser argument keys never override contextual injections.
 

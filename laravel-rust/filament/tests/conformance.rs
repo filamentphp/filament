@@ -26,15 +26,16 @@ use std::time::Duration;
 
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
-    Alignment, BoxFuture, Field, FieldBase, Form, InputType, Live, Repeater, ResolvedField, Select,
+    BoxFuture, Field, FieldBase, Form, InputType, Live, Repeater, ResolvedField, Select,
     SelectOption, TextInput,
 };
+use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
 use filament::schema::{
-    Breakpoint, Component, CustomComponent, Gap, HeadingLevel, Section, Span, Text, TextEntry,
-    TextSize, TextWeight, UnorderedList,
+    Breakpoint, Component, CustomComponent, Gap, HeadingLevel, Section, Span, Text, TextSize,
+    TextWeight, UnorderedList,
 };
-use filament::{Color, Context, Page, Panel, Schema};
+use filament::{Alignment, Color, Context, Page, Panel, Schema};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};

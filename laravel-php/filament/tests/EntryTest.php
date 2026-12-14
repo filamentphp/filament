@@ -1,19 +1,19 @@
 <?php
 
+use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Alignment;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
+use Filament\Infolists\Components\Entry;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schema\Components\Entry;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
-use Filament\Schema\Components\TextEntry;
 use Filament\Schema\Method;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;

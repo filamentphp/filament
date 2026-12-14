@@ -248,6 +248,9 @@ export interface SectionProps extends DisclosureProps {
  */
 export type Color = string
 
+/** Position along the line in the current reading direction. */
+export type Alignment = 'start' | 'center' | 'end'
+
 /** A schema text's font size. */
 export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 
@@ -271,7 +274,7 @@ export interface EntryProps {
     placeholder: string | null
     hiddenLabel: boolean
     inlineLabel: boolean
-    alignment: 'start' | 'center' | 'end'
+    alignment: Alignment
     tooltip: string | null
     url: string | null
     openUrlInNewTab: boolean
@@ -492,7 +495,7 @@ export interface RepeaterFieldProps extends FieldProps {
     /** The label of the buttons that add an item between two others. */
     addBetweenActionLabel: string
     /** Where the add button sits under the items. */
-    addActionAlignment: 'start' | 'center' | 'end'
+    addActionAlignment: Alignment
     /** Whether each item holds one field, shown beside its actions where space allows, without its label. */
     simple: boolean
 }

@@ -8,6 +8,7 @@ use Filament\Expression;
 use Filament\Forms\Concerns\HasItemLimit;
 use Filament\Schema;
 use Filament\Schema\Components\Component;
+use Filament\Schema\Concerns\HasName;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
@@ -16,6 +17,7 @@ use stdClass;
 abstract class Field extends Component
 {
     use HasItemLimit;
+    use HasName;
 
     public const DEFAULT_ITEM_LIMIT = 100;
 
@@ -124,16 +126,6 @@ abstract class Field extends Component
         $this->key = $name;
     }
 
-    public static function make(string $name): static
-    {
-        return app(static::class, ['name' => $name]);
-    }
-
-    public function getName(): string
-    {
-        return $this->name;
-    }
-
     public function statePath(string $path): static
     {
         if ($path !== '') {
@@ -153,7 +145,7 @@ abstract class Field extends Component
 
     public function getLabel(Context $context): string
     {
-        return $this->evaluate($this->label, $context) ?? Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab(Str::afterLast($this->getName(), '.'))));
+        return $this->evaluate($this->label, $context) ?? static::generateDefaultLabel($this->getName());
     }
 
     protected static function formatLabelForSentence(string $label): string

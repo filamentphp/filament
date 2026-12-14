@@ -3,9 +3,9 @@
 namespace Filament\Forms\Components;
 
 use Closure;
+use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Alignment;
 use Filament\Forms\Items;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;

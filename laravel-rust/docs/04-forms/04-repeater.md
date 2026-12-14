@@ -172,7 +172,8 @@ The new item gets its fields' defaults, and the repeater's `after_state_updated(
 The add button sits at the start of the line under the items until you move it using the `add_action_alignment()` method:
 
 ```rust
-use filament::forms::{Alignment, Repeater};
+use filament::Alignment;
+use filament::forms::Repeater;
 
 Repeater::new("members")
     .add_action_alignment(Alignment::Center)

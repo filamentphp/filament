@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
 use filament::expression::{state, when};
-use filament::forms::{Alignment, TextInput};
-use filament::schema::{
-    Breakpoint, Component, CustomComponent, Entry, Gap, Section, Text, TextEntry,
-};
-use filament::{Context, Page, Schema};
+use filament::forms::TextInput;
+use filament::infolists::{Entry, TextEntry};
+use filament::schema::{Breakpoint, Component, CustomComponent, Gap, Section, Text};
+use filament::{Alignment, Context, Page, Schema};
 use serde_json::{Value, json};
 
 pub(super) fn page() -> Page {

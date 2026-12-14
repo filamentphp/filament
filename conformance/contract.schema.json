@@ -1113,12 +1113,7 @@
                     "type": "boolean"
                 },
                 "alignment": {
-                    "type": "string",
-                    "enum": [
-                        "start",
-                        "center",
-                        "end"
-                    ]
+                    "$ref": "#/definitions/Alignment"
                 },
                 "tooltip": {
                     "type": [
@@ -1149,6 +1144,15 @@
             ],
             "additionalProperties": false,
             "description": "A labelled read-only value. Entries have no field name or form state."
+        },
+        "Alignment": {
+            "type": "string",
+            "enum": [
+                "start",
+                "center",
+                "end"
+            ],
+            "description": "Position along the line in the current reading direction."
         },
         "UnorderedListProps": {
             "type": "object",
@@ -1747,12 +1751,7 @@
                     "description": "The label of the buttons that add an item between two others."
                 },
                 "addActionAlignment": {
-                    "type": "string",
-                    "enum": [
-                        "start",
-                        "center",
-                        "end"
-                    ],
+                    "$ref": "#/definitions/Alignment",
                     "description": "Where the add button sits under the items."
                 },
                 "simple": {

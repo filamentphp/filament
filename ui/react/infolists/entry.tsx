@@ -1,7 +1,12 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import type { ReactNode } from 'react'
 
-import type { EntryProps } from '../core/contract'
+import type { EntryProps } from '../../core/contract'
+
+export interface EntryComponentProps extends EntryProps {
+    children?: ReactNode
+    slots?: Record<string, ReactNode>
+}
 
 /** Displays an entry and its contextual schemas without binding a form field. */
 export function Entry({
@@ -17,9 +22,7 @@ export function Entry({
     children,
     slots = {},
     renderState,
-}: EntryProps & {
-    children?: ReactNode
-    slots?: Record<string, ReactNode>
+}: EntryComponentProps & {
     /** Render non-null values. The placeholder stays outside this callback. */
     renderState: (state: NonNullable<EntryProps['state']>) => ReactNode
 }) {

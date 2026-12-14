@@ -7,10 +7,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::expression::{case, state, switch, when};
-use filament::forms::{Alignment, Form, Repeater, TextInput};
+use filament::forms::{Form, Repeater, TextInput};
+use filament::infolists::{Entry, TextEntry};
 use filament::props::{Prop, Props};
-use filament::schema::{Component, CustomComponent, Entry, Section, Text, TextEntry};
-use filament::{Context, Page, Panel, Schema, Subject};
+use filament::schema::{Component, CustomComponent, Section, Text};
+use filament::{Alignment, Context, Page, Panel, Schema, Subject};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 use serde_json::Value;

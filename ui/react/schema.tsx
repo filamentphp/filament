@@ -14,12 +14,12 @@ import {
     registerBuiltIns,
 } from './components'
 import { Form, FormContext } from './form'
+import { TextEntry } from './infolists/text-entry'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
 import { Text } from './text'
-import { TextEntry } from './text-entry'
 import { convertTextInputValue, TextInputField } from './text-input'
 import { UnorderedList } from './unordered-list'
 

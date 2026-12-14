@@ -1,6 +1,7 @@
 use filament::expression::{state, when};
 use filament::forms::{Form, TextInput};
-use filament::schema::{Component, Section, TextEntry};
+use filament::infolists::TextEntry;
+use filament::schema::{Component, Section};
 use filament::{Page, Schema};
 use laravel::prelude::Str;
 use laravel::validation::{InvalidInput, Rule};
