@@ -218,9 +218,9 @@ trait CanSummarizeRecords
         if ($group !== null) {
             $groupSelectAlias = Str::random();
 
-            if ($group instanceof Expression) {
-                $group = $group->getValue($query->getGrammar());
-            }
+            $group = $group instanceof Expression
+                ? $group->getValue($query->getGrammar())
+                : $query->getGrammar()->wrap($group);
 
             $selects[] = "{$group} as \"{$groupSelectAlias}\"";
 
