@@ -230,19 +230,54 @@ async fn confirmation_and_parent_cancellation_settings_can_be_replaced_or_cleare
 }
 
 #[laravel::test]
-async fn flat_modal_settings_share_one_modal_without_replacing_the_confirmation_condition() {
+async fn modal_callbacks_edit_the_default_confirmation_once_in_declaration_order() {
+    let mut edits = Vec::new();
     let action = Action::new("leave")
         .url("/admin")
-        .modal_description(|_: Context| async { panic!("replaced description") })
+        .requires_confirmation(true)
+        .modal(|modal: Modal| {
+            edits.push("description");
+            modal.description("Exit the editor").heading("Old")
+        })
+        .modal(|modal: Modal| {
+            edits.push("heading");
+            modal.heading("Leave?")
+        });
+    assert_eq!(edits, ["description", "heading"]);
+
+    let app = common::form_app(Form::new("settings").schema([action]));
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let action = page.prop("page.schema.0.schema.0").unwrap();
+    assert_eq!(action["props"]["requiresConfirmation"], true);
+    let modal = &action["surfaces"]["modal"]["props"];
+    assert_eq!(modal["heading"], "Leave?");
+    assert_eq!(modal["description"], "Exit the editor");
+    assert_eq!(modal["submitActionLabel"], "Confirm");
+    assert_eq!(modal["cancelActionLabel"], "Cancel");
+}
+
+#[laravel::test]
+async fn replacing_and_customizing_the_modal_keeps_the_confirmation_condition() {
+    let action = Action::new("leave")
+        .url("/admin")
+        .modal(|modal: Modal| {
+            modal
+                .lazy(true)
+                .description(|_: Context| async { panic!("replaced description") })
+        })
         .requires_confirmation(|_: Context| async { Ok(false) })
         .modal(Modal::new().heading("Old").description("Exit the editor"))
-        .modal_heading("Leave?")
-        .slide_over(true)
-        .modal_submit_action_label("Leave")
-        .modal_cancel_action_label("Stay")
-        .modal_cancel_action_using(|action| Some(action.link()))
-        .extra_modal_footer_actions([Action::new("help").url("/help")])
-        .modal_submit_action_using(|_| None);
+        .modal(|modal: Modal| {
+            modal
+                .heading("Leave?")
+                .slide_over(true)
+                .submit_action_label("Leave")
+                .cancel_action_label("Stay")
+                .cancel_action_using(|action| Some(action.link()))
+                .extra_footer_actions([Action::new("help").url("/help")])
+                .submit_action_using(|_| None)
+        });
     let app = common::form_app(Form::new("settings").schema([action]));
     let response = app.get(PAGE).await;
     let page = response.assert_inertia();
@@ -258,6 +293,41 @@ async fn flat_modal_settings_share_one_modal_without_replacing_the_confirmation_
     assert_eq!(footer.len(), 2);
     assert_eq!(footer[0]["props"]["presentation"], "link");
     assert_eq!(footer[1]["key"], "footer.help");
+}
+
+#[laravel::test]
+async fn a_callback_can_replace_the_modal_and_clearing_it_keeps_the_operation_and_condition() {
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Action::new("leave")
+                .url("/admin")
+                .modal(Modal::new().heading("Old").slide_over(true))
+                .modal(|_| Modal::new().heading("Leave?")),
+            Action::new("direct")
+                .url("/admin")
+                .modal(|modal: Modal| modal.heading("Old"))
+                .modal(None),
+            Action::new("confirm")
+                .url("/admin")
+                .requires_confirmation(true)
+                .modal(|modal: Modal| modal.heading("Old"))
+                .modal(None),
+        ]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let actions = page.prop("page.schema.0.schema").unwrap();
+    let modal = &actions[0]["surfaces"]["modal"]["props"];
+    assert_eq!(modal["heading"], "Leave?");
+    assert!(modal.get("slideOver").is_none());
+    assert_eq!(actions[1]["props"]["url"], "/admin");
+    assert!(actions[1]["props"].get("surface").is_none());
+    assert_eq!(actions[2]["props"]["requiresConfirmation"], true);
+    assert_eq!(actions[2]["props"]["url"], "/admin");
+    assert_eq!(
+        actions[2]["surfaces"]["modal"]["props"]["heading"],
+        "Are you sure?"
+    );
 }
 
 #[laravel::test]
@@ -284,7 +354,7 @@ async fn mandatory_modals_never_evaluate_or_advertise_a_confirmation_condition()
                 .action(Method::write(|_, _: Rename| async { Ok(()) }))
                 .requires_confirmation(unused),
             Action::new("help")
-                .modal_heading("Help")
+                .modal(Modal::new().heading("Help"))
                 .requires_confirmation(unused),
             Action::new("apply")
                 .modal(
@@ -377,15 +447,12 @@ async fn an_action_form_loads_from_the_opening_owner_before_field_transforms() {
 async fn default_footer_customizations_keep_local_keys_and_skip_unused_callbacks() {
     let app = common::form_app(
         Form::new("settings").schema([
-            Action::new("visit")
-                .url("/admin")
-                .requires_confirmation(true)
-                .modal(
-                    Modal::new()
-                        .cancel_action_using(|_| panic!("replaced callback"))
-                        .cancel_action_using(|_| None)
-                        .submit_action_using(|action| Some(action.label("Leave").link())),
-                ),
+            Action::new("visit").url("/admin").modal(
+                Modal::new()
+                    .cancel_action_using(|_| panic!("replaced callback"))
+                    .cancel_action_using(|_| None)
+                    .submit_action_using(|action| Some(action.label("Leave").link())),
+            ),
             Action::new("details").modal(
                 Modal::new()
                     .submit_action_using(|_| panic!("no operation"))
@@ -445,22 +512,21 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
                     .into(),
             ])
         });
-    let edit = Action::new("edit")
-        .modal(
-            Modal::new()
-                .lazy(false)
-                .schema([Component::from(editor.clone()), details.into()])
-                .apply_using("editor", |_, _: Rename| async { Ok(()) }),
-        )
-        .extra_modal_footer_actions([
-            ActionGroupItem::from(
-                Action::new("check")
-                    .parent_form("missing")
-                    .parent_form(true),
-            ),
-            tools.into(),
-            Action::new("another").submit_form("editor").into(),
-        ]);
+    let edit = Action::new("edit").modal(
+        Modal::new()
+            .lazy(false)
+            .schema([Component::from(editor.clone()), details.into()])
+            .apply_using("editor", |_, _: Rename| async { Ok(()) })
+            .extra_footer_actions([
+                ActionGroupItem::from(
+                    Action::new("check")
+                        .parent_form("missing")
+                        .parent_form(true),
+                ),
+                tools.into(),
+                Action::new("another").submit_form("editor").into(),
+            ]),
+    );
     let app = common::form_app(
         Form::new("settings").schema([
             edit,

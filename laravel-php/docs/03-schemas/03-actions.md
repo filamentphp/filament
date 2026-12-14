@@ -123,37 +123,61 @@ For nested actions, `$context->getAncestorDrafts()` returns snapshots of earlier
 
 ## Asking for confirmation
 
-Call `requiresConfirmation()` to ask for confirmation before execution. Customize the dialog directly on the action:
+Call `requiresConfirmation()` to ask before running an action. Filament provides the dialog and its Cancel and Confirm buttons:
 
 ```php
-use Filament\Forms\Set;
 use Filament\Schemas\Components\Action;
 
-Action::make('reset-title')
-    ->color('danger')
-    ->requiresConfirmation()
-    ->modalHeading('Reset the title?')
-    ->modalDescription('This replaces the title in your draft. Save the form to apply it.')
-    ->modalSubmitActionLabel('Reset title')
-    ->modalCancelActionLabel('Keep title')
-    ->action(static function (Set $set): void {
-        $set('title', 'Untitled');
-    });
+Action::make('leaveEditor')
+    ->url('/admin/projects')
+    ->requiresConfirmation();
 ```
 
-The default Confirm or Apply button inherits the opening action's color, including when the action collects form input. If you replace the footer, set the color on each footer action separately.
+Confirming follows the URL. Opening the default confirmation makes no request unless you enable `validateParentForm()` on a writing action. Cancelling makes no request. The dialog focuses Cancel first and returns focus on dismissal. While the operation runs, Filament blocks repeated submissions and dismissal. Failure leaves the dialog open with an error.
 
-Opening a default confirmation sends no request unless you enable `validateParentForm()`. Cancelling sends no request. Confirmation runs the configured operation; a confirmed link navigates to its URL. The dialog focuses Cancel first, contains keyboard focus and returns focus when dismissed. While the operation is pending, repeated confirmation and dismissal are blocked. Failure leaves the dialog open with an error.
+To ask only in certain circumstances, pass a condition such as `requiresConfirmation(Expression::state('status')->is('published'))`. `false` skips a simple confirmation without clearing its settings. It never skips an action schema, a read-only dialog or a modal with its own content or form. Always authorize the operation on the server.
 
-The modal's text accepts fixed values, server callbacks or browser expressions in the button's state scope. Callbacks run when the server renders the schema, not when the dialog opens. Expressions follow current draft values without a request. Prepared text is available to the browser even while the dialog is closed: never rely on the closed dialog to conceal protected information.
+### Customizing a modal
 
-<DynamicSetting language="php" methods="requiresConfirmation() modalHeading() modalDescription() modalSubmitActionLabel() modalCancelActionLabel()" expressions="browser" />
+Keep the operation and its input on `Action`. Pass a `Modal` to change the dialog's appearance or buttons. Configuring a modal already opens it before the operation, so you only need `requiresConfirmation()` alongside it for a condition:
 
-Confirmation is an interaction safeguard, not a server permission check. A configured modal opens by default. For a simple operation, pass a condition such as `requiresConfirmation(Expression::state('status')->is('published'))` to skip the dialog when the condition is false. `requiresConfirmation(false)` skips confirmation without clearing the dialog settings. Filament ignores the condition for read-only dialogs, action schemas and explicit modal bodies or forms. It never bypasses input or validation.
+```php
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Modal;
 
-Use `modal()` for more control. Passing a `Modal` replaces the previous modal configuration, including earlier presentation settings. Calling `modalHeading()` or another presentation method afterwards updates that setting only, without changing another action sharing the same `Modal`. `modal(null)` clears the configuration. Neither call changes the confirmation condition, action schema or fill.
+Action::make('leaveEditor')
+    ->color('danger')
+    ->url('/admin/projects')
+    ->modal(Modal::make()
+        ->heading('Leave the editor?')
+        ->description('Your unsaved changes will be lost.')
+        ->submitActionLabel('Leave')
+        ->cancelActionLabel('Keep editing'));
+```
 
-With no body schema, the default modal opens without a preparation request; `lazy(true)` explicitly requests preparation. A body schema or schema callback defaults to lazy preparation; use `lazy(false)` for request-free opening when its content can be prepared during rendering.
+To customize an existing action, pass a callback instead. Each call builds on the previous one. Here the second callback changes the submit label without losing the heading:
+
+```php
+use Filament\Schemas\Components\Action;
+use Filament\Schemas\Modal;
+
+$action = Action::make('leaveEditor')
+    ->url('/admin/projects')
+    ->requiresConfirmation();
+
+$action->modal(static function (Modal $modal): void {
+    $modal->heading('Leave the editor?');
+});
+$action->modal(static fn (Modal $modal) => $modal->submitActionLabel('Leave'));
+```
+
+Each callback runs immediately with a copy of the current modal or a default one. Modify it without returning anything, return it fluently, or return a new `Modal` to replace it. Passing a `Modal` directly also replaces the previous one. `modal(null)` clears the customization. The action keeps its operation, confirmation condition, schema and initial values, so in this example it would show the default confirmation again.
+
+For text that depends on the opening action's draft, pass a callback or expression to `heading()`, `description()` or a label method. PHP evaluates these callbacks when rendering the schema. Expressions follow edits in the browser. The browser receives the text even while the dialog is closed, so don't use a closed dialog to conceal protected information.
+
+<DynamicSetting language="php" methods="requiresConfirmation() heading() description() submitActionLabel() cancelActionLabel()" expressions="browser" />
+
+The default Confirm or Apply button inherits the action's color. If you [replace the footer](#customizing-the-footer), set the color on each footer action separately.
 
 On `Modal`, use `width()` (`sm`, `md`, `lg`, `xl`, `2xl`, `4xl` or `full`), `alignment()` (`Alignment::Start`, `Alignment::Center` or `Alignment::End`), `icon()` and `eyebrow()` to customize the presentation. `slideOverPosition('start')` changes the edge of a slideover. Use `stickyHeader()` or `stickyFooter()` for long content. `closeButton()`, `closeByClickingAway(false)`, `closeByEscaping(false)` and `autofocus(false)` control dismissal and initial focus. Always provide a keyboard-accessible way to dismiss the dialog.
 
@@ -161,7 +185,9 @@ On `Modal`, use `width()` (`sm`, `md`, `lg`, `xl`, `2xl`, `4xl` or `full`), `ali
 
 Call `openFromUrl()` on the opening action to allow a query such as `?action=tools.invite` to open its dialog by absolute key. This does not run the action. Never put draft values or sensitive data in the URL.
 
-You can add read-only content and replace the confirmation footer without replacing the button's action:
+### Adding content to a confirmation
+
+Use `Modal::schema()` to add read-only content before running the original operation. A modal with a body normally loads it when opened. Use `lazy(false)` to prepare it with the page instead. A modal without a body opens without a preparation request unless you set `lazy(true)`.
 
 ```php
 use Filament\Alignment;
@@ -189,14 +215,13 @@ In a confirmation, `submit()` runs the opening action. In an editor it submits t
 
 ## Collecting input before running an action
 
-Add `schema()` to a writing action when the operation needs input. Filament opens an isolated form, validates the input and passes the transformed `$data` to the `action()` callback. You can mix fields, read-only content and nested actions. There is no separate direct method that skips validation.
+Use `schema()` on the action when the operation needs input. Filament creates the modal and form, validates the input and passes the transformed `$data` to `action()`. You don't need to create a `Modal` or `Form`. You can mix fields, read-only content and nested actions. There is no direct method that skips validation.
 
 ```php
 use Filament\Expression;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
 use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
 
 Action::make('editTitle')
     ->fillForm(['title' => Expression::state('title')])
@@ -205,7 +230,6 @@ Action::make('editTitle')
             ->required()
             ->maxLength(80),
     ])
-    ->modal(Modal::make()->lazy(false))
     ->action(static function (array $data, Set $set): void {
         $set('title', $data['title']);
     });
@@ -283,7 +307,7 @@ A replacement opens instead of following `successRedirectUrl()`. A submitter wit
 
 ## Editing an isolated draft in a modal
 
-Use an explicit `Form` when you need its own fill callback, persistence, or more than one form in a modal. Fields in `Modal::schema()` must belong to a `Form`. This example captures the owner's unsaved title when PHP resolves the modal content:
+For a single set of inputs, start with [the action's schema](#collecting-input-before-running-an-action). Use `Modal::schema()` instead when you need multiple forms or a form with its own persistence. Place fields inside a `Form`. To pass a form's validated data back to the owner, use `Modal::applyUsing()` instead of setting an operation on the opening action. This example captures the owner's unsaved title when PHP resolves the content:
 
 ```php
 use Filament\Forms\Components\Form;
@@ -333,9 +357,9 @@ Cancel, Escape and outside dismissal discard the draft; reopening creates a fres
 
 The default footer reserves the `submit` key for the primary action, even if you remove it. Give extra actions distinct keys so pressing Enter never triggers an alternative submission.
 
-The default footer contains Cancel and Confirm for a confirmation, Cancel and Apply with an action form or `applyUsing()`, otherwise Close. `modalSubmitActionLabel()` and `modalCancelActionLabel()` customize these labels in the opening component's state scope; passing `null` restores the default.
+The default footer contains Cancel and Confirm for a confirmation, Cancel and Apply with an action form or `applyUsing()`, otherwise Close. On `Modal`, `submitActionLabel()` and `cancelActionLabel()` customize these labels in the opening component's state scope. Pass `null` to restore the default.
 
-Use `modalCancelActionUsing()` and `modalSubmitActionUsing()` to customize the default actions. `extraModalFooterActions()` inserts actions after Cancel or Close and before any submit action. On an explicit `Modal`, use `cancelActionUsing()`, `submitActionUsing()` and `extraFooterActions()`:
+Use `cancelActionUsing()` and `submitActionUsing()` to customize the default actions. `extraFooterActions()` inserts actions after Cancel or Close and before any submit action:
 
 ```php
 use Filament\Schemas\Components\Action;
@@ -393,15 +417,16 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Schemas\Components\Action;
+use Filament\Schemas\Modal;
 
 Action::make('editTitle')
     ->schema([TextInput::make('title')->required()])
-    ->extraModalFooterActions([
+    ->modal(Modal::make()->extraFooterActions([
         Action::make('trimTitle')
             ->action(static function (Get $get, Set $set): void {
                 $set('title', trim((string) $get('title')));
             }),
-    ])
+    ]))
     ->action(static function (array $data, Set $set): void {
         $set('title', $data['title']);
     });
@@ -454,8 +479,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Modal;
 
 Action::make('view-terms')
-    ->modal(Modal::make()->lazy(false))
-    ->modalHeading('Terms')
+    ->modal(Modal::make()->heading('Terms')->lazy(false))
     ->schema([Text::make('Invoices are due within 30 days.')]);
 ```
 
@@ -494,20 +518,20 @@ Bindings overlay **browser representations** after normal PHP preparation. They 
 
 ### Presenting a slideover
 
-Call `slideOver()` on the action or modal to present it at the screen's end edge, on the right in left-to-right layouts and on the left in right-to-left layouts:
+Call `slideOver()` on the modal to present it on the right in left-to-right layouts and on the left in right-to-left layouts:
 
 ```php
 use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Modal;
 
 Action::make('delivery-details')
     ->label('View delivery details')
-    ->slideOver()
-    ->modalHeading('Delivery details')
+    ->modal(Modal::make()->slideOver()->heading('Delivery details'))
     ->schema([Text::make('Delivery takes 3–5 working days.')]);
 ```
 
-Add an explicit form and `applyUsing()` as above when editing. A slideover uses the same preparation, submission, dismissal and nested-surface lifecycle as a centered modal. It covers the available width on narrow screens. It remains a modal dialog that contains focus and blocks the page behind it; it is not a non-modal sidebar, draggable sheet or routed page. Confirmations also accept `slideOver()`. Pass `false` to restore the centered presentation, or a callback or expression to select it dynamically.
+A slideover works with the same confirmations, action forms and nested actions as a centered modal. It covers the available width on narrow screens, contains focus and blocks the page behind it. Pass `false` to restore the centered presentation, or a callback or expression to select it dynamically.
 
 <DynamicSetting language="php" methods="slideOver()" expressions="browser" />
 

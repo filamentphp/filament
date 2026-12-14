@@ -28,7 +28,7 @@ func actionsConformancePage() *filament.Page {
 	editor := schemas.NewAction("editTitle").
 		Color(filament.When(filament.State("title").Is("Draft"), filament.ColorSuccess, filament.ColorWarning)).
 		Modal(schemas.NewModal().SlideOver(true).Lazy(false).UnsavedChangesAlert(true).CloseAfterSubmit(false).
-			Width("lg").Alignment(filament.AlignmentCenter).SlideOverPosition("start").
+			Alignment(filament.AlignmentCenter).SlideOverPosition("start").
 			StickyHeader(true).StickyFooter(true).CloseButton(false).CloseByClickingAway(false).
 			CloseByEscaping(false).Autofocus(false).Icon("pencil").Eyebrow("Settings").
 			Footer([]filament.Component{
@@ -78,7 +78,10 @@ func actionsConformancePage() *filament.Page {
 
 					return map[string]any{"previous": previous, "mount": context.MountArguments()}, nil
 				})),
-		}).FillForm(map[string]any{"title": filament.State("title")}).Action(rename)
+		}).
+		FillForm(map[string]any{"title": filament.State("title")}).
+		Modal(func(modal *schemas.Modal) *schemas.Modal { return modal.Width("lg") }).
+		Action(rename)
 	settings := forms.NewForm("settings").Schema([]filament.Component{
 		forms.NewTextInput("title"),
 		forms.NewTextInput("other").Required(true),
@@ -88,7 +91,8 @@ func actionsConformancePage() *filament.Page {
 				ExtraFooterActions(schemas.NewAction("delete").RequiresConfirmation(true).
 					CancelParentActions("reset").CancelParentActionsOnClose(true).
 					Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })))).
-			RequiresConfirmation(filament.State("title").Is("Draft")).ModalHeading("Reset title?").
+			RequiresConfirmation(filament.State("title").Is("Draft")).
+			Modal(func(modal *schemas.Modal) *schemas.Modal { return modal.Heading("Reset title?") }).
 			Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (bool, error) {
 				ctx.Set("title", "Reset")
 

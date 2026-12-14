@@ -49,10 +49,10 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{forms.NewForm("parent").Schema([]filament.Component{schemas.NewAction("edit").Modal(schemas.NewModal().Schema([]filament.Component{schemas.NewAction("footer")}))}), `more than one component has the key "footer"`},
 		{schemas.NewAction("edit").Modal(schemas.NewModal().Schema(dynamic).Footer([]filament.Component{schemas.NewAction("done"), schemas.NewAction("done")})), `more than one component has the key "footer.done"`},
 		{schemas.NewAction("edit").Modal(schemas.NewModal().Schema(dynamic).ExtraFooterActions(schemas.NewAction("cancel"))), `more than one component has the key "footer.cancel"`},
-		{schemas.NewAction("edit").ExtraModalFooterActions(schemas.NewAction("review").ParentForm("missing")), "ParentForm must address a local form"},
-		{schemas.NewAction("edit").Schema([]filament.Component{schemas.NewSection("Other").Key("other")}).ExtraModalFooterActions(schemas.NewActionGroup("tools").ParentForm("other")), "ParentForm must address a local form"},
-		{schemas.NewAction("edit").Schema([]filament.Component{forms.NewTextInput("modalFooter")}).Action(handler).ExtraModalFooterActions(schemas.NewAction("review")), `more than one component has the key "form.modalFooter"`},
-		{schemas.NewAction("edit").Schema([]filament.Component{}).Action(handler).ExtraModalFooterActions(schemas.NewAction("review").ParentForm(false).ValidateParentForm(true).Action(handler)), "requires a surrounding form"},
+		{schemas.NewAction("edit").Modal(schemas.NewModal().ExtraFooterActions(schemas.NewAction("review").ParentForm("missing"))), "ParentForm must address a local form"},
+		{schemas.NewAction("edit").Schema([]filament.Component{schemas.NewSection("Other").Key("other")}).Modal(schemas.NewModal().ExtraFooterActions(schemas.NewActionGroup("tools").ParentForm("other"))), "ParentForm must address a local form"},
+		{schemas.NewAction("edit").Schema([]filament.Component{forms.NewTextInput("modalFooter")}).Action(handler).Modal(schemas.NewModal().ExtraFooterActions(schemas.NewAction("review"))), `more than one component has the key "form.modalFooter"`},
+		{schemas.NewAction("edit").Schema([]filament.Component{}).Action(handler).Modal(schemas.NewModal().ExtraFooterActions(schemas.NewAction("review").ParentForm(false).ValidateParentForm(true).Action(handler))), "requires a surrounding form"},
 		{schemas.NewAction("edit").Submit().Modal(schemas.NewModal().SubmitActionUsing(func(*schemas.Action) *schemas.Action { return nil }).ExtraFooterActions(schemas.NewAction("submit").Submit())), "reserves the submit key"},
 		{schemas.NewAction("save").RequiresConfirmation(true).Submit("editor").CancelParentActions(true), "only an independent action"},
 		{schemas.NewSection("Details").Surface("details", schemas.NewModal()), "needs a key"},
@@ -74,7 +74,7 @@ func TestActionGroupsNestKeysAndPreserveOptionalSettings(t *testing.T) {
 			schemas.NewAction("help").Size("sm").Outlined(true).IconPosition("after").LabeledFrom("md").
 				Badge(func(*filament.Context) (string, error) { return "New", nil }).Tooltip("View help").KeyBindings("alt+h").
 				ExtraAttributes(map[string]string{"data-topic": "teams"}).OpenURLInNewTab(true).PostToURL(false).
-				URL("/").Modal(modal).SlideOver(true).OpenFromURL(true),
+				URL("/").Modal(modal).Modal(func(modal *schemas.Modal) { modal.SlideOver(true) }).OpenFromURL(true),
 			schemas.NewAction("view").Modal(modal),
 		}),
 	}))
@@ -217,7 +217,7 @@ func TestAConfirmedActionOnlyReplacesItsOwnInvocationInsideASurface(t *testing.T
 			return false, nil
 		}))
 	client := newPage(t, schemas.NewAction("open").Schema([]filament.Component{
-		confirm, schemas.NewAction("review").Trigger(false).ModalHeading("Review"),
+		confirm, schemas.NewAction("review").Trigger(false).Modal(schemas.NewModal().Heading("Review")),
 	}))
 	arguments := map[string]any{"review": true}
 	request := call("open", "readSurface", map[string]any{
@@ -727,7 +727,7 @@ func TestOnlyDialogActionsCanOmitTheirTriggerWithoutHidingTheDialog(t *testing.T
 		schemas.NewAction("review").Trigger(false).Schema([]filament.Component{schemas.NewText("Preview")}),
 		schemas.NewAction("confirm").RequiresConfirmation(true).Trigger(false).Trigger(true),
 		schemas.NewAction("visit").Trigger(false).URL("/admin"),
-		schemas.NewAction("hidden").ModalHeading("Hidden").Hidden(true),
+		schemas.NewAction("hidden").Modal(schemas.NewModal().Heading("Hidden")).Hidden(true),
 	)
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.trigger", false).
 		AssertProp("page.schema.0.surfaces.modal.key", "modal").AssertPropMissing("page.schema.1.props.trigger").
@@ -737,13 +737,56 @@ func TestOnlyDialogActionsCanOmitTheirTriggerWithoutHidingTheDialog(t *testing.T
 	client.PostJSON(methodsURL, call("hidden", "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertNotFound()
 }
 
+func TestModalCallbacksCustomizeTheCurrentDialogOnceInDeclarationOrder(t *testing.T) {
+	calls := 0
+	leave := schemas.NewAction("leave").URL("/home").RequiresConfirmation(true).
+		Modal(func(modal *schemas.Modal) *schemas.Modal {
+			calls++
+			return modal.Heading("Leave?").Width("lg")
+		}).
+		Modal(func(modal *schemas.Modal) {
+			calls++
+			modal.Heading("Leave the editor?").SubmitActionLabel("Leave")
+		})
+	if calls != 2 {
+		t.Fatalf("got %d callbacks during configuration, want 2", calls)
+	}
+
+	client := newPage(t, leave,
+		schemas.NewAction("replace").URL("/next").RequiresConfirmation(false).
+			Modal(schemas.NewModal().Width("sm")).
+			Modal(func(*schemas.Modal) *schemas.Modal { return schemas.NewModal().Heading("Next?") }).
+			Modal(func(modal *schemas.Modal) *schemas.Modal {
+				modal.Description("Continue to the next page.")
+				return nil
+			}),
+		schemas.NewAction("clear").URL("/view").RequiresConfirmation(true).
+			Modal(schemas.NewModal().Heading("View?")).Modal((*schemas.Modal)(nil)),
+	)
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.requiresConfirmation", true).
+		AssertProp("page.schema.0.surfaces.modal.props.heading", "Leave the editor?").
+		AssertProp("page.schema.0.surfaces.modal.props.width", "lg").
+		AssertProp("page.schema.0.surfaces.modal.props.submitActionLabel", "Leave").
+		AssertProp("page.schema.0.surfaces.modal.content.schema.0.schema.1.props.submit", true).
+		AssertProp("page.schema.1.props.requiresConfirmation", false).
+		AssertProp("page.schema.1.surfaces.modal.props.heading", "Next?").
+		AssertProp("page.schema.1.surfaces.modal.props.description", "Continue to the next page.").
+		AssertPropMissing("page.schema.1.surfaces.modal.props.width").
+		AssertProp("page.schema.2.props.url", "/view").AssertProp("page.schema.2.props.requiresConfirmation", true).
+		AssertProp("page.schema.2.surfaces.modal.props.heading", "Are you sure?")
+	if calls != 2 {
+		t.Errorf("got %d callbacks after rendering, want 2", calls)
+	}
+}
+
 func TestConfirmationIsIndependentOfModalSettingsAndCannotBypassRequiredInput(t *testing.T) {
 	modal := schemas.NewModal().Heading("Custom").Schema(filament.NewSchema(nil).Columns(2)).Lazy(false)
 	unused := func(*filament.Context) (bool, error) { panic("unused confirmation ran") }
 	client := newPage(t, schemas.NewSection("Tools").Key("tools").Schema([]filament.Component{
-		schemas.NewAction("open").URL("/admin").Modal(modal).ModalHeading("Open?").RequiresConfirmation(false).
+		schemas.NewAction("open").URL("/admin").Modal(modal).Modal(func(modal *schemas.Modal) *schemas.Modal { return modal.Heading("Open?") }).RequiresConfirmation(false).
 			CancelParentActions(true).CancelParentActions(false).CancelParentActionsOnClose("editor").CancelParentActionsOnClose(false),
-		schemas.NewAction("leave").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })).RequiresConfirmation(true).ModalHeading("Old").Modal(modal).
+		schemas.NewAction("leave").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })).
+			RequiresConfirmation(true).Modal(func(modal *schemas.Modal) { modal.Heading("Old") }).Modal(modal).
 			CancelParentActions(true).CancelParentActionsOnClose("editor"),
 		schemas.NewAction("edit").Schema(filament.NewSchema([]filament.Component{forms.NewTextInput("title")}).Columns(3)).Modal(modal).RequiresConfirmation(unused).
 			Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })),
@@ -763,15 +806,16 @@ func TestConfirmationIsIndependentOfModalSettingsAndCannotBypassRequiredInput(t 
 		AssertPropMissing(root + "4.props.requiresConfirmation").AssertPropMissing(root + "5.props.surface").AssertPropMissing(root + "5.props.actionName")
 }
 
-func TestConditionalConfirmationAndFlatModalSettingsUseTheOpeningScope(t *testing.T) {
+func TestConditionalConfirmationAndModalSettingsUseTheOpeningScope(t *testing.T) {
 	client := newPage(t, forms.NewForm("settings").Schema([]filament.Component{
 		forms.NewTextInput("title").Default("Draft"),
 		schemas.NewAction("leave").URL("/home").RequiresConfirmation(filament.State("title").Is("Draft")).
-			ModalDescription(func(ctx *filament.Context) (string, error) { return ctx.String("title"), nil }).
-			SlideOver(true).ModalSubmitActionLabel("Leave").ModalCancelActionLabel("Stay").
-			ModalCancelActionUsing(func(*schemas.Action) *schemas.Action { return nil }).
-			ExtraModalFooterActions(schemas.NewAction("preview").URL("/preview")).
-			ModalSubmitActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() }),
+			Modal(schemas.NewModal().
+				Description(func(ctx *filament.Context) (string, error) { return ctx.String("title"), nil }).
+				SlideOver(true).SubmitActionLabel("Leave").CancelActionLabel("Stay").
+				CancelActionUsing(func(*schemas.Action) *schemas.Action { return nil }).
+				ExtraFooterActions(schemas.NewAction("preview").URL("/preview")).
+				SubmitActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() })),
 		schemas.NewAction("save").Submit().RequiresConfirmation(func(ctx *filament.Context) (bool, error) { return ctx.String("title") != "Draft", nil }),
 	}))
 	const action = "page.schema.0.schema.1."
@@ -819,7 +863,7 @@ func TestModalFooterActionsUseTheChosenLocalFormWithoutChangingSharedSchemas(t *
 
 						return ctx.ParentData()["title"], nil
 					})),
-				schemas.NewAction("preview").Trigger(false).ModalHeading("Preview"),
+				schemas.NewAction("preview").Trigger(false).Modal(schemas.NewModal().Heading("Preview")),
 			}, nil
 		})
 	reset := schemas.NewAction("reset").ParentForm("missing").ParentForm(true).
@@ -832,9 +876,10 @@ func TestModalFooterActionsUseTheChosenLocalFormWithoutChangingSharedSchemas(t *
 		}
 
 		return []filament.Component{editor, schemas.NewSection("Details").Key("details").Schema([]filament.Component{other})}, nil
-	}).ApplyUsing("editor", func(*filament.Context, struct{}, any) (any, error) { return nil, nil })
+	}).ApplyUsing("editor", func(*filament.Context, struct{}, any) (any, error) { return nil, nil }).
+		ExtraFooterActions(reset, group, schemas.NewAction("another").Submit())
 	client := newPage(t,
-		schemas.NewAction("edit").Modal(modal).ExtraModalFooterActions(reset, group, schemas.NewAction("another").Submit()),
+		schemas.NewAction("edit").Modal(modal),
 		schemas.NewAction("plain").Modal(schemas.NewModal().Schema([]filament.Component{editor}).Footer([]filament.Component{reset})),
 	)
 	arguments := map[string]any{"surface": "modal", "key": "modal"}
@@ -873,7 +918,8 @@ func TestAnIndependentFooterGroupCannotValidateAFormFromItsDynamicChildren(t *te
 			Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil }))}, nil
 	})
 	client := newPage(t, schemas.NewAction("edit").Schema([]filament.Component{forms.NewTextInput("title")}).
-		Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })).ExtraModalFooterActions(group))
+		Modal(schemas.NewModal().ExtraFooterActions(group)).
+		Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })))
 	response := client.PostJSON(methodsURL, call("edit", "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertStatus(http.StatusInternalServerError)
 	if len(response.Reported) != 1 || !strings.Contains(response.Reported[0].Error(), "requires a surrounding form") {
 		t.Errorf("got %v, want a missing parent form error", response.Reported)

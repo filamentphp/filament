@@ -1619,7 +1619,7 @@ class ConformanceFixture
                                 ->action(static fn (): bool => true),
                         ]))
                     ->requiresConfirmation(Expression::state('title')->is('Draft'))
-                    ->modalHeading('Reset title?')
+                    ->modal(static fn (Modal $modal): Modal => $modal->heading('Reset title?'))
                     ->action(static function (Context $context): bool {
                         $context->set('title', 'Reset');
 
@@ -1628,7 +1628,7 @@ class ConformanceFixture
                 Action::make('editTitle')
                     ->color(Expression::when(Expression::state('title')->is('Draft'), then: 'success', otherwise: 'warning'))
                     ->modal(Modal::make()->slideOver()->lazy(false)->unsavedChangesAlert()->closeAfterSubmit(false)
-                        ->width('lg')->alignment(Alignment::Center)->slideOverPosition('start')
+                        ->alignment(Alignment::Center)->slideOverPosition('start')
                         ->stickyHeader()->stickyFooter()->closeButton(false)->closeByClickingAway(false)
                         ->closeByEscaping(false)->autofocus(false)->icon('pencil')->eyebrow('Settings')
                         ->footer([
@@ -1664,7 +1664,10 @@ class ConformanceFixture
 
                                 return ['previous' => $previous, 'mount' => (object) $arguments];
                             }),
-                    ])->fillForm(['title' => Expression::state('title')])->action($rename),
+                    ])
+                    ->fillForm(['title' => Expression::state('title')])
+                    ->modal(static fn (Modal $modal): Modal => $modal->width('lg'))
+                    ->action($rename),
                 Repeater::make('members')->schema([TextInput::make('name')])
                     ->afterStateUpdated(static function (Context $context): void {
                         $context->set('other', 'Changed');

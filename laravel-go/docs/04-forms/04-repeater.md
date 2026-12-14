@@ -121,7 +121,25 @@ forms.NewRepeater("members").
 
 ## Customizing repeater buttons
 
-Use `AddActionUsing()`, `AddBetweenActionUsing()`, `MoveUpActionUsing()`, `MoveDownActionUsing()`, `DuplicateActionUsing()` or `DeleteActionUsing()` to customize an [action](../schemas/actions). You receive a fresh button with its operation configured:
+Use `DeleteActionUsing()` to customize the existing delete button. For example, ask for [confirmation](../schemas/actions#asking-for-confirmation) before removing an item from the draft:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewRepeater("members").
+	DeleteActionUsing(func(action *schemas.Action) *schemas.Action {
+		return action.RequiresConfirmation(true)
+	}).
+	Schema([]filament.Component{forms.NewTextInput("name")})
+```
+
+Confirming removes the item from the draft. It doesn't submit the form or immediately delete a related record.
+
+You can also customize the other buttons with `AddActionUsing()`, `AddBetweenActionUsing()`, `MoveUpActionUsing()`, `MoveDownActionUsing()` and `DuplicateActionUsing()`. Each callback receives a fresh [action](../schemas/actions) with its operation configured. Here the add button gets a new label and icon, and the delete button opens a custom confirmation naming the member:
 
 ```go
 import (
@@ -132,12 +150,15 @@ import (
 
 forms.NewRepeater("members").
 	AddActionUsing(func(action *schemas.Action) *schemas.Action {
-		return action.Label("Invite member").
+		return action.
+			Label("Invite member").
 			Icon(filament.HeroiconPlus)
 	}).
 	DeleteActionUsing(func(ctx *filament.Context, action *schemas.Action) (filament.Component, error) {
-		return action.Label("Remove").
-			ModalHeading("Remove " + ctx.String("name") + "?"), nil
+		return action.
+			Label("Remove").
+			Modal(schemas.NewModal().
+				Heading("Remove " + ctx.String("name") + "?")), nil
 	}).
 	Schema([]filament.Component{forms.NewTextInput("name")})
 ```

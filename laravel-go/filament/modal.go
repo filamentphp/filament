@@ -42,15 +42,21 @@ type modalSettings struct {
 
 // NewModalBase uses newAction to build fresh controls for each footer.
 func NewModalBase[Self any, Button actionBuilder[Button]](self Self, newAction func(string) Button) ModalBase[Self, Button] {
-	return newModalBase(self, footerActions(newAction))
+	build := footerActions(newAction)
+	return ModalBase[Self, Button]{modalSettings: defaultModalSettings(build), self: self, newFooter: build}
 }
 
-func newModalBase[Self, Button any](self Self, build footerBuilder[Button]) ModalBase[Self, Button] {
-	modal := ModalBase[Self, Button]{self: self, newFooter: build}
-	modal.SubmitActionUsing(nil)
-	modal.CancelActionUsing(nil)
+// NewActionModalBase copies the action's current or default modal for customization.
+func NewActionModalBase[Self, Button any](self Self, action *ActionBase[Button]) ModalBase[Self, Button] {
+	settings := action.configuredModal()
+	// Modal setters replace other settings but update this map in place.
+	settings.options = maps.Clone(settings.options)
 
-	return modal
+	return ModalBase[Self, Button]{modalSettings: settings, self: self, newFooter: action.newFooter}
+}
+
+func defaultModalSettings[Button any](build footerBuilder[Button]) modalSettings {
+	return modalSettings{submitButton: build("submit", nil), cancelButton: build("cancel", nil)}
 }
 
 func (m *ModalBase[Self, Button]) modalBase() *modalSettings { return &m.modalSettings }

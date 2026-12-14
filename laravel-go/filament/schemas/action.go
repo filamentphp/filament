@@ -1,6 +1,10 @@
 package schemas
 
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"cmp"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
 
 // Action is a keyed button. Its presentation, operation and modal are independent.
 type Action struct{ filament.ActionBase[*Action] }
@@ -11,4 +15,27 @@ func NewAction(key string) *Action {
 	action.ActionBase = filament.NewActionBase(action, key, NewAction)
 
 	return action
+}
+
+// Modal replaces the dialog, or immediately customizes a copy of the current
+// or default dialog. Returning nil keeps that copy. Pass a typed nil to clear
+// the dialog without changing the action's schema, fill, operation or condition.
+func (a *Action) Modal[V *Modal | func(*Modal) *Modal | func(*Modal)](modal V) *Action {
+	if modal == nil {
+		return a.ActionBase.Modal(nil)
+	}
+	if replacement, ok := any(modal).(*Modal); ok {
+		return a.ActionBase.Modal(replacement)
+	}
+
+	current := &Modal{}
+	current.ModalBase = filament.NewActionModalBase(current, &a.ActionBase)
+	switch configure := any(modal).(type) {
+	case func(*Modal) *Modal:
+		current = cmp.Or(configure(current), current)
+	case func(*Modal):
+		configure(current)
+	}
+
+	return a.ActionBase.Modal(current)
 }

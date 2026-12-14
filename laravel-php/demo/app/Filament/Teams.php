@@ -53,16 +53,16 @@ class Teams extends Page
                     Section::make('Demo controls')->columns(3)->schema([
                         Action::make('reset-teams')->label('Reset demo')
                             ->requiresConfirmation()
-                            ->modalHeading('Reset the demo?')
-                            ->modalDescription('Discard saved demo teams and reload this page to see the defaults.')
+                            ->modal(static fn (Modal $modal) => $modal
+                                ->heading('Reset the demo?')
+                                ->description('Discard saved demo teams and reload this page to see the defaults.'))
                             ->action(static fn (Request $request) => $request->session()->forget('workspace-teams')),
                         Action::make('view-projects')->link()->url('/admin/projects'),
                         Action::make('open-dashboard')->iconButton()->icon(Heroicon::ArrowRight)->url('/admin/dashboard'),
                     ]),
                     Action::make('team-drafts-help')->label('How team drafts work')
                         ->openFromUrl()
-                        ->modal(Modal::make()->lazy(false))
-                        ->modalHeading('Working with team drafts')
+                        ->modal(Modal::make()->heading('Working with team drafts')->lazy(false))
                         ->schema([
                             Text::make('Member editors update only your unsaved team draft. The nested name editor updates only the member editor.'),
                             Text::make('Apply the member changes, then choose Save teams to keep them. Cancel an editor to leave its owner draft unchanged.'),
@@ -124,8 +124,7 @@ class Teams extends Page
                 ->icon(Heroicon::ArrowRight)
                 ->iconPosition('after')
                 ->tooltip('View team help')
-                ->requiresConfirmation()
-                ->modalHeading('View help?')
+                ->modal(Modal::make()->heading('View help?'))
                 ->url('/admin/teams?action=team-drafts-help')->openUrlInNewTab(),
             Action::make('home')->label('Home')->link()->url('/admin/dashboard'),
         ]);
@@ -137,18 +136,25 @@ class Teams extends Page
         $role = Select::make('role')->required()->default('member')->options(['member' => 'Member', 'lead' => 'Team lead']);
         $rename = Action::make('editNameSeparately')
             ->link()
-            ->modal(Modal::make()->lazy(false)->footer([Action::make('applyName')->submit(), Action::make('cancel')->close()]))
-            ->modalHeading('Edit member name')
+            ->modal(Modal::make()
+                ->heading('Edit member name')
+                ->lazy(false)
+                ->footer([
+                    Action::make('applyName')->submit(),
+                    Action::make('cancel')->close(),
+                ]))
             ->fillForm(['name' => Expression::state('name')])
             ->schema([clone $name])
             ->action(static function (array $data, Set $set): void {
                 $set('name', $data['name']);
             });
         $editor = Action::make('editMember')
-            ->modal(Modal::make()->unsavedChangesAlert()->lazy(false))
-            ->slideOver()
-            ->modalDescription('Apply changes to this draft, then save the teams form.')
-            ->extraModalFooterActions([$rename])
+            ->modal(Modal::make()
+                ->slideOver()
+                ->description('Apply changes to this draft, then save the teams form.')
+                ->unsavedChangesAlert()
+                ->lazy(false)
+                ->extraFooterActions([$rename]))
             ->fillForm(['name' => Expression::state('name'), 'role' => Expression::state('role')])
             ->schema([clone $name, clone $role])
             ->action(static function (array $data, Set $set): void {
@@ -160,24 +166,39 @@ class Teams extends Page
             ->addActionLabel('Add member')
             ->itemLimit(20)
             ->addBetween()
-            ->addActionUsing(static fn (Action $action) => $action->icon(Heroicon::Plus)->modalHeading('Add a member?'))
-            ->addBetweenActionUsing(static fn (Action $action) => $action->label('Insert member')->icon(Heroicon::Plus)->modalHeading('Insert a member here?'))
-            ->moveUpActionUsing(static fn (Action $action) => $action->iconButton()->icon(Heroicon::ArrowUp)->modalHeading('Move this member up?'))
-            ->moveDownActionUsing(static fn (Action $action) => $action->iconButton()->icon(Heroicon::ArrowDown)->modalHeading('Move this member down?'))
-            ->duplicateActionUsing(static fn (Action $action) => $action->icon(Heroicon::DocumentDuplicate)->modalHeading('Duplicate this member?'))
+            ->addActionUsing(static fn (Action $action) => $action
+                ->icon(Heroicon::Plus)
+                ->modal(Modal::make()->heading('Add a member?')))
+            ->addBetweenActionUsing(static fn (Action $action) => $action
+                ->label('Insert member')
+                ->icon(Heroicon::Plus)
+                ->modal(Modal::make()->heading('Insert a member here?')))
+            ->moveUpActionUsing(static fn (Action $action) => $action
+                ->iconButton()
+                ->icon(Heroicon::ArrowUp)
+                ->modal(Modal::make()->heading('Move this member up?')))
+            ->moveDownActionUsing(static fn (Action $action) => $action
+                ->iconButton()
+                ->icon(Heroicon::ArrowDown)
+                ->modal(Modal::make()->heading('Move this member down?')))
+            ->duplicateActionUsing(static fn (Action $action) => $action
+                ->icon(Heroicon::DocumentDuplicate)
+                ->modal(Modal::make()->heading('Duplicate this member?')))
             ->deleteActionUsing(static fn (Action $action) => $action
                 ->label('Remove')
                 ->color('danger')
-                ->modal(Modal::make()->lazy(false)->schema([Text::make('Only this member is removed. The rest of your unsaved team draft is kept.')]))
-                ->modalHeading('Remove this member?')
-                ->modalDescription(Expression::when(
-                    Expression::state('role')->is('lead'),
-                    then: 'This removes a team lead. Save the form to apply the change.',
-                    otherwise: 'Save the form to apply the change.',
-                ))
-                ->modalCancelActionLabel('Keep member')
-                ->modalCancelActionUsing(static fn (Action $action) => $action->link())
-                ->modalSubmitActionLabel('Remove member'))
+                ->modal(Modal::make()
+                    ->heading('Remove this member?')
+                    ->description(Expression::when(
+                        Expression::state('role')->is('lead'),
+                        then: 'This removes a team lead. Save the form to apply the change.',
+                        otherwise: 'Save the form to apply the change.',
+                    ))
+                    ->lazy(false)
+                    ->schema([Text::make('Only this member is removed. The rest of your unsaved team draft is kept.')])
+                    ->cancelActionLabel('Keep member')
+                    ->cancelActionUsing(static fn (Action $action) => $action->link())
+                    ->submitActionLabel('Remove member')))
             ->columns(2)
             ->schema([$name, $role, $editor]);
     }

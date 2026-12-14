@@ -32,7 +32,6 @@ fn title_editor() -> Action {
         .modal(
             Modal::new()
                 .slide_over(true)
-                .width(ModalWidth::Lg)
                 .alignment(Alignment::Center)
                 .slide_over_position(SlideOverPosition::Start)
                 .sticky_header(true)
@@ -110,6 +109,7 @@ fn title_editor() -> Action {
                 }))
                 .into(),
         ])
+        .modal(|modal: Modal| modal.width(ModalWidth::Lg))
         .action(rename)
 }
 
@@ -130,7 +130,7 @@ fn reset_action() -> Action {
                     }))]),
         )
         .requires_confirmation(state("title").is("Draft"))
-        .modal_heading("Reset title?")
+        .modal(|modal: Modal| modal.heading("Reset title?"))
         .action(Method::write(
             |context: Context, _: IgnoredAny| async move {
                 context.set("title", "Reset");

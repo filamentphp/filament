@@ -199,8 +199,20 @@ class Action extends ActionTrigger
         return $this;
     }
 
-    public function modal(?Modal $modal): static
+    /** @param Modal | (Closure(Modal): (Modal | null | void)) | null $modal */
+    public function modal(Modal | Closure | null $modal): static
     {
+        if ($modal instanceof Closure) {
+            $current = clone $this->configuredModal();
+            $result = $modal($current);
+
+            if ($result !== null && ! $result instanceof Modal) {
+                throw new LogicException('A modal callback must return a modal or nothing.');
+            }
+
+            $modal = $result ?? $current;
+        }
+
         return $this->surface('modal', $modal);
     }
 
@@ -213,52 +225,6 @@ class Action extends ActionTrigger
         }
 
         return $modal;
-    }
-
-    /** @param string | Expression<string> | Closure $heading */
-    public function modalHeading(string | Expression | Closure $heading): static
-    {
-        return $this->modal((clone $this->configuredModal())->heading($heading));
-    }
-
-    /** @param string | Expression<string> | Closure | null $description */
-    public function modalDescription(string | Expression | Closure | null $description): static
-    {
-        return $this->modal((clone $this->configuredModal())->description($description));
-    }
-
-    /** @param string | Expression<string> | Closure | null $label */
-    public function modalSubmitActionLabel(string | Expression | Closure | null $label): static
-    {
-        return $this->modal((clone $this->configuredModal())->submitActionLabel($label));
-    }
-
-    /** @param string | Expression<string> | Closure | null $label */
-    public function modalCancelActionLabel(string | Expression | Closure | null $label): static
-    {
-        return $this->modal((clone $this->configuredModal())->cancelActionLabel($label));
-    }
-
-    /** @param list<Action | ActionGroup> $actions */
-    public function extraModalFooterActions(array $actions): static
-    {
-        return $this->modal((clone $this->configuredModal())->extraFooterActions($actions));
-    }
-
-    public function modalSubmitActionUsing(?Closure $callback): static
-    {
-        return $this->modal((clone $this->configuredModal())->submitActionUsing($callback));
-    }
-
-    public function modalCancelActionUsing(?Closure $callback): static
-    {
-        return $this->modal((clone $this->configuredModal())->cancelActionUsing($callback));
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function slideOver(bool | Expression | Closure $condition = true): static
-    {
-        return $this->modal((clone $this->configuredModal())->slideOver($condition));
     }
 
     /** @param list<Component> | Schema | Closure | null $components */

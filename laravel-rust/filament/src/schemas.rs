@@ -30,7 +30,7 @@ pub use action::{Action, ActionSize, IconPosition, ParentActions, ParentForm};
 pub use action_group::{ActionGroup, ActionGroupItem};
 pub(crate) use layout::SchemaLayout;
 pub use layout::{Breakpoint, Gap, Responsive, Span};
-pub use modal::{Modal, ModalWidth, SlideOverPosition};
+pub use modal::{Modal, ModalConfiguration, ModalWidth, SlideOverPosition};
 pub use section::{HeadingLevel, Section};
 pub(crate) use surface::{Dispatch, Surfaces};
 pub use text::{Text, TextSize, TextWeight};

@@ -235,31 +235,32 @@ Repeater::make('members')
 
 ## Confirming removal
 
-Customize the existing delete button with `deleteActionUsing()`. Add `requiresConfirmation()` to ask before removing an item from the form's draft. Confirming does not submit the form or immediately delete a related database record:
+Use `deleteActionUsing()` to ask before removing an item from the draft. For the default dialog, call `$action->requiresConfirmation()`. To choose the question and button labels, pass a `Modal` instead:
 
 ```php
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Action;
+use Filament\Schemas\Modal;
 
 Repeater::make('members')
     ->deleteActionUsing(static fn (Action $action): Action => $action
         ->label('Remove')
-        ->requiresConfirmation()
-        ->modalHeading('Remove this member?')
-        ->modalDescription('Save the form to apply the change.')
-        ->modalSubmitActionLabel('Remove member')
-        ->modalCancelActionLabel('Keep member'))
+        ->modal(Modal::make()
+            ->heading('Remove this member?')
+            ->description('Save the form to apply the change.')
+            ->submitActionLabel('Remove member')
+            ->cancelActionLabel('Keep member')))
     ->schema([
         TextInput::make('name')->required(),
     ]);
 ```
 
-The callback receives the default schema button with its removal behavior configured. Return it fluently or modify it without returning anything. It runs in each item's context when the server renders that item. You may inject `Get`, `Context` or application services as in field callbacks. Calling `deleteActionUsing()` again replaces the callback; passing `null` restores the default button. Use `requiresConfirmation(false)` on a button to remove its confirmation.
+Confirming removes the item from the draft. It doesn't submit the form or immediately delete a related database record. The callback receives the default removal action in the item's context. Return it fluently or modify it without returning anything. You may inject `Get`, `Context` or application services as in field callbacks. Calling `deleteActionUsing()` again replaces the callback; passing `null` restores the default button. Pass a callback to [the action's `modal()` method](../03-schemas/03-actions.md#customizing-a-modal) to keep existing modal settings.
 
 The confirmation condition and text accept fixed values, callbacks or expressions. Callbacks run during server rendering, not when the user opens the modal. Expressions follow the current item's draft values in the browser without a request. Prepared text is already available to the browser: do not put protected information in it and rely on the closed modal to conceal it.
 
-<DynamicSetting language="php" methods="requiresConfirmation() label() modalHeading() modalDescription() modalSubmitActionLabel() modalCancelActionLabel()" expressions="browser" />
+<DynamicSetting language="php" methods="requiresConfirmation() label() heading() description() submitActionLabel() cancelActionLabel()" expressions="browser" />
 
 Opening or cancelling the confirmation sends no request and creates no hidden modal content for the other items. Confirmation uses the existing ordered form-update pipeline, including pending field hooks and server-side `deletable()` checks, without validating unrelated required fields. Confirmation is an interaction safeguard, not authorization; the server does not require proof that a caller opened the dialog.
 

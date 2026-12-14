@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{
-    ActionGroupItem, Component, CustomComponent, Method, MethodMode, Modal, NodeProps, Responsive,
-    Schema, Span,
+    Component, CustomComponent, Method, MethodMode, Modal, ModalConfiguration, NodeProps,
+    Responsive, Schema, Span,
 };
 use crate::expression::Operand;
 use crate::forms::Form;
@@ -525,73 +525,14 @@ impl Action {
         self
     }
 
-    /// Replaces or clears the modal settings without changing the operation or form.
+    /// Pass a [`Modal`] to replace the dialog, `None` to clear it, or a closure such as
+    /// `|modal: Modal| modal.heading("Leave?")` to customize the current or default dialog.
+    /// Each closure runs once, immediately. The action's operation, confirmation condition,
+    /// schema and fill are independent of these settings.
     #[must_use]
-    pub fn modal(self, modal: impl Into<Option<Modal>>) -> Self {
-        self.surface("modal", modal)
-    }
-
-    fn configure_modal(mut self, configure: impl FnOnce(Modal) -> Modal) -> Self {
-        let modal = self.component.surfaces.modal();
-        *modal = configure(mem::take(modal));
-        self
-    }
-
-    /// Sets the modal heading.
-    #[must_use]
-    pub fn modal_heading(self, heading: impl Into<Prop<String>>) -> Self {
-        self.configure_modal(|modal| modal.heading(heading))
-    }
-
-    /// Sets the modal description.
-    #[must_use]
-    pub fn modal_description(self, description: impl Into<Prop<String>>) -> Self {
-        self.configure_modal(|modal| modal.description(description))
-    }
-
-    /// Sets the default submit action's label in the opening action's scope.
-    #[must_use]
-    pub fn modal_submit_action_label(self, label: impl Into<Prop<String>>) -> Self {
-        self.configure_modal(|modal| modal.submit_action_label(label))
-    }
-
-    /// Sets the default cancel action's label in the opening action's scope.
-    #[must_use]
-    pub fn modal_cancel_action_label(self, label: impl Into<Prop<String>>) -> Self {
-        self.configure_modal(|modal| modal.cancel_action_label(label))
-    }
-
-    /// Replaces the extra actions in the default footer.
-    #[must_use]
-    pub fn extra_modal_footer_actions(
-        self,
-        actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
-    ) -> Self {
-        self.configure_modal(|modal| modal.extra_footer_actions(actions))
-    }
-
-    /// Modifies or removes the default submit action.
-    #[must_use]
-    pub fn modal_submit_action_using(
-        self,
-        customize: impl Fn(Action) -> Option<Action> + Send + Sync + 'static,
-    ) -> Self {
-        self.configure_modal(|modal| modal.submit_action_using(customize))
-    }
-
-    /// Modifies or removes the default cancel action.
-    #[must_use]
-    pub fn modal_cancel_action_using(
-        self,
-        customize: impl Fn(Action) -> Option<Action> + Send + Sync + 'static,
-    ) -> Self {
-        self.configure_modal(|modal| modal.cancel_action_using(customize))
-    }
-
-    /// Presents the modal at the end edge of the screen.
-    #[must_use]
-    pub fn slide_over(self, enabled: impl Into<Prop<bool>>) -> Self {
-        self.configure_modal(|modal| modal.slide_over(enabled))
+    pub fn modal(mut self, modal: impl ModalConfiguration) -> Self {
+        let current = self.component.surfaces.take_modal();
+        self.surface("modal", modal.configure(current))
     }
 
     /// Sets fixed modal content, or an isolated input schema for a writing action.

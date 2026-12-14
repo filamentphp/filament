@@ -98,7 +98,7 @@ it('resolves string-backed icons on actions, groups and dialogs', function (): v
 it('omits only the dialog trigger without hiding its content from preparation', function (): void {
     Panel::make('admin')->pages([Page::make('dashboard')->schema([
         Action::make('review')->trigger(false)->schema([Text::make('Details')]),
-        Action::make('help')->modalHeading('Help')->trigger(false)->trigger(),
+        Action::make('help')->modal(Modal::make()->heading('Help'))->trigger(false)->trigger(),
         Action::make('home')->trigger(false)->url('/'),
     ])])->register();
 
@@ -287,9 +287,9 @@ it('validates the parent without saving and provides earlier drafts to nested ac
 it('checks fixed footer form targets without evaluating dynamic schemas', function (): void {
     $review = Action::make('review')->validateParentForm()->action(static fn (): bool => true);
     $editor = Action::make('edit')->schema([TextInput::make('title')])->action(static fn (): bool => true);
-    expect(fn () => Schema::validate([$editor->extraModalFooterActions([(clone $review)->parentForm('missing')])]))
+    expect(fn () => Schema::validate([$editor->modal(Modal::make()->extraFooterActions([(clone $review)->parentForm('missing')]))]))
         ->toThrow(LogicException::class, 'parentForm() must address a local form [missing]');
-    expect(fn () => Schema::validate([$editor->extraModalFooterActions([ActionGroup::make('tools')->parentForm(false)->schema([$review])])]))
+    expect(fn () => Schema::validate([$editor->modal(Modal::make()->extraFooterActions([ActionGroup::make('tools')->parentForm(false)->schema([$review])]))]))
         ->toThrow(LogicException::class, 'validateParentForm() requires a writing action inside a form');
     expect(fn () => Schema::validate([$editor->modal(Modal::make()->footer([Section::make('Tools')->slot('header', [$review])]))]))
         ->toThrow(LogicException::class, 'validateParentForm() requires a writing action inside a form');
@@ -397,8 +397,10 @@ it('binds footer groups to the selected local form without changing other mounts
         ]);
     $body = [Form::make('other'), Section::make('Details')->key('details')->schema([$editor])];
     Panel::make('admin')->pages([Page::make('dashboard')->schema([
-        Action::make('edit')->modal(Modal::make()->schema(static fn (): array => $body)->applyUsing('other', static fn (): never => throw new RuntimeException('Unexpected apply')))
-            ->extraModalFooterActions([$tools]),
+        Action::make('edit')->modal(Modal::make()
+            ->schema(static fn (): array => $body)
+            ->applyUsing('other', static fn (): never => throw new RuntimeException('Unexpected apply'))
+            ->extraFooterActions([$tools])),
         Action::make('plain')->modal(Modal::make()->schema($body)),
     ])])->register();
 

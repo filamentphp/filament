@@ -36,7 +36,10 @@ func Teams() *filament.Page {
 			teamShortcuts(),
 			schemas.NewSection("Demo controls").Columns(3).Schema([]filament.Component{
 				schemas.NewAction("reset-teams").Label("Reset demo").RequiresConfirmation(true).
-					ModalHeading("Reset the demo?").ModalDescription("Discard saved demo teams and reload this page to see the defaults.").
+					Modal(func(modal *schemas.Modal) *schemas.Modal {
+						return modal.Heading("Reset the demo?").
+							Description("Discard saved demo teams and reload this page to see the defaults.")
+					}).
 					Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
 						ctx.Request().Session().Forget(teamsKey)
 						return nil, nil
@@ -45,10 +48,11 @@ func Teams() *filament.Page {
 				schemas.NewAction("open-dashboard").IconButton().Icon(filament.HeroiconArrowRight).URL("/admin/dashboard"),
 			}),
 			schemas.NewAction("team-drafts-help").Label("How team drafts work").OpenFromURL(true).
-				Modal(schemas.NewModal().Lazy(false)).ModalHeading("Working with team drafts").Schema([]filament.Component{
-				schemas.NewText("Member editors update only your unsaved team draft. The nested name editor updates only the member editor."),
-				schemas.NewText("Apply the member changes, then choose Save teams to keep them. Cancel an editor to leave its owner draft unchanged."),
-			}),
+				Modal(schemas.NewModal().Heading("Working with team drafts").Lazy(false)).
+				Schema([]filament.Component{
+					schemas.NewText("Member editors update only your unsaved team draft. The nested name editor updates only the member editor."),
+					schemas.NewText("Apply the member changes, then choose Save teams to keep them. Cancel an editor to leave its owner draft unchanged."),
+				}),
 		}),
 	})
 }
@@ -84,7 +88,7 @@ func teamShortcuts() *schemas.ActionGroup {
 		}),
 		schemas.NewAction("help").Label("Help").Outlined(true).Size("sm").Badge("New").
 			Icon(filament.HeroiconArrowRight).IconPosition("after").Tooltip("View team help").
-			RequiresConfirmation(true).ModalHeading("View help?").URL("/admin/teams?action=team-drafts-help").OpenURLInNewTab(true),
+			Modal(schemas.NewModal().Heading("View help?")).URL("/admin/teams?action=team-drafts-help").OpenURLInNewTab(true),
 		schemas.NewAction("home").Label("Home").Link().URL("/admin/dashboard"),
 	})
 }
@@ -101,13 +105,14 @@ func teamMembers() *forms.Repeater {
 		Schema([]filament.Component{name}).FillForm(map[string]any{"name": filament.State("name")}).
 		Action(filament.NewWriteMethod(func(ctx *filament.Context, data struct {
 			Name string `json:"name"`
-		}) (any, error) {
+		},
+		) (any, error) {
 			ctx.Set("name", data.Name)
 			return nil, nil
 		}))
 	editor := schemas.NewAction("editMember").
-		Modal(schemas.NewModal().SlideOver(true).Description("Apply changes to this draft, then save the teams form.").UnsavedChangesAlert(true).Lazy(false)).
-		ExtraModalFooterActions(rename).
+		Modal(schemas.NewModal().SlideOver(true).Description("Apply changes to this draft, then save the teams form.").
+			UnsavedChangesAlert(true).Lazy(false).ExtraFooterActions(rename)).
 		Schema([]filament.Component{name, role}).FillForm(map[string]any{"name": filament.State("name"), "role": filament.State("role")}).
 		Action(filament.NewWriteMethod(func(ctx *filament.Context, data teamMember) (any, error) {
 			ctx.Set("name", data.Name)
@@ -118,27 +123,28 @@ func teamMembers() *forms.Repeater {
 
 	return forms.NewRepeater("members").AddActionLabel("Add member").AddBetween(true).ItemLimit(20).
 		AddActionUsing(func(action *schemas.Action) *schemas.Action {
-			return action.Icon(filament.HeroiconPlus).ModalHeading("Add a member?")
+			return action.Icon(filament.HeroiconPlus).Modal(schemas.NewModal().Heading("Add a member?"))
 		}).
 		AddBetweenActionUsing(func(action *schemas.Action) *schemas.Action {
-			return action.Label("Insert member").Icon(filament.HeroiconPlus).ModalHeading("Insert a member here?")
+			return action.Label("Insert member").Icon(filament.HeroiconPlus).Modal(schemas.NewModal().Heading("Insert a member here?"))
 		}).
 		MoveUpActionUsing(func(action *schemas.Action) *schemas.Action {
-			return action.IconButton().Icon(filament.HeroiconArrowUp).ModalHeading("Move this member up?")
+			return action.IconButton().Icon(filament.HeroiconArrowUp).Modal(schemas.NewModal().Heading("Move this member up?"))
 		}).
 		MoveDownActionUsing(func(action *schemas.Action) *schemas.Action {
-			return action.IconButton().Icon(filament.HeroiconArrowDown).ModalHeading("Move this member down?")
+			return action.IconButton().Icon(filament.HeroiconArrowDown).Modal(schemas.NewModal().Heading("Move this member down?"))
 		}).
 		DuplicateActionUsing(func(action *schemas.Action) *schemas.Action {
-			return action.Icon(filament.HeroiconDocumentDuplicate).ModalHeading("Duplicate this member?")
+			return action.Icon(filament.HeroiconDocumentDuplicate).Modal(schemas.NewModal().Heading("Duplicate this member?"))
 		}).
 		DeleteActionUsing(func(action *schemas.Action) *schemas.Action {
-			return action.Label("Remove").Icon(filament.HeroiconTrash).Color(filament.ColorDanger).Modal(schemas.NewModal().Heading("Remove this member?").Lazy(false).
-				Description(filament.When(filament.State("role").Is("lead"), "This removes a team lead. Save the form to apply the change.", "Save the form to apply the change.")).
-				Schema([]filament.Component{schemas.NewText("Only this member is removed. The rest of your unsaved team draft is kept.")})).
-				ModalCancelActionLabel("Keep member").
-				ModalCancelActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() }).
-				ModalSubmitActionLabel("Remove member")
+			return action.Label("Remove").Color(filament.ColorDanger).
+				Modal(schemas.NewModal().Heading("Remove this member?").Lazy(false).
+					Description(filament.When(filament.State("role").Is("lead"), "This removes a team lead. Save the form to apply the change.", "Save the form to apply the change.")).
+					Schema([]filament.Component{schemas.NewText("Only this member is removed. The rest of your unsaved team draft is kept.")}).
+					CancelActionLabel("Keep member").
+					CancelActionUsing(func(action *schemas.Action) *schemas.Action { return action.Link() }).
+					SubmitActionLabel("Remove member"))
 		}).
 		Columns(2).Schema([]filament.Component{name, role, editor})
 }

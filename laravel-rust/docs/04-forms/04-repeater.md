@@ -118,11 +118,12 @@ Repeater::new("members")
 
 ## Customizing repeater buttons
 
-Each callback receives a fresh [action](../schemas/actions) with the repeater operation already configured:
+Each callback receives a fresh [action](../schemas/actions) with the repeater operation already configured. For a default [confirmation](../schemas/actions#asking-for-confirmation), return `Ok(action.requires_confirmation(true))`. To customize the dialog, pass a `Modal` instead:
 
 ```rust
 use filament::Heroicon;
 use filament::forms::{Repeater, TextInput};
+use filament::schemas::Modal;
 
 Repeater::new("members")
     .add_action_using(|_, action| async move {
@@ -134,8 +135,9 @@ Repeater::new("members")
         Ok(action
             .icon_button()
             .icon(Heroicon::Trash)
-            .modal_heading("Remove this member?")
-            .modal_submit_action_label("Remove"))
+            .modal(Modal::new()
+                .heading("Remove this member?")
+                .submit_action_label("Remove")))
     })
     .schema([TextInput::new("name")])
 ```

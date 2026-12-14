@@ -32,6 +32,10 @@ impl Surfaces {
         self.0.contains_key("modal")
     }
 
+    pub(super) fn take_modal(&mut self) -> Option<Modal> {
+        Arc::make_mut(&mut self.0).remove("modal")
+    }
+
     pub(super) fn modal(&mut self) -> &mut Modal {
         Arc::make_mut(&mut self.0)
             .entry("modal".to_owned())

@@ -420,7 +420,7 @@ it('renders an action schema without an operation as modal content rather than i
     Panel::make('admin')->pages([Page::make('dashboard')->schema([
         Action::make('details')->columnSpanFull()->requiresConfirmation($unused)->modal(Modal::make()->lazy(false))
             ->schema(Schema::make()->columns(['md' => 2])->gap(Gap::Compact)->components([Text::make('Details')])),
-        Action::make('help')->requiresConfirmation($unused)->modalHeading('Help'),
+        Action::make('help')->requiresConfirmation($unused)->modal(Modal::make()->heading('Help')),
         Action::make('go')->url('/')->modal(Modal::make()->schema(static fn (): array => []))->requiresConfirmation($unused),
     ])])->register();
 
@@ -467,19 +467,23 @@ it('replaces confirmation and parent cancellation settings independently', funct
     }
 });
 
-it('configures confirmation independently of a shared modal and flat presentation settings', function (): void {
+it('keeps confirmation conditions independent when replacing or sharing a modal', function (): void {
     $modal = Modal::make()->heading('Continue?');
     Panel::make('admin')->pages([Page::make('dashboard')->schema([
         Form::make('settings')->schema([
             TextInput::make('status')->default('Draft'),
-            Action::make('save')->submit()->modal($modal)->modalHeading('Save?')->slideOver()
-                ->modalDescription('Save changes')->modalSubmitActionLabel('Save')->modalCancelActionLabel('Back')
-                ->modalSubmitActionUsing(static fn (Action $action): Action => $action->link())
-                ->extraModalFooterActions([Action::make('help')->url('/help')])
-                ->modalCancelActionUsing(static fn (): false => false)
+            Action::make('save')->submit()->modal($modal)
+                ->modal(static function (Modal $modal): void {
+                    $modal->heading('Save?')->slideOver();
+                })
+                ->modal(static fn (Modal $modal): Modal => $modal
+                    ->description('Save changes')->submitActionLabel('Save')->cancelActionLabel('Back')
+                    ->submitActionUsing(static fn (Action $action): Action => $action->link())
+                    ->extraFooterActions([Action::make('help')->url('/help')])
+                    ->cancelActionUsing(static fn (): false => false))
                 ->requiresConfirmation(Expression::state('status')->is('Published')),
             Action::make('leave')->url('/')->requiresConfirmation(static fn (Get $get): bool => $get('status') === 'Draft')
-                ->modalHeading('Replaced')->modal($modal),
+                ->modal(Modal::make()->heading('Replaced')->slideOver())->modal($modal),
             Action::make('remove')->requiresConfirmation(false)->modal($modal)->close(),
         ]),
     ])])->register();
@@ -496,6 +500,32 @@ it('configures confirmation independently of a shared modal and flat presentatio
         ->assertJsonPath('props.page.schema.0.schema.2.surfaces.modal.props.slideOver', false)
         ->assertJsonPath('props.page.schema.0.schema.3.props.requiresConfirmation', false)
         ->assertJsonPath('props.page.schema.0.schema.3.surfaces.modal.props.heading', 'Continue?');
+});
+
+it('customizes the default confirmation and accepts a replacement from `modal()`', function (): void {
+    $confirm = Action::make('save')->requiresConfirmation()->action(static fn (): bool => true)
+        ->modal(static fn (Modal $modal): Modal => $modal->heading('Save?')->width('lg'));
+
+    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+        $confirm,
+        (clone $confirm)->key('replace')
+            ->modal(static fn (Modal $modal): Modal => Modal::make()->heading('Replace?'))
+            ->modal(static fn (Modal $modal): Modal => $modal->submitActionLabel('Replace')),
+        (clone $confirm)->key('clear')->modal(null),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.props.heading', 'Save?')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.props.width', 'lg')
+        ->assertJsonPath('props.page.schema.1.surfaces.modal.props.heading', 'Replace?')
+        ->assertJsonPath('props.page.schema.1.surfaces.modal.props.submitActionLabel', 'Replace')
+        ->assertJsonMissingPath('props.page.schema.1.surfaces.modal.props.width')
+        ->assertJsonPath('props.page.schema.2.props.requiresConfirmation', true)
+        ->assertJsonPath('props.page.schema.2.surfaces.modal.props.heading', 'Are you sure?')
+        ->assertJsonMissingPath('props.page.schema.2.surfaces.modal.props.width');
+
+    expect(fn () => $confirm->modal(static fn (): bool => false))
+        ->toThrow(LogicException::class, 'A modal callback must return a modal or nothing.');
 });
 
 it('customizes default modal actions without changing their addresses', function (): void {

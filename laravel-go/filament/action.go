@@ -315,46 +315,6 @@ func (a *ActionBase[Self]) RequiresConfirmation[V bool | func(*Context) (bool, e
 // Modal replaces the opening surface without changing the schema or confirmation condition.
 func (a *ActionBase[Self]) Modal(modal Surface) Self { return a.Surface("modal", modal) }
 
-// ModalHeading sets the dialog title in the opening action's scope.
-func (a *ActionBase[Self]) ModalHeading[V string | func(*Context) (string, error) | Expression[string]](heading V) Self {
-	return a.updateModal().Heading(heading)
-}
-
-// ModalDescription adds supporting text below the heading.
-func (a *ActionBase[Self]) ModalDescription[V string | func(*Context) (string, error) | Expression[string]](description V) Self {
-	return a.updateModal().Description(description)
-}
-
-// ModalSubmitActionLabel sets the default submit button's label.
-func (a *ActionBase[Self]) ModalSubmitActionLabel[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
-	return a.updateModal().SubmitActionLabel(label)
-}
-
-// ModalCancelActionLabel sets the default cancel button's label.
-func (a *ActionBase[Self]) ModalCancelActionLabel[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
-	return a.updateModal().CancelActionLabel(label)
-}
-
-// ExtraModalFooterActions replaces the actions between the default controls.
-func (a *ActionBase[Self]) ExtraModalFooterActions(actions ...FooterAction) Self {
-	return a.updateModal().ExtraFooterActions(actions...)
-}
-
-// ModalSubmitActionUsing customizes or removes the default submit action.
-func (a *ActionBase[Self]) ModalSubmitActionUsing(configure func(Self) Self) Self {
-	return a.updateModal().SubmitActionUsing(configure)
-}
-
-// ModalCancelActionUsing customizes or removes the default cancel action.
-func (a *ActionBase[Self]) ModalCancelActionUsing(configure func(Self) Self) Self {
-	return a.updateModal().CancelActionUsing(configure)
-}
-
-// SlideOver presents the modal at the end edge of the screen.
-func (a *ActionBase[Self]) SlideOver[V bool | func(*Context) (bool, error) | Expression[bool]](slideOver V) Self {
-	return a.updateModal().SlideOver(slideOver)
-}
-
 // CancelParentActions discards ancestor drafts on success, through the named
 // local action or all ancestors for true. Pass false to clear it.
 func (a *ActionBase[Self]) CancelParentActions[V bool | string](target V) Self {
@@ -529,22 +489,13 @@ func (a *ActionBase[Self]) authorizer() func(*Context) error { return a.authoriz
 
 func (a *ActionBase[Self]) validatesParent() bool { return a.validateParent }
 
-func (a *ActionBase[Self]) updateModal() *ModalBase[Self, Self] {
-	modal := a.modalCopy()
-	a.Modal(modal)
-
-	return modal
-}
-
 // A modal can be shared by several actions and concurrent requests.
-func (a *ActionBase[Self]) modalCopy() *ModalBase[Self, Self] {
-	modal := newModalBase(a.self, a.newFooter)
-	if original := a.surfaces["modal"]; original != nil {
-		modal.modalSettings = *original
-		modal.options = maps.Clone(original.options)
+func (a *ActionBase[Self]) configuredModal() modalSettings {
+	if configured := a.surfaces["modal"]; configured != nil {
+		return *configured
 	}
 
-	return &modal
+	return defaultModalSettings(a.newFooter)
 }
 
 func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
@@ -569,7 +520,8 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	if !a.opensModal() {
 		return a.surfaces, nil
 	}
-	modal := a.modalCopy().modalBase()
+
+	modal := a.configuredModal()
 	if a.actionSchema != nil {
 		if a.hasOperation() && !a.handler.writes {
 			return nil, errors.New("filament: an action form requires a writing action")
@@ -602,7 +554,7 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	}
 	surfaces := surfaceSet{}
 	maps.Copy(surfaces, a.surfaces)
-	surfaces["modal"] = modal
+	surfaces["modal"] = &modal
 
 	return surfaces, nil
 }

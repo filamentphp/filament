@@ -62,8 +62,11 @@ pub fn page() -> Page {
         Action::new("reset-teams")
             .label("Reset demo")
             .requires_confirmation(true)
-            .modal_heading("Reset the demo?")
-            .modal_description("Discard saved demo teams and reload this page to see the defaults.")
+            .modal(|modal: Modal| {
+                modal.heading("Reset the demo?").description(
+                    "Discard saved demo teams and reload this page to see the defaults.",
+                )
+            })
             .action(Method::write(
                 |context: Context, _: IgnoredAny| async move {
                     context.request().session()?.forget(SESSION_KEY);
@@ -79,8 +82,7 @@ pub fn page() -> Page {
 
     let help = Action::new("team-drafts-help").label("How team drafts work")
         .open_from_url(true)
-        .modal(Modal::new().lazy(false))
-        .modal_heading("Working with team drafts")
+        .modal(Modal::new().heading("Working with team drafts").lazy(false))
         .schema([
             Text::new("Member editors update only your unsaved team draft. The nested name editor updates only the member editor."),
             Text::new("Apply the member changes, then choose Save teams to keep them. Cancel an editor to leave its owner draft unchanged."),
@@ -167,8 +169,7 @@ fn shortcuts() -> ActionGroup {
                 .icon(Heroicon::ArrowRight)
                 .icon_position(IconPosition::After)
                 .tooltip("View team help")
-                .requires_confirmation(true)
-                .modal_heading("View help?")
+                .modal(Modal::new().heading("View help?"))
                 .url("/admin/teams?action=team-drafts-help")
                 .open_url_in_new_tab(true)
                 .into(),
@@ -214,9 +215,9 @@ fn members() -> Repeater {
                 .slide_over(true)
                 .description("Apply changes to this draft, then save the teams form.")
                 .unsaved_changes_alert(true)
-                .lazy(false),
+                .lazy(false)
+                .extra_footer_actions([rename]),
         )
-        .extra_modal_footer_actions([rename])
         .fill_form([("name", state("name")), ("role", state("role"))])
         .schema([Component::from(name.clone()), role.clone().into()])
         .action(Method::write(|context: Context, data: Member| async move {
@@ -230,30 +231,32 @@ fn members() -> Repeater {
         .add_between(true)
         .item_limit(20)
         .add_action_using(|_, action| async move {
-            Ok(action.icon(Heroicon::Plus).modal_heading("Add a member?"))
+            Ok(action
+                .icon(Heroicon::Plus)
+                .modal(Modal::new().heading("Add a member?")))
         })
         .add_between_action_using(|_, action| async move {
             Ok(action
                 .label("Insert member")
                 .icon(Heroicon::Plus)
-                .modal_heading("Insert a member here?"))
+                .modal(Modal::new().heading("Insert a member here?")))
         })
         .move_up_action_using(|_, action| async move {
             Ok(action
                 .icon_button()
                 .icon(Heroicon::ArrowUp)
-                .modal_heading("Move this member up?"))
+                .modal(Modal::new().heading("Move this member up?")))
         })
         .move_down_action_using(|_, action| async move {
             Ok(action
                 .icon_button()
                 .icon(Heroicon::ArrowDown)
-                .modal_heading("Move this member down?"))
+                .modal(Modal::new().heading("Move this member down?")))
         })
         .duplicate_action_using(|_, action| async move {
             Ok(action
                 .icon(Heroicon::DocumentDuplicate)
-                .modal_heading("Duplicate this member?"))
+                .modal(Modal::new().heading("Duplicate this member?")))
         })
         .delete_action_using(|_, action| async move {
             Ok(action

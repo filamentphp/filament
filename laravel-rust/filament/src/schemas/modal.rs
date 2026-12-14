@@ -56,6 +56,30 @@ impl From<SlideOverPosition> for Prop<SlideOverPosition> {
     }
 }
 
+/// A replacement, removal or one-time customization passed to [`Action::modal`].
+pub trait ModalConfiguration {
+    /// Returns the new modal, or `None` to clear the current one.
+    fn configure(self, current: Option<Modal>) -> Option<Modal>;
+}
+
+impl ModalConfiguration for Modal {
+    fn configure(self, _: Option<Modal>) -> Option<Modal> {
+        Some(self)
+    }
+}
+
+impl ModalConfiguration for Option<Modal> {
+    fn configure(self, _: Option<Modal>) -> Option<Modal> {
+        self
+    }
+}
+
+impl<F: FnOnce(Modal) -> Modal> ModalConfiguration for F {
+    fn configure(self, current: Option<Modal>) -> Option<Modal> {
+        Some(self(current.unwrap_or_default()))
+    }
+}
+
 #[derive(Clone)]
 struct Customize(Arc<dyn Fn(Action) -> Option<Action> + Send + Sync>);
 
