@@ -102,7 +102,9 @@ export function ActionGroup({
             {label}
             <Icon
                 name={
-                    parent ? 'heroicon-chevron-right' : 'heroicon-chevron-down'
+                    parent
+                        ? 'heroicon-c-chevron-right'
+                        : 'heroicon-c-chevron-down'
                 }
                 size="sm"
             />

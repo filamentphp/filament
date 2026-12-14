@@ -85,7 +85,7 @@ export function Section({
                                 hasHeading ? undefined : 'Toggle section'
                             }
                         >
-                            <Icon name="heroicon-chevron-down" />
+                            <Icon name="heroicon-m-chevron-down" />
                         </DisclosureTrigger>
                     )}
                     {header && (

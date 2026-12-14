@@ -152,7 +152,7 @@ export function Modal({
                                             className="fi-modal-close"
                                             aria-label="Close"
                                         >
-                                            <Icon name="heroicon-x-mark" />
+                                            <Icon name="heroicon-m-x-mark" />
                                         </Close>
                                     )}
                                     {hasIcon(icon) && (

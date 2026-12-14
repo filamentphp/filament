@@ -51,7 +51,9 @@ export function OpenProject({ icon }: { icon: string }) {
 }
 ```
 
-The [Vite plugin](overview#configuring-the-vite-plugin) builds local, cacheable JavaScript chunks. A name can come from a callback or expression at runtime; you don't have to list the names you use ahead of time. During server rendering, lazy icons show their fallback or reserve space. The browser loads each required chunk after hydration. Deploy all the chunks with your application, including when using an asset CDN.
+Filament includes the Heroicon artwork its own controls use in the initial bundle. For other icons, the browser loads a small group of icons from your application's assets the first time it renders one of them. All controls that need the same group share the download. For example, showing the same delete icon on 100 rows needs at most one request for artwork.
+
+You can return an icon name from a callback or expression without listing it ahead of time. During server rendering, lazy icons show their fallback or reserve space until the browser loads the artwork after hydration. Deploy all the JavaScript chunks the [Vite plugin](overview#configuring-the-vite-plugin) builds, including when using an asset CDN.
 
 ## Adding SVG files
 
