@@ -24,7 +24,7 @@ Repeater::make('members')
 
 Use [`columns()` and `gap()`](../03-schemas/01-overview.md#configuring-the-layout) to arrange the fields inside each item, not the list of items.
 
-Users can add, delete, duplicate and reorder items with buttons. Table layouts and drag-and-drop ordering are not implemented yet.
+Users can add, delete, duplicate and reorder items with buttons. Editable table layouts and drag-and-drop ordering are not implemented yet. Use a [repeatable entry](../05-infolists/02-repeatable-entry.md) to display a read-only list, grid or table, including a [preview of the repeater](../05-infolists/02-repeatable-entry.md#previewing-a-repeater).
 
 ## Choosing each item's fields
 

@@ -1,9 +1,37 @@
-use filament::Page;
+use filament::expression::{case, state, switch};
 use filament::forms::{Form, Repeater, Select, TextInput};
+use filament::infolists::{RepeatableEntry, TableColumn, TextEntry};
 use filament::schemas::{Component, Section};
+use filament::{Page, Schema};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {
+    let directory = RepeatableEntry::new("teams")
+        .hidden_label(true)
+        .grid(2)
+        .placeholder("No teams")
+        .schema([
+            Component::from(
+                TextEntry::new("name")
+                    .label("Team")
+                    .placeholder("Untitled team"),
+            ),
+            RepeatableEntry::new("members")
+                .placeholder("No members")
+                .table([TableColumn::new("Member"), TableColumn::new("Role")])
+                .schema([
+                    TextEntry::new("name")
+                        .hidden_label(true)
+                        .placeholder("Unnamed member"),
+                    TextEntry::new("role").hidden_label(true).state(switch(
+                        state("role"),
+                        "",
+                        [case("member", "Member"), case("lead", "Team lead")],
+                    )),
+                ])
+                .into(),
+        ]);
+
     Page::new("teams")
         .title("Teams")
         .schema([Section::new("Workspace teams")
@@ -25,33 +53,40 @@ pub fn page() -> Page {
                     context.request().session()?.put("workspace-teams", data);
                     Ok(())
                 })
-                .schema([Repeater::new("teams")
-                    .add_action_label("Add team")
-                    .item_limit(10)
-                    .schema([
-                        Component::from(
-                            TextInput::new("name")
-                                .label("Team name")
-                                .required(true)
-                                .max_length(80),
-                        ),
-                        Repeater::new("members")
-                            .add_action_label("Add member")
-                            .item_limit(20)
-                            .columns(2)
+                .schema([
+                    Component::from(
+                        Repeater::new("teams")
+                            .add_action_label("Add team")
+                            .item_limit(10)
                             .schema([
                                 Component::from(
                                     TextInput::new("name")
-                                        .label("Member name")
+                                        .label("Team name")
                                         .required(true)
                                         .max_length(80),
                                 ),
-                                Select::new("role")
-                                    .required(true)
-                                    .default("member")
-                                    .options([("member", "Member"), ("lead", "Team lead")])
+                                Repeater::new("members")
+                                    .add_action_label("Add member")
+                                    .item_limit(20)
+                                    .columns(2)
+                                    .schema([
+                                        Component::from(
+                                            TextInput::new("name")
+                                                .label("Member name")
+                                                .required(true)
+                                                .max_length(80),
+                                        ),
+                                        Select::new("role")
+                                            .required(true)
+                                            .default("member")
+                                            .options([("member", "Member"), ("lead", "Team lead")])
+                                            .into(),
+                                    ])
                                     .into(),
-                            ])
-                            .into(),
-                    ])])])])
+                            ]),
+                    ),
+                    Section::new("Directory preview")
+                        .schema(Schema::new([directory]).from_state(true))
+                        .into(),
+                ])])])
 }

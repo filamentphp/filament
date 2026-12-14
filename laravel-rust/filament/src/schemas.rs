@@ -17,7 +17,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
-use crate::infolists::EntryScope;
+use crate::infolists::{EntryScope, Repeatable};
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject};
 
@@ -104,6 +104,7 @@ impl Schema {
                 parent.subject_path.clone()
             },
             inline_label: self.inline_label.unwrap_or(parent.inline_label),
+            display_only: parent.display_only,
         }
     }
 }
@@ -224,6 +225,41 @@ where
 macro_rules! component_builders {
     ($type:ty) => {
         $crate::__persistence_component_builders!($type);
+        $crate::component_builders!(@display $type);
+        impl $type {
+            /// Nests fields and entries inside the component under `path`, as
+            /// [`CustomComponent::state_path`]($crate::schemas::CustomComponent::state_path) does.
+            #[must_use]
+            pub fn state_path(mut self, path: impl Into<String>) -> Self {
+                self.component = self.component.state_path(path);
+                self
+            }
+
+            /// Runs `hook` after a field inside the component changes, as
+            /// [`CustomComponent::after_state_updated`]($crate::schemas::CustomComponent::after_state_updated)
+            /// does.
+            #[must_use]
+            pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<()>>
+                    + Send
+                    + 'static,
+            {
+                self.component = self.component.after_state_updated(hook);
+                self
+            }
+
+            /// Sets whether every field inside the component is disabled, as
+            /// [`CustomComponent::disabled`]($crate::schemas::CustomComponent::disabled) takes it.
+            #[must_use]
+            pub fn disabled(mut self, disabled: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.component = self.component.disabled(disabled);
+                self
+            }
+        }
+    };
+    (@display $type:ty) => {
         impl $type {
             /// Replaces the inherited subject for this component and its children.
             #[must_use]
@@ -256,14 +292,6 @@ macro_rules! component_builders {
             #[must_use]
             pub fn column_span_full(mut self) -> Self {
                 self.component = self.component.column_span_full();
-                self
-            }
-
-            /// Nests fields and entries inside the component under `path`, as
-            /// [`CustomComponent::state_path`]($crate::schemas::CustomComponent::state_path) does.
-            #[must_use]
-            pub fn state_path(mut self, path: impl Into<String>) -> Self {
-                self.component = self.component.state_path(path);
                 self
             }
 
@@ -308,21 +336,6 @@ macro_rules! component_builders {
                 self
             }
 
-            /// Runs `hook` after a field inside the component changes, as
-            /// [`CustomComponent::after_state_updated`]($crate::schemas::CustomComponent::after_state_updated)
-            /// does.
-            #[must_use]
-            pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<()>>
-                    + Send
-                    + 'static,
-            {
-                self.component = self.component.after_state_updated(hook);
-                self
-            }
-
             /// Sets whether the component and everything inside it are hidden: a `bool`, a
             /// closure, or an [`Expression`]($crate::expression::Expression) that the browser follows as the user
             /// changes the form, such as `!state("has_company").is_true()`, as
@@ -337,14 +350,6 @@ macro_rules! component_builders {
             #[must_use]
             pub fn visible(mut self, visible: impl Into<$crate::props::Prop<bool>>) -> Self {
                 self.component = self.component.visible(visible);
-                self
-            }
-
-            /// Sets whether every field inside the component is disabled, as
-            /// [`CustomComponent::disabled`]($crate::schemas::CustomComponent::disabled) takes it.
-            #[must_use]
-            pub fn disabled(mut self, disabled: impl Into<$crate::props::Prop<bool>>) -> Self {
-                self.component = self.component.disabled(disabled);
                 self
             }
         }
@@ -384,6 +389,7 @@ pub struct CustomComponent {
     pub(crate) state_path: Option<String>,
     pub(crate) props: NodeProps,
     pub(crate) schema: Prop<Schema>,
+    pub(crate) repeatable: Option<Arc<Repeatable>>,
     pub(crate) columns: Option<Responsive<usize>>,
     pub(crate) gap: Option<Gap>,
     pub(crate) slots: Vec<Component>,
@@ -431,6 +437,7 @@ impl CustomComponent {
             state_path: None,
             props: props.into().0,
             schema: Prop::fixed(Schema::default()),
+            repeatable: None,
             columns: None,
             gap: None,
             slots: Vec::new(),

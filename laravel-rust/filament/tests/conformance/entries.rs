@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use filament::expression::{state, when};
-use filament::forms::TextInput;
-use filament::infolists::{Entry, TextEntry};
+use filament::forms::{Form, Repeater, TextInput};
+use filament::infolists::{Entry, RepeatableEntry, TableColumn, TextEntry};
 use filament::schemas::{Breakpoint, Component, CustomComponent, Gap, Section, Text};
 use filament::{Alignment, Context, Page, Schema};
 use serde_json::{Value, json};
@@ -104,6 +104,66 @@ pub(super) fn page() -> Page {
     }));
 
     Page::new("entries").schema(schema)
+}
+
+pub(super) fn repeatable() -> Page {
+    let teams = RepeatableEntry::new("account.teams")
+        .grid(2)
+        .columns(2)
+        .schema([
+            Component::from(TextEntry::new("name")),
+            RepeatableEntry::new("members")
+                .contained(false)
+                .placeholder("Nobody")
+                .schema([TextEntry::new("name")])
+                .into(),
+        ]);
+    let form = Form::new("edit")
+        .fill_using(|_| async { Ok(json!({"teams": [{"name": "Marketing"}]})) })
+        .schema(
+            Schema::new([
+                Component::from(Repeater::new("teams").schema([TextInput::new("name")])),
+                RepeatableEntry::new("teams")
+                    .table([TableColumn::new("Team")])
+                    .placeholder("Empty")
+                    .schema([TextEntry::new("name")])
+                    .into(),
+            ])
+            .from_state(true),
+        );
+
+    let conditional = Form::new("conditional").schema(
+        Schema::new([
+            Component::from(Repeater::new("teams").schema([TextInput::new("name")])),
+            Section::new("Directory")
+                .schema(|context: Context| async move {
+                    if context
+                        .get("teams")
+                        .as_object()
+                        .is_some_and(|items| !items.is_empty())
+                    {
+                        Ok(vec![
+                            RepeatableEntry::new("teams")
+                                .schema([TextEntry::new("name")])
+                                .into(),
+                        ])
+                    } else {
+                        Ok(vec![Text::new("Empty").into()])
+                    }
+                })
+                .into(),
+        ])
+        .from_state(true),
+    );
+
+    Page::new("repeatable-entries").schema(
+        Schema::new([Component::from(teams), form.into(), conditional.into()]).subject(json!({
+            "account": {"teams": [
+                {"name": "Design", "private": "secret", "members": [{"name": "Ada"}, {"name": "Grace"}]},
+                {"name": "Sales", "members": []}
+            ]}
+        })),
+    )
 }
 
 fn breakdown() -> Section {

@@ -17,31 +17,40 @@ import (
 // entries. Implement [Component] and [Renderer], adding the entry's own
 // settings to the map returned by [EntryBase.EntryProps].
 type EntryBase[Self any] struct {
-	ComponentBase[Self]
+	entryLabel[Self]
 
-	name            string
 	state           *entrySetting
 	fallback        entrySetting
-	label           Prop[string]
-	placeholder     Prop[string]
-	hiddenLabel     Prop[bool]
-	inlineLabel     *Prop[bool]
 	alignment       Prop[Alignment]
 	tooltip         Prop[string]
 	url             Prop[string]
 	openURLInNewTab Prop[bool]
 }
 
+type entryLabel[Self any] struct {
+	ComponentBase[Self]
+
+	name        string
+	label       Prop[string]
+	placeholder Prop[string]
+	hiddenLabel Prop[bool]
+	inlineLabel *Prop[bool]
+}
+
 // NewEntryBase returns the base of the entry self. It panics if a path
 // segment or the generated label is blank.
 func NewEntryBase[Self any](self Self, name string) EntryBase[Self] {
+	return EntryBase[Self]{entryLabel: newEntryLabel(self, name), alignment: fixed(AlignmentStart)}
+}
+
+func newEntryLabel[Self any](self Self, name string) entryLabel[Self] {
 	validateEntryPath(name)
 	label := defaultLabel(name)
 	if strings.TrimSpace(label) == "" {
 		panic("filament: entry names must generate a nonblank label")
 	}
 
-	return EntryBase[Self]{ComponentBase: NewComponentBase(self), name: name, label: fixed(label), alignment: fixed(AlignmentStart)}
+	return entryLabel[Self]{ComponentBase: NewComponentBase(self), name: name, label: fixed(label)}
 }
 
 // State overrides the schema's source with text, a number, a bool, nil, a
@@ -63,28 +72,28 @@ func (e *EntryBase[Self]) Default(value any) Self {
 }
 
 // Label sets the label. Blank text falls back to the entry's name.
-func (e *EntryBase[Self]) Label[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
+func (e *entryLabel[Self]) Label[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	e.label = OrIfBlank(NewProp[string](label), defaultLabel(e.name))
 
 	return e.self
 }
 
 // Placeholder sets the text shown for a missing value, without changing it.
-func (e *EntryBase[Self]) Placeholder[V string | func(ctx *Context) (string, error) | Expression[string]](placeholder V) Self {
+func (e *entryLabel[Self]) Placeholder[V string | func(ctx *Context) (string, error) | Expression[string]](placeholder V) Self {
 	e.placeholder = NewProp[string](placeholder)
 
 	return e.self
 }
 
 // HiddenLabel visually hides the label.
-func (e *EntryBase[Self]) HiddenLabel[V bool | func(ctx *Context) (bool, error) | Expression[bool]](hidden V) Self {
+func (e *entryLabel[Self]) HiddenLabel[V bool | func(ctx *Context) (bool, error) | Expression[bool]](hidden V) Self {
 	e.hiddenLabel = NewProp[bool](hidden)
 
 	return e.self
 }
 
 // InlineLabel places the label beside the value.
-func (e *EntryBase[Self]) InlineLabel[V bool | func(ctx *Context) (bool, error) | Expression[bool]](inline V) Self {
+func (e *entryLabel[Self]) InlineLabel[V bool | func(ctx *Context) (bool, error) | Expression[bool]](inline V) Self {
 	setting := NewProp[bool](inline)
 	e.inlineLabel = &setting
 
@@ -143,27 +152,33 @@ func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
 		return nil, err
 	}
 
-	inlineLabel := fixed(ctx.where.entryScope.inlineLabel)
-	if e.inlineLabel != nil {
-		inlineLabel = *e.inlineLabel
-	}
-
 	alignment, err := AlignmentProp(ctx, e.alignment)
 	if err != nil {
 		return nil, err
 	}
 
+	props := e.labelProps(ctx)
+	props["state"] = state
+	props["alignment"] = alignment
+	props["tooltip"] = MapProp(e.tooltip, wire.TextOrNull)
+	props["url"] = MapProp(e.url, wire.TextOrNull)
+	props["openUrlInNewTab"] = e.openURLInNewTab
+
+	return props, nil
+}
+
+func (e *entryLabel[Self]) labelProps(ctx *Context) map[string]any {
+	inlineLabel := fixed(ctx.where.entryScope.inlineLabel)
+	if e.inlineLabel != nil {
+		inlineLabel = *e.inlineLabel
+	}
+
 	return map[string]any{
-		"label":           e.label,
-		"state":           state,
-		"placeholder":     MapProp(e.placeholder, wire.TextOrNull),
-		"hiddenLabel":     e.hiddenLabel,
-		"inlineLabel":     inlineLabel,
-		"alignment":       alignment,
-		"tooltip":         MapProp(e.tooltip, wire.TextOrNull),
-		"url":             MapProp(e.url, wire.TextOrNull),
-		"openUrlInNewTab": e.openURLInNewTab,
-	}, nil
+		"label":       e.label,
+		"placeholder": MapProp(e.placeholder, wire.TextOrNull),
+		"hiddenLabel": e.hiddenLabel,
+		"inlineLabel": inlineLabel,
+	}
 }
 
 func (e *EntryBase[Self]) entryStatePath(ctx *Context) string {
@@ -280,7 +295,7 @@ func (e *EntryBase[Self]) wireState(state any) (any, error) {
 
 // EntryState returns the entry's state after applying the default in presentation
 // callbacks, or nil elsewhere. It never includes the placeholder.
-func (c *Context) EntryState() any { return c.where.entryState }
+func (c *Context) EntryState() any { return cloneValue(c.where.entryState) }
 
 // Read the underlying scalar without invoking custom JSON or string methods.
 // Keep large integers exact when the browser decodes the props.

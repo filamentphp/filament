@@ -374,6 +374,190 @@ test('live and custom entry updates keep focus and unsent edits in the entry bod
     await expect(refresh).toBeFocused()
 })
 
+function repeatable(label, schema, settings = {}) {
+    return {
+        type: 'repeatable-entry',
+        props: {
+            label,
+            hiddenLabel: false,
+            inlineLabel: false,
+            contained: true,
+            placeholder: 'None',
+            table: null,
+            ...settings,
+        },
+        schema,
+    }
+}
+
+function item(key, ...schema) {
+    return { type: 'repeatable-item', key, props: {}, schema }
+}
+
+test('`RepeatableEntry` lays out nested lists independently, keeping empty hints and named slots outside the items', async (context) => {
+    const page = await renderEntries(context, [
+        {
+            ...repeatable(
+                'Teams',
+                [
+                    {
+                        type: 'slot',
+                        props: { slot: 'aboveContent' },
+                        schema: [entry('Office', 'Bath')],
+                    },
+                    {
+                        ...item(
+                            'design',
+                            entry('Team', 'Design'),
+                            repeatable(
+                                'Members',
+                                [
+                                    item('ada', entry('Member', 'Ada')),
+                                    item('grace', entry('Member', 'Grace')),
+                                ],
+                                { contained: false },
+                            ),
+                        ),
+                        schemaLayout: { columns: { md: 2 } },
+                    },
+                    item(
+                        'sales',
+                        entry('Team', 'Sales'),
+                        repeatable('Members', []),
+                    ),
+                ],
+                { hiddenLabel: true },
+            ),
+            schemaLayout: { columns: { lg: 2 } },
+        },
+    ])
+    const teams = page.getByRole('group', { name: 'Teams' })
+    await expect(teams.getByText('Teams', { exact: true })).toHaveCount(0)
+    await expect(teams.getByText('Bath')).toBeVisible()
+    await expect(teams.getByRole('list')).toHaveCount(2)
+    await expect(teams.getByRole('listitem')).toHaveCount(4)
+    await expect(teams.getByText('None')).toHaveCount(1)
+    const design = teams.getByText('Design')
+    const sales = teams.getByText('Sales')
+    const ada = teams.getByText('Ada')
+    await expect(ada).toBeVisible()
+    assert.equal((await design.boundingBox()).y, (await sales.boundingBox()).y)
+    assert.ok((await ada.boundingBox()).x > (await design.boundingBox()).x)
+    await page.setViewportSize({ width: 800, height: 720 })
+    assert.ok((await design.boundingBox()).y < (await sales.boundingBox()).y)
+    assert.ok((await ada.boundingBox()).x > (await design.boundingBox()).x)
+    await page.setViewportSize({ width: 360, height: 720 })
+    await page.evaluate(() => (document.documentElement.dir = 'rtl'))
+    assert.ok((await ada.boundingBox()).y > (await design.boundingBox()).y)
+    assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        360,
+    )
+})
+
+test('repeatable table cells stay under their headers as visibility and unsaved values change', async (context) => {
+    const column = (label, settings = {}) => ({
+        label,
+        alignment: 'start',
+        hiddenHeaderLabel: false,
+        wrapHeader: false,
+        width: null,
+        ...settings,
+    })
+    const draft = { state: 'city' }
+    const page = await renderEntries(context, [
+        {
+            type: 'form',
+            key: 'edit',
+            props: { state: { city: 'Bath' }, submitActionLabel: 'Save' },
+            schema: [
+                {
+                    type: 'text-input',
+                    key: 'edit.city',
+                    props: {
+                        name: 'city',
+                        label: 'City',
+                        type: 'text',
+                        live: null,
+                    },
+                },
+                repeatable(
+                    'Offices',
+                    [
+                        item(
+                            'west',
+                            { type: 'text-entry', hidden: true, props: {} },
+                            {
+                                ...entry('Town', 'Bath', { hiddenLabel: true }),
+                                expressions: {
+                                    state: {
+                                        entryState: [draft, { value: null }],
+                                    },
+                                },
+                            },
+                            {
+                                ...entry('Capacity', 0, { hiddenLabel: true }),
+                                hiddenWhen: { eq: [draft, { value: 'York' }] },
+                            },
+                        ),
+                        item(
+                            'north',
+                            entry('Office', 'HQ', { hiddenLabel: true }),
+                            entry('Town', 'Leeds', { hiddenLabel: true }),
+                            entry('Capacity', 12, { hiddenLabel: true }),
+                        ),
+                    ],
+                    {
+                        table: [
+                            column('Branch', { hiddenHeaderLabel: true }),
+                            column('Town', { wrapHeader: true }),
+                            column('Seats', {
+                                alignment: 'end',
+                                width: '6rem',
+                            }),
+                        ],
+                    },
+                ),
+                repeatable('Remote', [], {
+                    table: [column('Town')],
+                    placeholder: 'No remote offices',
+                }),
+            ],
+        },
+    ])
+    const table = page.getByRole('table', { name: 'Offices' })
+    await expect(page.getByRole('table')).toHaveCount(1)
+    await expect(page.getByText('No remote offices')).toBeVisible()
+    await expect(
+        table.getByRole('columnheader', { name: 'Branch' }),
+    ).toHaveCount(1)
+    const cells = table.getByRole('cell')
+    await expect(cells).toHaveText(['', 'Bath', '0', 'HQ', 'Leeds', '12'])
+    await page.addScriptTag({ content: axe.source })
+    for (const dark of [false, true]) {
+        await page.evaluate(
+            (dark) => document.documentElement.classList.toggle('dark', dark),
+            dark,
+        )
+        assert.deepEqual(
+            await page.evaluate(async () =>
+                (await window.axe.run()).violations.map(({ id }) => id),
+            ),
+            [],
+        )
+    }
+    const input = page.getByRole('textbox', { name: 'City' })
+    await input.fill('York')
+    await expect(cells).toHaveText(['', 'York', '', 'HQ', 'Leeds', '12'])
+    await input.fill('')
+    await expect(cells).toHaveText(['', 'Unknown', '0', 'HQ', 'Leeds', '12'])
+    const submission = page.waitForRequest(
+        (request) => request.method() === 'POST',
+    )
+    await page.getByRole('button', { name: 'Save' }).click()
+    assert.deepEqual((await submission).postDataJSON().state, { city: '' })
+})
+
 test('custom entries share slots and placeholders, follow form expressions and submit no value', async (context) => {
     const approved = { eq: [{ state: 'status' }, { value: 'approved' }] }
     const page = await renderEntries(context, [

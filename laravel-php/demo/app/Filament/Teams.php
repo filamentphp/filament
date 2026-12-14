@@ -2,10 +2,14 @@
 
 namespace App\Filament;
 
+use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\RepeatableEntry;
+use Filament\Infolists\Components\RepeatableEntry\TableColumn;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
@@ -47,6 +51,29 @@ class Teams extends Page
                                             Select::make('role')->required()->default('member')->options(['member' => 'Member', 'lead' => 'Team lead']),
                                         ]),
                                 ]),
+                            Section::make('Directory preview')
+                                ->schema(Schema::make()->fromState()->components([
+                                    RepeatableEntry::make('teams')
+                                        ->hiddenLabel()
+                                        ->grid(2)
+                                        ->placeholder('No teams')
+                                        ->schema([
+                                            TextEntry::make('name')->label('Team')->placeholder('Untitled team'),
+                                            RepeatableEntry::make('members')
+                                                ->placeholder('No members')
+                                                ->table([TableColumn::make('Member'), TableColumn::make('Role')])
+                                                ->schema([
+                                                    TextEntry::make('name')->hiddenLabel()->placeholder('Unnamed member'),
+                                                    TextEntry::make('role')
+                                                        ->hiddenLabel()
+                                                        ->state(Expression::switch(
+                                                            Expression::state('role'),
+                                                            cases: [['member', 'Member'], ['lead', 'Team lead']],
+                                                            otherwise: null,
+                                                        )),
+                                                ]),
+                                        ]),
+                                ])),
                         ]),
                 ]),
         ]);

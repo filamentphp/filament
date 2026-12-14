@@ -5,13 +5,13 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Concerns\HasItemLimit;
 use Filament\Forms\FormState;
 use Filament\Forms\HookState;
 use Filament\Forms\Items;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Concerns\HasItemLimit;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
 use Illuminate\Support\Arr;
@@ -887,7 +887,9 @@ class Form extends Component
             $response += $errors;
         }
 
-        return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $subjectsChanged)];
+        $forceFullRender = $subjectsChanged || ($method !== null && $tree->hasRepeatableEntries());
+
+        return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $forceFullRender)];
     }
 
     /**
@@ -1204,7 +1206,7 @@ class Form extends Component
      * @param  list<string>  $updated
      * @return array<string, mixed>
      */
-    protected function renderAfter(Context $context, FormState $state, string $key, array $updated, ?string $methodKey, bool $subjectsChanged = false): array
+    protected function renderAfter(Context $context, FormState $state, string $key, array $updated, ?string $methodKey, bool $forceFullRender = false): array
     {
         if ($updated === [] && $methodKey === null) {
             return [];
@@ -1215,8 +1217,9 @@ class Form extends Component
         $full = $methodKey !== null;
         $methodEntry = $methodKey === null ? null : $tree->find($methodKey);
 
-        if (! $subjectsChanged && $methodEntry?->component instanceof Field && $methodEntry->component->getItemSchema() !== null) {
-            $full = false;
+        if (! $forceFullRender && $methodEntry?->component instanceof Field && $methodEntry->component->getItemSchema() !== null) {
+            // A dynamic schema can introduce a preview that wasn't present before the write.
+            $full = $tree->hasRepeatableEntries();
             $targets[$methodEntry->key] = $methodEntry;
 
             foreach ([...$methodEntry->ancestors, $methodEntry] as $ancestor) {

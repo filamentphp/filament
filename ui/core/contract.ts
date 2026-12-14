@@ -75,6 +75,8 @@ export interface SchemaComponentProps {
     }
     text: TextProps
     'text-entry': EntryProps
+    'repeatable-entry': RepeatableEntryProps
+    'repeatable-item': Record<string, never>
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
@@ -266,18 +268,37 @@ export interface TextProps {
     badge: boolean
 }
 
-/** A labelled read-only value. Entries have no field name or form state. */
-export interface EntryProps {
+/** The label and empty state shared by scalar and collection entries. */
+export interface EntryLabelProps {
     label: string
-    /** Includes any default. Only null displays the placeholder. */
-    state: string | number | boolean | null
     placeholder: string | null
     hiddenLabel: boolean
     inlineLabel: boolean
+}
+
+/** A labelled read-only value. Entries have no field name or form state. */
+export interface EntryProps extends EntryLabelProps {
+    /** Includes any default. Only null displays the placeholder. */
+    state: string | number | boolean | null
     alignment: Alignment
     tooltip: string | null
     url: string | null
     openUrlInNewTab: boolean
+}
+
+/** A collection of keyed `repeatable-item` schemas, without the underlying records. */
+export interface RepeatableEntryProps extends EntryLabelProps {
+    contained: boolean
+    /** One heading per immediate component in the item schema, including hidden cells. */
+    table: RepeatableTableColumn[] | null
+}
+
+export interface RepeatableTableColumn {
+    label: string
+    hiddenHeaderLabel: boolean
+    wrapHeader: boolean
+    alignment: Alignment
+    width: string | null
 }
 
 /** The `props` of an `unordered-list`. Each component in its `schema` is one item. */

@@ -178,6 +178,7 @@ fn fixture() -> Panel {
         dynamic_items(),
         section_slots::page(),
         entries::page(),
+        entries::repeatable(),
         subjects::page(),
         Page::new("numbers").title("Numbers").schema([numbers()]),
         persistence::page(),

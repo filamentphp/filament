@@ -1,0 +1,55 @@
+.fi-repeatable {
+    @apply gap-fi-group m-0 list-none p-0;
+
+    &.fi-contained > li {
+        @apply rounded-fi-surface bg-fi-surface p-fi-group;
+
+        outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+        box-shadow: var(--fi-surface-shadow);
+    }
+}
+
+.fi-repeatable-table {
+    @apply rounded-fi-surface overflow-x-auto;
+
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+
+    & > table {
+        @apply w-full border-collapse text-start;
+
+        font: inherit;
+        color: inherit;
+
+        & > thead > tr > th,
+        & > tbody > tr > td {
+            @apply px-3 py-2 text-start align-top;
+        }
+
+        & > thead > tr > th {
+            @apply bg-fi-hover text-fi-label whitespace-nowrap;
+
+            font-weight: var(--font-weight-medium, 500);
+
+            &[data-wrap] {
+                @apply whitespace-normal;
+            }
+
+            &[data-alignment='center'] {
+                @apply text-center;
+            }
+
+            &[data-alignment='end'] {
+                @apply text-end;
+            }
+
+            & > span[data-hidden] {
+                @apply sr-only;
+            }
+        }
+
+        & > tbody > tr > td {
+            border-block-start: var(--fi-border-width) solid
+                var(--fi-divider-color);
+        }
+    }
+}

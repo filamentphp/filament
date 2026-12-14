@@ -20,7 +20,7 @@ Repeater::new("members")
     ])
 ```
 
-Use [`columns()` and `gap()`](../schemas/overview#setting-columns) to arrange the fields inside each item, not the list of items.
+Use [`columns()` and `gap()`](../schemas/overview#setting-columns) to arrange the fields inside each item, not the list of items. To display a collection without editing it or to [preview the repeater](../infolists/repeatable-entry#previewing-a-repeater), use `RepeatableEntry`.
 
 ## Choosing each item's fields
 

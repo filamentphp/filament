@@ -3,6 +3,7 @@ package pages
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
@@ -33,6 +34,24 @@ func Teams() *filament.Page {
 										}),
 									}),
 							}),
+						schemas.NewSection("Directory preview").Schema(filament.NewSchema([]filament.Component{
+							infolists.NewRepeatableEntry("teams").HiddenLabel(true).Grid(2).Placeholder("No teams").
+								Schema([]filament.Component{
+									infolists.NewTextEntry("name").Label("Team").Placeholder("Untitled team"),
+									infolists.NewRepeatableEntry("members").Placeholder("No members").
+										Table([]infolists.TableColumn{
+											infolists.NewTableColumn("Member"),
+											infolists.NewTableColumn("Role"),
+										}).
+										Schema([]filament.Component{
+											infolists.NewTextEntry("name").HiddenLabel(true).Placeholder("Unnamed member"),
+											infolists.NewTextEntry("role").HiddenLabel(true).State(filament.Switch(filament.State("role"), "",
+												filament.Case("member", "Member"),
+												filament.Case("lead", "Team lead"),
+											)),
+										}),
+								}),
+						}).FromState(true)),
 					}),
 			}),
 	})

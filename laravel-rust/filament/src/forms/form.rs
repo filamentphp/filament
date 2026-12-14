@@ -731,6 +731,7 @@ impl Form {
         self.check_collection_keys(&tree, &input)?;
 
         let submitting = component == key && name == SUBMIT;
+        let mut collection_write = false;
         let write = if component == key {
             if name != AFTER_STATE_UPDATED && name != SUBMIT {
                 return Ok(None);
@@ -763,6 +764,10 @@ impl Form {
                     .map(Some);
             }
 
+            collection_write = tree.entries[index]
+                .field()
+                .and_then(Field::item_schema)
+                .is_some();
             Some(Write {
                 component,
                 name,
@@ -784,7 +789,7 @@ impl Form {
                 write,
             )
             .await?;
-        let Some((result, render)) = ran else {
+        let Some((result, mut render)) = ran else {
             return Ok(None);
         };
 
@@ -808,8 +813,12 @@ impl Form {
 
         // A hook can reveal rows the browser retained. They aren't in the old
         // tree or the response delta, which includes only changed values.
-        let tree = self.tree(context, key, &after).await?;
-        let mut held = Self::flat(&tree, &after);
+        let settled = self.tree(context, key, &after).await?;
+        // A dynamic schema can remove or introduce a preview, so check both trees.
+        if collection_write && (tree.has_repeatable_entries() || settled.has_repeatable_entries()) {
+            render = Render::Form;
+        }
+        let mut held = Self::flat(&settled, &after);
         held.extend(changes);
         self.render_into(&mut response, render, context, key, &held)
             .await?;
@@ -915,8 +924,6 @@ impl Form {
                 bubbling.push(Changed::Component(write.component.clone()));
             }
 
-            // A field's method, such as a repeater's, changes only the field, unless hooks
-            // change more.
             render = render.and(
                 if !subject_changed
                     && tree.entries[index].field().is_some()

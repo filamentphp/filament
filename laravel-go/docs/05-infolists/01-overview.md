@@ -20,6 +20,8 @@ filament.NewSchema([]filament.Component{
 
 `State()` sets the value the entry displays. The name supplies a label, here `Account owner`, and a path into [structured data](#reading-structured-data) or, if you opt in, [form state](#showing-a-form-summary). An entry has no form state of its own to fill, validate, submit or save. Use `Key()` if you need a [component key](../schemas/overview#setting-component-keys).
 
+Use a [repeatable entry](repeatable-entry) to display a schema for each item in a collection, as a list, grid or table.
+
 Authorize access before returning data to the browser, including links, tooltips and children. Use a server callback for `Hidden()` or `Visible()` to withhold content. A [browser expression](../schemas/expressions) can hide content that the browser has already received. Never use form values as permission to show a record.
 
 <DynamicSetting language="go" methods="Hidden() Visible()" expressions="browser" />
@@ -47,7 +49,7 @@ filament.NewSchema([]filament.Component{
 
 Dots descend into `map[string]any` and `[]any`. Use zero-based list positions like `0` and `1`, without signs or leading zeros. In maps, keys like `01` are literal. The second entry displays `Ada` with the label `Display name`, from the last segment.
 
-Select a string, finite number, boolean or `nil`. Selecting a record, map or list fails rendering. A missing path gives `nil`, not a value from a parent subject or form field. For request-specific values, bind `NewSubject[map[string]any]()` with a [resolver](../forms/subjects#resolving-and-authorizing-an-existing-record) returning `(*map[string]any, error)`. The same name lookup applies. For structs, use a [typed callback](#reading-a-subject).
+For a text entry, select a string, finite number, boolean or `nil`. Selecting a record, map or list fails rendering. A missing path gives `nil`, not a value from a parent subject or form field. For request-specific values, bind `NewSubject[map[string]any]()` with a [resolver](../forms/subjects#resolving-and-authorizing-an-existing-record) returning `(*map[string]any, error)`. The same name lookup applies. For structs, use a [typed callback](#reading-a-subject).
 
 ## Sharing a subject and nesting entries
 
@@ -225,7 +227,7 @@ The delivery entry shows `Local` for York. For other cities the entry state is b
 
 Both the preview and `filament.State("city")` read the field at `address.city`. Field paths always use the full form container, even when you bind another subject. In a repeater, each item reads its own fields.
 
-`FromState(true)` reads only declared fields sent to the browser. Undeclared paths, withheld fields, lists and objects count as missing. Filament never falls back to the subject. Record selectors carried as repeater metadata aren't fields either, but an [explicit expression](../schemas/expressions#building-expressions) can read them.
+`FromState(true)` reads only declared fields sent to the browser. For text entries, undeclared paths, withheld fields, lists and objects count as missing. Use a [repeatable entry to preview a repeater](repeatable-entry#previewing-a-repeater). Filament never falls back to the subject. Record selectors carried as repeater metadata aren't fields either, but an [explicit expression](../schemas/expressions#building-expressions) can read them.
 
 While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `ResolveState()` treats a direct `FromState(true)` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `ctx.Get("city")`.
 
@@ -282,7 +284,7 @@ Only the value or placeholder becomes a link. Validate destinations in your appl
 
 ## Adding content around an entry
 
-Use `Slot()` for a named position and `Schema()` for extra content below the value:
+Use `Slot()` for a named position and `Schema()` for extra content below a text entry's value:
 
 ```go
 import (

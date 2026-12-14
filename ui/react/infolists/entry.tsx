@@ -1,7 +1,7 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import type { ReactNode } from 'react'
 
-import type { EntryProps } from '../../core/contract'
+import type { EntryLabelProps, EntryProps } from '../../core/contract'
 
 export interface EntryComponentProps extends EntryProps {
     children?: ReactNode
@@ -10,18 +10,13 @@ export interface EntryComponentProps extends EntryProps {
 
 /** Displays an entry and its contextual schemas without binding a form field. */
 export function Entry({
-    label,
     state,
     placeholder,
-    hiddenLabel,
-    inlineLabel,
-    alignment,
     tooltip,
     url,
     openUrlInNewTab,
-    children,
-    slots = {},
     renderState,
+    ...layout
 }: EntryComponentProps & {
     /** Render non-null values. The placeholder stays outside this callback. */
     renderState: (state: NonNullable<EntryProps['state']>) => ReactNode
@@ -44,6 +39,44 @@ export function Entry({
         ) : (
             <span tabIndex={hasTooltip ? 0 : undefined}>{content}</span>
         )
+
+    return (
+        <EntryLayout
+            {...layout}
+            isPlaceholder={state === null}
+            value={
+                hasTooltip ? (
+                    <Tooltip type="description">
+                        <TooltipTrigger render={display} />
+                        <TooltipContent className="fi-tooltip">
+                            {tooltip}
+                        </TooltipContent>
+                    </Tooltip>
+                ) : (
+                    display
+                )
+            }
+        />
+    )
+}
+
+/** Keeps labels and slots outside the displayed value, including lists and tables. */
+export function EntryLayout({
+    label,
+    hiddenLabel,
+    inlineLabel,
+    alignment,
+    isPlaceholder,
+    value,
+    children,
+    slots = {},
+}: Omit<EntryLabelProps, 'placeholder'> & {
+    alignment?: EntryProps['alignment']
+    isPlaceholder: boolean
+    value: ReactNode
+    children?: ReactNode
+    slots?: Record<string, ReactNode>
+}) {
     const labelRow = !hiddenLabel || slots.beforeLabel || slots.afterLabel
 
     return (
@@ -73,18 +106,9 @@ export function Entry({
                     <div
                         className="fi-entry-value"
                         data-alignment={alignment}
-                        data-placeholder={state === null ? '' : undefined}
+                        data-placeholder={isPlaceholder ? '' : undefined}
                     >
-                        {hasTooltip ? (
-                            <Tooltip type="description">
-                                <TooltipTrigger render={display} />
-                                <TooltipContent className="fi-tooltip">
-                                    {tooltip}
-                                </TooltipContent>
-                            </Tooltip>
-                        ) : (
-                            display
-                        )}
+                        {value}
                     </div>
                     {slots.afterContent}
                 </div>

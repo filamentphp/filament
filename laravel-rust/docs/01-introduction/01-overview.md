@@ -37,7 +37,7 @@ A [form](../forms/overview) holds fields, such as a [text input](../forms/text-i
 
 ## Infolists
 
-An [infolist](../infolists/overview) displays read-only values. Add entries such as `TextEntry` directly to a page's schema or [preview values alongside form fields](../infolists/overview#showing-a-form-summary) without adding them to the submission.
+An [infolist](../infolists/overview) displays read-only values. Add `TextEntry` for a single value or a [repeatable entry](../infolists/repeatable-entry) for a collection directly to a page's schema. You can also [preview values alongside form fields](../infolists/overview#showing-a-form-summary) without adding them to the submission.
 
 ## Checking the setup at startup
 

@@ -132,6 +132,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 	var (
 		node       wireNode
 		hiddenWhen *expressionNode
+		rows       []wireNode
 	)
 
 	switch component := entry.component.(type) {
@@ -158,6 +159,12 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		}
 
 		hiddenWhen = flags.hiddenWhen
+		if repeated, ok := component.(RepeatableEntry); ok {
+			rows, err = renderRepeatableItems(here, entry, repeated)
+			if err != nil {
+				return wireNode{}, err
+			}
+		}
 
 		if node, err = renderNode(component, at(here, here.where, copyState(state))); err != nil {
 			return wireNode{}, err
@@ -186,9 +193,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		return wireNode{}, err
 	}
 
-	if len(children) > 0 {
-		node.Schema = children
-	}
+	node.Schema = append(children, rows...)
 
 	return node, nil
 }

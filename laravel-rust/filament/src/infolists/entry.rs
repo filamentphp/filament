@@ -1,10 +1,10 @@
-use std::any::TypeId;
 use std::sync::Arc;
 
 use serde_json::{Number, Value, json};
 
+use super::{Presentation, subject_value};
 use crate::expression::Node;
-use crate::props::{Prop, Props, default_label, non_empty};
+use crate::props::{Prop, Props, non_empty};
 use crate::schemas::{Component, ComponentProps, CustomComponent, NodeProps};
 use crate::{Alignment, Context};
 
@@ -30,27 +30,12 @@ impl Entry {
     /// Panics if any path segment or the generated label is blank.
     #[must_use]
     pub fn custom(path: impl Into<String>, component: CustomComponent) -> Self {
-        let path = path.into();
-        assert!(
-            path.split('.').all(|segment| !segment.trim().is_empty()),
-            "entry paths must not contain blank segments"
-        );
-        let label = default_label(&path);
-        assert!(
-            !label.trim().is_empty(),
-            "the generated entry label must not be blank"
-        );
-
         Self {
             component,
             settings: Settings {
-                label: Prop::fixed(label),
-                path,
+                presentation: Presentation::new(path.into()),
                 state: None,
                 default: Prop::fixed(Value::Null),
-                placeholder: Prop::fixed(String::new()),
-                hidden_label: false.into(),
-                inline_label: None,
                 alignment: Alignment::Start.into(),
                 tooltip: Prop::fixed(String::new()),
                 url: Prop::fixed(String::new()),
@@ -103,28 +88,28 @@ impl Entry {
     /// Sets the label. Blank text falls back to the last path segment as a field label.
     #[must_use]
     pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.settings.label = label.into().or_if_blank(default_label(&self.settings.path));
+        self.settings.presentation.label(label.into());
         self
     }
 
     /// Sets the hint shown instead of a null value, without changing the value.
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
-        self.settings.placeholder = placeholder.into();
+        self.settings.presentation.placeholder = placeholder.into();
         self
     }
 
     /// Sets whether the label is visually hidden.
     #[must_use]
     pub fn hidden_label(mut self, hidden: impl Into<Prop<bool>>) -> Self {
-        self.settings.hidden_label = hidden.into();
+        self.settings.presentation.hidden_label = hidden.into();
         self
     }
 
     /// Overrides whether the label sits beside the value, inherited from the surrounding schema.
     #[must_use]
     pub fn inline_label(mut self, inline: impl Into<Prop<bool>>) -> Self {
-        self.settings.inline_label = Some(inline.into());
+        self.settings.presentation.inline_label = Some(inline.into());
         self
     }
 
@@ -281,13 +266,9 @@ macro_rules! entry_builders {
 
 #[derive(Clone, Debug)]
 struct Settings {
-    path: String,
+    presentation: Presentation,
     state: Option<Prop<Value>>,
     default: Prop<Value>,
-    label: Prop<String>,
-    placeholder: Prop<String>,
-    hidden_label: Prop<bool>,
-    inline_label: Option<Prop<bool>>,
     alignment: Prop<Alignment>,
     tooltip: Prop<String>,
     url: Prop<String>,
@@ -296,21 +277,16 @@ struct Settings {
 
 impl Settings {
     async fn resolve_state(&self, context: &Context) -> laravel::Result<ResolvedState> {
-        let scope = &context.entry_scope;
+        let path = &self.presentation.path;
         let (mut state, state_path) = if let Some(state) = &self.state {
             (state.resolve(context).await?, None)
-        } else if scope.from_state {
-            context.entry_state_at(&self.path)
-        } else if context.subject_type() == Some(TypeId::of::<Value>())
-            && let Some(subject) = context.subject::<Value>()?
-        {
-            let branch = scope
-                .subject_path
-                .as_deref()
-                .map_or(subject.as_ref(), |path| lookup(&subject, path));
-            (lookup(branch, &self.path).clone(), None)
+        } else if context.entry_scope.from_state {
+            context.entry_state_at(path)
         } else {
-            (Value::Null, None)
+            (
+                subject_value(context, path, |value| Ok(value.clone()))?,
+                None,
+            )
         };
 
         let used_default = blank(&state);
@@ -377,17 +353,8 @@ impl Settings {
             );
         }
 
-        let props = match &self.inline_label {
-            Some(inline) => props.prop("inlineLabel", inline, context).await?,
-            None => props.insert("inlineLabel", context.entry_scope.inline_label),
-        };
-
-        props
-            .prop("label", &self.label, context)
-            .await?
-            .prop_map("placeholder", &self.placeholder, context, non_empty)
-            .await?
-            .prop("hiddenLabel", &self.hidden_label, context)
+        self.presentation
+            .props(props, context)
             .await?
             .prop("alignment", &self.alignment, context)
             .await?
@@ -454,18 +421,4 @@ fn browser_scalar(value: &Value) -> Value {
         return Value::String(integer.to_string());
     }
     value.clone()
-}
-
-fn lookup<'a>(data: &'a Value, path: &str) -> &'a Value {
-    path.split('.')
-        .try_fold(data, |value, segment| match value {
-            Value::Array(items) => {
-                if segment.starts_with('+') || (segment.starts_with('0') && segment.len() > 1) {
-                    return None;
-                }
-                items.get(segment.parse::<usize>().ok()?)
-            }
-            _ => value.get(segment),
-        })
-        .unwrap_or(&Value::Null)
 }

@@ -21,6 +21,7 @@ use crate::forms::{
     item_keys, join, keyed_items,
 };
 use crate::infolists::EntryScope;
+use crate::props::Props;
 use crate::schemas::{
     Component, CustomComponent, Inner, Method, Node, NodeProps, Responsive, SchemaLayout,
 };
@@ -321,6 +322,11 @@ impl Tree {
     /// The context for the form's own settings, which reads the values of fields with items,
     /// and those the browser doesn't get, as expressions do.
     pub(crate) fn root(&self, context: &Context) -> Context {
+        // A display row has no fields of its own. Its entries preview the enclosing
+        // form's settled browser paths, including any fields withheld from the client.
+        if context.entry_scope.display_only {
+            return context.clone();
+        }
         context.with_paths(Arc::clone(&self.items), Some(Arc::clone(&self.paths)))
     }
 
@@ -772,6 +778,14 @@ impl Tree {
             .any(|index| self.entries[index].hook().is_some())
     }
 
+    pub(crate) fn has_repeatable_entries(&self) -> bool {
+        // A subject-backed item can contain a preview that only resolves at render time.
+        self.entries.iter().any(|entry| {
+            matches!(entry.component.as_ref().map(|component| &*component.0),
+                Some(Inner::Node(node)) if node.repeatable.is_some())
+        })
+    }
+
     /// The absolute keys that more than one component has, once each, without those inside a
     /// component that is already reported, whose keys repeat with it.
     pub(crate) fn duplicate_keys(&self) -> Vec<&str> {
@@ -903,25 +917,19 @@ impl Tree {
                         });
                     }
 
-                    let (props, expressions) = match &node.props {
-                        NodeProps::Static(props) => (props.clone(), Map::new()),
-                        NodeProps::Render(render) => {
-                            let rendered = render(at.with_state(state.snapshot())).await?;
-                            (rendered.values, rendered.expressions)
-                        }
-                    };
+                    let (props, schema, schema_layout) = self
+                        .render_content(node, entry, &at, context, state)
+                        .await?;
 
                     Ok(Node {
                         kind: node.kind.clone(),
                         key: entry.key.clone(),
                         hidden: false,
                         hidden_when: own.hidden_when,
-                        props,
-                        expressions,
-                        schema: self.render_all(&entry.children, context, state).await?,
-                        schema_layout: entry
-                            .schema_layout
-                            .with_overrides(node.columns.as_ref(), node.gap),
+                        props: props.values,
+                        expressions: props.expressions,
+                        schema,
+                        schema_layout,
                         column_span: node.column_span.clone(),
                     })
                 }
@@ -947,6 +955,37 @@ impl Tree {
                 }
             }
         })
+    }
+
+    async fn render_content(
+        &self,
+        node: &CustomComponent,
+        entry: &Entry,
+        at: &Context,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<(Props, Vec<Node>, SchemaLayout)> {
+        if let Some(repeatable) = &node.repeatable {
+            let (props, rows, layout) = repeatable
+                .render(node, entry, &at.with_state(state.snapshot()))
+                .await?;
+            if entry.children.is_empty() {
+                return Ok((props, rows, layout));
+            }
+            let mut schema = self.render_all(&entry.children, context, state).await?;
+            schema.extend(rows);
+            return Ok((props, schema, layout));
+        }
+
+        let props = match &node.props {
+            NodeProps::Static(props) => props.clone().into(),
+            NodeProps::Render(render) => render(at.with_state(state.snapshot())).await?,
+        };
+        let schema = self.render_all(&entry.children, context, state).await?;
+        let layout = entry
+            .schema_layout
+            .with_overrides(node.columns.as_ref(), node.gap);
+        Ok((props, schema, layout))
     }
 }
 
@@ -1293,15 +1332,7 @@ fn walk<'f>(
                 None => position.to_string(),
             };
 
-            if matches!(mode, Mode::Live { .. })
-                && let Inner::Field(field) = &*component.0
-                && field.simple_item().is_some()
-                && field.item_identity().is_some()
-            {
-                return Err(laravel::Error::msg(
-                    "a simple collection cannot have item identity, which needs items that are objects",
-                ));
-            }
+            check_component(component, children.defaults.display_only, mode)?;
 
             #[cfg(feature = "database")]
             check_relationship(entries, component, parent)?;
@@ -1388,6 +1419,43 @@ fn walk<'f>(
     })
 }
 
+fn check_component(
+    component: &Component,
+    display_only: bool,
+    mode: Mode<'_>,
+) -> laravel::Result<()> {
+    if matches!(mode, Mode::Live { .. })
+        && let Inner::Field(field) = &*component.0
+        && field.simple_item().is_some()
+        && field.item_identity().is_some()
+    {
+        return Err(laravel::Error::msg(
+            "a simple collection cannot have item identity, which needs items that are objects",
+        ));
+    }
+    if !display_only {
+        return Ok(());
+    }
+
+    let Inner::Node(node) = &*component.0 else {
+        return Err(laravel::Error::msg(
+            "repeatable entries cannot contain fields or forms",
+        ));
+    };
+    #[cfg(feature = "database")]
+    if node.relationship.is_some() || node.relationship_condition.is_some() {
+        return Err(laravel::Error::msg(
+            "repeatable entries cannot contain persistence mappings",
+        ));
+    }
+    if !node.methods.is_empty() {
+        return Err(laravel::Error::msg(
+            "repeatable entries cannot contain component methods",
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(feature = "database")]
 fn check_relationship(
     entries: &[Entry],
@@ -1443,7 +1511,7 @@ async fn walk_node(
 ) -> laravel::Result<()> {
     let key = node.key.as_deref().filter(|key| !key.is_empty());
     let state_path = node.state_path.as_deref().filter(|path| !path.is_empty());
-    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
+    let mut inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
     let inner_state = state_path.map_or_else(|| state.to_vec(), |path| with(state, path));
     let absolute = key.map(|_| inner_keys.join("."));
     let path = state_path.map(|_| inner_state.join("."));
@@ -1456,6 +1524,38 @@ async fn walk_node(
             ..here
         },
     );
+
+    let mut inherited = entries[index].defaults.clone();
+    let mut slots = node.slots.as_slice();
+    if let Some(repeatable) = &node.repeatable {
+        repeatable.check_schema(node.schema.value())?;
+        if !slots.is_empty() {
+            let body = Schema::default();
+            let children = Children::new(
+                slots,
+                &body,
+                &inherited,
+                entries[index].may_submit_when_hidden,
+            );
+            walk(
+                entries,
+                &children,
+                &inner_keys,
+                &inner_state,
+                Some(index),
+                mode,
+            )
+            .await?;
+            slots = &[];
+        }
+        // Rows are display projections, not part of fill, validation, method routing or
+        // persistence. Resolve them only when rendering a visible entry.
+        if matches!(mode, Mode::Live { .. }) {
+            return Ok(());
+        }
+        inherited.display_only = true;
+        inner_keys.push(format!("repeatable-{}", entries[index].location));
+    }
 
     let schema = match (node.schema.value(), mode) {
         (Some(schema), _) => schema.clone(),
@@ -1475,7 +1575,6 @@ async fn walk_node(
         }
     };
     entries[index].schema_layout = schema.layout.clone();
-    let mut inherited = entries[index].defaults.clone();
     if let Some(path) = state_path
         && entries[index].subject.is_some()
         && node.subject_binding().is_none()
@@ -1484,7 +1583,7 @@ async fn walk_node(
             Some(join(inherited.subject_path.as_deref().unwrap_or_default(), path).into());
     }
     let children = Children::new(
-        &node.slots,
+        slots,
         &schema,
         &inherited,
         entries[index].may_submit_when_hidden,

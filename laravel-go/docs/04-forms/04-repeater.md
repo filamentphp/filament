@@ -27,6 +27,8 @@ forms.NewRepeater("members").
 
 Use [`Columns()` and `Gap()`](../schemas/overview#setting-columns) to arrange fields inside each item, not the list of items.
 
+To display a collection without editing it or to preview these items as the user edits them, use a [repeatable entry](../infolists/repeatable-entry).
+
 ## Choosing each item's fields
 
 Pass a callback to `Schema()` to choose fields from the current item's values. Make controlling fields live to show changes immediately:

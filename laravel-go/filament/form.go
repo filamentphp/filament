@@ -812,6 +812,11 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 			return applied{}, ok, err
 		}
 
+		// A dynamic schema can remove or introduce a preview, so check both trees.
+		if render.collectionWrite && resolved.hasRepeatableEntries() {
+			render.add(nil)
+		}
+
 		// A method that changed nothing, such as deleting an item another
 		// request already deleted, runs no hooks.
 		if changed {
@@ -1036,8 +1041,7 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 		subjectsChanged = rollback != nil
 	}
 
-	// A field's method, such as a repeater's, changes only the field, unless
-	// hooks change more.
+	render.collectionWrite = after.entries[index].itemSchema() != nil
 	if !subjectsChanged && after.entries[index].field != nil && !after.hasHooks(index) {
 		render.add([]string{request.Component})
 	} else {
@@ -1102,6 +1106,10 @@ func (f *formSettings) renderAfter(ctx context.Context, key string, held map[str
 		return nil, nil, err
 	}
 
+	if render.collectionWrite && renderedTree.hasRepeatableEntries() {
+		render.add(nil)
+	}
+
 	if !render.form && !slices.ContainsFunc(render.keys, func(key string) bool { return renderedTree.indexOf(key) < 0 }) {
 		nodes, err := renderedTree.renderKeys(ctx, render.keys, rendered)
 
@@ -1118,9 +1126,10 @@ func (f *formSettings) renderAfter(ctx context.Context, key string, held map[str
 // and the requests combine: one that asks for the whole form wins, and
 // otherwise the keys add up.
 type rendering struct {
-	any  bool
-	form bool
-	keys []string
+	any             bool
+	form            bool
+	collectionWrite bool
+	keys            []string
 }
 
 // add asks for keys to render again, or the whole form for nil.

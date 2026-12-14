@@ -17,4 +17,4 @@ Resources, tables, actions, notifications, belongs-to and many-to-many persisten
 - [Forms](docs/04-forms/01-overview.md), [text inputs](docs/04-forms/02-text-input.md) and [selects](docs/04-forms/03-select.md) cover filling, validation and submission. [Live updates](docs/04-forms/05-live-updates.md) run server callbacks and hooks as fields change.
 - [Repeaters](docs/04-forms/04-repeater.md) cover nested item lists, dynamic item fields, duplication and ordering.
 - [Subjects](docs/04-forms/06-subjects.md) supply arrays and PHP objects to schemas, components and callbacks without saving them. [Eloquent persistence](docs/04-forms/07-persistence.md) loads and saves attributes and owned has-one/has-many relationships, including related row ordering.
-- [Infolists](docs/05-infolists/01-overview.md) display read-only entries from a subject or preview form edits in the same schema.
+- [Infolists](docs/05-infolists/01-overview.md) display read-only entries from a subject or preview form edits in the same schema. [Repeatable entries](docs/05-infolists/02-repeatable-entry.md) show a collection or Eloquent relationship as a list, grid or table.

@@ -45,7 +45,7 @@ A [form](../forms/overview) holds fields, such as a [text input](../forms/text-i
 
 ## Infolists
 
-An [infolist](../infolists/overview) displays read-only values. Add entries such as `infolists.NewTextEntry()` directly to a page's schema or use them to [preview form values](../infolists/overview#showing-a-form-summary). Entries don't add fields to the submission.
+An [infolist](../infolists/overview) displays read-only values. Add `infolists.NewTextEntry()` for a single value or a [repeatable entry](../infolists/repeatable-entry) for a collection. Use entries directly in a page's schema or to [preview form values](../infolists/overview#showing-a-form-summary) without adding fields to the submission.
 
 ## Checking the setup at startup
 

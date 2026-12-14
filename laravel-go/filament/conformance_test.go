@@ -557,6 +557,7 @@ func conformanceFixture() *filament.Panel {
 		dynamicItemsConformancePage(),
 		sectionSlotsConformancePage(),
 		entriesConformancePage(),
+		repeatableEntriesConformancePage(),
 		filament.NewPage("protected-defaults").Schema([]filament.Component{
 			recordingConformanceForm("form",
 				forms.NewRepeater("items").Schema([]filament.Component{

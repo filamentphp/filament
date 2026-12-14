@@ -8,6 +8,7 @@ export type {
     Expression,
     CustomSchemaComponent,
     DisclosureProps,
+    EntryLabelProps,
     EntryProps,
     FieldProps,
     FormProps,
@@ -18,6 +19,8 @@ export type {
     NavigationItem,
     Page,
     Panel,
+    RepeatableEntryProps,
+    RepeatableTableColumn,
     Responsive,
     SchemaComponent,
     SchemaComponentProps,
@@ -45,7 +48,8 @@ export {
 } from './disclosure'
 export { Section } from './section'
 export { Text } from './text'
-export { Entry } from './infolists/entry'
+export { Entry, EntryLayout } from './infolists/entry'
+export { RepeatableEntry } from './infolists/repeatable-entry'
 export { TextEntry } from './infolists/text-entry'
 export { UnorderedList } from './unordered-list'
 export { Button, type ButtonProps } from './button'

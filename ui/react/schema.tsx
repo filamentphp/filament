@@ -14,6 +14,7 @@ import {
     registerBuiltIns,
 } from './components'
 import { Form, FormContext } from './form'
+import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { componentProps, renderKeys } from './schema-values'
@@ -55,6 +56,22 @@ registerBuiltIns({
             {children}
         </TextEntry>
     ),
+    'repeatable-entry': (
+        props: SchemaComponentProps['repeatable-entry'],
+        _children,
+        schema,
+        _key,
+        layout,
+        slots,
+    ) => (
+        <RepeatableEntry
+            {...props}
+            schema={schema}
+            layout={layout}
+            slots={slots}
+        />
+    ),
+    'repeatable-item': (_props, children) => children,
     'unordered-list': Object.assign(
         (
             props: SchemaComponentProps['unordered-list'],
@@ -126,28 +143,11 @@ function gridStyle(
     return style
 }
 
-/**
- * Renders the components of a schema that a Filament page sends, applying
- * their expressions to the values of the form around them that the server
- * shows.
- */
-export function Schema({
-    schema,
-    layout,
-    list,
-    className,
-}: {
-    schema: SchemaComponent[]
-    layout?: SchemaLayout
-    list?: 'ul' | 'ol'
-    className?: string
-}) {
+/** Applies the same visibility rules to raw schema rows and ordinary components. */
+export function useSchemaVisibility() {
     const values = useContext(FormContext)?.shownValues ?? noValues
-    const keys = renderKeys(schema)
-    const Root = list ?? 'div'
-    const Item = list ? 'li' : 'div'
 
-    function isVisible(
+    return function isVisible(
         node: SchemaComponent,
     ): node is Exclude<SchemaComponent, { hidden: true }> {
         if (
@@ -167,6 +167,29 @@ export function Schema({
             ) ?? false
         )
     }
+}
+
+/**
+ * Renders the components of a schema that a Filament page sends, applying
+ * their expressions to the values of the form around them that the server
+ * shows.
+ */
+export function Schema({
+    schema,
+    layout,
+    list,
+    className,
+}: {
+    schema: SchemaComponent[]
+    layout?: SchemaLayout
+    list?: 'ul' | 'ol'
+    className?: string
+}) {
+    const values = useContext(FormContext)?.shownValues ?? noValues
+    const isVisible = useSchemaVisibility()
+    const keys = renderKeys(schema)
+    const Root = list ?? 'div'
+    const Item = list ? 'li' : 'div'
 
     const items = schema.map((component, index) => {
         const render = components.get(component.type) as

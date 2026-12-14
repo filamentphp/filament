@@ -813,7 +813,7 @@ func resolvesHiddenItem(component Component) bool {
 // its components. Only those groups need the selectors to resolve the schema
 // and its subject, including when rebuilding a transformed row.
 func (c *Context) forSchemaComponent(component Component) *Context {
-	if c.itemKey == "" {
+	if c.itemKey == "" || c.where.entryScope.displayItem {
 		return c
 	}
 	if group, ok := component.(*persistenceGroup); ok && group.source == nil {
@@ -1148,11 +1148,14 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 				}
 				relationship = settings.relationship
 				conditionSetting = settings.relationshipCondition
-				schema, _ := settings.schema.Value()
-				body = schema.snapshot()
 				slots = settings.slots
-				if settings.schema.dynamic() {
-					dynamic = settings
+				// Only the outer slots can hold fields, never the display rows.
+				if _, repeated := component.(RepeatableEntry); !repeated {
+					schema, _ := settings.schema.Value()
+					body = schema.snapshot()
+					if settings.schema.dynamic() {
+						dynamic = settings
+					}
 				}
 			} else {
 				continue

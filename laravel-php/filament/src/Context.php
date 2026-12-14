@@ -423,6 +423,16 @@ class Context
     /**
      * @internal
      *
+     * @return list<string>
+     */
+    public function getEntryItemKeys(string $path): array
+    {
+        return $this->entryFields?->getEntryItemKeys($this->withoutItem(), FormState::relative($this->container, $path)) ?? [];
+    }
+
+    /**
+     * @internal
+     *
      * @param  array<string, mixed> | null  $expression
      */
     public function setEntryStateExpression(?array $expression): void

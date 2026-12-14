@@ -125,6 +125,7 @@ type entryScope struct {
 	fromState   bool
 	subjectPath string
 	inlineLabel bool
+	displayItem bool
 }
 
 func (s *Schema) entryScope(parent entryScope) entryScope {

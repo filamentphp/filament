@@ -265,7 +265,7 @@ Section::make('Contact')
     ]);
 ```
 
-Each layout arranges only its immediate children. On a repeater, the layout applies inside each item, not to the list of items. The default is one column and normal spacing. `Text`, `TextInput` and `Select` have no children, so they reject child layouts. Use `columnSpan()` to set their width instead.
+Each layout arranges only its immediate children. On a repeater or [repeatable entry](../05-infolists/02-repeatable-entry.md#arranging-items-in-a-grid), the layout applies inside each item, not to the list of items. Use `grid()` on a repeatable entry to arrange the items themselves. The default is one column and normal spacing. `Text`, `TextInput` and `Select` have no children, so they reject child layouts. Use `columnSpan()` to set their width instead.
 
 You can also pass a `Filament\Schema` instead of an array, for example `Schema::make()->columns(2)->components([...])`. Use this for a page or a named slot, which has its own layout independent of the section body.
 

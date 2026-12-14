@@ -18,6 +18,8 @@ import (
 // all walk it, so they agree on where every component is.
 type tree struct {
 	entries []entry
+	// Display rows resolve separately but preview fields from the original tree.
+	source *tree
 	// rootKeys is the levels of the absolute key that the tree's keys start
 	// from, which a relative key with a leading `/` starts from.
 	rootKeys []string
@@ -335,6 +337,12 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope}
 		place := where{container: statePath, entryScope: mode.entryScope}
+		if mode.entryScope.displayItem {
+			switch component.(type) {
+			case Field, formComponent, MethodComponent:
+				return errors.New("filament: repeatable entry items cannot contain fields, forms or component methods")
+			}
+		}
 		var relationship *relationshipSetting
 		if field, ok := component.(Field); ok {
 			relationship = field.base().relationship
@@ -345,6 +353,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			relationship = settings.relationship
 		}
 		if relationship != nil {
+			if _, repeated := component.(RepeatableEntry); repeated || mode.entryScope.displayItem {
+				return errors.New("filament: repeatable entries cannot map relationships")
+			}
 			if relationship.err != nil {
 				return relationship.err
 			}
@@ -544,6 +555,24 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 			children, _ := settings.schema.Value()
 			childMode := mode
+			if repeated, ok := component.(RepeatableEntry); ok {
+				t.entries[index].schemaLayout.Columns = repeated.repeatableBase().grid
+				if !mode.live && !here.dynamic {
+					childMode.entryScope.displayItem = true
+					if err := checkRepeatableColumns(repeated, children); err != nil {
+						return err
+					}
+					if err := t.walk(children, with(innerKeys, location+"/*"), innerState, index, childMode); err != nil {
+						return err
+					}
+				}
+				mode.entryScope = mode.entryScope.nested(settings)
+				if err := t.walk(nil, innerKeys, innerState, index, mode, settings.slots...); err != nil {
+					return err
+				}
+
+				continue
+			}
 
 			if here.dynamic {
 				children = nil
@@ -651,10 +680,12 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 	entry := &t.entries[index]
 	outside := whereOf(ctx)
 
-	here := at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: t}, state)
+	here := at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: cmp.Or(t.source, t)}, state)
 	here.where.entryScope = entry.entryScope
 	here.subject = entry.subject
-	here.itemKey, here.itemIndex = "", 0
+	if !entry.entryScope.displayItem {
+		here.itemKey, here.itemIndex = "", 0
+	}
 	here.itemIndexes = entry.itemIndexes
 
 	return here

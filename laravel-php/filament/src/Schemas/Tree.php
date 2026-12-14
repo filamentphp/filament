@@ -8,6 +8,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Forms\Items;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Subject\SubjectScope;
@@ -46,10 +47,11 @@ class Tree
     }
 
     /** @param list<Component> | Schema $components */
-    public function __construct(array | Schema $components, Context $context, FormState $state, string $root = '', protected bool $isDisabled = false, protected int $itemLimit = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null)
+    public function __construct(array | Schema $components, Context $context, FormState $state, string $root = '', protected bool $isDisabled = false, protected int $itemLimit = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null)
     {
         $schema = Schema::from($components);
-        $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state), $root, ''), $state, $root, '', [], '');
+        $container = $entryFields === null ? '' : $context->getContainer();
+        $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state, $container), $root, $container), $state, $root, $container, [], '');
         $keys = [];
 
         foreach ($this->entries as $entry) {
@@ -94,6 +96,10 @@ class Tree
         $owner = $parent->persistenceOwner ?? $this->persistenceOwner;
 
         foreach ($components as $index => $component) {
+            if ($this->entryFields !== null) {
+                RepeatableEntry::validateItemComponent($component);
+            }
+
             $component->validate();
 
             if ($component instanceof Field && $component->getSimpleItem() !== null && $component->getItemIdentity() !== null) {
@@ -115,7 +121,7 @@ class Tree
             // A layout's `subject()` changes its callbacks, not the record that owns a relationship.
             $binding = $isRelationship && $owner !== null ? $context->withSubjectScope($owner) : $context;
             $bound = $component instanceof Form ? $context : $component->bindSubjectContext($binding->at(clone $state, $container), $key . '/' . $componentLocation);
-            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $componentLocation, $this);
+            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $componentLocation, $this->entryFields ?? $this);
             $entry->subject = ($isRelationship && $component instanceof Field ? $context : $bound)->getSubjectScope();
             $entry->entryScope = $bound->getEntryScope();
             $entry->persistenceOwner = $owner;
@@ -141,6 +147,11 @@ class Tree
             }
 
             $this->resolve($component->getSlots(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
+
+            // Display rows are built only when rendering, after all previewable fields are known.
+            if ($component instanceof RepeatableEntry) {
+                continue;
+            }
 
             if ($component instanceof Field && $component->getItemSchema() !== null) {
                 $items = Items::normalize($state, $path);
@@ -243,8 +254,34 @@ class Tree
         return isset($this->byPath[$path]) && ! isset($this->itemLimits[$path]);
     }
 
+    /** @return list<string> */
+    public function getEntryItemKeys(Context $context, string $path): array
+    {
+        foreach ($this->byPath[$path] ?? [] as $entry) {
+            if ($entry->component instanceof Field && $entry->component->getItemSchema() !== null && ! $entry->isServerHidden($context, $context->state)) {
+                return array_map(static fn (ResolvedComponent $child): string => (string) $child->component->getKey(), $this->children[$entry->location] ?? []);
+            }
+        }
+
+        return [];
+    }
+
+    public function hasRepeatableEntries(): bool
+    {
+        foreach ($this->entries as $entry) {
+            if ($entry->component instanceof RepeatableEntry) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function expressionValue(Context $context, FormState $state, string $path): mixed
     {
+        // A display item's selectors must not affect the source fields' visibility.
+        $context = $context->withoutItem();
+
         foreach ($this->byPath[$path] ?? [] as $entry) {
             if (! $entry->isServerHidden($context, $state)) {
                 /** @var Field $field */
@@ -333,7 +370,11 @@ class Tree
             $here = $here->inside((string) $component->getKey());
         }
 
-        $props = $component->getProps($here);
+        if ($component instanceof RepeatableEntry) {
+            $node += $component->render($here, $entry->key, $entry->location, $this->entryFields ?? $this);
+        }
+
+        $props = $node['props'] ?? $component->getProps($here);
         $expressions = $here->getExpressions();
 
         if ($component instanceof Field) {
@@ -371,7 +412,7 @@ class Tree
         $children = $this->render($context, $state, $entry);
 
         if ($children !== []) {
-            $node['schema'] = $children;
+            $node['schema'] = isset($node['schema']) ? [...$children, ...$node['schema']] : $children;
         }
 
         return $node;

@@ -50,13 +50,13 @@ type Context struct {
 // preserving the request, subject and relative paths without sharing writes.
 func (c *Context) Clone() *Context { return newContext(c, c.State) }
 
-// ItemKey returns the stable key of the item whose schema is being resolved,
-// or an empty string outside an item schema callback.
+// ItemKey returns the key in an item schema callback or inside a repeatable
+// entry's display row. Check ItemIndex to distinguish an empty map key from no item.
 func (c *Context) ItemKey() string { return c.itemKey }
 
-// ItemIndex returns that item's zero-based position, or -1 outside an item schema callback.
+// ItemIndex returns that item's zero-based position, or -1 outside an item.
 func (c *Context) ItemIndex() int {
-	if c.itemKey == "" {
+	if c.itemKey == "" && !c.where.entryScope.displayItem {
 		return -1
 	}
 

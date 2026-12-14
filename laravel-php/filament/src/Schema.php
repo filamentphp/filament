@@ -4,6 +4,7 @@ namespace Filament;
 
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasSubject;
@@ -171,18 +172,26 @@ class Schema
      * @param  list<Component>  $components
      * @param  array<string, true>  $keys
      */
-    protected static function validateComponents(array $components, string $parentKey, array &$keys): void
+    protected static function validateComponents(array $components, string $parentKey, array &$keys, bool $displayOnly = false): void
     {
         foreach ($components as $component) {
+            if ($displayOnly) {
+                RepeatableEntry::validateItemComponent($component);
+            }
+
             $component->validate();
             $key = static::absoluteKey($parentKey, $component->getKey());
             static::checkKey($component->getKey() !== null && $component->getKey() !== '' ? $key : '', $keys);
-            static::validateComponents($component->getSlots(), $key, $keys);
+            static::validateComponents($component->getSlots(), $key, $keys, $displayOnly);
 
-            if ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
+            if ($component instanceof RepeatableEntry) {
+                // Each item gets its own key namespace, even when its entry has no key.
+                $itemKeys = [];
+                static::validateComponents($component->getSchema()->getComponents(), '', $itemKeys, displayOnly: true);
+            } elseif ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
                 static::validateComponents($schema->getComponents(), $key . '.*', $keys);
             } else {
-                static::validateComponents($component->getSchema()->getComponents(), $key, $keys);
+                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $displayOnly);
             }
         }
     }

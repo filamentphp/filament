@@ -10,7 +10,7 @@ use crate::Context;
 use crate::forms::CallbackFuture;
 use crate::tree::lock;
 
-type Instance = Arc<dyn Any + Send + Sync>;
+pub(crate) type Instance = Arc<dyn Any + Send + Sync>;
 type Resolver = Arc<dyn Fn(Context) -> CallbackFuture<Option<Instance>> + Send + Sync>;
 
 /// A trusted type and optional object shared by schemas and components. Entries read
@@ -241,10 +241,17 @@ pub(crate) type Replacement = Arc<Pending>;
 impl Context {
     #[cfg(feature = "database")]
     pub(crate) fn for_record<M: Send + Sync + 'static>(&self, instance: Option<M>) -> Self {
+        self.for_instance(
+            TypeId::of::<M>(),
+            instance.map(|instance| Arc::new(instance) as Instance),
+        )
+    }
+
+    pub(crate) fn for_instance(&self, subject_type: TypeId, value: Option<Instance>) -> Self {
         self.with_subject(Some(Arc::new(Scope {
-            subject_type: TypeId::of::<M>(),
+            subject_type,
             instance: Mutex::new(InstanceState {
-                value: instance.map(|instance| Arc::new(instance) as Instance),
+                value,
                 ..InstanceState::default()
             }),
             parent: self.subject.clone(),
