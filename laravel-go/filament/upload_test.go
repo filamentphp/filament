@@ -506,7 +506,7 @@ func TestUploadsApplyTheSameInputTransformsAsMethodsBeforeCheckingVisibility(t *
 				Middleware: func(stack *laravel.Middleware, _ *config.Config) {
 					stack.Replace(middleware.TrimStrings{Except: test.except})
 				},
-			}, laraveltest.FakeDisk("local"))
+			}, laraveltest.Env(map[string]string{"DATABASE_URL": ""}), laraveltest.FakeDisk("local"))
 			image := webtest.FakeImage("file", "receipt.png", 8, 8)
 			file := uploadFile(client, methodsURL, "form.reference", image).AssertCreated().JSON[filament.UploadFile]()
 			state := map[string]any{"title": " hide "}
