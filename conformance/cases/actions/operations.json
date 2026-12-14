@@ -2,24 +2,84 @@
     "description": "Writing actions update only the draft, without submitting unrelated required fields. Item actions address their own row.",
     "steps": [
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.reset", "method": "action", "state": { "title": "Draft", "other": "", "members": [] } } },
-            "response": { "status": 200, "json": { "$etc": true, "result": true, "state": { "title": "Reset" } } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings.reset",
+                    "method": "action",
+                    "state": { "title": "Draft", "other": "", "members": [] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": true,
+                    "state": { "title": "Reset" }
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.members.second.@deleteButton.button", "method": "action", "state": { "title": "Draft", "other": "", "members": ["addButton", "second"], "members.addButton.name": "Ada", "members.second.name": "Grace" }, "arguments": { "item": "addButton" } } },
-            "response": { "status": 200, "json": { "$etc": true, "result": true, "state": { "members": ["addButton"], "other": "Changed" } } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings.members.second.@deleteButton.button",
+                    "method": "action",
+                    "state": {
+                        "title": "Draft",
+                        "other": "",
+                        "members": ["addButton", "second"],
+                        "members.addButton.name": "Ada",
+                        "members.second.name": "Grace"
+                    },
+                    "arguments": { "item": "addButton" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": true,
+                    "state": { "members": ["addButton"], "other": "Changed" }
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "viewProjects", "method": "action" } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": { "component": "viewProjects", "method": "action" }
+            },
             "response": { "status": 404 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.preview", "method": "action" } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": { "component": "settings.preview", "method": "action" }
+            },
             "response": { "status": 200, "json": { "result": "Preview" } }
         },
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.finish", "method": "action", "state": { "title": "Draft", "other": "", "members": [] } } },
-            "response": { "status": 200, "json": { "result": null, "state": { "title": "Done", "other": "Finished" }, "schema": "$any" } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings.finish",
+                    "method": "action",
+                    "state": { "title": "Draft", "other": "", "members": [] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "title": "Done", "other": "Finished" },
+                    "schema": "$any"
+                }
+            }
         }
     ]
 }

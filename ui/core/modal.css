@@ -183,7 +183,10 @@
 }
 
 .fi-modal-footer,
-.fi-modal-footer > .fi-sc > .fi-sc-item > .fi-sc:not([data-columns], [data-gap]),
+.fi-modal-footer
+    > .fi-sc
+    > .fi-sc-item
+    > .fi-sc:not([data-columns], [data-gap]),
 .fi-sc-actions {
     .fi-modal & {
         justify-content: end;

@@ -2,27 +2,118 @@
     "description": "Actions resolve against the current draft and surface instance. Removed targets and stale keys are missing, and only the designated form submission can apply.",
     "steps": [
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.finish", "method": "action", "state": { "title": "Done", "other": "Finished", "members": [] } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings.finish",
+                    "method": "action",
+                    "state": {
+                        "title": "Done",
+                        "other": "Finished",
+                        "members": []
+                    }
+                }
+            },
             "response": { "status": 404 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.members.second.@deleteButton.button", "method": "action", "state": { "members": ["first"], "members.first.name": "Ada" } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings.members.second.@deleteButton.button",
+                    "method": "action",
+                    "state": {
+                        "members": ["first"],
+                        "members.first.name": "Ada"
+                    }
+                }
+            },
             "response": { "status": 404 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "history", "method": "surface", "arguments": { "surface": "details", "key": "v1", "request": { "component": "archive", "method": "action", "arguments": {}, "state": {} } } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "history",
+                    "method": "surface",
+                    "arguments": {
+                        "surface": "details",
+                        "key": "v1",
+                        "request": {
+                            "component": "archive",
+                            "method": "action",
+                            "arguments": {},
+                            "state": {}
+                        }
+                    }
+                }
+            },
             "response": { "status": 404 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "applySurface", "arguments": { "surface": "modal", "key": "old", "request": { "component": "form", "method": "submit", "arguments": {}, "state": { "title": "Edited" } } } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings.editTitle",
+                    "method": "applySurface",
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "old",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "title": "Edited" }
+                        }
+                    }
+                }
+            },
             "response": { "status": 404 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "applySurface", "arguments": { "surface": "modal", "key": "modal", "request": { "component": "form.rename", "method": "submit", "arguments": {}, "state": { "title": "Edited" } } } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings.editTitle",
+                    "method": "applySurface",
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form.rename",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "title": "Edited" }
+                        }
+                    }
+                }
+            },
             "response": { "status": 403 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "settings.editTitle", "method": "applySurface", "arguments": { "surface": "modal", "key": "modal", "request": { "component": "form", "method": "afterStateUpdated", "arguments": {}, "state": { "title": "Edited" } } } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "settings.editTitle",
+                    "method": "applySurface",
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form",
+                            "method": "afterStateUpdated",
+                            "arguments": {},
+                            "state": { "title": "Edited" }
+                        }
+                    }
+                }
+            },
             "response": { "status": 403 }
         }
     ]

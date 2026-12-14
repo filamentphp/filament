@@ -2,30 +2,136 @@
     "description": "A section owns a versioned, lazy modal. Preparation uses mount arguments, reads cannot write, and isolated writes return only their local response.",
     "steps": [
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "history", "method": "prepareSurface", "arguments": { "surface": "details", "key": "v2", "mount": { "title": "Revision 3" } } } },
-            "response": { "status": 200, "json": { "result": { "schema": [
-                { "$etc": true, "props": { "$etc": true, "content": "Revision 3" } },
-                { "type": "text-entry", "props": { "$etc": true, "state": "Revision 3", "inlineLabel": true } },
-                { "$etc": true, "props": { "$etc": true, "action": { "method": "action", "writing": false } } },
-                "$any",
-                { "$etc": true, "type": "slot" }
-            ] } } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "history",
+                    "method": "prepareSurface",
+                    "arguments": {
+                        "surface": "details",
+                        "key": "v2",
+                        "mount": { "title": "Revision 3" }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "schema": [
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "Revision 3"
+                                }
+                            },
+                            {
+                                "type": "text-entry",
+                                "props": {
+                                    "$etc": true,
+                                    "state": "Revision 3",
+                                    "inlineLabel": true
+                                }
+                            },
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "action": {
+                                        "method": "action",
+                                        "writing": false
+                                    }
+                                }
+                            },
+                            "$any",
+                            { "$etc": true, "type": "slot" }
+                        ]
+                    }
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "history", "method": "prepareSurface", "arguments": { "surface": "details", "key": "v1" } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "history",
+                    "method": "prepareSurface",
+                    "arguments": { "surface": "details", "key": "v1" }
+                }
+            },
             "response": { "status": 404 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "history", "method": "readSurface", "arguments": { "surface": "details", "key": "v2", "request": { "component": "peek", "method": "action", "arguments": {}, "state": {} } } } },
-            "response": { "status": 200, "json": { "result": { "result": "Read" } } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "history",
+                    "method": "readSurface",
+                    "arguments": {
+                        "surface": "details",
+                        "key": "v2",
+                        "request": {
+                            "component": "peek",
+                            "method": "action",
+                            "arguments": {},
+                            "state": {}
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": { "result": "Read" } }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "history", "method": "readSurface", "arguments": { "surface": "details", "key": "v2", "request": { "component": "archive", "method": "action", "arguments": {}, "state": {} } } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "history",
+                    "method": "readSurface",
+                    "arguments": {
+                        "surface": "details",
+                        "key": "v2",
+                        "request": {
+                            "component": "archive",
+                            "method": "action",
+                            "arguments": {},
+                            "state": {}
+                        }
+                    }
+                }
+            },
             "response": { "status": 403 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/actions", "json": { "component": "history", "method": "surface", "arguments": { "surface": "details", "key": "v2", "request": { "component": "archive", "method": "action", "arguments": {}, "state": {} } } } },
-            "response": { "status": 200, "json": { "result": { "result": "Archived" } } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/actions",
+                "json": {
+                    "component": "history",
+                    "method": "surface",
+                    "arguments": {
+                        "surface": "details",
+                        "key": "v2",
+                        "request": {
+                            "component": "archive",
+                            "method": "action",
+                            "arguments": {},
+                            "state": {}
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": { "result": "Archived" } }
+            }
         }
     ]
 }

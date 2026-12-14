@@ -19,13 +19,25 @@
                             "arguments": {
                                 "surface": "modal",
                                 "key": "modal",
-                                "request": { "component": "form", "method": "submit", "state": { "title": "Unrenderable" }, "arguments": {} }
+                                "request": {
+                                    "component": "form",
+                                    "method": "submit",
+                                    "state": { "title": "Unrenderable" },
+                                    "arguments": {}
+                                }
                             }
                         }
                     }
                 }
             },
-            "response": { "status": 200, "json": { "result": { "result": { "result": null, "savedWithoutReload": true } } } }
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "result": { "result": null, "savedWithoutReload": true }
+                    }
+                }
+            }
         }
     ]
 }

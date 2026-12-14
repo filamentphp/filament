@@ -21,7 +21,12 @@
                                 "surface": "modal",
                                 "key": "modal",
                                 "mount": { "title": "Inner mount" },
-                                "request": { "component": "form", "method": "submit", "state": { "title": "Taken" }, "arguments": { "title": "Argument" } }
+                                "request": {
+                                    "component": "form",
+                                    "method": "submit",
+                                    "state": { "title": "Taken" },
+                                    "arguments": { "title": "Argument" }
+                                }
                             }
                         }
                     }
@@ -29,7 +34,15 @@
             },
             "response": {
                 "status": 200,
-                "json": { "result": { "schema": "$any", "result": { "result": null, "errors": { "title": "Unavailable" } } } }
+                "json": {
+                    "result": {
+                        "schema": "$any",
+                        "result": {
+                            "result": null,
+                            "errors": { "title": "Unavailable" }
+                        }
+                    }
+                }
             }
         },
         {
@@ -52,7 +65,12 @@
                                 "surface": "modal",
                                 "key": "modal",
                                 "mount": { "title": "Inner mount" },
-                                "request": { "component": "form", "method": "submit", "state": { "title": "Inner" }, "arguments": { "title": "Argument" } }
+                                "request": {
+                                    "component": "form",
+                                    "method": "submit",
+                                    "state": { "title": "Inner" },
+                                    "arguments": { "title": "Argument" }
+                                }
                             }
                         }
                     }
@@ -65,8 +83,14 @@
                         "schema": "$any",
                         "state": { "title": "Inner" },
                         "result": {
-                            "result": { "previous": "Outer", "mount": { "title": "Inner mount" } },
-                            "submitted": { "state": { "title": "Inner" }, "schema": "$any" },
+                            "result": {
+                                "previous": "Outer",
+                                "mount": { "title": "Inner mount" }
+                            },
+                            "submitted": {
+                                "state": { "title": "Inner" },
+                                "schema": "$any"
+                            },
                             "completion": { "close": true }
                         }
                     }
