@@ -9,6 +9,7 @@ use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::item_count::ItemCount;
 use super::{BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, non_empty, to_text};
 use crate::Context;
 use crate::expression::Expression;
@@ -123,6 +124,7 @@ pub struct Select {
     options_limit: Prop<Option<u32>>,
     case_sensitive_search: Prop<bool>,
     pub(super) clearable: Prop<bool>,
+    item_count: ItemCount,
     pub(super) messages: Messages,
 }
 
@@ -139,6 +141,7 @@ pub(super) struct Messages {
     search_input_label: Prop<String>,
     remove_option_action_label: Prop<String>,
     clear_action_label: Prop<String>,
+    max_items: Prop<String>,
 }
 
 impl Default for Messages {
@@ -156,6 +159,7 @@ impl Default for Messages {
             search_input_label: text(),
             remove_option_action_label: text(),
             clear_action_label: text(),
+            max_items: text(),
         }
     }
 }
@@ -184,6 +188,7 @@ impl Select {
             options_limit: Prop::fixed(None),
             case_sensitive_search: Prop::fixed(false),
             clearable: Prop::fixed(true),
+            item_count: ItemCount::default(),
             messages: Messages::default(),
         }
     }
@@ -280,6 +285,14 @@ impl Select {
     #[must_use]
     pub fn clear_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
         self.messages.clear_action_label = label.into();
+        self
+    }
+
+    /// Sets the message the list shows once a multiple select holds its
+    /// [`max_items()`](Select::max_items), in which `:count` is the maximum.
+    #[must_use]
+    pub fn max_items_message(mut self, message: impl Into<Prop<String>>) -> Self {
+        self.messages.max_items = message.into();
         self
     }
 
@@ -391,6 +404,29 @@ impl Select {
     #[must_use]
     pub fn multiple(mut self, multiple: impl Into<Prop<bool>>) -> Self {
         self.multiple = multiple.into();
+        self
+    }
+
+    /// Sets the fewest options a multiple select accepts, such as `1`, `None` for no minimum, a
+    /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
+    /// An empty selection fails it even when the field isn't [`required()`](Select::required).
+    /// A single select ignores it. Its message is `min_items` in
+    /// [`validation_messages()`](Select::validation_messages), in which `:min` is the minimum.
+    #[must_use]
+    pub fn min_items(mut self, count: impl Into<Prop<Option<u32>>>) -> Self {
+        self.item_count.min = count.into();
+        self
+    }
+
+    /// Sets the most options a multiple select accepts, such as `3`, `None` for no maximum, a
+    /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
+    /// At the maximum, the user can't choose the other options, and the server rejects more
+    /// whatever the browser sends. A single select ignores it. Its message is `max_items` in
+    /// [`validation_messages()`](Select::validation_messages), in which `:max` is the maximum.
+    /// It doesn't raise the 100 values a select that searches the server accepts.
+    #[must_use]
+    pub fn max_items(mut self, count: impl Into<Prop<Option<u32>>>) -> Self {
+        self.item_count.max = count.into();
         self
     }
 
@@ -638,7 +674,10 @@ impl Field for Select {
                 })
                 .await?
                 .prop("caseSensitiveSearch", &self.case_sensitive_search, context)
+                .await?
+                .prop_map("maxItemsMessage", &messages.max_items, context, non_empty)
                 .await?;
+            let props = self.item_count.props(props, context).await?;
 
             let props = if self.search.is_some() {
                 props.insert("searchable", true)
@@ -736,7 +775,8 @@ impl Field for Select {
             };
             // A multiple select the browser still holds as `null`, such as when the field that
             // makes it multiple isn't live, is empty.
-            let shape_fits = if self.multiple.resolve(context).await? {
+            let multiple = self.multiple.resolve(context).await?;
+            let shape_fits = if multiple {
                 value.is_null()
                     || value
                         .as_array()
@@ -752,7 +792,11 @@ impl Field for Select {
             let values = Self::values(value);
 
             if values.is_empty() {
-                return Ok(field.required_error(&Value::Null));
+                return match field.required_error(&Value::Null) {
+                    Some(required) => Ok(Some(required)),
+                    None if multiple => self.item_count.error(context, field, 0).await,
+                    None => Ok(None),
+                };
             }
 
             // Checking duplicates first, and stopping at the first invalid value, keeps a long
@@ -763,17 +807,20 @@ impl Field for Select {
                 return invalid();
             }
 
-            // Resolving options may query the database, so a select that
-            // searches the server accepts at most as many values as it labels when it renders.
+            // Resolving options may query the database, so a select that searches the server
+            // accepts at most as many values as it labels when it renders, whatever
+            // `max_items()` or its message says.
             if self.search.is_some() && values.len() > MAX_LABELS {
-                return Ok(Some(
-                    field
-                        .validation_message(
-                            "max_items",
-                            "The :attribute field must not have more than :max items.",
-                        )
-                        .replace(":max", &MAX_LABELS.to_string()),
-                ));
+                return Ok(Some(format!(
+                    "The {} field must not have more than {MAX_LABELS} items.",
+                    field.validation_label()
+                )));
+            }
+
+            if multiple
+                && let Some(error) = self.item_count.error(context, field, values.len()).await?
+            {
+                return Ok(Some(error));
             }
 
             let options = self.selected_options(context, &values).await?;
@@ -844,6 +891,8 @@ impl Field for Select {
         if self.options_limit.value() == Some(&Some(0)) {
             problems.push("its options_limit() is 0; use None to show every match".to_owned());
         }
+
+        problems.extend(self.item_count.problems());
 
         if self.search_debounce.is_expression() {
             problems.push(

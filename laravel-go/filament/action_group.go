@@ -12,6 +12,7 @@ type ActionGroup struct {
 func NewActionGroup(key string) *ActionGroup {
 	group := &ActionGroup{label: fixed(defaultLabel(key))}
 	group.ComponentBase = NewComponentBase(group)
+
 	return group.Key(key)
 }
 
@@ -55,5 +56,6 @@ func (g *ActionGroup) Render(ctx *Context) (Node, error) {
 		}
 		props["color"] = color
 	}
+
 	return Node{Type: "action-group", Props: props}, nil
 }

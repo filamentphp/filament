@@ -126,6 +126,7 @@ func TestDirectAndValidatedActionsAuthorizeThrottleAndRollBackInterruptedTransac
 					if ctx.MountArguments()["stop"] == "halt" {
 						return "", filament.ErrHalt
 					}
+
 					return data["title"], nil
 				})).
 				After(func(ctx *filament.Context) error {
@@ -133,6 +134,7 @@ func TestDirectAndValidatedActionsAuthorizeThrottleAndRollBackInterruptedTransac
 					if ctx.MountArguments()["stop"] == "cancel" {
 						return filament.ErrCancel
 					}
+
 					return nil
 				})
 			prefix := ""
@@ -146,6 +148,7 @@ func TestDirectAndValidatedActionsAuthorizeThrottleAndRollBackInterruptedTransac
 				if !validated {
 					return call("publish", "action", arguments, map[string]any{})
 				}
+
 				return call("publish", "applySurface", map[string]any{"surface": "modal", "key": "modal", "mount": arguments,
 					"request": call("form", "submit", map[string]any{}, map[string]any{"title": "editor"})}, map[string]any{})
 			}
@@ -320,7 +323,7 @@ func TestARejectedHandoffKeepsTheEditorDraftAndRollsBackTheOwnerAtEitherItemLimi
 		t.Run(test.name, func(t *testing.T) {
 			fields := []filament.Component{filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name")})}
 			if test.shared {
-				fields = append(fields, filament.NewRepeater("members").Key("roles").MaxItems(1).Schema([]filament.Component{filament.NewTextInput("role")}))
+				fields = append(fields, filament.NewRepeater("members").Key("roles").ItemLimit(1).Schema([]filament.Component{filament.NewTextInput("role")}))
 			}
 			invite := filament.NewAction("invite").Schema([]filament.Component{
 				filament.NewTextInput("name").AfterStateUpdated(func(ctx *filament.Context) error {
@@ -338,7 +341,7 @@ func TestARejectedHandoffKeepsTheEditorDraftAndRollsBackTheOwnerAtEitherItemLimi
 
 				return true, nil
 			}))
-			client := newPage(t, filament.NewForm("settings").MaxItems(test.limit).Schema(append(fields, invite)))
+			client := newPage(t, filament.NewForm("settings").ItemLimit(test.limit).Schema(append(fields, invite)))
 			state := map[string]any{"name": "Grace", "slug": "", "guest": "Ada"}
 			child := call("form", "submit", map[string]any{}, state)
 			child["updated"] = []string{"name"}

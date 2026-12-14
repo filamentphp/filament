@@ -220,7 +220,13 @@ abstract class Component
     /** @return Expression<bool> | null */
     public function getDisabledExpression(): ?Expression
     {
-        return $this->isDisabled instanceof Expression ? $this->isDisabled : null;
+        if (! $this->isDisabled instanceof Expression) {
+            return null;
+        }
+
+        $this->isDisabled->assertBooleanResult();
+
+        return $this->isDisabled;
     }
 
     public function afterStateUpdated(Closure $callback): static
@@ -324,6 +330,10 @@ abstract class Component
     /** @param bool | Expression<bool> | Closure $condition */
     public function visible(bool | Expression | Closure $condition = true): static
     {
+        if ($condition instanceof Expression) {
+            $condition->assertBooleanResult();
+        }
+
         return $this->hidden(match (true) {
             $condition instanceof Expression => $condition->not(),
             $condition instanceof Closure => fn (Context $context): bool => ! $this->evaluate($condition, $context),
@@ -339,7 +349,13 @@ abstract class Component
     /** @return Expression<bool> | null */
     public function getHiddenExpression(): ?Expression
     {
-        return $this->isHidden instanceof Expression ? $this->isHidden : null;
+        if (! $this->isHidden instanceof Expression) {
+            return null;
+        }
+
+        $this->isHidden->assertBooleanResult();
+
+        return $this->isHidden;
     }
 
     /** @param list<Component> | Schema | Closure $components */
@@ -426,6 +442,10 @@ abstract class Component
      */
     protected function evaluateBoolean(bool | Expression | Closure $value, Context $context, ?string $prop = null, array $parameters = []): bool
     {
+        if ($value instanceof Expression) {
+            $value->assertBooleanResult();
+        }
+
         $result = $prop === null ? $this->evaluate($value, $context, $parameters) : $context->prop($prop, $value, $this, $parameters);
 
         if (($value instanceof Expression) && (! is_bool($result))) {

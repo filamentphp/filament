@@ -21,6 +21,7 @@ use Filament\Schema\Components\ActionGroup;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Filament\Schema\Components\UnorderedList;
 use Filament\Schema\Gap;
 use Filament\Schema\HeadingLevel;
 use Filament\Schema\Method;
@@ -200,8 +201,8 @@ class ConformanceFixture
                 ['name' => 'A', 'members' => [['who' => 'ada', 'copy' => ''], ['who' => 'bob', 'copy' => '']]],
                 ['name' => 'B', 'members' => []],
             ]]),
-            Form::make('limits')->maxItems(4)->schema([
-                Repeater::make('members')->maxItems(2)->schema([TextInput::make('name')]),
+            Form::make('limits')->itemLimit(4)->schema([
+                Repeater::make('members')->itemLimit(2)->schema([TextInput::make('name')]),
                 Repeater::make('notes')->schema([TextInput::make('text')]),
             ]),
         ]), static::combinationsPage(),
@@ -210,11 +211,12 @@ class ConformanceFixture
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
                 TextInput::make('weight')->numeric(),
             ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
-            static::selectsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            static::selectsPage(), static::selectCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
-            static::subjectPage(), static::persistencePage(), static::sectionsPage(), static::sectionCollapsePage(), Page::make('lock-resolution')->schema([$lockResolution]),
+            static::subjectPage(), static::persistencePage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(),
+            Page::make('lock-resolution')->schema([$lockResolution]),
             Page::make('protected-defaults')->schema([static::recordingForm('form', [
                 Repeater::make('items')->schema([
                     TextInput::make('kind')->disabled()->default('K')->submittedWhenDisabled(),
@@ -735,7 +737,7 @@ class ConformanceFixture
         }
         $forms['plans'] = Form::make('plans')->schema([
             TextInput::make('plan'),
-            Repeater::make('seats')->maxItems(static fn (Context $context): int => $context->getString('plan') === 'pro' ? 10 : 2)->schema([TextInput::make('email')]),
+            Repeater::make('seats')->itemLimit(static fn (Context $context): int => $context->getString('plan') === 'pro' ? 10 : 2)->schema([TextInput::make('email')]),
         ]);
         $forms['concealed'] = static::recordingForm('concealed', [
             TextInput::make('name')->afterStateUpdated(static function (Context $context): void {
@@ -747,10 +749,10 @@ class ConformanceFixture
             Section::make('Hidden')->hidden()->schema([TextInput::make('inner')]),
             TextInput::make('shown')->hidden(Expression::value(true)->isTrue()), TextInput::make('locked')->disabled(),
         ])->fillUsing(static fn (): array => ['fixed' => 'f', 'closure' => 'c', 'inner' => 'i', 'shown' => 's', 'locked' => 'l']);
-        $forms['crowded'] = Form::make('crowded')->maxItems(3)->schema([Repeater::make('members')->schema([TextInput::make('name')])]);
+        $forms['crowded'] = Form::make('crowded')->itemLimit(3)->schema([Repeater::make('members')->schema([TextInput::make('name')])]);
         $runs = 0;
         $forms['busy'] = Form::make('busy')->schema([
-            Repeater::make('entries')->maxItems(200)->schema([TextInput::make('text')->afterStateUpdated(static function () use (&$runs): void {
+            Repeater::make('entries')->itemLimit(200)->schema([TextInput::make('text')->afterStateUpdated(static function () use (&$runs): void {
                 $runs++;
             })]),
             Text::make(static function () use (&$runs): string {
@@ -834,6 +836,32 @@ class ConformanceFixture
         ])]);
     }
 
+    protected static function selectCountsPage(): Page
+    {
+        $options = [SelectOption::make('a', 'A'), SelectOption::make('b', 'B'), SelectOption::make('c', 'C'), SelectOption::make('d', 'D'), SelectOption::make('x', 'X')->disabled()];
+        $strict = Expression::state('mode')->is('strict');
+
+        return Page::make('select-counts')->schema([Form::make('counts')->schema([
+            TextInput::make('mode'),
+            Select::make('tags')->multiple()->options($options)->minItems(1)->maxItems(3),
+            Select::make('worded')->multiple()->options($options)
+                ->minItems(2)
+                ->maxItems(2)
+                ->maxItemsMessage('Only :count fit.')
+                ->validationMessages(['min' => 'Pick at least :min.', 'max' => 'Pick at most :max.']),
+            Select::make('following')->multiple()->options($options)
+                ->minItems(static fn (Context $context): ?int => $context->getString('mode') === 'strict' ? 1 : null)
+                ->maxItems(Expression::when($strict, then: 1, otherwise: 3))
+                ->maxItemsMessage(Expression::when($strict, then: 'Strict mode allows one.', otherwise: '')),
+            Select::make('single')->options($options)->minItems(2),
+            Select::make('remote')->multiple()
+                ->maxItems(200)
+                ->validationMessages(['max' => 'Remote allows :max.'])
+                ->searchOptionsUsing(static fn (): array => [])
+                ->resolveOptionsUsing(static fn (array $values): array => array_combine($values, $values)),
+        ])]);
+    }
+
     protected static function optionPredicatesPage(): Page
     {
         $options = [SelectOption::make('a', 'Alpha'), SelectOption::make('b', 'Beta'), SelectOption::make('x', 'Explicit')->disabled()];
@@ -904,6 +932,33 @@ class ConformanceFixture
                 Section::make('Notes')->key('callback')
                     ->headingLevel(static fn (Context $context): HeadingLevel => $context->getString('layout') === 'aside' ? HeadingLevel::H5 : HeadingLevel::H2)
                     ->aside(static fn (Context $context): bool => $context->getString('layout') === 'aside'),
+            ]),
+        ]);
+    }
+
+    protected static function unorderedListPage(): Page
+    {
+        return Page::make('unordered-list')->schema([
+            UnorderedList::make(),
+            UnorderedList::make()->size('md')->columns(2)->schema([Text::make('Terms')]),
+            static::recordingForm('plan', [
+                UnorderedList::make()
+                    ->size(static fn (Context $context): string => $context->getString('tier') === 'plus' ? 'lg' : 'xs')
+                    ->schema([TextInput::make('tier')->default('basic')->required()->live()]),
+                UnorderedList::make()->key('benefits')
+                    ->size(Expression::when(Expression::state('tier')->is('plus'), then: 'xl', otherwise: 'sm'))
+                    ->schema(static function (Context $context): array {
+                        $reports = Text::make('Reports <CSV>')->key('reports')->size('lg')->hidden(Expression::state('tier')->is('trial'));
+                        $access = new ConformanceNode('wrap')->key('access')->schema([
+                            Text::make(static fn (Context $context): string => 'Access: ' . $context->getString('tier'))->key('label'),
+                        ]);
+
+                        return match ($context->getString('tier')) {
+                            'none' => [],
+                            'plus' => [$access, $reports],
+                            default => [$reports, $access],
+                        };
+                    }),
             ]),
         ]);
     }
@@ -1091,7 +1146,7 @@ class ConformanceFixture
             ]),
             static::recordingForm('customs', [
                 ConformanceStars::make('score')->required()->label('Score')->live(onBlur: true)->afterStateUpdated(static fn (Context $context) => $context->set('summary', json_encode($context->old()) . ' to ' . json_encode($context->get('score')))),
-                TextInput::make('summary'), ConformanceChecklist::make('checks')->schema([TextInput::make('entry')])->maxItems(2),
+                TextInput::make('summary'), ConformanceChecklist::make('checks')->schema([TextInput::make('entry')])->itemLimit(2),
                 Repeater::make('rows')->schema([ConformanceBag::make('bag')]),
                 $node('card', 'card')->statePath('card')->schema(static fn (): array => [TextInput::make('title')->default('Untitled')]),
                 $node('cloak', 'cloak')->methods(['ping' => Method::make(static fn (): string => 'pong')])->hidden(static fn (): bool => true),
@@ -1263,7 +1318,7 @@ class ConformanceFixture
                     ->disableOptionWhen(static fn (Context $context, string $value, string $label): bool => $value !== '0' || $label !== $description($context)),
                 Section::make('Selected')->key('selected')->subject(static fn (Context $context): ConformancePost => new ConformancePost($context->getString('headline'), 'Selected'))->schema([$snapshot()]),
             ]),
-            Form::make('nested')->maxItems(1)->schema([
+            Form::make('nested')->itemLimit(1)->schema([
                 TextInput::make('headline'),
                 Section::make('Parent')->key('parent')->subject($existing)->schema([
                     Section::make('Nested')->key('scope')->subject($existing)->schema([$probe(), $snapshot()]),
@@ -1311,7 +1366,7 @@ class ConformanceFixture
                 Repeater::make('rows')
                     ->addBetween()
                     ->addBetweenActionLabel('Add a row here')
-                    ->maxItems(4)
+                    ->itemLimit(4)
                     ->afterStateUpdated(static fn (Context $context) => $context->set('touched', 'yes'))
                     ->schema([TextInput::make('name')->default('New')]),
                 TextInput::make('touched'),
@@ -1343,7 +1398,7 @@ class ConformanceFixture
     {
         return Page::make('repeater-simple')->schema([
             static::recordingForm('emails', [
-                Repeater::make('emails')->simple(TextInput::make('email')->email()->required())->maxItems(3),
+                Repeater::make('emails')->simple(TextInput::make('email')->email()->required())->itemLimit(3),
             ])->fillUsing(static fn (): array => ['emails' => ['dan@example.com', 'ryan@example.com']]),
             static::recordingForm('matrix', [
                 Repeater::make('rows')->simple(Repeater::make('cells')->simple(TextInput::make('cell'))),

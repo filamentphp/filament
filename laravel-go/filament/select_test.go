@@ -35,7 +35,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 			"clearable": true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
 			"searchingMessage": nil, "searchFailedMessage": nil, "searchResultsMessage": nil, "searchPlaceholder": nil,
 			"searchInputLabel": nil, "removeOptionActionLabel": nil, "clearActionLabel": nil,
-			"searchDebounce": 300, "optionsLimit": nil, "caseSensitiveSearch": false,
+			"searchDebounce": 300, "optionsLimit": nil, "caseSensitiveSearch": false, "minItems": nil, "maxItems": nil, "maxItemsMessage": nil,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "status", "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
@@ -48,7 +48,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 			"clearable":    true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
 			"searchingMessage": nil, "searchFailedMessage": nil, "searchResultsMessage": nil, "searchPlaceholder": nil,
 			"searchInputLabel": nil, "removeOptionActionLabel": nil, "clearActionLabel": nil,
-			"searchDebounce": 300, "optionsLimit": nil, "caseSensitiveSearch": false,
+			"searchDebounce": 300, "optionsLimit": nil, "caseSensitiveSearch": false, "minItems": nil, "maxItems": nil, "maxItemsMessage": nil,
 		}).
 		AssertProp("page.schema.0.schema.2.props.multiple", true)
 }

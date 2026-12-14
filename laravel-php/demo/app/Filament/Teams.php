@@ -41,7 +41,7 @@ class Teams extends Page
                         ->schema([
                             Repeater::make('teams')
                                 ->addActionLabel('Add team')
-                                ->maxItems(10)
+                                ->itemLimit(10)
                                 ->schema([
                                     TextInput::make('name')->label('Team name')->required()->maxLength(80),
                                     $this->members(),
@@ -143,7 +143,7 @@ class Teams extends Page
 
         return Repeater::make('members')
             ->addActionLabel('Add member')
-            ->maxItems(20)
+            ->itemLimit(20)
             ->addBetween()
             ->addActionUsing(static fn (Action $action) => $action->icon('plus')->modalHeading('Add a member?'))
             ->addBetweenActionUsing(static fn (Action $action) => $action->label('Insert member')->icon('plus')->modalHeading('Insert a member here?'))

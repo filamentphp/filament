@@ -1,0 +1,43 @@
+.fi-sc-unordered-list {
+    @apply text-fi-text m-0 list-disc p-0 wrap-anywhere;
+
+    & > li {
+        margin-inline-start: calc(1.25 * var(--fi-font-size-body));
+
+        &::marker {
+            font-size: var(--fi-font-size-body);
+        }
+    }
+
+    &.fi-size-xs > li {
+        margin-inline-start: calc(1.25 * var(--fi-font-size-caption));
+
+        &::marker {
+            font-size: var(--fi-font-size-caption);
+        }
+    }
+
+    &.fi-size-md > li {
+        margin-inline-start: calc(1.25 * var(--fi-font-size-title));
+
+        &::marker {
+            font-size: var(--fi-font-size-title);
+        }
+    }
+
+    &.fi-size-lg > li {
+        margin-inline-start: calc(1.25 * var(--fi-font-size-lg));
+
+        &::marker {
+            font-size: var(--fi-font-size-lg);
+        }
+    }
+
+    &.fi-size-xl > li {
+        margin-inline-start: calc(1.25 * var(--fi-font-size-xl));
+
+        &::marker {
+            font-size: var(--fi-font-size-xl);
+        }
+    }
+}

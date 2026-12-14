@@ -568,9 +568,9 @@ func changedItem() error {
 }
 
 func itemsFull(ctx *Context, items Items) (bool, error) {
-	maxItems, err := ctx.where.tree.maxItemsAt(ctx, ctx.where.path)
+	itemLimit, err := ctx.where.tree.itemLimitAt(ctx, ctx.where.path)
 
-	return len(items) >= maxItems, err
+	return len(items) >= itemLimit, err
 }
 
 // itemIndex returns the index of the item key in items, or -1.

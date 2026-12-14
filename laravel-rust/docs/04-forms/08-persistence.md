@@ -158,7 +158,7 @@ Set `comments` itself only when you intend to replace the whole list. For exampl
 
 If a hook switches an item to a different record and then edits a field in a nested repeater, the edit applies to the new record's loaded rows. Setting the nested repeater itself replaces those rows.
 
-If a hidden helper repeater with `submitted(false)` shares the same state path, revealing the relationship repeater loads its rows and record selectors regardless of declaration order. Shared rows count once toward the form's `max_items()` limit.
+If a hidden helper repeater with `submitted(false)` shares the same state path, revealing the relationship repeater loads its rows and record selectors regardless of declaration order. Shared rows count once toward the form's `item_limit()` limit.
 
 Give a visible helper a separate path if it can appear before the relationship repeater. The browser sends its current list, and submitting `[]` clears the relationship even when the empty list came from the helper.
 

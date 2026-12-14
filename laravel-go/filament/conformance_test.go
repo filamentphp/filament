@@ -244,10 +244,10 @@ func conformanceFixture() *filament.Panel {
 	).FillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free", "pin": "1234"}, nil })
 
 	// Repeaters that hold at most 2 items, and 4 together.
-	limits := filament.NewForm("limits").MaxItems(4).
+	limits := filament.NewForm("limits").ItemLimit(4).
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{
-			filament.NewRepeater("members").MaxItems(2).Schema([]filament.Component{filament.NewTextInput("name")}),
+			filament.NewRepeater("members").ItemLimit(2).Schema([]filament.Component{filament.NewTextInput("name")}),
 			filament.NewRepeater("notes").Schema([]filament.Component{filament.NewTextInput("text")}),
 		})
 
@@ -381,7 +381,7 @@ func conformanceFixture() *filament.Panel {
 		Schema([]filament.Component{
 			filament.NewTextInput("plan"),
 			filament.NewRepeater("seats").
-				MaxItems(func(ctx *filament.Context) (int, error) {
+				ItemLimit(func(ctx *filament.Context) (int, error) {
 					if ctx.State.String("plan") == "pro" {
 						return 10, nil
 					}
@@ -421,7 +421,7 @@ func conformanceFixture() *filament.Panel {
 
 	// A form that holds at most 3 items, in a repeater that holds more by
 	// itself.
-	crowded := filament.NewForm("crowded").MaxItems(3).
+	crowded := filament.NewForm("crowded").ItemLimit(3).
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name")})})
 
@@ -432,7 +432,7 @@ func conformanceFixture() *filament.Panel {
 	busy := filament.NewForm("busy").
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{
-			filament.NewRepeater("entries").MaxItems(200).Schema([]filament.Component{
+			filament.NewRepeater("entries").ItemLimit(200).Schema([]filament.Component{
 				filament.NewTextInput("text").AfterStateUpdated(func(*filament.Context) error {
 					runs.Add(1)
 
@@ -543,8 +543,10 @@ func conformanceFixture() *filament.Panel {
 		selectDefaultsConformancePage(),
 		persistenceConformancePage(),
 		conformanceSelects(),
+		conformanceSelectCounts(),
 		conformanceSections(),
 		conformanceSectionCollapse(),
+		conformanceUnorderedList(),
 		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
@@ -1264,7 +1266,7 @@ func repeaterOperationsConformancePage() *filament.Page {
 			filament.NewRepeater("rows").
 				AddBetween(true).
 				AddBetweenActionLabel("Add a row here").
-				MaxItems(4).
+				ItemLimit(4).
 				AfterStateUpdated(func(ctx *filament.Context) error {
 					ctx.Set("touched", "yes")
 
@@ -1334,7 +1336,7 @@ func repeaterSimpleConformancePage() *filament.Page {
 		recordingConformanceForm("emails",
 			filament.NewRepeater("emails").
 				Simple(filament.NewTextInput("email").Email().Required(true)).
-				MaxItems(3),
+				ItemLimit(3),
 		).FillUsing(fill(map[string]any{"emails": []any{"dan@example.com", "ryan@example.com"}})),
 		recordingConformanceForm("matrix",
 			filament.NewRepeater("rows").
@@ -1465,6 +1467,58 @@ func (*conformanceTool) Methods() map[string]filament.Method {
 			return nil, nil
 		}),
 	}
+}
+
+// conformanceSelectCounts returns multiple selects whose chosen values count
+// within fixed, callback and expression limits, a single select that ignores
+// them, and a select that searches the server past its own cap.
+func conformanceSelectCounts() *filament.Page {
+	options := []filament.SelectOption{
+		filament.NewSelectOption("a", "A"),
+		filament.NewSelectOption("b", "B"),
+		filament.NewSelectOption("c", "C"),
+		filament.NewSelectOption("d", "D"),
+		{Value: "x", Label: "X", Disabled: true},
+	}
+	strict := func() filament.Expression[bool] { return filament.State("mode").Is("strict") }
+
+	return filament.NewPage("select-counts").Schema([]filament.Component{acceptingConformanceForm("counts",
+		filament.NewTextInput("mode"),
+		filament.NewSelect("tags").Multiple(true).Options(options).MinItems(1).MaxItems(3),
+		filament.NewSelect("worded").
+			Multiple(true).
+			Options(options).
+			MinItems(2).
+			MaxItems(2).
+			MaxItemsMessage("Only :count fit.").
+			ValidationMessages(map[string]string{"min_items": "Pick at least :min.", "max_items": "Pick at most :max."}),
+		filament.NewSelect("following").
+			Multiple(true).
+			Options(options).
+			MinItems(func(ctx *filament.Context) (int, error) {
+				if ctx.String("mode") == "strict" {
+					return 1, nil
+				}
+
+				return 0, nil
+			}).
+			MaxItems(filament.When(strict(), 1, 3)).
+			MaxItemsMessage(filament.When(strict(), "Strict mode allows one.", "")),
+		filament.NewSelect("single").Options(options).MinItems(2),
+		filament.NewSelect("remote").
+			Multiple(true).
+			MaxItems(200).
+			ValidationMessages(map[string]string{"max_items": "Remote allows :max."}).
+			SearchOptionsUsing(func(*filament.Context, string) ([]filament.SelectOption, error) { return nil, nil }).
+			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
+				resolved := make([]filament.SelectOption, 0, len(values))
+				for _, value := range values {
+					resolved = append(resolved, filament.NewSelectOption(value, value))
+				}
+
+				return resolved, nil
+			}),
+	)})
 }
 
 // conformanceSelects returns selects with fixed, callback, and expression messages.
@@ -1630,6 +1684,41 @@ func conformanceSections() *filament.Page {
 				}).
 				Aside(func(ctx *filament.Context) (bool, error) { return ctx.String("layout") == "aside", nil }),
 		}),
+	})
+}
+
+func conformanceUnorderedList() *filament.Page {
+	return filament.NewPage("unordered-list").Schema([]filament.Component{
+		filament.NewUnorderedList(),
+		filament.NewUnorderedList().Size(filament.TextSizeMd).Columns(2).Schema([]filament.Component{filament.NewText("Terms")}),
+		recordingConformanceForm("plan",
+			filament.NewUnorderedList().Size(func(ctx *filament.Context) (filament.TextSize, error) {
+				if ctx.String("tier") == "plus" {
+					return filament.TextSizeLg, nil
+				}
+
+				return filament.TextSizeXs, nil
+			}).Schema([]filament.Component{filament.NewTextInput("tier").Default("basic").Required(true).Live(true)}),
+			filament.NewUnorderedList().Key("benefits").
+				Size(filament.When(filament.State("tier").Is("plus"), filament.TextSizeXl, filament.TextSizeSm)).
+				Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+					reports := filament.NewText("Reports <CSV>").Key("reports").Size(filament.TextSizeLg).Hidden(filament.State("tier").Is("trial"))
+					access := newConformanceNode("wrap", "access", nil).Schema([]filament.Component{
+						filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
+							return "Access: " + ctx.String("tier"), nil
+						}).Key("label"),
+					})
+
+					switch ctx.String("tier") {
+					case "none":
+						return nil, nil
+					case "plus":
+						return []filament.Component{access, reports}, nil
+					default:
+						return []filament.Component{reports, access}, nil
+					}
+				}),
+		),
 	})
 }
 
@@ -2376,7 +2465,7 @@ func conformanceCustoms() *filament.Form {
 				return nil
 			}),
 		filament.NewTextInput("summary"),
-		newConformanceChecklist("checks", filament.NewTextInput("entry")).MaxItems(2),
+		newConformanceChecklist("checks", filament.NewTextInput("entry")).ItemLimit(2),
 		filament.NewRepeater("rows").Schema([]filament.Component{newConformanceBag("bag")}),
 		newConformanceNode("card", "card", nil).StatePath("card").
 			Schema(func(*filament.Context) ([]filament.Component, error) {

@@ -112,6 +112,7 @@ func (a *Action) Arguments(arguments map[string]any) *Action {
 	if arguments == nil {
 		delete(a.options, "arguments")
 	}
+
 	return a
 }
 
@@ -157,6 +158,7 @@ func (a *Action) KeyBindings(bindings ...string) *Action {
 	if bindings == nil {
 		delete(a.options, "keyBindings")
 	}
+
 	return a
 }
 
@@ -166,6 +168,7 @@ func (a *Action) ExtraAttributes(attributes map[string]string) *Action {
 	if attributes == nil {
 		delete(a.options, "extraAttributes")
 	}
+
 	return a
 }
 
@@ -187,6 +190,7 @@ func (a *Action) CreateAnother(retain []string) *Action {
 	if retain == nil {
 		delete(a.options, "createAnother")
 	}
+
 	return a
 }
 
@@ -469,6 +473,7 @@ func (a *Action) modalCopy() *Modal {
 	if original := a.surfaces["modal"]; original != nil {
 		modal := *original
 		modal.options = maps.Clone(original.options)
+
 		return &modal
 	}
 

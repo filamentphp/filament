@@ -7,6 +7,7 @@ mod modal;
 mod section;
 mod surface;
 mod text;
+mod unordered_list;
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -32,6 +33,7 @@ pub use modal::{Modal, ModalWidth, SlideOverPosition};
 pub use section::{HeadingLevel, Section};
 pub(crate) use surface::{Dispatch, Surfaces};
 pub use text::{Text, TextSize, TextWeight};
+pub use unordered_list::UnorderedList;
 
 // Optional settings must preserve explicit false values without sending defaults.
 macro_rules! optional_settings {

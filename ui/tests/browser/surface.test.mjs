@@ -1970,6 +1970,15 @@ test('lazy retries retain the opening snapshot while a pending owner update chan
     assert.equal(preparations, 3)
 })
 
+async function holdDialogExit(page) {
+    const style = await page.addStyleTag({
+        content:
+            '@keyframes surface-exit { from { opacity: 1 } to { opacity: 0 } } [role="dialog"][data-ending-style] { animation: surface-exit 30s linear paused }',
+    })
+
+    return () => style.evaluate((element) => element.remove())
+}
+
 test('a surface can reopen during its exit without old disposal or focus stealing from the replacement', async (context) => {
     const editor = modalButton('edit')
     editor.surfaces.modal.content = surfaceContent({ name: 'Fresh' }, [
@@ -1980,10 +1989,7 @@ test('a surface can reopen during its exit without old disposal or focus stealin
         () => assert.fail('Opening must not request preparation'),
         { component: editor, inForm: false },
     )
-    await page.addStyleTag({
-        content:
-            '@keyframes surface-exit { from { opacity: 1 } to { opacity: 0 } } [role="dialog"][data-ending-style] { animation: surface-exit 1s linear }',
-    })
+    const releaseExit = await holdDialogExit(page)
     const trigger = page.getByRole('button', { name: 'Edit', exact: true })
     await trigger.click()
     const dialog = page.getByRole('dialog')
@@ -1996,6 +2002,7 @@ test('a surface can reopen during its exit without old disposal or focus stealin
     const replacement = dialog.last()
     await expect(replacement.getByRole('textbox')).toHaveValue('Fresh')
     await replacement.getByRole('textbox').fill('Replacement draft')
+    await releaseExit()
     await expect(page.getByRole('dialog', { includeHidden: true })).toHaveCount(
         1,
     )
@@ -2028,10 +2035,7 @@ for (const next of ['Rename', 'Duplicate']) {
             () => assert.fail('Unexpected request'),
             { component: editor, inForm: false },
         )
-        await page.addStyleTag({
-            content:
-                '@keyframes exit { to { opacity: 0 } } [role="dialog"][data-ending-style] { animation: exit 1s linear }',
-        })
+        const releaseExit = await holdDialogExit(page)
         await page.getByRole('button', { name: 'Edit' }).click()
         const trigger = page.getByRole('button', {
             name: 'Rename',
@@ -2049,6 +2053,7 @@ for (const next of ['Rename', 'Duplicate']) {
         await expect(dialogs).toHaveCount(3)
         const replacement = dialogs.last().getByRole('textbox')
         await replacement.fill('Replacement draft')
+        await releaseExit()
         await expect(dialogs).toHaveCount(2)
         await expect(replacement).toBeFocused()
         await expect(replacement).toHaveValue('Replacement draft')

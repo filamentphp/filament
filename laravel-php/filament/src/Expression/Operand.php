@@ -6,6 +6,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\State;
 use InvalidArgumentException;
+use LogicException;
 use stdClass;
 
 /** @template-covariant TValue = mixed */
@@ -86,6 +87,26 @@ class Operand
     public function isTrue(): Expression
     {
         return $this->is(true);
+    }
+
+    /** @internal */
+    public function assertBooleanResult(): void
+    {
+        $results = match ($this->operation) {
+            'eq', 'in', 'gt', 'lt', 'filled', 'not', 'all', 'any' => [],
+            'if' => [$this->arguments[1], $this->arguments[2]],
+            'switch' => [$this->arguments[1], ...array_column($this->cases, 1)],
+            'value' => is_bool($this->literal) ? [] : null,
+            default => null,
+        };
+
+        if ($results === null) {
+            throw new LogicException('A boolean setting expression must return a boolean.');
+        }
+
+        foreach ($results as $result) {
+            $result->assertBooleanResult();
+        }
     }
 
     /** @return TValue */

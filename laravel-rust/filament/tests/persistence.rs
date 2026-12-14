@@ -1293,7 +1293,7 @@ fn hook_reveal_app(placement: HiddenHelper) -> Application {
     }
     common::configure([
         Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
-            .max_items(1)
+            .item_limit(1)
             .persistence(
                 mapping().record_using(|_| async { Article::query().first_or_fail().await }),
             )

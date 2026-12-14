@@ -449,6 +449,41 @@ function TuningExample() {
     )
 }
 
+function MaxItemsExample() {
+    const [multiple, setMultiple] = useState(true)
+    const labels = [
+        { value: 'bug', label: 'Bug' },
+        { value: 'design', label: 'Design' },
+        { value: 'docs', label: 'Docs' },
+    ]
+
+    return (
+        <main>
+            <h1>Issue triage</h1>
+            <Select
+                name="labels"
+                label="Labels"
+                multiple
+                maxItems={2}
+                options={labels}
+                defaultValue={['bug']}
+            />
+            <Select
+                name="reviewers"
+                label="Reviewers"
+                multiple={multiple}
+                maxItems={1}
+                maxItemsMessage="Pick up to :count reviewer."
+                options={labels}
+                defaultValue={['bug']}
+            />
+            <button onClick={() => setMultiple(!multiple)}>
+                Change reviewer selection mode
+            </button>
+        </main>
+    )
+}
+
 if (location.pathname === '/translated') {
     document.documentElement.lang = 'pl'
 } else if (['/fallback', '/localized'].includes(location.pathname)) {
@@ -464,6 +499,8 @@ createRoot(document.getElementById('root')!).render(
         <MessagesExample />
     ) : location.pathname === '/tuning' ? (
         <TuningExample />
+    ) : location.pathname === '/max' ? (
+        <MaxItemsExample />
     ) : (
         <RemoteExample />
     ),

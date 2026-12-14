@@ -20,7 +20,7 @@ func Teams() *filament.Page {
 		})).
 		SubmitUsing(saveToSession(teamsKey)).
 		Schema([]filament.Component{
-			filament.NewRepeater("teams").AddActionLabel("Add team").MaxItems(10).Schema([]filament.Component{
+			filament.NewRepeater("teams").AddActionLabel("Add team").ItemLimit(10).Schema([]filament.Component{
 				filament.NewTextInput("name").Label("Team name").Required(true).MaxLength(80),
 				teamMembers(),
 			}),
@@ -98,7 +98,7 @@ func teamMembers() *filament.Repeater {
 			return nil, nil
 		}))
 
-	return filament.NewRepeater("members").AddActionLabel("Add member").AddBetween(true).MaxItems(20).
+	return filament.NewRepeater("members").AddActionLabel("Add member").AddBetween(true).ItemLimit(20).
 		AddActionUsing(func(action *filament.Action) *filament.Action {
 			return action.Icon("plus").ModalHeading("Add a member?")
 		}).

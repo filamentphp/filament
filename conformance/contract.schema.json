@@ -506,6 +506,60 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "unordered-list"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/UnorderedListProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        },
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "form"
                         },
                         "key": {
@@ -1572,6 +1626,27 @@
             ],
             "additionalProperties": false
         },
+        "UnorderedListProps": {
+            "type": "object",
+            "properties": {
+                "size": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextSize"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The bullet size, independent of the content of each item."
+                }
+            },
+            "required": [
+                "size"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of an `unordered-list`. Each component in its `schema` is one item."
+        },
         "FormProps": {
             "type": "object",
             "properties": {
@@ -1872,6 +1947,35 @@
                     "type": "boolean",
                     "description": "Whether filtering `options` matches letter case instead of using the default language-aware search."
                 },
+                "minItems": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SelectItemCount"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The fewest values a multiple select accepts, or `null` for no minimum. The server checks the count on submit; a single select ignores it."
+                },
+                "maxItems": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SelectItemCount"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The most values a multiple select accepts, or `null` for no maximum. At the maximum, the options not chosen can't be chosen. The server checks the count on submit; a single select ignores it."
+                },
+                "maxItemsMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown in the list at `maxItems`, in which `:count` is the maximum."
+                },
                 "clearable": {
                     "type": "boolean",
                     "description": "Whether a single select has a button that returns it to nothing chosen. Clearing a required select still fails on submit."
@@ -1959,6 +2063,9 @@
                 "helperText",
                 "label",
                 "live",
+                "maxItems",
+                "maxItemsMessage",
+                "minItems",
                 "multiple",
                 "name",
                 "noOptionsMessage",
@@ -2008,6 +2115,10 @@
             "minimum": 0
         },
         "SelectOptionsLimit": {
+            "type": "integer",
+            "minimum": 1
+        },
+        "SelectItemCount": {
             "type": "integer",
             "minimum": 1
         },
@@ -2180,6 +2291,7 @@
                             "text",
                             "button",
                             "action-group",
+                            "unordered-list",
                             "form",
                             "text-input",
                             "select",
@@ -2291,6 +2403,9 @@
                 "action-group": {
                     "$ref": "#/definitions/ActionGroupProps"
                 },
+                "unordered-list": {
+                    "$ref": "#/definitions/UnorderedListProps"
+                },
                 "form": {
                     "$ref": "#/definitions/FormProps"
                 },
@@ -2313,6 +2428,7 @@
                 "text",
                 "button",
                 "action-group",
+                "unordered-list",
                 "form",
                 "text-input",
                 "select",

@@ -18,7 +18,7 @@ abstract class Field extends Component
 {
     use HasItemLimit;
 
-    public const DEFAULT_MAX_ITEMS = 100;
+    public const DEFAULT_ITEM_LIMIT = 100;
 
     protected ?string $attribute = null;
 

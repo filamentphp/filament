@@ -82,6 +82,7 @@ func (c *Context) AncestorDraft(level int) *FormState {
 		}
 		c = memo.owner
 	}
+
 	return copyState(c.State)
 }
 

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{
-    BoxFuture, CallbackFuture, DEFAULT_MAX_ITEMS, Field, FieldBase, Limit, ResolvedField, join,
+    BoxFuture, CallbackFuture, DEFAULT_ITEM_LIMIT, Field, FieldBase, Limit, ResolvedField, join,
 };
 use crate::props::{Prop, Props};
 use crate::schema::{Action, Component, ComponentSchema, CustomComponent, Gap, Method, Responsive};
@@ -524,11 +524,11 @@ impl Repeater {
         move |context: &Context| join(&context.container(), &name)
     }
 
-    fn item_limit(&self) -> Limit {
+    fn limit(&self) -> Limit {
         self.field
-            .max_items
+            .item_limit
             .clone()
-            .unwrap_or(Limit::from(DEFAULT_MAX_ITEMS))
+            .unwrap_or(Limit::from(DEFAULT_ITEM_LIMIT))
     }
 
     fn add(&self) -> Method {
@@ -537,19 +537,19 @@ impl Repeater {
             after: Option<String>,
         }
 
-        let (path, max_items) = (self.path(), self.item_limit());
+        let (path, item_limit) = (self.path(), self.limit());
         let (addable, add_between) = (self.addable.clone(), self.add_between.clone());
 
         Method::write(move |context: Context, Add { after }: Add| {
             let path = path(&context);
-            let (max_items, addable, add_between) =
-                (max_items.clone(), addable.clone(), add_between.clone());
+            let (item_limit, addable, add_between) =
+                (item_limit.clone(), addable.clone(), add_between.clone());
             async move {
                 let mut items = items(&context, &path);
 
                 if !addable.resolve(&context).await?
                     || after.is_some() && !add_between.resolve(&context).await?
-                    || items.len() >= max_items.resolve(&context).await?
+                    || items.len() >= item_limit.resolve(&context).await?
                 {
                     return Ok(Value::Null);
                 }
@@ -608,14 +608,14 @@ impl Repeater {
     }
 
     fn duplicate(&self) -> Method {
-        let (path, name, max_items) = (self.path(), self.field.name.clone(), self.item_limit());
+        let (path, name, item_limit) = (self.path(), self.field.name.clone(), self.limit());
         let duplicable = self.duplicable.clone();
         let copies_records = self.item_identity().is_some();
 
         Method::write(move |context: Context, Item { item, .. }: Item| {
             let path = path(&context);
-            let (name, max_items, duplicable) =
-                (name.clone(), max_items.clone(), duplicable.clone());
+            let (name, item_limit, duplicable) =
+                (name.clone(), item_limit.clone(), duplicable.clone());
             async move {
                 if copies_records {
                     return Err(laravel::abort(403));
@@ -625,7 +625,7 @@ impl Repeater {
                     return Ok(Value::Null);
                 };
 
-                if items.len() >= max_items.resolve(&context).await?
+                if items.len() >= item_limit.resolve(&context).await?
                     || !duplicable
                         .resolve(&inside(&context, &name, &item, position))
                         .await?

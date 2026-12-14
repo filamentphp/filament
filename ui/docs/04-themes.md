@@ -146,6 +146,8 @@ Load Inter separately. For component-only imports, keep your application's body 
 
 Caption, body, title, large text, extra-large text and heading sizes default to Tailwind's `--text-xs`, `--text-sm`, `--text-base`, `--text-lg`, `--text-xl` and `--text-2xl` respectively. Tight body shares the body size; the brand shares the large text size. Line heights remain lengths in `rem`: body defaults to `1.5rem` (24px at a 16px root), tight body to `1.25rem` (20px). They don't follow Tailwind's paired unitless line-height ratios. Set length-valued line-height roles explicitly when your font or size changes need different proportions.
 
+[Unordered lists](pages-and-schemas#rendering-unordered-lists) use the caption, body, title, large and extra-large font sizes for `xs`, `sm`, `md`, `lg` and `xl` bullets respectively. The indentation follows the bullet size. Each item's content keeps its own typography.
+
 `--font-weight-normal`, `--font-weight-medium` and `--font-weight-semibold` control normal text, labels/buttons and emphasized text respectively. Text configured with `bold` follows `--font-weight-bold`, falling back to `700`. `--fi-letter-spacing-body` controls normal text tracking, `--fi-letter-spacing-title` section headings and the brand, and `--fi-letter-spacing-heading` page headings.
 
 ### Setting density, shape and elevation
@@ -311,6 +313,7 @@ The `--fi-` variables name the surfaces and foregrounds that change in dark mode
 Each part of a component has a semantic `fi-` class that you may style in your theme. Names follow the component and part they describe:
 
 - The panel: `.fi-layout`, `.fi-topbar`, `.fi-logo`, `.fi-topbar-item`, `.fi-topbar-item-btn`, `.fi-topbar-item-label`, `.fi-main` and `.fi-header-heading`. The current page's navigation item also has `.fi-active`.
+- Schemas: `.fi-sc`, `.fi-sc-item`, `.fi-sc-text` and `.fi-sc-unordered-list`.
 - Sections: `.fi-section`, `.fi-section-header`, `.fi-section-header-heading`, `.fi-section-header-description` and `.fi-section-content`.
 - Fields: `.fi-fo-field`, `.fi-fo-field-label`, `.fi-fo-field-wrp-helper-text`, `.fi-fo-field-wrp-error-message`, `.fi-input-wrp`, `.fi-input`, `.fi-input-wrp-prefix` and `.fi-input-wrp-suffix`.
 - Repeaters: `.fi-fo-repeater`, `.fi-fo-repeater-items`, `.fi-fo-repeater-item` and `.fi-fo-repeater-item-actions`.

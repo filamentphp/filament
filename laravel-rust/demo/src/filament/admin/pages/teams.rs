@@ -42,7 +42,7 @@ pub fn page() -> Page {
         })
         .schema([Repeater::new("teams")
             .add_action_label("Add team")
-            .max_items(10)
+            .item_limit(10)
             .schema([
                 Component::from(
                     TextInput::new("name")
@@ -208,7 +208,7 @@ fn members() -> Repeater {
     Repeater::new("members")
         .add_action_label("Add member")
         .add_between(true)
-        .max_items(20)
+        .item_limit(20)
         .add_action_using(|_, action| async move {
             Ok(action.icon("plus").modal_heading("Add a member?"))
         })

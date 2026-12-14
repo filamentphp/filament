@@ -38,13 +38,13 @@ For more than a few lines of JSX, put the React component in its own file, such 
 Each registered function renders one node. It receives six arguments:
 
 1. The node's `props`.
-2. Its child components, already rendered, as `children`.
+2. Its body `children`, as a React node.
 3. The child nodes themselves, as `schema`.
 4. The node's absolute `key`, or `''` when it has none.
 5. The immediate child schema's `layout` (`SchemaLayout` or `undefined`).
-6. Its named `slots`, a record of already-rendered content, separate from the body.
+6. Its named `slots`, a record of React nodes, separate from the body.
 
-The parent grid applies your component's `columnSpan` automatically. Rendered `children` already include their [layout](pages-and-schemas#laying-out-a-schema). If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} layout={layout} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
+The parent grid applies your component's `columnSpan` automatically. `children` already includes its [layout](pages-and-schemas#laying-out-a-schema). If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} layout={layout} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
 
 If you return text alongside hidden inputs, wrap the text in an element such as `<span>`. When every top-level element has the `hidden` attribute or is an `<input type="hidden">`, the grid leaves the cell out and cannot apply a span to bare text. Use the schema's visibility setting to hide a whole component.
 
@@ -73,11 +73,30 @@ registerComponents({
 })
 ```
 
+### Rendering lists and hiding empty containers
+
+Set `hideWhenEmpty` on a renderer that only wraps its body. If a section contains only this component, its toggle disappears when you hide the last item. Leave `hideWhenEmpty` unset to show an empty state or [named slots](#rendering-named-slots) without a body.
+
+Pass `list="ul"` or `list="ol"` to `Schema` to render each visible body component in a `<li>`. The list uses the schema's columns, gaps and spans. Use `className` to style it:
+
+```tsx
+import { type ComponentRenderer, registerComponents, Schema } from '@filament-hq/ui/react'
+
+const steps: ComponentRenderer = (_props, _children, schema, _key, layout) => (
+    <Schema schema={schema} layout={layout} list="ol" className="app-steps" />
+)
+steps.hideWhenEmpty = true
+
+registerComponents({ steps })
+```
+
+Filament checks [schema visibility](#following-expressions) without calling child renderers. Returning `null` from a child doesn't tell its parent that the child is hidden. A replacement renderer doesn't inherit `hideWhenEmpty` from the built-in renderer.
+
 ### Rendering named slots
 
 Backend layout components configure named content with `slot()` in PHP, `slot()` in Rust and `Slot()` in Go. Sections use slots for their `header` and `footer` content.
 
-The registry separates these nodes from body `children` and raw body `schema`, then passes rendered content in the sixth argument. Empty or hidden content is absent. Render only positions your component supports:
+The registry separates these nodes from body `children` and raw body `schema`, then passes them in the sixth argument. Slots without visible content are absent by default. Set `preserveEmptySlots` on your renderer to receive `null` for an empty slot, for example when hiding a custom button should also suppress the default button. Filament only calls child renderers for the `children` and slots you render:
 
 ```tsx
 import { registerComponents } from '@filament-hq/ui/react'

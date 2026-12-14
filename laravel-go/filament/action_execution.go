@@ -81,6 +81,7 @@ func (a *Action) execute(ctx *Context, arguments map[string]any) (any, error) {
 		if err == nil && a.after != nil {
 			err = a.after(&here)
 		}
+
 		return result, err
 	}
 	var result any

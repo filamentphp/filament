@@ -164,9 +164,9 @@ func (r *Rating) Problems() []string {
 
 A field whose value is a list of items, as a [repeater](repeater)'s is, implements `ItemSchema() *filament.Prop[*filament.Schema]`. Store a setting made with `filament.NewProp[*filament.Schema](schema)` or a callback returning `(*filament.Schema, error)` and return its address. The callback resolves inside each item with its current values, subject, stable `ItemKey()` and zero-based `ItemIndex()`. Startup checks inspect only fixed schemas. Return `nil` for a scalar field, or a non-nil setting with an empty schema for a collection with no child components. You may configure [columns](../schemas/overview#setting-columns) on the returned schema; they arrange each item's children, not the item list. Filament snapshots the configuration when resolving it, without cloning its components or attaching request state to it.
 
-The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultMaxItems` items. You may change that using the `MaxItems()` method every field has, such as in its constructor. It accepts a fixed number too. Its callback doesn't receive the form's state, so the user can't raise the limit.
+The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultItemLimit` items. You may change that using the `ItemLimit()` method every field has, such as in its constructor. It accepts a fixed number too. Its callback doesn't receive the form's state, so the user can't raise the limit.
 
-<DynamicSetting language="go" methods="MaxItems()" expressions="none" />
+<DynamicSetting language="go" methods="ItemLimit()" expressions="none" />
 
 Each item renders as a `repeater-item` node. To send props with each, such as whether the user may delete it, return them from `ItemProps()`, which works them out inside the item, so `ctx.Get()` reads its fields. Settings among them follow their expressions in the browser, as a field's own props do. The repeater sends its `deletable` and `duplicable` settings this way. Items with a record identity always send `duplicable: false`.
 

@@ -45,8 +45,8 @@ impl fmt::Debug for FieldTransform {
     }
 }
 
-/// The most items a field with items holds from a request, unless its `max_items()` sets another.
-pub const DEFAULT_MAX_ITEMS: usize = 100;
+/// The most items a field with items holds from a request, unless its `item_limit()` sets another.
+pub const DEFAULT_ITEM_LIMIT: usize = 100;
 
 /// A field: a component whose value its form holds, validates and submits. Filament's own
 /// fields implement it, and so does a custom field:
@@ -276,9 +276,9 @@ pub struct FieldBase {
     pub renders_only_itself: Prop<bool>,
     #[doc(hidden)]
     pub renders_only: Prop<Vec<String>>,
-    /// The most items given to `max_items()`, or `None` for [`DEFAULT_MAX_ITEMS`].
+    /// The most items given to `item_limit()`, or `None` for [`DEFAULT_ITEM_LIMIT`].
     #[doc(hidden)]
-    pub max_items: Option<Limit>,
+    pub item_limit: Option<Limit>,
     #[doc(hidden)]
     pub rules: Prop<Vec<Rule>>,
     #[doc(hidden)]
@@ -328,7 +328,7 @@ impl FieldBase {
             live: Prop::fixed(None),
             renders_only_itself: Prop::fixed(false),
             renders_only: Prop::fixed(Vec::new()),
-            max_items: None,
+            item_limit: None,
             rules: Prop::fixed(Vec::new()),
             validation_attribute: Prop::fixed(String::new()),
             validation_messages: Prop::fixed(BTreeMap::new()),
@@ -519,12 +519,12 @@ impl dyn Field {
         self.base().after_state_updated.as_ref()
     }
 
-    /// The most items the field holds, as `max_items()` sets it, for the request in `context`,
+    /// The most items the field holds, as `item_limit()` sets it, for the request in `context`,
     /// without the form's state.
-    pub(crate) async fn max_items(&self, context: &Context) -> laravel::Result<usize> {
-        match &self.base().max_items {
+    pub(crate) async fn item_limit(&self, context: &Context) -> laravel::Result<usize> {
+        match &self.base().item_limit {
             Some(max) => max.resolve(context).await,
-            None => Ok(DEFAULT_MAX_ITEMS),
+            None => Ok(DEFAULT_ITEM_LIMIT),
         }
     }
 

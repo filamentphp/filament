@@ -496,7 +496,7 @@ impl Tree {
     }
 
     /// Every field sharing the rows must be able to hold them.
-    pub(crate) async fn max_items_at(
+    pub(crate) async fn item_limit_at(
         &self,
         context: &Context,
         path: &str,
@@ -504,7 +504,7 @@ impl Tree {
         let mut max = usize::MAX;
         for (index, field) in self.fields_at(path) {
             if field.item_schema().is_some() {
-                max = max.min(field.max_items(&self.at(context, index)).await?);
+                max = max.min(field.item_limit(&self.at(context, index)).await?);
             }
         }
         Ok(max)

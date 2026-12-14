@@ -78,6 +78,10 @@ A `select` node's `searchDebounce`, `optionsLimit` and `caseSensitiveSearch` pro
 
 A remote select's `options` hold its optional initial list. Typing replaces that list with server results. Clearing the search restores it without a request. For chosen values, `optionLabels` takes precedence over labels in both lists. If the server can't resolve a chosen value, it sends the value itself as the label to replace any earlier label.
 
+## Limiting chosen options
+
+A multiple `select` node's `maxItems` prop is how many options the user can choose. Once they choose that many, the other options can't be chosen until they remove one, and the open list shows `maxItemsMessage`, with `:count` for the maximum, or "Only :count can be selected." when it's `null`. `minItems` is sent for the server's own check and doesn't change the list. The exported React `Select` component accepts `maxItems` and `maxItemsMessage`. The server checks both counts on submit, so a custom renderer that skips them still can't submit too few or too many.
+
 ## Customizing select text
 
 Select text has three roles: placeholders inside empty controls, messages in the open options panel, and accessible labels for controls. The `select` node's props use the same names across all backends; the exported React `Select` component also accepts these text props.

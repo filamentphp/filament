@@ -134,8 +134,8 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 			continue
 		}
 
-		if field.maxItemsSet {
-			problems = append(problems, fieldAt.problem("MaxItems only applies to a field with items, such as a repeater"))
+		if field.itemLimitSet {
+			problems = append(problems, fieldAt.problem("ItemLimit only applies to a field with items, such as a repeater"))
 		}
 
 		// A value can't be both a field's and an object holding others'.
