@@ -9,6 +9,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
@@ -186,6 +187,30 @@ func TestAFieldsAndAFormsItemLimitCallbacksDontReadTheFormsState(t *testing.T) {
 	client.PostJSON(methodsURL, call("form.members", "add", map[string]any{}, state([]string{"a", "b"}, []string{}))).
 		AssertOK().
 		AssertJSONMissingPath("state")
+}
+
+func TestItemLimitCallbacksCannotPreviewASiblingCollectionsItems(t *testing.T) {
+	checked := map[string]any{}
+	limit := func(owner string) func(*filament.Context) (int, error) {
+		return func(ctx *filament.Context) (int, error) {
+			checked[owner] = true
+			items, err := ctx.DisplayItemsFromState("members")
+			if items.Len() != 0 {
+				t.Errorf("got %d members in the %s limit callback, want none", items.Len(), owner)
+			}
+
+			return 5, err
+		}
+	}
+	client := newPage(t, forms.NewForm("form").ItemLimit(limit("form")).Schema(filament.NewSchema([]filament.Component{
+		forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}),
+		forms.NewRepeater("notes").ItemLimit(limit("field")),
+		infolists.NewRepeatableEntry("members").ItemLimit(limit("entry")).Schema([]filament.Component{infolists.NewTextEntry("name")}),
+	}).FromState(true)))
+	state := map[string]any{"members": []string{"a"}, "members.a.name": "Ada", "notes": []string{}}
+	client.PostJSON(methodsURL, call("form.notes", "add", map[string]any{}, state)).AssertOK().
+		AssertJSONPath("schema.2.schema.0.schema.0.props.state", "Ada")
+	assertKeys(t, checked, "form", "field", "entry")
 }
 
 func TestAMethodRequestWithMoreValuesThanTheFrameworkAllowsFailsWithA413(t *testing.T) {

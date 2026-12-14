@@ -195,6 +195,8 @@ import (
 
 Keys are relative to the components around the field, as its own key is, such as `"city"` for a sibling, or `"address.city"` for a field inside a sibling section with `Key("address")`. Each leading `../` leaves one keyed component, such as a repeater item, and a leading `/` starts from the form. A section needs a [key](../schemas/sections#giving-a-section-a-key) to render again on its own.
 
+Targeting a whole row in a [table repeater](repeater#editing-items-in-a-table) refreshes the repeater so its headings and cells stay together. Filament also refreshes the whole collection when an enclosing schema callback can replace it, for example to switch from a table to cards. Targeting a field inside a row still refreshes only that field.
+
 When only the field's own settings read its value, you may render only the field by passing `true` to the `RendersOnlyItself()` method. It combines with `RendersOnly()`.
 
 <DynamicSetting language="go" methods="RendersOnly() RendersOnlyItself()" expressions="server" />

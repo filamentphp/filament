@@ -50,8 +50,8 @@ type Context struct {
 // preserving the request, subject and relative paths without sharing writes.
 func (c *Context) Clone() *Context { return newContext(c, c.State) }
 
-// ItemKey returns the key in an item schema callback or inside a repeatable
-// entry's display row. Check ItemIndex to distinguish an empty map key from no item.
+// ItemKey returns the key in an item schema callback or inside a display
+// item. Check ItemIndex to distinguish an empty map key from no item.
 func (c *Context) ItemKey() string { return c.itemKey }
 
 // ItemIndex returns that item's zero-based position, or -1 outside an item.
@@ -124,7 +124,14 @@ func (c *Context) Set(path string, value any) {
 // newContext returns the context of a callback for the request ctx, with its
 // own copy of state, for the component that ctx is for, if any.
 func newContext(ctx context.Context, state *FormState) *Context {
-	return at(ctx, whereOf(ctx), copyState(state))
+	place := whereOf(ctx)
+	if state == nil {
+		// A callback without form state must not see browser-supplied item
+		// keys through the resolved tree either.
+		place.tree = nil
+	}
+
+	return at(ctx, place, copyState(state))
 }
 
 // at returns the context for the component where, with state as it is,

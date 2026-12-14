@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/web"
 )
 
@@ -32,6 +33,7 @@ type Repeater struct {
 	duplicable            filament.Prop[bool]
 	reorderable           filament.Prop[bool]
 	recordIdentity        bool
+	table                 schemas.TableColumns
 }
 
 // The method names of a repeater, which change its items.
@@ -43,6 +45,7 @@ const (
 )
 
 var _ filament.Field = (*Repeater)(nil)
+var _ filament.ItemSchemaValidator = (*Repeater)(nil)
 
 // NewRepeater returns a repeater for the form value name. Until
 // [Repeater.Label] sets one, its label comes from the name.
@@ -57,6 +60,30 @@ func NewRepeater(name string) *Repeater {
 	repeater.CollectionBase = filament.NewCollectionBase(repeater, "repeater", name)
 
 	return repeater
+}
+
+// Table displays one column per immediate item component, including hidden ones.
+// A nonempty table replaces Simple, keeping its field as an ordinary schema.
+func (r *Repeater) Table(columns []schemas.TableColumn) *Repeater {
+	r.table = schemas.NewTableColumns(columns)
+	if len(r.table) > 0 && r.SimpleItem() != "" {
+		schema, _ := r.ItemSchema().Value()
+		r.Schema(schema)
+	}
+
+	return r
+}
+
+// Simple replaces the table and schema with a flat list of field values.
+func (r *Repeater) Simple(field filament.Field) *Repeater {
+	r.table = nil
+
+	return r.CollectionBase.Simple(field)
+}
+
+// ValidateItemSchema checks table headings against the item schema.
+func (r *Repeater) ValidateItemSchema(componentCount int) error {
+	return r.table.ValidateItemSchema(componentCount)
 }
 
 // AddActionLabel sets the label of the button that adds an item, which is
@@ -285,7 +312,7 @@ func (r *Repeater) Props(ctx *filament.Context, field filament.ResolvedField) (a
 		return nil, err
 	}
 
-	return map[string]any{
+	props := map[string]any{
 		"addActionLabel":        filament.OrIfBlank(r.addActionLabel, "Add to "+field.ValidationLabel()),
 		"addable":               r.addable,
 		"reorderable":           r.reorderable,
@@ -293,8 +320,19 @@ func (r *Repeater) Props(ctx *filament.Context, field filament.ResolvedField) (a
 		"addBetweenActionLabel": filament.OrIfBlank(r.addBetweenActionLabel, "Insert between"),
 		"addActionAlignment":    alignment,
 		"simple":                r.SimpleItem() != "",
-	}, nil
+	}
+	if len(r.table) > 0 {
+		props["table"] = r.table
+	}
+
+	return props, nil
 }
+
+// ItemType selects the renderer for the repeater's item actions.
+func (r *Repeater) ItemType() string { return "repeater-item" }
+
+// ShouldRenderWithItem keeps table headings and cells together on partial renders.
+func (r *Repeater) ShouldRenderWithItem() bool { return len(r.table) > 0 }
 
 // ItemProps returns whether the item can be deleted and duplicated, each
 // only when it's not always allowed. Record-backed items are never
@@ -306,7 +344,9 @@ func (r *Repeater) ItemProps(*filament.Context) (map[string]any, error) {
 		props["deletable"] = r.deletable
 	}
 
-	if allowed, always := r.duplicable.Value(); !always || !allowed {
+	if r.ItemIdentity() != "" {
+		props["duplicable"] = false
+	} else if allowed, always := r.duplicable.Value(); !always || !allowed {
 		props["duplicable"] = r.duplicable
 	}
 

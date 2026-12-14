@@ -887,7 +887,7 @@ class Form extends Component
             $response += $errors;
         }
 
-        $forceFullRender = $subjectsChanged || ($method !== null && $tree->hasRepeatableEntries());
+        $forceFullRender = $subjectsChanged || ($method !== null && $tree->hasDisplayItems());
 
         return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $forceFullRender)];
     }
@@ -1219,7 +1219,7 @@ class Form extends Component
 
         if (! $forceFullRender && $methodEntry?->component instanceof Field && $methodEntry->component->getItemSchema() !== null) {
             // A dynamic schema can introduce a preview that wasn't present before the write.
-            $full = $tree->hasRepeatableEntries();
+            $full = $tree->hasDisplayItems();
             $targets[$methodEntry->key] = $methodEntry;
 
             foreach ([...$methodEntry->ancestors, $methodEntry] as $ancestor) {
@@ -1244,6 +1244,15 @@ class Form extends Component
             foreach ($keys as $target) {
                 $relativeParent = substr($entry->parentKey, strlen($key) + 1);
                 $target = $tree->find($key . '.' . FormState::relative($relativeParent, $target));
+
+                if ($target?->component instanceof Item && $target->ancestors !== []) {
+                    $owner = $target->ancestors[array_key_last($target->ancestors)];
+
+                    // A schema callback may have removed the collection's previous headings.
+                    if ($owner->component instanceof Field && ($owner->component->shouldRenderWithItem() || $owner->isFromDynamicSchema())) {
+                        $target = ($owner->component->getKey() ?? '') !== '' ? $owner : null;
+                    }
+                }
 
                 if ($target === null) {
                     $full = true;

@@ -229,12 +229,12 @@ func TestRepeatableEntriesApplyDefaultsAndTableSettingsWithoutRunningHiddenSourc
 	client := newPage(t,
 		infolists.NewRepeatableEntry("teams").State(unexpected).State(nil).Default(func(*filament.Context) (any, error) {
 			return []map[string]any{{"name": "Fallback"}}, nil
-		}).Table([]infolists.TableColumn{
-			infolists.NewTableColumn("Private").HiddenHeaderLabel(true).Width("10rem").Width(""),
-			infolists.NewTableColumn("Team").WrapHeader(true).Alignment(filament.AlignmentEnd).Width("30%"),
+		}).Table([]schemas.TableColumn{
+			schemas.NewTableColumn("Private").HiddenHeaderLabel(true).Width("10rem").Width(""),
+			schemas.NewTableColumn("Team").WrapHeader(true).Alignment(filament.AlignmentEnd).Width("30%"),
 		}).Schema([]filament.Component{infolists.NewTextEntry("private").Hidden(true), infolists.NewTextEntry("name")}),
 		infolists.NewRepeatableEntry("teams").State([]any{}).Default(unexpected).Default([]map[string]any{{"name": "Fixed"}}).
-			Table([]infolists.TableColumn{infolists.NewTableColumn("Team")}).Table(nil).
+			Table([]schemas.TableColumn{schemas.NewTableColumn("Team")}).Table(nil).
 			Schema([]filament.Component{infolists.NewTextEntry("name")}),
 		infolists.NewRepeatableEntry("teams").Hidden(true).State(unexpected),
 		schemas.NewSection("Hidden").Hidden(true).Schema([]filament.Component{infolists.NewRepeatableEntry("teams").Default(unexpected)}),
@@ -256,7 +256,7 @@ func TestRepeatableEntriesRejectZeroValueTableColumns(t *testing.T) {
 			t.Fatal("got no panic for a table column without a label")
 		}
 	}()
-	infolists.NewRepeatableEntry("teams").Table([]infolists.TableColumn{{}})
+	infolists.NewRepeatableEntry("teams").Table([]schemas.TableColumn{{}})
 }
 
 func TestRepeatableEntriesEnforceTheirOwnLimitsBeforeResolvingAnyItemSchema(t *testing.T) {
@@ -281,6 +281,24 @@ func TestRepeatableEntriesEnforceTheirOwnLimitsBeforeResolvingAnyItemSchema(t *t
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.2.schema.1.type", "repeatable-item")
 }
 
+func TestRepeatableEntriesCheckFixedCellsFromADynamicSectionAfterFillingEvenWithoutRows(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("mode").Default("full"),
+		schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			cells := []filament.Component{infolists.NewTextEntry("name")}
+			if ctx.String("mode") == "full" {
+				cells = append(cells, infolists.NewTextEntry("role"))
+			}
+
+			return []filament.Component{infolists.NewRepeatableEntry("members").Schema(cells).Table([]schemas.TableColumn{
+				schemas.NewTableColumn("Member"), schemas.NewTableColumn("Role"),
+			})}, nil
+		}),
+	}))
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.1.schema.0.props.table.1.label", "Role")
+	client.PostJSON(methodsURL, update("mode", map[string]any{"mode": "short"})).AssertInternalServerError()
+}
+
 func TestRepeatableEntriesRejectInteractiveRowsAndMismatchedColumnsAtStartupOrResolution(t *testing.T) {
 	for _, test := range []struct {
 		child filament.Component
@@ -294,7 +312,7 @@ func TestRepeatableEntriesRejectInteractiveRowsAndMismatchedColumnsAtStartupOrRe
 		t.Run(test.error, func(t *testing.T) {
 			entry := infolists.NewRepeatableEntry("rows").State([]struct{}{{}}).Schema([]filament.Component{test.child})
 			if test.error == "columns" {
-				entry.Table([]infolists.TableColumn{infolists.NewTableColumn("Name"), infolists.NewTableColumn("Role")})
+				entry.Table([]schemas.TableColumn{schemas.NewTableColumn("Name"), schemas.NewTableColumn("Role")})
 			}
 			err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{entry})))
 			if err == nil || !strings.Contains(err.Error(), test.error) {

@@ -412,6 +412,11 @@ test('`RepeatableEntry` lays out nested lists independently, keeping empty hints
                             repeatable(
                                 'Members',
                                 [
+                                    item('hidden', {
+                                        type: 'text-entry',
+                                        hidden: true,
+                                        props: {},
+                                    }),
                                     item('ada', entry('Member', 'Ada')),
                                     item('grace', entry('Member', 'Grace')),
                                 ],
@@ -485,6 +490,14 @@ test('repeatable table cells stay under their headers as visibility and unsaved 
                     'Offices',
                     [
                         item(
+                            'hidden',
+                            ...Array.from({ length: 3 }, () => ({
+                                type: 'text-entry',
+                                hidden: true,
+                                props: {},
+                            })),
+                        ),
+                        item(
                             'west',
                             { type: 'text-entry', hidden: true, props: {} },
                             {
@@ -500,12 +513,16 @@ test('repeatable table cells stay under their headers as visibility and unsaved 
                                 hiddenWhen: { eq: [draft, { value: 'York' }] },
                             },
                         ),
-                        item(
-                            'north',
-                            entry('Office', 'HQ', { hiddenLabel: true }),
-                            entry('Town', 'Leeds', { hiddenLabel: true }),
-                            entry('Capacity', 12, { hiddenLabel: true }),
-                        ),
+                        {
+                            type: 'office',
+                            key: 'north',
+                            props: { region: 'Northern offices' },
+                            schema: [
+                                entry('Office', 'HQ', { inlineLabel: true }),
+                                entry('Town', 'Leeds', { hiddenLabel: true }),
+                                { type: 'text', props: { content: '12' } },
+                            ],
+                        },
                     ],
                     {
                         table: [
@@ -527,12 +544,17 @@ test('repeatable table cells stay under their headers as visibility and unsaved 
     ])
     const table = page.getByRole('table', { name: 'Offices' })
     await expect(page.getByRole('table')).toHaveCount(1)
+    await expect(
+        table.getByRole('row', { name: 'Northern offices' }),
+    ).toContainText('Leeds')
     await expect(page.getByText('No remote offices')).toBeVisible()
     await expect(
         table.getByRole('columnheader', { name: 'Branch' }),
     ).toHaveCount(1)
     const cells = table.getByRole('cell')
-    await expect(cells).toHaveText(['', 'Bath', '0', 'HQ', 'Leeds', '12'])
+    await expect(cells).toHaveText(['', 'Bath', '0', 'HQ', 'Leeds', '12'], {
+        useInnerText: true,
+    })
     await page.addScriptTag({ content: axe.source })
     for (const dark of [false, true]) {
         await page.evaluate(
@@ -548,9 +570,23 @@ test('repeatable table cells stay under their headers as visibility and unsaved 
     }
     const input = page.getByRole('textbox', { name: 'City' })
     await input.fill('York')
-    await expect(cells).toHaveText(['', 'York', '', 'HQ', 'Leeds', '12'])
+    await expect(cells).toHaveText(['', 'York', '', 'HQ', 'Leeds', '12'], {
+        useInnerText: true,
+    })
+    await page.locator('#root').evaluate((root) => (root.style.width = '575px'))
+    await expect(table.getByRole('columnheader')).toHaveCount(3)
+    await expect(cells).toHaveCount(6)
+    await expect(cells.nth(4).getByText('Town')).toBeVisible()
+    await expect(cells.nth(5).getByText('Seats')).toBeVisible()
+    await expect(table.getByText('Office', { exact: true })).toBeVisible()
+    await page.locator('#root').evaluate((root) => (root.style.width = '576px'))
+    await expect(table.getByRole('columnheader')).toHaveCount(3)
+    await expect(cells.nth(5).getByText('Seats')).toBeHidden()
+    await expect(table.getByText('Office', { exact: true })).toBeHidden()
     await input.fill('')
-    await expect(cells).toHaveText(['', 'Unknown', '0', 'HQ', 'Leeds', '12'])
+    await expect(cells).toHaveText(['', 'Unknown', '0', 'HQ', 'Leeds', '12'], {
+        useInnerText: true,
+    })
     const submission = page.waitForRequest(
         (request) => request.method() === 'POST',
     )

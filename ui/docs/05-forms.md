@@ -138,8 +138,31 @@ A repeater exposes these settings to custom renderers:
 - `addBetween` shows a button between items, labelled with `addBetweenActionLabel`. It calls `add` with `{ after: itemKey }`.
 - `addActionAlignment` (`start`, `center` or `end`) places the add button.
 - `simple` gives each item one field. Render it beside its buttons where space allows, keeping its label as an accessible name without showing it.
+- `table` supplies the [responsive columns](infolists#repeating-a-schema) instead of a card per item. Include one column per immediate component, without a column for the actions. A column's `required` mark only affects the heading. Configure validation on the field itself.
 
 Hide unavailable controls without disabling the fields inside the items. The backend also checks whether each operation is allowed.
+
+## Rendering a custom collection
+
+Render `children` to show a collection field's `collection-item` schemas without any repeater controls. To add a custom wrapper per item, set the item type on the backend and [register a renderer](custom-components) for it alongside the field. The renderer receives `item` and your item props, including the results of browser expressions:
+
+```tsx
+import { type CollectionItemProps, registerComponents } from '@filament-hq/ui/react'
+
+interface TaskProps extends CollectionItemProps {
+    done: boolean
+}
+
+registerComponents({
+    tasks: (_props, children) => <section aria-label="Tasks">{children}</section>,
+    task: ({ done }: TaskProps, children) => (
+        <fieldset>
+            <legend>{done ? 'Done' : 'Pending'}</legend>
+            {children}
+        </fieldset>
+    ),
+})
+```
 
 ## Handling failed requests
 

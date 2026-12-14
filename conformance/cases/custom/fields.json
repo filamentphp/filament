@@ -27,7 +27,7 @@
                             "schema": [
                                 {
                                     "$etc": true,
-                                    "type": "repeater-item",
+                                    "type": "collection-item",
                                     "key": "customs.checks.c",
                                     "props": { "item": "c", "done": true }
                                 }

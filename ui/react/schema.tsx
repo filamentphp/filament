@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useContext } from 'react'
+import { type CSSProperties, Fragment, type ReactNode, useContext } from 'react'
 
 import type {
     ColumnSpan,
@@ -16,6 +16,7 @@ import {
 import { Form, FormContext } from './form'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
+import { RepeatableItem } from './repeatable-table'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
@@ -71,7 +72,14 @@ registerBuiltIns({
             slots={slots}
         />
     ),
-    'repeatable-item': (_props, children) => children,
+    'repeatable-item': Object.assign(
+        (
+            _props: SchemaComponentProps['repeatable-item'],
+            children: ReactNode,
+            schema: SchemaComponent[],
+        ) => <RepeatableItem schema={schema}>{children}</RepeatableItem>,
+        { hideWhenEmpty: true },
+    ),
     'unordered-list': Object.assign(
         (
             props: SchemaComponentProps['unordered-list'],
@@ -104,20 +112,26 @@ registerBuiltIns({
         ) => <SelectField {...props} componentKey={key} />,
         { convertValue: convertSelectValue },
     ),
+    'collection-item': (_props, children) => children,
     repeater: (
         props: SchemaComponentProps['repeater'],
         children,
-        _schema,
+        schema,
         key,
     ) => (
-        <RepeaterField {...props} componentKey={key}>
+        <RepeaterField {...props} componentKey={key} schema={schema}>
             {children}
         </RepeaterField>
     ),
     'repeater-item': (
         props: SchemaComponentProps['repeater-item'],
         children,
-    ) => <RepeaterItem {...props}>{children}</RepeaterItem>,
+        schema,
+    ) => (
+        <RepeaterItem {...props} schema={schema}>
+            {children}
+        </RepeaterItem>
+    ),
 })
 
 const noValues: Record<string, FormValue> = {}
@@ -179,11 +193,14 @@ export function Schema({
     layout,
     list,
     className,
+    unwrapped,
 }: {
     schema: SchemaComponent[]
     layout?: SchemaLayout
     list?: 'ul' | 'ol'
     className?: string
+    /** Render directly into a parent that owns the layout, such as a table body. */
+    unwrapped?: boolean
 }) {
     const values = useContext(FormContext)?.shownValues ?? noValues
     const isVisible = useSchemaVisibility()
@@ -239,6 +256,10 @@ export function Schema({
             return null
         }
 
+        if (unwrapped) {
+            return <Fragment key={keys[index]}>{content}</Fragment>
+        }
+
         return (
             <Item
                 key={keys[index]}
@@ -253,6 +274,10 @@ export function Schema({
             </Item>
         )
     })
+
+    if (unwrapped) {
+        return items
+    }
 
     if (list && !items.some(Boolean)) {
         return null

@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
-use filament::infolists::{Entry, RepeatableEntry, TableColumn, TextEntry};
-use filament::schemas::{Breakpoint, Component, CustomComponent, Gap, Section, Text};
+use filament::infolists::{Entry, RepeatableEntry, TextEntry};
+use filament::schemas::{Breakpoint, Component, CustomComponent, Gap, Section, TableColumn, Text};
 use filament::{Alignment, Context, Page, Schema};
 use serde_json::{Value, json};
 
@@ -122,7 +122,11 @@ pub(super) fn repeatable() -> Page {
         .fill_using(|_| async { Ok(json!({"teams": [{"name": "Marketing"}]})) })
         .schema(
             Schema::new([
-                Component::from(Repeater::new("teams").schema([TextInput::new("name")])),
+                Component::from(
+                    Repeater::new("teams")
+                        .table([TableColumn::new("Team").mark_as_required(true)])
+                        .schema([TextInput::new("name")]),
+                ),
                 RepeatableEntry::new("teams")
                     .table([TableColumn::new("Team")])
                     .placeholder("Empty")

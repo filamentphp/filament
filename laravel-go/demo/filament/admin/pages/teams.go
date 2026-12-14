@@ -25,7 +25,11 @@ func Teams() *filament.Page {
 						forms.NewRepeater("teams").AddActionLabel("Add team").ItemLimit(10).
 							Schema([]filament.Component{
 								forms.NewTextInput("name").Label("Team name").Required(true).MaxLength(80),
-								forms.NewRepeater("members").AddActionLabel("Add member").ItemLimit(20).Columns(2).
+								forms.NewRepeater("members").AddActionLabel("Add member").ItemLimit(20).
+									Table([]schemas.TableColumn{
+										schemas.NewTableColumn("Member").MarkAsRequired(true),
+										schemas.NewTableColumn("Role").MarkAsRequired(true),
+									}).
 									Schema([]filament.Component{
 										forms.NewTextInput("name").Label("Member name").Required(true).MaxLength(80),
 										forms.NewSelect("role").Required(true).Default("member").Options([]forms.SelectOption{
@@ -39,13 +43,13 @@ func Teams() *filament.Page {
 								Schema([]filament.Component{
 									infolists.NewTextEntry("name").Label("Team").Placeholder("Untitled team"),
 									infolists.NewRepeatableEntry("members").Placeholder("No members").
-										Table([]infolists.TableColumn{
-											infolists.NewTableColumn("Member"),
-											infolists.NewTableColumn("Role"),
+										Table([]schemas.TableColumn{
+											schemas.NewTableColumn("Member"),
+											schemas.NewTableColumn("Role"),
 										}).
 										Schema([]filament.Component{
-											infolists.NewTextEntry("name").HiddenLabel(true).Placeholder("Unnamed member"),
-											infolists.NewTextEntry("role").HiddenLabel(true).State(filament.Switch(filament.State("role"), "",
+											infolists.NewTextEntry("name").Label("Member").Placeholder("Unnamed member"),
+											infolists.NewTextEntry("role").State(filament.Switch(filament.State("role"), "",
 												filament.Case("member", "Member"),
 												filament.Case("lead", "Team lead"),
 											)),

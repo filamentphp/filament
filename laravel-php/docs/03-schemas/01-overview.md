@@ -395,9 +395,59 @@ class StatusCard extends Component
 
 Resolve your component through Laravel's container, for example `app(StatusCard::class)->key('status')`, then add it to a schema. Register its React renderer through the [shared frontend component registry](../../../ui/docs/03-custom-components.md).
 
-Override `validate(): void` to reject invalid static configuration with a `LogicException`. Filament calls it at startup for fixed schemas and when resolving request-dependent children. Do not evaluate request callbacks in this method.
+Override `validate(): void` to reject invalid configuration with a `LogicException`. Filament calls it at startup and when resolving components, including before form defaults are available. Use `validateFixedSchema(): void` for startup-only checks. Neither method should evaluate request callbacks.
+
+`hasDynamicSchema()` tells you whether `schema()` takes its children from a callback. If a check depends on the resolved children, perform it at render time too. For example, override `validateItemSchema(int $componentCount, array $props): void` to check each item's immediate component count against the collection's resolved props.
+
+### Displaying read-only items
+
+Implement `HasDisplayItems` to repeat your component's `schema()` for each subject. Return the frontend type of the wrapper around each item's children from `getItemType()`. Register both types with the [component registry](../../../ui/docs/03-custom-components.md):
+
+```php
+use Filament\Context;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Contracts\HasDisplayItems;
+use Filament\Schemas\DisplayItems;
+
+class MemberDirectory extends Component implements HasDisplayItems
+{
+    public function getType(): string
+    {
+        return 'directory';
+    }
+
+    public function getItemType(): string
+    {
+        return 'directory-person';
+    }
+
+    public function getDisplayItems(Context $context): DisplayItems
+    {
+        return DisplayItems::make([
+            'billing' => ['name' => 'Ada'],
+            'support' => ['name' => 'Grace'],
+        ]);
+    }
+}
+
+app(MemberDirectory::class)
+    ->schema([TextEntry::make('name')]);
+```
+
+Use unique, stable integer or string keys. Each array or object becomes the item's `$subject`. The schema callback can read the keyed collection as `$state`, the original key using `$context->getItemKey()` and the zero-based position using `$context->getItemIndex()`. Only the rendered children and an opaque key reach the browser, not the original key or subject. Authorize the source data before returning it.
+
+To preview a collection field instead, return `DisplayItems::fromState($context, 'members')`. The path is relative to the current form container. Use `../members` for the parent or `/members` for the form root. This enables [previewing](../05-infolists/02-repeatable-entry.md#previewing-a-repeater) inside the items without setting `fromState()` on the surrounding schema. Filament follows the visible collection's keys and order and refreshes the rows after structural changes. Only declared fields sent to the browser supply direct preview values. Browser input does not become the subject.
+
+Both factories accept `limit:` (default `100`). Exceeding it throws a `LogicException`. Item schemas cannot contain fields, forms, persistence relationships or component methods. Named slots on the collection itself render once outside the items.
+
+### Building collection fields
 
 For a custom collection field, implement `getItemSchema(?Context $context = null): ?Filament\Schema`: `null` means a scalar field, while a `Schema`, including an empty one, describes the components and layout inside each item. With no context, return fixed components or an empty schema without running callbacks. With a context, resolve the schema inside that item, using its current values, subject, stable `getItemKey()` and zero-based `getItemIndex()`. For example, return `$this->getSchema($context)` to use the inherited `schema()` setting. Filament applies columns to the generated item, not to the list of items.
+
+If you build different children based on `$context` directly in `getItemSchema()`, override `hasDynamicSchema(): bool` to return `true`. This lets a partial render refresh a nested collection's headings along with its rows. Filament detects callbacks passed to `schema()` automatically.
+
+Each item renders as a `collection-item` with its key in the `item` prop. Override `getItemType(): string` to use your own item renderer. Return additional props from `getItemProps(Context $context): array`. You can't replace `item` with a prop or expression. The built-in repeater supplies its own `repeater-item` type and action settings.
 
 In `getItemProps()`, the context is inside one item. When evaluating a setting on the collection itself, pass the collection state explicitly, for example `$context->prop('deletable', $this->isDeletable, $this, ['state' => $context->get('../')])`. This keeps `$get` relative to the item while `$state` contains the collection.
 

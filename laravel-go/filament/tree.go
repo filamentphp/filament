@@ -96,6 +96,8 @@ type entry struct {
 	children     []int
 	schemaLayout schemaLayout
 	entryScope   entryScope
+	// A callback anywhere above this component can replace it on a live update.
+	fromDynamicSchema bool
 	// dynamic is whether the components inside it come from a
 	// [ComponentBase.Schema] callback.
 	dynamic     bool
@@ -153,7 +155,7 @@ func (e *entry) methods() map[string]Method {
 // kind returns the frontend type of the component, which problems name it by.
 func (e *entry) kind() string {
 	if e.component == nil {
-		return "repeater-item"
+		return "collection-item"
 	}
 
 	return e.component.Node().Type
@@ -294,6 +296,10 @@ func (t *tree) push(entry entry) int {
 
 func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inherited resolveMode, slots ...*slot) error {
 	body := inherited
+	// A dynamic body doesn't build its owner's independently declared slots.
+	if parent >= 0 && t.entries[parent].dynamic {
+		body.dynamic = true
+	}
 	body.entryScope = schema.entryScope(inherited.entryScope)
 	if inherited.live && schema != nil && schema.subject.set {
 		location := ""
@@ -340,7 +346,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		if mode.entryScope.displayItem {
 			switch component.(type) {
 			case Field, formComponent, MethodComponent:
-				return errors.New("filament: repeatable entry items cannot contain fields, forms or component methods")
+				return errors.New("filament: display items cannot contain fields, forms or component methods")
 			}
 		}
 		var relationship *relationshipSetting
@@ -353,8 +359,8 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			relationship = settings.relationship
 		}
 		if relationship != nil {
-			if _, repeated := component.(RepeatableEntry); repeated || mode.entryScope.displayItem {
-				return errors.New("filament: repeatable entries cannot map relationships")
+			if _, display := component.(DisplayItemComponent); display || mode.entryScope.displayItem {
+				return errors.New("filament: display items cannot map relationships")
 			}
 			if relationship.err != nil {
 				return relationship.err
@@ -427,6 +433,12 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		case Field:
 			itemSchema := component.ItemSchema()
 			if itemSchema != nil {
+				here.fromDynamicSchema = mode.dynamic
+				if !mode.live {
+					if err := validateFixedItemSchema(component, itemSchema); err != nil {
+						return err
+					}
+				}
 				setting := *itemSchema
 				if schema, fixed := setting.Value(); fixed {
 					setting.value = schema.snapshot()
@@ -499,7 +511,6 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 							return err
 						}
 						schema = resolved
-						itemMode.dynamic = true
 					}
 					if schema != nil && schema.subject.set {
 						itemMode.ctx = callback
@@ -555,13 +566,12 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 			children, _ := settings.schema.Value()
 			childMode := mode
-			if repeated, ok := component.(RepeatableEntry); ok {
-				t.entries[index].schemaLayout.Columns = repeated.repeatableBase().grid
+			if _, display := component.(DisplayItemComponent); display {
 				if !mode.live && !here.dynamic {
-					childMode.entryScope.displayItem = true
-					if err := checkRepeatableColumns(repeated, children); err != nil {
+					if err := validateFixedItemSchema(component, &settings.schema); err != nil {
 						return err
 					}
+					childMode.entryScope.displayItem = true
 					if err := t.walk(children, with(innerKeys, location+"/*"), innerState, index, childMode); err != nil {
 						return err
 					}
@@ -576,7 +586,6 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 			if here.dynamic {
 				children = nil
-				childMode.dynamic = true
 
 				if mode.live {
 					hidden, err := t.schemaHidden(mode.ctx, index, mode.state)

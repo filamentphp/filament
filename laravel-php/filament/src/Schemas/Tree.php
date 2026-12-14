@@ -8,9 +8,9 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Forms\Items;
-use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Subject\SubjectScope;
 use Illuminate\Validation\ValidationException;
 use LogicException;
@@ -96,10 +96,7 @@ class Tree
         $owner = $parent->persistenceOwner ?? $this->persistenceOwner;
 
         foreach ($components as $index => $component) {
-            if ($this->entryFields !== null) {
-                RepeatableEntry::validateItemComponent($component);
-            }
-
+            DisplayItems::validateComponent($component, $this->entryFields !== null);
             $component->validate();
 
             if ($component instanceof Field && $component->getSimpleItem() !== null && $component->getItemIdentity() !== null) {
@@ -149,7 +146,7 @@ class Tree
             $this->resolve($component->getSlots(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
 
             // Display rows are built only when rendering, after all previewable fields are known.
-            if ($component instanceof RepeatableEntry) {
+            if ($component instanceof HasDisplayItems) {
                 continue;
             }
 
@@ -266,10 +263,10 @@ class Tree
         return [];
     }
 
-    public function hasRepeatableEntries(): bool
+    public function hasDisplayItems(): bool
     {
         foreach ($this->entries as $entry) {
-            if ($entry->component instanceof RepeatableEntry) {
+            if ($entry->component instanceof HasDisplayItems) {
                 return true;
             }
         }
@@ -326,12 +323,19 @@ class Tree
         return $values;
     }
 
-    /** @return list<array<string, mixed>> */
-    public function render(Context $context, FormState $state, ?ResolvedComponent $parent = null): array
+    /**
+     * @param  array<string, mixed>  $parentProps
+     * @return list<array<string, mixed>>
+     */
+    public function render(Context $context, FormState $state, ?ResolvedComponent $parent = null, array $parentProps = []): array
     {
         $nodes = [];
 
         foreach ($this->children[$parent->location ?? ''] ?? [] as $entry) {
+            if ($entry->component instanceof Item) {
+                $parent?->component->validateItemSchema(count($this->children[$entry->location] ?? []), $parentProps);
+            }
+
             $nodes[] = $this->renderNode($entry, $context, $state);
         }
 
@@ -370,11 +374,12 @@ class Tree
             $here = $here->inside((string) $component->getKey());
         }
 
-        if ($component instanceof RepeatableEntry) {
-            $node += $component->render($here, $entry->key, $entry->location, $this->entryFields ?? $this);
+        if ($component instanceof HasDisplayItems) {
+            $display = $component->getDisplayItems($here);
+            $itemType = $component->getItemType();
         }
 
-        $props = $node['props'] ?? $component->getProps($here);
+        $props = $display->props ?? $component->getProps($here);
         $expressions = $here->getExpressions();
 
         if ($component instanceof Field) {
@@ -409,10 +414,33 @@ class Tree
         }
 
         $node += $entry->schemaLayoutProps;
-        $children = $this->render($context, $state, $entry);
+        $children = $this->render($context, $state, $entry, $props);
+
+        if (isset($display, $itemType)) {
+            if ($display->columns !== []) {
+                $node['schemaLayout'] = ['columns' => $display->columns];
+            }
+
+            $owner = isset($node['key']) ? "key:{$entry->key}" : "location:{$entry->location}";
+
+            foreach (array_keys($display->items) as $index => $itemKey) {
+                $key = ltrim($entry->key . '.display-' . hash('sha256', $owner . "\0" . $itemKey), '.');
+                $itemContext = $display->itemContext($here, (string) $itemKey, $index);
+                $schema = $component->getSchema($itemContext->inside(''), ['state' => $display->items]);
+                $component->validateItemSchema(count($schema->getComponents()), $props);
+                $contents = new self($schema, $itemContext, $itemContext->state, $key, entryFields: $this->entryFields ?? $this)->render($itemContext, $itemContext->state);
+                $children[] = [
+                    'type' => $itemType,
+                    'key' => $key,
+                    'props' => (object) [],
+                    ...$schema->getLayoutProps(),
+                    ...($contents === [] ? [] : ['schema' => $contents]),
+                ];
+            }
+        }
 
         if ($children !== []) {
-            $node['schema'] = isset($node['schema']) ? [...$children, ...$node['schema']] : $children;
+            $node['schema'] = $children;
         }
 
         return $node;

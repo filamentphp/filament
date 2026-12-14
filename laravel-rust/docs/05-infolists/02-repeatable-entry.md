@@ -82,7 +82,8 @@ Pass one `TableColumn` per immediate child in schema order, including hidden com
 
 ```rust
 use filament::Alignment;
-use filament::infolists::{RepeatableEntry, TableColumn, TextEntry};
+use filament::infolists::{RepeatableEntry, TextEntry};
+use filament::schemas::TableColumn;
 
 RepeatableEntry::new("members")
     .table([
@@ -94,13 +95,12 @@ RepeatableEntry::new("members")
     ])
     .schema([
         TextEntry::new("name")
-            .hidden_label(true),
-        TextEntry::new("role")
-            .hidden_label(true),
+            .label("Member"),
+        TextEntry::new("role"),
     ])
 ```
 
-Give each header a nonblank label. Use `hidden_header_label(true)` to hide it visually while keeping its accessible name. Header alignment defaults to `Alignment::Start`. Set `width("")` to restore automatic sizing.
+Give each header a nonblank label. Use `hidden_header_label(true)` to hide it visually while keeping its accessible name. In narrow containers, rows stack and show each entry's label or, if it has none, its visible column heading. Header alignment defaults to `Alignment::Start`. Set `width("")` to restore automatic sizing. Use the same `TableColumn` for an [editable table](../forms/repeater#editing-items-in-a-table).
 
 <DynamicSetting language="rust" methods="table()" expressions="none" />
 

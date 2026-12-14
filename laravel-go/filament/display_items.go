@@ -1,0 +1,187 @@
+package filament
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// DisplayItemComponent renders its [ComponentBase.Schema] once per read-only
+// item. Slots still render once outside the items. DisplayItems runs only
+// when rendering a visible component, before [Renderer.Render].
+type DisplayItemComponent interface {
+	baseComponent
+	// ItemType selects the renderer for each item's read-only wrapper.
+	ItemType() string
+	DisplayItems(ctx *Context) (DisplayItems, error)
+}
+
+// DisplayItems supplies subjects or scoped previews without sending their
+// source data to the browser. Columns arranges the items, not their children.
+type DisplayItems struct {
+	Columns Columns
+	values  reflect.Value
+	preview []string
+}
+
+// NewDisplayItems makes each map or struct in a list or string-keyed map
+// the subject of its item schema. Maps render in sorted key order.
+func NewDisplayItems(value any) (DisplayItems, error) {
+	items := reflect.ValueOf(value)
+	switch items.Kind() {
+	case reflect.Invalid, reflect.Slice, reflect.Array:
+		return DisplayItems{values: items}, nil
+	case reflect.Map:
+		if items.Type().Key().Kind() == reflect.String {
+			return DisplayItems{values: items}, nil
+		}
+	}
+
+	return DisplayItems{}, fmt.Errorf("filament: display items require a list, string-keyed map or nil, got %T", value)
+}
+
+// Len reports the number of items before resolving any child schemas.
+func (i DisplayItems) Len() int {
+	if !i.values.IsValid() {
+		return 0
+	}
+
+	return i.values.Len()
+}
+
+// DisplayItemsFromState previews the ordered items of a browser-visible
+// collection field. The path follows the same rules as [Context.Get].
+// Callbacks without form state, such as item limits, get an empty preview.
+func (c *Context) DisplayItemsFromState(path string) (DisplayItems, error) {
+	tree := c.where.tree
+	if tree == nil {
+		return DisplayItems{}, nil
+	}
+
+	// Keep the declared path as one level, even if it contains dots.
+	container, name := relativeScope(c.where.container, nil, path)
+	for _, index := range tree.fieldsAt(join(strings.Join(container, "."), name)) {
+		field := &tree.entries[index]
+		if field.itemSchema() == nil {
+			continue
+		}
+		hidden, err := tree.schemaHidden(c, index, c.State)
+		if err != nil {
+			return DisplayItems{}, err
+		}
+		if !hidden {
+			keys := make([]string, len(field.children))
+			for position, child := range field.children {
+				keys[position] = tree.entries[child].item
+			}
+
+			return DisplayItems{values: reflect.ValueOf(keys), preview: with(container, name)}, nil
+		}
+	}
+
+	return DisplayItems{}, nil
+}
+
+func (t *tree) hasDisplayItems() bool {
+	// A subject-backed item can contain a preview that only resolves at render time.
+	for index := range t.entries {
+		if _, ok := t.entries[index].component.(DisplayItemComponent); ok {
+			return true
+		}
+	}
+
+	return false
+}
+
+func renderDisplayItems(ctx *Context, owner *entry, component DisplayItemComponent, items DisplayItems) ([]wireNode, error) {
+	var keys []reflect.Value
+	if items.values.Kind() == reflect.Map {
+		keys = items.values.MapKeys()
+		slices.SortFunc(keys, func(left, right reflect.Value) int { return strings.Compare(left.String(), right.String()) })
+	}
+	base := component.componentBase()
+	address, parentKeys := "location:"+owner.location, owner.keys
+	if base.key != "" {
+		address, parentKeys = "key:"+owner.key, with(owner.keys, base.key)
+	}
+	kind := component.ItemType()
+	rows := make([]wireNode, 0, items.Len())
+	for index := range items.Len() {
+		key := strconv.Itoa(index)
+		inside := at(ctx, where{container: ctx.where.container, entryScope: ctx.where.entryScope}, ctx.State)
+		inside.where.entryScope.displayItem = true
+		if items.preview != nil {
+			key = items.values.Index(index).String()
+			inside.where.container = with(items.preview, key)
+			inside.where.entryScope.fromState = true
+		} else {
+			var item any
+			if keys != nil {
+				key, item = keys[index].String(), items.values.MapIndex(keys[index]).Interface()
+			} else {
+				item = items.values.Index(index).Interface()
+			}
+			inside.where.entryScope.fromState = false
+			inside.where.entryScope.subjectPath = ""
+			inside.subject = itemSubject(item, ctx.subject)
+			if inside.subject == nil {
+				return nil, fmt.Errorf("filament: display items must be maps or structs, got %T", item)
+			}
+		}
+		inside.itemKey, inside.itemIndex = key, index
+		schema, err := base.schema.Resolve(inside)
+		if err != nil {
+			return nil, err
+		}
+		if owner.dynamic {
+			if err := validateItemSchema(component, len(schema.children())); err != nil {
+				return nil, err
+			}
+		}
+
+		// Keep arbitrary map keys out of component paths, including dotted and
+		// private keys. Unkeyed components sharing a source still own distinct rows.
+		segment := fmt.Sprintf("display-%x", sha256.Sum256([]byte(address+"\x00"+key)))
+		rowKeys := with(parentKeys, segment)
+		// Resolve only at render time, outside form discovery and persistence.
+		// Expressions still use the enclosing form's browser-visible fields.
+		row := &tree{source: ctx.where.tree, flags: map[int]ownFlags{}, hiddenUsing: map[int]bool{}, values: ctx.State, stale: true}
+		mode := resolveMode{live: true, dynamic: true, ctx: inside, state: ctx.State, entryScope: inside.where.entryScope}
+		if err := row.walk(schema, rowKeys, inside.where.container, -1, mode); err != nil {
+			return nil, err
+		}
+		if repeated := row.duplicateKeys(); len(repeated) > 0 {
+			return nil, fmt.Errorf("filament: more than one component has the key %q", repeated[0])
+		}
+		row.index()
+		children, err := row.renderRoots(inside, ctx.State)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, wireNode{
+			Type: kind, Key: strings.Join(rowKeys, "."), Props: struct{}{},
+			SchemaLayout: base.childLayout.apply(schema.wireLayout()), Schema: children,
+		})
+	}
+
+	return rows, nil
+}
+
+// Keep record types and parent scopes without projecting whole records to JSON.
+func itemSubject(item any, parent *subjectScope) *subjectScope {
+	value := reflect.ValueOf(item)
+	record := reflect.Indirect(value)
+	if record.Kind() != reflect.Map && record.Kind() != reflect.Struct {
+		return nil
+	}
+	if value.Kind() != reflect.Pointer {
+		pointer := reflect.New(value.Type())
+		pointer.Elem().Set(value)
+		item = pointer.Interface()
+	}
+
+	return &subjectScope{subjectType: record.Type(), instance: item, parent: parent}
+}

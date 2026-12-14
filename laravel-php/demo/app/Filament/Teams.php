@@ -8,11 +8,11 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\RepeatableEntry;
-use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\TableColumn;
 use Illuminate\Http\Request;
 
 class Teams extends Page
@@ -45,7 +45,10 @@ class Teams extends Page
                                     Repeater::make('members')
                                         ->addActionLabel('Add member')
                                         ->itemLimit(20)
-                                        ->columns(2)
+                                        ->table([
+                                            TableColumn::make('Member')->markAsRequired(),
+                                            TableColumn::make('Role')->markAsRequired(),
+                                        ])
                                         ->schema([
                                             TextInput::make('name')->label('Member name')->required()->maxLength(80),
                                             Select::make('role')->required()->default('member')->options(['member' => 'Member', 'lead' => 'Team lead']),
@@ -63,9 +66,8 @@ class Teams extends Page
                                                 ->placeholder('No members')
                                                 ->table([TableColumn::make('Member'), TableColumn::make('Role')])
                                                 ->schema([
-                                                    TextEntry::make('name')->hiddenLabel()->placeholder('Unnamed member'),
+                                                    TextEntry::make('name')->label('Member')->placeholder('Unnamed member'),
                                                     TextEntry::make('role')
-                                                        ->hiddenLabel()
                                                         ->state(Expression::switch(
                                                             Expression::state('role'),
                                                             cases: [['member', 'Member'], ['lead', 'Team lead']],

@@ -620,7 +620,7 @@ var _ filament.Field = (*persistenceCollection)(nil)
 
 func newPersistenceCollection(name string, schema []filament.Component) *persistenceCollection {
 	field := &persistenceCollection{schema: schema}
-	field.FieldBase = filament.NewFieldBase(field, "repeater", name)
+	field.FieldBase = filament.NewFieldBase(field, "notes", name)
 
 	return field
 }
@@ -681,7 +681,10 @@ func TestPersistenceScopesCustomRelationshipDescendantsAndSnapshotsEachItem(t *t
 	if err := model.CreateRelated(client.Context(), &record, "notes", &note); err != nil {
 		t.Fatal(err)
 	}
-	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.schema.0.props.duplicable", false)
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.props.itemIdentity", "_record").
+		AssertProp("page.schema.0.schema.0.schema.0.type", "collection-item").
+		AssertProp("page.schema.0.schema.0.schema.0.props", map[string]any{"item": "0"})
 	assertSubmitted(t, submit(client, map[string]any{
 		"notes": []string{"existing", "new"}, "notes.existing._record": note.ID,
 		"notes.existing.body": "Existing", "notes.existing.driver": "shown", "notes.existing.annotation.content": "Owned",

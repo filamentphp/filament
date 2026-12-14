@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::forms::{Form, Repeater, TextInput};
-use filament::infolists::{RepeatableEntry, TableColumn, TextEntry};
-use filament::schemas::{Breakpoint, Component, Gap, Section, Text};
+use filament::infolists::{RepeatableEntry, TextEntry};
+use filament::schemas::{Breakpoint, Component, Gap, Section, TableColumn, Text};
 use filament::{Alignment, Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -294,6 +294,34 @@ async fn json_sources_reject_scalars_and_scalar_items() {
         let app = common::form_app(Form::new("settings").schema([entry]));
         app.get(PAGE).await.assert_server_error();
     }
+}
+
+#[laravel::test]
+async fn an_empty_display_table_in_a_dynamic_section_checks_its_schema_after_defaults() {
+    let section = Section::new("Team").schema(|context: Context| async move {
+        let mut entries = vec![TextEntry::new("name")];
+        if context.get_string("mode").as_deref() == Some("full") {
+            entries.push(TextEntry::new("role"));
+        }
+        Ok(Schema::new([RepeatableEntry::new("members")
+            .schema(Schema::new(entries))
+            .table([
+                TableColumn::new("Member"),
+                TableColumn::new("Role"),
+            ])]))
+    });
+    let app = common::form_app(Form::new("settings").schema([
+        Component::from(TextInput::new("mode").default("full").live(true)),
+        section.into(),
+    ]));
+    app.get(PAGE).await.assert_ok().assert_inertia().equals(
+        "page.schema.0.schema.1.schema.0.props.table.1.label",
+        "Role",
+    );
+    app.post(METHODS)
+        .json(common::update("mode", &json!({"mode":"compact"})))
+        .await
+        .assert_server_error();
 }
 
 #[laravel::test]

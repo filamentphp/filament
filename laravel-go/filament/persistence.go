@@ -1150,7 +1150,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 				conditionSetting = settings.relationshipCondition
 				slots = settings.slots
 				// Only the outer slots can hold fields, never the display rows.
-				if _, repeated := component.(RepeatableEntry); !repeated {
+				if _, display := component.(DisplayItemComponent); !display {
 					schema, _ := settings.schema.Value()
 					body = schema.snapshot()
 					if settings.schema.dynamic() {

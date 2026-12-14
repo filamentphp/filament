@@ -17,10 +17,10 @@ class Item extends Component
 
     public function getType(): string
     {
-        return 'repeater-item';
+        return $this->field->getItemType();
     }
 
-    public function getSchema(?Context $context = null): Schema
+    public function getSchema(?Context $context = null, array $parameters = []): Schema
     {
         if ($context !== null) {
             $key = (string) $this->getKey();
@@ -33,13 +33,6 @@ class Item extends Component
     /** `$context` is inside the item, as the tree renders it. */
     public function getProps(Context $context): array
     {
-        $props = [...$this->field->getItemProps($context), 'item' => $this->getKey()];
-
-        // Record-backed items aren't copied until the application defines how.
-        if ($this->field->getItemIdentity() !== null) {
-            $props['duplicable'] = $context->prop('duplicable', false);
-        }
-
-        return $props;
+        return [...$this->field->getItemProps($context), 'item' => $context->prop('item', $this->getKey())];
     }
 }

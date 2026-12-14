@@ -102,7 +102,7 @@ func (f *FormBase[Self]) ColumnSpanFull() Self {
 
 // Columns overrides [Schema.Columns] inside the form, even when Schema is set later.
 func (f *FormBase[Self]) Columns[V int | Columns](columns V) Self {
-	f.childLayout.columns = new(columnCounts(columns))
+	f.childLayout.columns = new(NewColumns(columns))
 
 	return f.self
 }
@@ -813,7 +813,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 		}
 
 		// A dynamic schema can remove or introduce a preview, so check both trees.
-		if render.collectionWrite && resolved.hasRepeatableEntries() {
+		if render.collectionWrite && resolved.hasDisplayItems() {
 			render.add(nil)
 		}
 
@@ -1106,7 +1106,7 @@ func (f *formSettings) renderAfter(ctx context.Context, key string, held map[str
 		return nil, nil, err
 	}
 
-	if render.collectionWrite && renderedTree.hasRepeatableEntries() {
+	if render.collectionWrite && renderedTree.hasDisplayItems() {
 		render.add(nil)
 	}
 

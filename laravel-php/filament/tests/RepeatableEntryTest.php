@@ -6,8 +6,8 @@ use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
 use Filament\Infolists\Components\RepeatableEntry;
-use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -16,6 +16,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Gap;
 use Filament\Schemas\Method;
+use Filament\Schemas\TableColumn;
 use Illuminate\Http\Request;
 
 it('resolves each keyed subject once, keeping slots outside the item layout and private keys off the wire', function (): void {
@@ -174,6 +175,25 @@ it('rejects mismatched table columns in fixed and dynamic item schemas', functio
     $entry = RepeatableEntry::make('members')->state([[]])->table([TableColumn::make('Name')]);
     expect(static fn () => Schema::validate([$entry->schema([])]))->toThrow(LogicException::class, 'one column')
         ->and(static fn () => Schema::render([$entry->schema(static fn (): array => [])], new Context(Request::create('/'))))->toThrow(LogicException::class, 'one column');
+});
+
+it('checks empty display tables built by a dynamic section after sibling defaults settle', function (): void {
+    $mode = TextInput::make('mode')->default('full');
+    $form = Form::make('edit')->schema([
+        $mode,
+        Section::make()->schema(static fn (Get $get): array => [
+            RepeatableEntry::make('members')->state([])->table([TableColumn::make('Name'), TableColumn::make('Role')])->schema([
+                TextEntry::make('name'),
+                ...($get('mode') === 'full' ? [TextEntry::make('role')] : []),
+            ]),
+        ]),
+    ]);
+    Schema::validate([$form]);
+    $render = static fn (): array => Schema::render([$form], new Context(Request::create('/')));
+    expect($render()[0]['schema'][1]['schema'][0]['props']->table)->toHaveCount(2);
+
+    $mode->default('compact');
+    expect($render)->toThrow(LogicException::class, 'one column');
 });
 
 it('rejects fields, forms, persistence mappings and methods even in nested slots and dynamic schemas', function (string $kind): void {

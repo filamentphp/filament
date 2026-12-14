@@ -234,7 +234,10 @@ func (t *tasks) ItemIdentity() string {
 }
 
 func (t *tasks) ItemProps(ctx *filament.Context) (map[string]any, error) {
-	return map[string]any{"done": ctx.String("done") == "yes"}, nil
+	return map[string]any{
+		"done": ctx.String("done") == "yes",
+		"item": filament.NewProp[bool](filament.State("done").Is("yes")),
+	}, nil
 }
 
 func TestACustomFieldWithItemsSendsPropsForEachItemReadInsideIt(t *testing.T) {
@@ -251,6 +254,8 @@ func TestACustomFieldWithItemsSendsPropsForEachItemReadInsideIt(t *testing.T) {
 		Schema([]filament.Component{field}))
 
 	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.schema.0.type", "collection-item").
+		AssertPropMissing("page.schema.0.schema.0.schema.0.expressions.item").
 		AssertProp("page.schema.0.schema.0.schema.0.props", map[string]any{"item": "0", "done": true}).
 		AssertProp("page.schema.0.schema.0.schema.1.props", map[string]any{"item": "1", "done": false})
 }
@@ -289,6 +294,8 @@ func (t *tags) ItemSchema() *filament.Prop[*filament.Schema] {
 
 func (t *tags) SimpleItem() string { return "tag" }
 
+func (t *tags) ItemType() string { return "tag-item" }
+
 func TestACustomFieldWithSimpleItemsFillsAndSubmitsAFlatList(t *testing.T) {
 	field := &tags{}
 	field.FieldBase = filament.NewFieldBase(field, "tags", "tags")
@@ -302,6 +309,8 @@ func TestACustomFieldWithSimpleItemsFillsAndSubmitsAFlatList(t *testing.T) {
 		Schema([]filament.Component{field}))
 
 	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.schema.0.type", "tag-item").
+		AssertProp("page.schema.0.schema.0.schema.0.props", map[string]any{"item": "0"}).
 		AssertProp("page.schema.0.props.state", map[string]any{"tags": []any{"0", "1"}, "tags.0.tag": "news", "tags.1.tag": "go"})
 
 	assertSubmitted(t, submit(client, map[string]any{"tags": []string{"1", "0"}, "tags.0.tag": "news", "tags.1.tag": "rust"}))

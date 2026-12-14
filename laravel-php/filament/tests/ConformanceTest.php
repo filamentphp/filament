@@ -14,7 +14,6 @@ use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
 use Filament\Infolists\Components\Entry;
 use Filament\Infolists\Components\RepeatableEntry;
-use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -27,6 +26,7 @@ use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\Gap;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
+use Filament\Schemas\TableColumn;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\ValidationException;
@@ -442,7 +442,7 @@ class ConformanceFixture
             ]),
             Form::make('edit')->fillUsing(static fn (): array => ['teams' => [['name' => 'Marketing']]])
                 ->schema(Schema::make()->fromState()->components([
-                    Repeater::make('teams')->schema([TextInput::make('name')]),
+                    Repeater::make('teams')->table([TableColumn::make('Team')->markAsRequired()])->schema([TextInput::make('name')]),
                     RepeatableEntry::make('teams')->table([TableColumn::make('Team')])->placeholder('Empty')->schema([TextEntry::make('name')]),
                 ])),
             Form::make('conditional')->schema(Schema::make()->fromState()->components([

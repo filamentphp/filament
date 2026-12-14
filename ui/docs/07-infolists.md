@@ -55,7 +55,9 @@ Use `RepeatableEntry` to display a collection as a list or table. The server sen
 
 Set `table` to `null` for a list. The entry's `schemaLayout.columns` arranges the items, while each item's `schemaLayout.columns` arranges its contents. Set `contained` to `false` to remove the individual cards. Named slots surround the collection once. With no items, the `placeholder` replaces the list or table.
 
-For a table, provide one `RepeatableTableColumn` per immediate child in each row. A hidden child leaves an empty cell so later values stay under their headings. Use `hiddenHeaderLabel` to keep a heading available to screen readers, `wrapHeader` to let it span lines, `alignment` to position the heading and `width` to suggest a CSS column width. You can hide a child entry's label when the heading already identifies its value.
+For a table, provide one `TableColumn` per immediate child in each row. Use `hiddenHeaderLabel` to visually hide a heading, `wrapHeader` to let it span lines, `alignment` to position the heading and `width` to suggest a CSS column width.
+
+Leave each child's label in place. At a container width of 36rem or more, headings replace the visible labels and hidden children leave empty cells so later values stay under their headings. In narrower containers the same rows stack, showing individual labels and skipping hidden cells. Cells without a visible field or entry label use the column heading unless you hide it. Each nested table responds to its own width.
 
 ## Creating a custom entry
 

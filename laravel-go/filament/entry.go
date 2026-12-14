@@ -17,7 +17,7 @@ import (
 // entries. Implement [Component] and [Renderer], adding the entry's own
 // settings to the map returned by [EntryBase.EntryProps].
 type EntryBase[Self any] struct {
-	entryLabel[Self]
+	EntryLabelBase[Self]
 
 	state           *entrySetting
 	fallback        entrySetting
@@ -27,7 +27,9 @@ type EntryBase[Self any] struct {
 	openURLInNewTab Prop[bool]
 }
 
-type entryLabel[Self any] struct {
+// EntryLabelBase shares labels and placeholders with entries that resolve
+// their own non-scalar state.
+type EntryLabelBase[Self any] struct {
 	ComponentBase[Self]
 
 	name        string
@@ -40,17 +42,34 @@ type entryLabel[Self any] struct {
 // NewEntryBase returns the base of the entry self. It panics if a path
 // segment or the generated label is blank.
 func NewEntryBase[Self any](self Self, name string) EntryBase[Self] {
-	return EntryBase[Self]{entryLabel: newEntryLabel(self, name), alignment: fixed(AlignmentStart)}
+	return EntryBase[Self]{EntryLabelBase: NewEntryLabelBase(self, name), alignment: fixed(AlignmentStart)}
 }
 
-func newEntryLabel[Self any](self Self, name string) entryLabel[Self] {
+// NewEntryLabelBase derives the entry's default label from its path.
+func NewEntryLabelBase[Self any](self Self, name string) EntryLabelBase[Self] {
 	validateEntryPath(name)
 	label := defaultLabel(name)
 	if strings.TrimSpace(label) == "" {
 		panic("filament: entry names must generate a nonblank label")
 	}
 
-	return entryLabel[Self]{ComponentBase: NewComponentBase(self), name: name, label: fixed(label)}
+	return EntryLabelBase[Self]{ComponentBase: NewComponentBase(self), name: name, label: fixed(label)}
+}
+
+// EntryName returns the entry's declared path relative to its container.
+func (e *EntryLabelBase[Self]) EntryName() string { return e.name }
+
+// EntryDisplayItems reads a collection on a map subject, or previews the
+// corresponding visible field when [Schema.FromState] is enabled.
+func (e *EntryLabelBase[Self]) EntryDisplayItems(ctx *Context) (DisplayItems, error) {
+	if ctx.where.entryScope.fromState {
+		return ctx.DisplayItemsFromState(e.name)
+	}
+	if subject, ok := ctx.subjectInstance().(*map[string]any); ok {
+		return NewDisplayItems(entrySubjectState(*subject, join(ctx.where.entryScope.subjectPath, e.name)))
+	}
+
+	return DisplayItems{}, nil
 }
 
 // State overrides the schema's source with text, a number, a bool, nil, a
@@ -72,28 +91,28 @@ func (e *EntryBase[Self]) Default(value any) Self {
 }
 
 // Label sets the label. Blank text falls back to the entry's name.
-func (e *entryLabel[Self]) Label[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
+func (e *EntryLabelBase[Self]) Label[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	e.label = OrIfBlank(NewProp[string](label), defaultLabel(e.name))
 
 	return e.self
 }
 
 // Placeholder sets the text shown for a missing value, without changing it.
-func (e *entryLabel[Self]) Placeholder[V string | func(ctx *Context) (string, error) | Expression[string]](placeholder V) Self {
+func (e *EntryLabelBase[Self]) Placeholder[V string | func(ctx *Context) (string, error) | Expression[string]](placeholder V) Self {
 	e.placeholder = NewProp[string](placeholder)
 
 	return e.self
 }
 
 // HiddenLabel visually hides the label.
-func (e *entryLabel[Self]) HiddenLabel[V bool | func(ctx *Context) (bool, error) | Expression[bool]](hidden V) Self {
+func (e *EntryLabelBase[Self]) HiddenLabel[V bool | func(ctx *Context) (bool, error) | Expression[bool]](hidden V) Self {
 	e.hiddenLabel = NewProp[bool](hidden)
 
 	return e.self
 }
 
 // InlineLabel places the label beside the value.
-func (e *entryLabel[Self]) InlineLabel[V bool | func(ctx *Context) (bool, error) | Expression[bool]](inline V) Self {
+func (e *EntryLabelBase[Self]) InlineLabel[V bool | func(ctx *Context) (bool, error) | Expression[bool]](inline V) Self {
 	setting := NewProp[bool](inline)
 	e.inlineLabel = &setting
 
@@ -157,7 +176,7 @@ func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
 		return nil, err
 	}
 
-	props := e.labelProps(ctx)
+	props := e.EntryLabelProps(ctx)
 	props["state"] = state
 	props["alignment"] = alignment
 	props["tooltip"] = MapProp(e.tooltip, wire.TextOrNull)
@@ -167,7 +186,8 @@ func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
 	return props, nil
 }
 
-func (e *entryLabel[Self]) labelProps(ctx *Context) map[string]any {
+// EntryLabelProps returns the entry's label and placeholder settings for Render.
+func (e *EntryLabelBase[Self]) EntryLabelProps(ctx *Context) map[string]any {
 	inlineLabel := fixed(ctx.where.entryScope.inlineLabel)
 	if e.inlineLabel != nil {
 		inlineLabel = *e.inlineLabel

@@ -58,13 +58,13 @@ Use `label()`, `hiddenLabel()` and `inlineLabel()` for the collection's [label](
 
 ## Displaying items in a table
 
-Pass one `TableColumn` for each direct component in the item schema, in the same order. Use `hiddenLabel()` on the entries to avoid repeating the column headings in every row:
+Pass one `TableColumn` for each direct component in the item schema, in the same order. Keep meaningful entry labels. In narrow containers, rows stack and show each entry's label or, if it has none, its visible column heading.
 
 ```php
 use Filament\Alignment;
 use Filament\Infolists\Components\RepeatableEntry;
-use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Schemas\TableColumn;
 
 RepeatableEntry::make('members')
     ->table([
@@ -76,17 +76,17 @@ RepeatableEntry::make('members')
     ])
     ->schema([
         TextEntry::make('name')
-            ->hiddenLabel(),
+            ->label('Member'),
         TextEntry::make('role')
-            ->hiddenLabel(),
+            ->label('Team role'),
     ]);
 ```
 
-Use `hiddenHeaderLabel()` to hide a heading visually while keeping its accessible name. `wrapHeader()` lets longer headings wrap. `alignment()` accepts `Alignment::Start` (the default), `Alignment::Center` or `Alignment::End`. Pass a CSS width to `width()` or `null` to clear it. The label in `TableColumn::make()` can also come from a server callback.
+Use `hiddenHeaderLabel()` to hide a heading visually while keeping its accessible name. `wrapHeader()` lets longer headings wrap. `alignment()` accepts `Alignment::Start` (the default), `Alignment::Center` or `Alignment::End`. Pass a CSS width to `width()` or `null` to clear it. The label in `TableColumn::make()` can also come from a server callback. `markAsRequired()` adds a required indicator to the heading, for example to match an [editable table](../04-forms/04-repeater.md#editing-items-in-a-table). It does not validate the value.
 
-<DynamicSetting language="php" methods="table() hiddenHeaderLabel() wrapHeader() alignment() width()" expressions="none" />
+<DynamicSetting language="php" methods="table() hiddenHeaderLabel() wrapHeader() alignment() width() markAsRequired()" expressions="none" />
 
-Hidden components still occupy a cell. A different number of headings and components raises a `LogicException`, including when a callback builds the row. Pass `null` or `[]` to `table()` to return to the list layout.
+Hidden components still occupy a cell. A different number of headings and components raises a `LogicException`. Filament checks fixed declarations at startup. If a callback builds the entry or its headings, Filament checks the fixed item schema when rendering, even for an empty collection. If a callback builds each row, Filament checks each rendered row. Pass `null` or `[]` to `table()` to return to the list layout.
 
 ## Reading an Eloquent relationship
 

@@ -64,6 +64,18 @@ class ResolvedComponent
         return $this->component instanceof Field && $this->component->getItemSchema() !== null && $this->component->getRelationship() === null;
     }
 
+    public function isFromDynamicSchema(): bool
+    {
+        if ($this->ancestors === []) {
+            return false;
+        }
+
+        $parent = $this->ancestors[array_key_last($this->ancestors)];
+
+        // A named slot has its own schema, independent of its owner's child schema.
+        return (! $this->component instanceof Slot && $parent->component->hasDynamicSchema()) || $parent->isFromDynamicSchema();
+    }
+
     public function isServerHidden(Context $context, FormState $state): bool
     {
         return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getHiddenExpression() === null && $entry->component->isHidden($entry->context($context, $state, resolvingSchema: true)));

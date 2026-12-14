@@ -128,7 +128,20 @@
                                         {
                                             "$etc": true,
                                             "type": "repeater",
-                                            "key": "edit.teams"
+                                            "key": "edit.teams",
+                                            "props": {
+                                                "$etc": true,
+                                                "table": [
+                                                    {
+                                                        "label": "Team",
+                                                        "required": true,
+                                                        "hiddenHeaderLabel": false,
+                                                        "wrapHeader": false,
+                                                        "alignment": "start",
+                                                        "width": null
+                                                    }
+                                                ]
+                                            }
                                         },
                                         {
                                             "type": "repeatable-entry",

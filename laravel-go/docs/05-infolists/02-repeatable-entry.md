@@ -83,32 +83,32 @@ Use `HiddenLabel(true)` or `InlineLabel(true)` on the entry for its own label. A
 
 ## Displaying a table
 
-Pass one `TableColumn` for each immediate component in the item schema, in the same order. A hidden component still occupies a cell. Filament checks fixed schemas at startup and checks a callback's result for each row. Hide the individual entry labels to avoid repeating the headings:
+Pass one `schemas.TableColumn` for each immediate component in the item schema, in the same order. A hidden component still occupies a cell. Filament checks fixed item schemas at startup when available and when rendering the entry, even if it's empty. If a callback defines each item's schema, Filament checks it when rendering that row. In narrow containers, rows stack and show each entry's label or, if it has none, its visible column heading:
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 infolists.NewRepeatableEntry("members").
-	Table([]infolists.TableColumn{
-		infolists.NewTableColumn("Member").
+	Table([]schemas.TableColumn{
+		schemas.NewTableColumn("Member").
 			WrapHeader(true),
-		infolists.NewTableColumn("Role").
+		schemas.NewTableColumn("Role").
 			Alignment(filament.AlignmentEnd).
 			Width("10rem"),
 	}).
 	Schema([]filament.Component{
 		infolists.NewTextEntry("name").
-			HiddenLabel(true),
+			Label("Member"),
 		infolists.NewTextEntry("role").
-			HiddenLabel(true).
 			Alignment(filament.AlignmentEnd),
 	})
 ```
 
-`Alignment()` on a column positions the heading, not its cells. `HiddenHeaderLabel(true)` visually hides a nonblank heading while keeping it available to screen readers. `Table(nil)` restores the list layout.
+`Alignment()` on a column positions the heading, not its cells. `HiddenHeaderLabel(true)` visually hides a nonblank heading while keeping it available to screen readers. `Table(nil)` restores the list layout. Use the same columns on a [repeater](../forms/repeater#editing-items-in-a-table) to make a table editable.
 
 ## Choosing each item's components
 

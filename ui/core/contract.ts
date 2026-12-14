@@ -81,6 +81,7 @@ export interface SchemaComponentProps {
     form: FormProps
     'text-input': TextInputFieldProps
     select: SelectFieldProps
+    'collection-item': CollectionItemProps
     repeater: RepeaterFieldProps
     'repeater-item': RepeaterItemProps
 }
@@ -290,11 +291,13 @@ export interface EntryProps extends EntryLabelProps {
 export interface RepeatableEntryProps extends EntryLabelProps {
     contained: boolean
     /** One heading per immediate component in the item schema, including hidden cells. */
-    table: RepeatableTableColumn[] | null
+    table: TableColumn[] | null
 }
 
-export interface RepeatableTableColumn {
+export interface TableColumn {
     label: string
+    /** Marks the heading without changing field validation. */
+    required?: boolean
     hiddenHeaderLabel: boolean
     wrapHeader: boolean
     alignment: Alignment
@@ -519,6 +522,14 @@ export interface RepeaterFieldProps extends FieldProps {
     addActionAlignment: Alignment
     /** Whether each item holds one field, shown beside its actions where space allows, without its label. */
     simple: boolean
+    /** One heading per immediate component in the item schema, excluding the actions. */
+    table?: TableColumn[]
+}
+
+export interface CollectionItemProps {
+    [key: string]: unknown
+    /** @pattern ^[a-zA-Z0-9_-]{1,64}$ */
+    item: string
 }
 
 /**
@@ -526,11 +537,7 @@ export interface RepeaterFieldProps extends FieldProps {
  * whether the user can delete or duplicate it, which are allowed when left
  * out. Record-backed items send `duplicable: false`.
  */
-export interface RepeaterItemProps {
-    /** Custom collection fields may supply additional item props. */
-    [key: string]: unknown
-    /** @pattern ^[a-zA-Z0-9_-]{1,64}$ */
-    item: string
+export interface RepeaterItemProps extends CollectionItemProps {
     deletable?: boolean
     duplicable?: boolean
 }

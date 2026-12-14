@@ -1,7 +1,9 @@
 //! Schemas: trees of components that make up a page's content.
 
+mod display_items;
 mod layout;
 mod section;
+mod table_column;
 mod text;
 mod unordered_list;
 
@@ -17,13 +19,15 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
-use crate::infolists::{EntryScope, Repeatable};
+use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject};
 
+pub use display_items::{DisplayItem, DisplayItems};
 pub(crate) use layout::SchemaLayout;
 pub use layout::{Breakpoint, Gap, Responsive, Span};
 pub use section::{HeadingLevel, Section};
+pub use table_column::TableColumn;
 pub use text::{Text, TextSize, TextWeight};
 pub use unordered_list::UnorderedList;
 
@@ -389,7 +393,7 @@ pub struct CustomComponent {
     pub(crate) state_path: Option<String>,
     pub(crate) props: NodeProps,
     pub(crate) schema: Prop<Schema>,
-    pub(crate) repeatable: Option<Arc<Repeatable>>,
+    pub(crate) display_items: Option<Arc<DisplayItems>>,
     pub(crate) columns: Option<Responsive<usize>>,
     pub(crate) gap: Option<Gap>,
     pub(crate) slots: Vec<Component>,
@@ -437,7 +441,7 @@ impl CustomComponent {
             state_path: None,
             props: props.into().0,
             schema: Prop::fixed(Schema::default()),
-            repeatable: None,
+            display_items: None,
             columns: None,
             gap: None,
             slots: Vec::new(),
@@ -656,6 +660,15 @@ impl CustomComponent {
     #[must_use]
     pub fn schema<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
         self.schema = components.into().0;
+        self
+    }
+
+    /// Renders [`Self::schema`] once per read-only item instead of once for the component.
+    /// Slots still render once outside the items. Items cannot contain fields, forms,
+    /// persistence mappings or component methods.
+    #[must_use]
+    pub fn display_items(mut self, items: DisplayItems) -> Self {
+        self.display_items = Some(Arc::new(items));
         self
     }
 

@@ -3,14 +3,18 @@
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Contracts\HasDisplayItems;
+use Filament\Schemas\DisplayItems;
 use Filament\Schemas\Gap;
 use Illuminate\Http\Request;
 
@@ -88,6 +92,66 @@ it('resolves callbacks per request and sends no hidden content or children', fun
         ->assertJsonPath('props.page.schema.0.schema.1.props.content', 'Classified')
         ->assertJsonMissingPath('props.page.schema.0.schema.1.hidden');
 });
+
+it('scopes a custom display schema to each subject without exposing source keys or allowing writable children', function (): void {
+    $directory = new class extends StatusCard implements HasDisplayItems
+    {
+        public function getItemType(): string
+        {
+            return 'person';
+        }
+
+        public function getDisplayItems(Context $context): DisplayItems
+        {
+            return DisplayItems::make(['private.key' => ['name' => 'Ada'], 'other' => ['name' => 'Grace']]);
+        }
+    };
+    $directory->schema(static fn (Context $context, array $subject): array => [
+        Text::make($subject['name'] . ' ' . $context->getItemIndex())->key('name'),
+    ]);
+    $context = new Context(Request::create('/'));
+    $node = Schema::render([$directory], $context)[0];
+    expect($node['props']->status)->toBe('Ready')
+        ->and($node['schema'][0]['type'])->toBe('person')
+        ->and($node['schema'][0]['schema'][0]['props']->content)->toBe('Ada 0')
+        ->and($node['schema'][1]['schema'][0]['props']->content)->toBe('Grace 1')
+        ->and(json_encode($node))->not->toContain('private.key');
+
+    $directory->schema([TextInput::make('name')]);
+    expect(static fn () => Schema::validate([$directory]))->toThrow(LogicException::class, 'cannot contain');
+    $directory->schema(static fn (): array => [TextInput::make('name')]);
+    expect(static fn () => Schema::render([$directory], $context))->toThrow(LogicException::class, 'cannot contain');
+});
+
+it('refreshes custom display rows from the visible collection after a structural change', function (string $path): void {
+    $directory = new class($path) extends StatusCard implements HasDisplayItems
+    {
+        public function __construct(protected string $path) {}
+
+        public function getItemType(): string
+        {
+            return 'person';
+        }
+
+        public function getDisplayItems(Context $context): DisplayItems
+        {
+            return DisplayItems::fromState($context, $this->path);
+        }
+    };
+    $form = Form::make('edit')->schema([
+        Section::make()->statePath('preview')->schema([$directory->schema([TextEntry::make('name'), TextEntry::make('secret')])]),
+        Repeater::make('members')->schema([TextInput::make('name'), TextInput::make('secret')->hidden()->default('Private')]),
+    ]);
+    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+
+    $this->postJson('/admin/teams', [
+        'component' => 'edit.members', 'method' => 'delete', 'arguments' => ['item' => 'first'],
+        'state' => ['members' => ['first', 'second'], 'members.first.name' => 'Grace', 'members.second.name' => 'Ada'],
+    ])->assertOk()->assertJsonCount(1, 'schema.0.schema.0.schema')
+        ->assertJsonPath('schema.0.schema.0.schema.0.schema.0.props.state', 'Ada')
+        ->assertJsonPath('schema.0.schema.0.schema.0.schema.0.expressions.state.entryState.0.state', 'members.second.name')
+        ->assertJsonPath('schema.0.schema.0.schema.0.schema.1.props.state', null)->assertDontSee('Private');
+})->with(['../members', '/members']);
 
 it('replaces `Text` styling callbacks and clears optional typography', function (): void {
     $replaced = static fn (): never => throw new RuntimeException('Replaced styling evaluated');

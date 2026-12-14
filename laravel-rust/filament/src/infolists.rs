@@ -5,7 +5,6 @@
 
 mod entry;
 mod repeatable_entry;
-mod table_column;
 mod text_entry;
 
 use std::any::TypeId;
@@ -17,9 +16,7 @@ use crate::Context;
 use crate::props::{Prop, Props, default_label, non_empty};
 
 pub use entry::Entry;
-pub(crate) use repeatable_entry::Repeatable;
 pub use repeatable_entry::{RepeatableEntry, RepeatableState};
-pub use table_column::TableColumn;
 pub use text_entry::TextEntry;
 
 #[derive(Clone, Debug, Default)]

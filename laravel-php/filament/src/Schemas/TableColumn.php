@@ -1,16 +1,18 @@
 <?php
 
-namespace Filament\Infolists\Components\RepeatableEntry;
+namespace Filament\Schemas;
 
 use Closure;
 use Filament\Alignment;
 use Filament\Context;
-use Filament\Infolists\Components\RepeatableEntry;
+use Filament\Schemas\Components\Component;
 use LogicException;
 
 class TableColumn
 {
     protected bool | Closure $isHeaderLabelHidden = false;
+
+    protected bool | Closure $isMarkedAsRequired = false;
 
     protected bool | Closure $canHeaderWrap = false;
 
@@ -28,6 +30,13 @@ class TableColumn
     public function hiddenHeaderLabel(bool | Closure $condition = true): static
     {
         $this->isHeaderLabelHidden = $condition;
+
+        return $this;
+    }
+
+    public function markAsRequired(bool | Closure $condition = true): static
+    {
+        $this->isMarkedAsRequired = $condition;
 
         return $this;
     }
@@ -57,10 +66,10 @@ class TableColumn
      * @param  array<string, mixed>  $parameters
      * @return array<string, mixed>
      */
-    public function getProps(Context $context, RepeatableEntry $entry, array $parameters): array
+    public function getProps(Context $context, Component $component, array $parameters): array
     {
         $parameters['column'] = $this;
-        $resolve = static fn (mixed $setting): mixed => $setting instanceof Closure ? $entry->evaluate($setting, $context->inside(''), $parameters) : $setting;
+        $resolve = static fn (mixed $setting): mixed => $setting instanceof Closure ? $component->evaluate($setting, $context->inside(''), $parameters) : $setting;
         $label = $resolve($this->label);
         $alignment = $resolve($this->alignment);
         $width = $resolve($this->width);
@@ -75,6 +84,7 @@ class TableColumn
             'wrapHeader' => (bool) $resolve($this->canHeaderWrap),
             'alignment' => $alignment->value,
             'width' => $width,
+            ...($resolve($this->isMarkedAsRequired) ? ['required' => true] : []),
         ];
     }
 }

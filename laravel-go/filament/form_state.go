@@ -339,8 +339,14 @@ func setIn(container any, segments []string, value any) any {
 // `../` leaves one level. A level is one name, state path, key or item key,
 // even when it holds a `.`.
 func relative(levels, root []string, path string) string {
+	container, name := relativeScope(levels, root, path)
+
+	return join(strings.Join(container, "."), name)
+}
+
+func relativeScope(levels, root []string, path string) ([]string, string) {
 	if absolute, ok := strings.CutPrefix(path, "/"); ok {
-		return join(strings.Join(root, "."), absolute)
+		return root, absolute
 	}
 
 	depth := len(levels)
@@ -355,7 +361,7 @@ func relative(levels, root []string, path string) string {
 		depth = max(depth-1, 0)
 	}
 
-	return join(strings.Join(levels[:depth], "."), path)
+	return levels[:depth], path
 }
 
 // join returns parent and child joined with a `.`, or child alone without a

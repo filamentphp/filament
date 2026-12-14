@@ -99,9 +99,41 @@ Repeater::new("invitations")
 
 The form's `fill_using()` fills it from a list of values, such as `["dan@example.com", "ryan@example.com"]`, and the submit handler receives one, as `Vec<String>`. Each item still has a key, and holds its value under the field's name, so validation errors show at `invitations.<item key>.email`, and callbacks inside an item read it with `context.get("email")`. A hook that sets the items sets them that way too, such as `json!([{ "email": "dan@example.com" }])`. The field may be a repeater with `simple()` too, for a list of lists, or a [custom field](custom-fields).
 
-Calling `simple()` replaces the `schema()`, and calling `schema()` replaces `simple()`. A simple repeater can't [edit related records](#editing-related-records), as their items need more than one value.
+Calling `simple()` replaces the `schema()` and clears any [table columns](#editing-items-in-a-table). Calling `schema()` replaces `simple()`. A simple repeater can't [edit related records](#editing-related-records), as their items need more than one value.
 
 Nested simple repeaters keep the same unframed layout. Use an ordinary outer repeater if users need visually distinct groups.
+
+## Editing items in a table
+
+Use `table()` to display one row per item. Pass one `TableColumn` per immediate component in schema order, including hidden components. A mismatch fails at startup for fixed schemas and columns, or at render time for callbacks:
+
+```rust
+use filament::forms::{Repeater, Select, TextInput};
+use filament::schemas::{Component, TableColumn};
+
+Repeater::new("members")
+    .table([
+        TableColumn::new("Member")
+            .mark_as_required(true),
+        TableColumn::new("Role")
+            .width("12rem"),
+    ])
+    .schema([
+        Component::from(TextInput::new("name")
+            .label("Member")
+            .required(true)),
+        Component::from(Select::new("role")
+            .options([("admin", "Admin"), ("editor", "Editor")])),
+    ])
+```
+
+`mark_as_required(true)` marks the header only. Use `required(true)` on the field for validation. Keep field labels meaningful when the items stack in narrow containers. The [header settings](../infolists/repeatable-entry#displaying-a-table) are shared with read-only tables.
+
+A nonempty `table()` or a `table()` callback replaces `simple()` and keeps its field as the item schema. The form then fills and submits a list of objects, even if the callback returns no columns. Pass `table([])` to clear the table without changing how items are stored.
+
+<DynamicSetting language="rust" methods="table()" expressions="none" />
+
+<DynamicSetting language="rust" methods="mark_as_required()" expressions="server" />
 
 ## Setting the add button's label
 

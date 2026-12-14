@@ -8,11 +8,17 @@ import {
     useState,
 } from 'react'
 
-import type { RepeaterFieldProps, RepeaterItemProps } from '../core/contract'
+import type {
+    RepeaterFieldProps,
+    RepeaterItemProps,
+    SchemaComponent,
+} from '../core/contract'
 import { Button } from './button'
 import { useComponentMethod, useField } from './component-methods'
 import { DisabledFieldsetContext } from './disclosure'
 import { useFormContext } from './form'
+import { RepeatableTable, RepeatableTableCells } from './repeatable-table'
+import { Schema } from './schema'
 
 /** Where focus goes once a change to the items renders. */
 type FocusAfter =
@@ -31,6 +37,7 @@ interface RepeaterContextValue {
     addBetween: boolean
     addBetweenActionLabel: string
     simple: boolean
+    table: RepeaterFieldProps['table']
     /** Runs one of the repeater's writing methods through the form. */
     run: (
         method: string,
@@ -68,8 +75,14 @@ export function RepeaterField({
     addBetweenActionLabel,
     addActionAlignment,
     simple,
+    table,
+    schema,
     children,
-}: RepeaterFieldProps & { componentKey: string; children?: ReactNode }) {
+}: RepeaterFieldProps & {
+    componentKey: string
+    schema: SchemaComponent[]
+    children?: ReactNode
+}) {
     const field = useField({ name, live })
     const { write } = useComponentMethod(componentKey)
     const { applyingChange } = useFormContext()
@@ -122,7 +135,7 @@ export function RepeaterField({
             const next = typeof key === 'string' ? elements.get(key) : undefined
             // The item's own actions, not those of a repeater inside it.
             const action = next?.querySelector<HTMLElement>(
-                ':scope > .fi-fo-repeater-item-actions .fi-fo-repeater-item-action',
+                ':scope > .fi-fo-repeater-item-actions .fi-fo-repeater-item-action, :scope > td > .fi-fo-repeater-item-actions .fi-fo-repeater-item-action',
             )
 
             const focused = action ?? addButton.current ?? fieldset.current
@@ -216,6 +229,7 @@ export function RepeaterField({
                     addBetween,
                     addBetweenActionLabel,
                     simple,
+                    table,
                     run,
                     elements,
                 }}
@@ -224,7 +238,19 @@ export function RepeaterField({
                     <DisabledFieldsetContext.Provider
                         value={inDisabledFieldset || disabled}
                     >
-                        <div className="fi-fo-repeater-items">{children}</div>
+                        {table?.length ? (
+                            <RepeatableTable
+                                label={label}
+                                columns={table}
+                                actions={!disabled}
+                            >
+                                <Schema schema={schema} unwrapped />
+                            </RepeatableTable>
+                        ) : (
+                            <div className="fi-fo-repeater-items">
+                                {children}
+                            </div>
+                        )}
                     </DisabledFieldsetContext.Provider>
                 )}
             </RepeaterContext.Provider>
@@ -262,8 +288,9 @@ export function RepeaterItem({
     item,
     deletable = true,
     duplicable = true,
+    schema,
     children,
-}: RepeaterItemProps & { children?: ReactNode }) {
+}: RepeaterItemProps & { schema: SchemaComponent[]; children?: ReactNode }) {
     const repeater = useContext(RepeaterContext)
 
     if (!repeater) {
@@ -280,6 +307,7 @@ export function RepeaterItem({
         addBetween,
         addBetweenActionLabel,
         simple,
+        table,
         run,
         elements,
     } = repeater
@@ -349,18 +377,53 @@ export function RepeaterItem({
         </Toolbar>
     )
 
+    const register = (element: HTMLElement | null) => {
+        if (element) {
+            elements.set(item, element)
+
+            return () => {
+                elements.delete(item)
+            }
+        }
+    }
+    const insert = !disabled && addable && addBetween && next !== undefined && (
+        <div className="fi-fo-repeater-add-between">
+            <Button
+                color="gray"
+                aria-label={`${addBetweenActionLabel} items ${index + 1} and ${index + 2} of ${label.toLowerCase()}`}
+                disabled={busy}
+                focusableWhenDisabled
+                onClick={() => run('add', { after: item }, 'added')}
+            >
+                {addBetweenActionLabel}
+            </Button>
+        </div>
+    )
+
+    if (table?.length) {
+        return (
+            <>
+                <tr ref={register}>
+                    <RepeatableTableCells schema={schema} />
+                    {!disabled && (
+                        <td className="fi-repeatable-table-actions">
+                            {toolbar}
+                        </td>
+                    )}
+                </tr>
+                {insert && (
+                    <tr>
+                        <td colSpan={table.length + 1}>{insert}</td>
+                    </tr>
+                )}
+            </>
+        )
+    }
+
     return (
         <>
             <div
-                ref={(element) => {
-                    if (element) {
-                        elements.set(item, element)
-
-                        return () => {
-                            elements.delete(item)
-                        }
-                    }
-                }}
+                ref={register}
                 className="fi-fo-repeater-item"
                 data-simple={simple || undefined}
             >
@@ -368,19 +431,7 @@ export function RepeaterItem({
                 {children}
                 {simple && toolbar}
             </div>
-            {!disabled && addable && addBetween && next !== undefined && (
-                <div className="fi-fo-repeater-add-between">
-                    <Button
-                        color="gray"
-                        aria-label={`${addBetweenActionLabel} items ${index + 1} and ${index + 2} of ${label.toLowerCase()}`}
-                        disabled={busy}
-                        focusableWhenDisabled
-                        onClick={() => run('add', { after: item }, 'added')}
-                    >
-                        {addBetweenActionLabel}
-                    </Button>
-                </div>
-            )}
+            {insert}
         </>
     )
 }

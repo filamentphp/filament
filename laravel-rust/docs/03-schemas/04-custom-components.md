@@ -83,6 +83,43 @@ Fields inside it render, validate and submit as part of the form around it. Cust
 
 <DynamicSetting language="rust" methods="schema()" expressions="none" />
 
+### Repeating a read-only schema
+
+Use `display_items()` to render the body once per item. Register a [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component) for the component and one for the item type passed to `DisplayItems::new()`:
+
+```rust
+use filament::infolists::TextEntry;
+use filament::schemas::{CustomComponent, DisplayItem, DisplayItems};
+use serde_json::json;
+
+CustomComponent::new("directory", ())
+    .display_items(DisplayItems::new("contact-card", [
+        DisplayItem::new("design", json!({"name": "Ada"})),
+        DisplayItem::new("sales", json!({"name": "Bea"})),
+    ]))
+    .schema([TextEntry::new("name")])
+```
+
+Give each item a distinct, stable key and a subject. The schema callback and its children can read `context.item_key()`, `context.item_index()` and `context.subject()`. Filament sends an opaque key and the rendered children, not the raw key or subject. Authorize records before returning them.
+
+Items can't contain fields, forms or component methods. Neither the owner nor the items can have persistence mappings. Slots on the owner render once, outside the items. `DisplayItems::grid()` arranges the items, while `columns()` and `gap()` on the component arrange each item's children.
+
+For a dynamic list, pass a callback returning `Vec<DisplayItem>`. To preview a [collection field](../forms/custom-fields#holding-a-list-of-items) inside a form, use `DisplayItem::from_state()` instead of exposing each item's raw state:
+
+```rust
+use filament::Context;
+use filament::infolists::TextEntry;
+use filament::schemas::{CustomComponent, DisplayItem, DisplayItems};
+
+CustomComponent::new("directory", ())
+    .display_items(DisplayItems::new("contact-card", |context: Context| async move {
+        DisplayItem::from_state(&context, "members", 50)
+    }))
+    .schema([TextEntry::new("name")])
+```
+
+The last argument limits the number of items. Only declared fields sent to the browser can supply direct entry values. Filament refreshes the form after collection methods change its items. Use `DisplayItems::validate_schema_using()` to check the immediate child count against the owner's props, as in [custom collection fields](../forms/custom-fields#holding-a-list-of-items).
+
 ## Hiding and disabling a custom component
 
 You may hide a custom component using the `hidden()` method, or its opposite `visible()`, and disable the fields inside it using the `disabled()` method. They work as a [section's](overview#hiding-components) do:

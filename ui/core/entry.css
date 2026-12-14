@@ -1,3 +1,14 @@
+.fi-repeatable {
+    @apply gap-fi-group m-0 list-none p-0;
+
+    &.fi-contained > li {
+        @apply rounded-fi-surface bg-fi-surface p-fi-group;
+
+        outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+        box-shadow: var(--fi-surface-shadow);
+    }
+}
+
 .fi-entry {
     @apply gap-fi-field text-fi-body text-fi-text grid min-w-0 grid-cols-1 items-start wrap-anywhere;
 

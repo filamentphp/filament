@@ -815,7 +815,7 @@ impl Form {
         // tree or the response delta, which includes only changed values.
         let settled = self.tree(context, key, &after).await?;
         // A dynamic schema can remove or introduce a preview, so check both trees.
-        if collection_write && (tree.has_repeatable_entries() || settled.has_repeatable_entries()) {
+        if collection_write && (tree.has_display_items() || settled.has_display_items()) {
             render = Render::Form;
         }
         let mut held = Self::flat(&settled, &after);
@@ -1103,19 +1103,16 @@ impl Form {
             .await?;
         let tree = self.tree(context, key, &rendered).await?;
 
-        match render {
-            Render::Keys(keys) if keys.iter().all(|key| tree.index_of(key).is_some()) => {
-                response["nodes"] =
-                    Value::Object(tree.render_keys(&keys, context, &rendered).await?);
-            }
-            // A component that the change removed renders with the whole form.
-            _ => {
-                response["schema"] =
-                    serde_json::to_value(tree.render_all(&tree.roots, context, &rendered).await?)
-                        .map_err(|error| {
+        if let Render::Keys(keys) = render
+            && let Some(nodes) = tree.render_keys(&keys, context, &rendered).await?
+        {
+            response["nodes"] = Value::Object(nodes);
+        } else {
+            response["schema"] =
+                serde_json::to_value(tree.render_all(&tree.roots, context, &rendered).await?)
+                    .map_err(|error| {
                         laravel::Error::msg(format!("the form doesn't serialize to JSON: {error}"))
                     })?;
-            }
         }
 
         Ok(())

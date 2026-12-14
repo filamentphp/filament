@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use super::{BoxFuture, DEFAULT_ITEM_LIMIT, Field, FieldBase, Limit, ResolvedField, join};
 use crate::props::{Prop, Props};
-use crate::schemas::{ComponentSchema, Gap, Method, Responsive};
+use crate::schemas::{ComponentSchema, Gap, Method, Responsive, TableColumn};
 use crate::{Alignment, Context, Schema};
 
 /// A list of items that each hold the same fields, which the user adds, deletes, duplicates and
@@ -23,6 +23,7 @@ use crate::{Alignment, Context, Schema};
 pub struct Repeater {
     pub(super) field: FieldBase,
     pub(crate) schema: Prop<Schema>,
+    table: Prop<Vec<TableColumn>>,
     add_action_label: Prop<String>,
     add_between_action_label: Prop<String>,
     add_action_alignment: Prop<Alignment>,
@@ -52,6 +53,7 @@ impl Repeater {
         Self {
             field: FieldBase::new("repeater", name),
             schema: Prop::fixed(Schema::default()),
+            table: Prop::fixed(Vec::new()),
             add_action_label: Prop::fixed(String::new()),
             add_between_action_label: Prop::fixed(String::new()),
             add_action_alignment: Prop::fixed(Alignment::Start),
@@ -94,15 +96,32 @@ impl Repeater {
         self
     }
 
+    /// Displays the items in a table with one column per immediate child, including
+    /// hidden components. A nonempty list or callback replaces [`Self::simple`].
+    /// An empty list clears the table.
+    #[must_use]
+    pub fn table(mut self, columns: impl Into<Prop<Vec<TableColumn>>>) -> Self {
+        self.table = columns.into();
+        if self.has_table() {
+            self.simple_item = None;
+        }
+        self
+    }
+
+    fn has_table(&self) -> bool {
+        !self.table.value().is_some_and(Vec::is_empty)
+    }
+
     /// Makes each item hold only `field`, shown beside its actions where space allows without its label, so the
     /// repeater's value is a flat list of the field's values, such as a list of email addresses.
     /// The form fills the items from that list and submits them as one. Inside an item, the
     /// value is still under the field's name, so `context.get("email")` reads it and a hook
     /// sets the items as objects, such as `[{ "email": "dan@example.com" }]`. It replaces
-    /// [`Repeater::schema`].
+    /// [`Repeater::schema`] and clears [`Self::table`].
     #[must_use]
     pub fn simple(mut self, field: impl Field) -> Self {
         self.simple_item = Some(field.base().name.clone());
+        self.table = Prop::fixed(Vec::new());
         self.schema = Prop::fixed(Schema::new([field]));
         self
     }
@@ -212,7 +231,11 @@ impl Field for Repeater {
             .or_if_blank("Insert between");
 
         Box::pin(async move {
-            Props::new()
+            let mut props = Props::new();
+            if let Some(headers) = self.table.headers(context).await? {
+                props = props.insert("table", headers);
+            }
+            props
                 .insert("simple", self.simple_item.is_some())
                 .prop("addActionLabel", &label, context)
                 .await?
@@ -233,6 +256,9 @@ impl Field for Repeater {
     fn item_props<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             let props = unless_allowed(Props::new(), "deletable", &self.deletable, context).await?;
+            if self.item_identity().is_some() {
+                return Ok(props.insert("duplicable", false));
+            }
             unless_allowed(props, "duplicable", &self.duplicable, context).await
         })
     }
@@ -256,6 +282,22 @@ impl Field for Repeater {
 
     fn item_schema(&self) -> Option<&Prop<Schema>> {
         Some(&self.schema)
+    }
+
+    fn item_kind(&self) -> &'static str {
+        "repeater-item"
+    }
+
+    fn should_render_with_item(&self) -> bool {
+        self.has_table()
+    }
+
+    fn validate_item_schema(
+        &self,
+        component_count: usize,
+        props: Option<&Map<String, Value>>,
+    ) -> laravel::Result<()> {
+        self.table.validate_item_schema(component_count, props)
     }
 
     fn simple_item(&self) -> Option<&str> {

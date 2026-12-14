@@ -1,7 +1,7 @@
 use filament::expression::{case, state, switch};
 use filament::forms::{Form, Repeater, Select, TextInput};
-use filament::infolists::{RepeatableEntry, TableColumn, TextEntry};
-use filament::schemas::{Component, Section};
+use filament::infolists::{RepeatableEntry, TextEntry};
+use filament::schemas::{Component, Section, TableColumn};
 use filament::{Page, Schema};
 use serde_json::{Value, json};
 
@@ -21,9 +21,9 @@ pub fn page() -> Page {
                 .table([TableColumn::new("Member"), TableColumn::new("Role")])
                 .schema([
                     TextEntry::new("name")
-                        .hidden_label(true)
+                        .label("Member")
                         .placeholder("Unnamed member"),
-                    TextEntry::new("role").hidden_label(true).state(switch(
+                    TextEntry::new("role").state(switch(
                         state("role"),
                         "",
                         [case("member", "Member"), case("lead", "Team lead")],
@@ -68,7 +68,10 @@ pub fn page() -> Page {
                                 Repeater::new("members")
                                     .add_action_label("Add member")
                                     .item_limit(20)
-                                    .columns(2)
+                                    .table([
+                                        TableColumn::new("Member").mark_as_required(true),
+                                        TableColumn::new("Role").mark_as_required(true),
+                                    ])
                                     .schema([
                                         Component::from(
                                             TextInput::new("name")

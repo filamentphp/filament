@@ -21,8 +21,9 @@ func repeatableEntriesConformancePage() *filament.Page {
 		forms.NewForm("edit").FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"teams": []map[string]any{{"name": "Marketing"}}}, nil
 		}).Schema(filament.NewSchema([]filament.Component{
-			forms.NewRepeater("teams").Schema([]filament.Component{forms.NewTextInput("name")}),
-			infolists.NewRepeatableEntry("teams").Table([]infolists.TableColumn{infolists.NewTableColumn("Team")}).
+			forms.NewRepeater("teams").Table([]schemas.TableColumn{schemas.NewTableColumn("Team").MarkAsRequired(true)}).
+				Schema([]filament.Component{forms.NewTextInput("name")}),
+			infolists.NewRepeatableEntry("teams").Table([]schemas.TableColumn{schemas.NewTableColumn("Team")}).
 				Placeholder("Empty").Schema([]filament.Component{infolists.NewTextEntry("name")}),
 		}).FromState(true)),
 		forms.NewForm("conditional").Schema(filament.NewSchema([]filament.Component{

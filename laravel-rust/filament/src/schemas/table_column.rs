@@ -1,13 +1,15 @@
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::props::{Prop, non_empty};
 use crate::{Alignment, Context};
 
-/// One header, in the same order as the components of a [`RepeatableEntry`](super::RepeatableEntry) item.
+/// One header in a [`Repeater`](crate::forms::Repeater) or
+/// [`RepeatableEntry`](crate::infolists::RepeatableEntry) table, in item schema order.
 #[derive(Clone, Debug)]
 pub struct TableColumn {
     label: Prop<String>,
     hidden_header_label: Prop<bool>,
+    required: Prop<bool>,
     wrap_header: Prop<bool>,
     alignment: Prop<Alignment>,
     width: Prop<String>,
@@ -20,6 +22,7 @@ impl TableColumn {
         Self {
             label: label.into(),
             hidden_header_label: false.into(),
+            required: false.into(),
             wrap_header: false.into(),
             alignment: Alignment::Start.into(),
             width: String::new().into(),
@@ -30,6 +33,13 @@ impl TableColumn {
     #[must_use]
     pub fn hidden_header_label(mut self, hidden: impl Into<Prop<bool>>) -> Self {
         self.hidden_header_label = hidden.into();
+        self
+    }
+
+    /// Marks the header as required without changing any field's validation.
+    #[must_use]
+    pub fn mark_as_required(mut self, required: impl Into<Prop<bool>>) -> Self {
+        self.required = required.into();
         self
     }
 
@@ -54,20 +64,24 @@ impl TableColumn {
         self
     }
 
-    pub(super) async fn render(&self, context: &Context) -> laravel::Result<Value> {
+    async fn render(&self, context: &Context) -> laravel::Result<Value> {
         let label = self.label.resolve(context).await?;
         if label.trim().is_empty() {
             return Err(laravel::Error::msg(
                 "a table column label must not be blank",
             ));
         }
-        Ok(json!({
+        let mut header = json!({
             "label": label,
             "hiddenHeaderLabel": self.hidden_header_label.resolve(context).await?,
             "wrapHeader": self.wrap_header.resolve(context).await?,
             "alignment": self.alignment.resolve(context).await?,
             "width": non_empty(self.width.resolve(context).await?),
-        }))
+        });
+        if self.required.resolve(context).await? {
+            header["required"] = Value::Bool(true);
+        }
+        Ok(header)
     }
 }
 
@@ -80,5 +94,36 @@ impl From<Vec<TableColumn>> for Prop<Vec<TableColumn>> {
 impl<const N: usize> From<[TableColumn; N]> for Prop<Vec<TableColumn>> {
     fn from(columns: [TableColumn; N]) -> Self {
         Self::fixed(columns.into())
+    }
+}
+
+impl Prop<Vec<TableColumn>> {
+    pub(crate) fn validate_item_schema(
+        &self,
+        components: usize,
+        props: Option<&Map<String, Value>>,
+    ) -> laravel::Result<()> {
+        let columns = match props {
+            Some(props) => props
+                .get("table")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len),
+            None => self.value().map_or(0, Vec::len),
+        };
+        if columns != 0 && columns != components {
+            return Err(laravel::Error::msg(
+                "a table needs one column per item component",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn headers(&self, context: &Context) -> laravel::Result<Option<Vec<Value>>> {
+        let columns = self.resolve(context).await?;
+        let mut headers = Vec::with_capacity(columns.len());
+        for column in &columns {
+            headers.push(column.render(context).await?);
+        }
+        Ok((!headers.is_empty()).then_some(headers))
     }
 }

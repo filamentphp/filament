@@ -46,6 +46,8 @@ Each registered function renders one node. It receives six arguments:
 
 The parent grid applies your component's `columnSpan` automatically. `children` already includes its [layout](pages-and-schemas#laying-out-a-schema). If you render the raw child nodes yourself, pass both values to `<Schema schema={schema} layout={layout} />`. This is how forms retain their own layout while rendering children inside the form's state provider.
 
+When the parent requires specific child elements, use `<Schema schema={schema} unwrapped />` to omit the grid and its item wrappers. The registry still resolves keys, visibility, slots and expressions. For example, use `RepeatableTable` from `@filament-hq/ui/react` with `label` and `columns` and render the unwrapped schema as its children. Register each row's type to return a `<tr>` containing `<RepeatableTableCells schema={schema} />` with the row's own child schema. The cells keep their positions when a component is hidden.
+
 If you return text alongside hidden inputs, wrap the text in an element such as `<span>`. When every top-level element has the `hidden` attribute or is an `<input type="hidden">`, the grid leaves the cell out and cannot apply a span to bare text. Use the schema's visibility setting to hide a whole component.
 
 ```tsx

@@ -64,6 +64,8 @@ Sections and custom components accept `afterStateUpdated()` too. Their hooks run
 
 <DynamicSetting language="php" methods="rendersOnly() rendersOnlyItself()" expressions="server" />
 
+Targeting a whole row in a [table repeater](04-repeater.md#editing-items-in-a-table) rerenders the repeater so its headings and cells stay together. The same applies to collections built by a `schema()` callback, even when they switch from a table to cards. A fixed repeater without a table rerenders just the targeted row. Targeting a field inside a row still rerenders just that field. Custom collection fields can return `true` from `shouldRenderWithItem()` to refresh the collection for whole-row targets.
+
 When several fields change, their requested targets combine. If any requests a full render, or a target no longer exists, the whole form renders. Other components' props are not evaluated for a partial render.
 
 ## Resolving child schemas

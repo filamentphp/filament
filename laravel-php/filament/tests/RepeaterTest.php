@@ -13,6 +13,7 @@ use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\TableColumn;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
@@ -49,6 +50,140 @@ it('fills transformed item sources and submits nested ordered data through field
         ['title' => 'Engineering', 'members' => [['name' => 'ada', 'role' => 'member']]],
         ['title' => 'Support', 'members' => []],
     ]], 'empty' => []]);
+});
+
+it('resolves `table()` once for all rows and counts hidden and grouped components as cells', function (): void {
+    $calls = 0;
+    $repeater = Repeater::make('members')
+        ->table(static function (array $state) use (&$calls): array {
+            $calls++;
+
+            return [
+                TableColumn::make('Member (' . count($state) . ')')->markAsRequired(static fn (array $state): bool => $state[0]['name'] === 'Ada'),
+                TableColumn::make('Role')->markAsRequired()->markAsRequired(false),
+            ];
+        })->schema(static fn (): array => [
+            Section::make()->schema([TextInput::make('name'), TextInput::make('email')]),
+            TextInput::make('role')->hidden(),
+        ]);
+    $form = Form::make('edit')->fillUsing(static fn (): array => ['members' => [['name' => 'Ada'], ['name' => 'Grace']]])->schema([$repeater]);
+    Schema::validate([$form]);
+    expect($calls)->toBe(0);
+
+    $node = Schema::render([$form], new Context(Request::create('/')))[0]['schema'][0];
+    expect($calls)->toBe(1)
+        ->and($node['props']->table[0])->toMatchArray(['label' => 'Member (2)', 'required' => true])
+        ->and($node['props']->table[1])->not->toHaveKey('required')
+        ->and($node['schema'][0]['schema'][0]['schema'][0]['props']->required)->toBeFalse()
+        ->and($node['schema'][1]['schema'][1]['hidden'])->toBeTrue();
+});
+
+it('lets the last of `simple()` and `table()` choose the layout and submitted item shape', function (): void {
+    $context = new Context(Request::create('/'));
+    $repeater = Repeater::make('contacts')->table(static fn (): never => throw new RuntimeException('Replaced table evaluated'))
+        ->simple(TextInput::make('email'));
+    expect($repeater->getSimpleItem())->toBe('email')
+        ->and($repeater->getProps($context))->not->toHaveKey('table');
+
+    expect($repeater->table([])->getSimpleItem())->toBe('email')
+        ->and($repeater->table(null)->getSimpleItem())->toBe('email');
+
+    $repeater->table([TableColumn::make('Email')]);
+    expect($repeater->getSimpleItem())->toBeNull()
+        ->and($repeater->getProps($context))->toHaveKey('table')
+        ->and($repeater->getProps($context)['simple'])->toBeFalse();
+
+    foreach ([null, [], static fn (): ?array => null] as $columns) {
+        expect($repeater->table($columns)->getProps($context))->not->toHaveKey('table');
+    }
+
+    $repeater->simple(TextInput::make('email'))->table(static fn (): array => []);
+    expect($repeater->getSimpleItem())->toBeNull();
+});
+
+it('checks fixed column counts at startup and dynamic columns and each resolved row when rendering', function (): void {
+    $repeater = Repeater::make('members')->table([TableColumn::make('Name')]);
+    expect(static fn () => Schema::validate([$repeater->schema([])]))->toThrow(LogicException::class, 'one column');
+
+    $form = Form::make('edit')->fillUsing(static fn (): array => ['members' => [[], []]])->schema([$repeater]);
+    $repeater->schema(static fn (Context $context): array => $context->getItemIndex() === 0 ? [TextInput::make('name')] : []);
+    Schema::validate([$form]);
+    expect(static fn () => Schema::render([$form], new Context(Request::create('/'))))->toThrow(LogicException::class, 'one column');
+
+    $repeater->schema([TextInput::make('name')])->table(static fn (): array => [TableColumn::make('Name'), TableColumn::make('Role')]);
+    Schema::validate([$form]);
+    expect(static fn () => Schema::render([$form], new Context(Request::create('/'))))->toThrow(LogicException::class, 'one column');
+});
+
+it('checks tables built by a dynamic section after sibling defaults settle, even without rows', function (): void {
+    $mode = TextInput::make('mode')->default('full');
+    $form = Form::make('edit')->schema([
+        $mode,
+        Section::make()->schema(static fn (Get $get): array => [
+            Repeater::make('members')->table([TableColumn::make('Name'), TableColumn::make('Role')])->schema([
+                TextInput::make('name'),
+                ...($get('mode') === 'full' ? [TextInput::make('role')] : []),
+            ]),
+        ]),
+    ]);
+    Schema::validate([$form]);
+    $render = static fn (): array => Schema::render([$form], new Context(Request::create('/')));
+    expect($render()[0]['schema'][1]['schema'][0]['props']->table)->toHaveCount(2);
+
+    $mode->default('compact');
+    expect($render)->toThrow(LogicException::class, 'one column');
+});
+
+it('checks the current table columns when `rendersOnly()` targets a keyed row but keeps leaf patches local', function (): void {
+    $form = Form::make('edit')->schema([
+        TextInput::make('mode')->live()->rendersOnly(['/members.a']),
+        Repeater::make('members')
+            ->table(static fn (Get $get): array => $get('mode') === 'compact'
+                ? [TableColumn::make('Name')]
+                : [TableColumn::make('Name'), TableColumn::make('Role')])
+            ->schema(static fn (Get $get): array => [
+                TextInput::make('name')->live()->rendersOnlyItself(),
+                ...($get('/mode') === 'full' ? [TextInput::make('role')] : []),
+            ]),
+    ]);
+    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+    $update = fn (string $mode, string $updated) => $this->postJson('/admin/teams', [
+        'component' => 'edit', 'method' => 'afterStateUpdated', 'updated' => [$updated],
+        'state' => ['mode' => $mode, 'members' => ['a'], 'members.a.name' => 'Ada'],
+    ]);
+
+    $leaf = $update('full', 'members.a.name')->assertOk()->assertJsonMissingPath('schema')->json('nodes');
+    expect(array_keys($leaf))->toBe(['edit.members.a.name']);
+
+    $this->withoutExceptionHandling();
+    expect(fn () => $update('invalid', 'mode'))->toThrow(LogicException::class, 'one column');
+
+    $nodes = $update('compact', 'mode')->assertOk()->assertJsonMissingPath('schema')->json('nodes');
+    expect(array_keys($nodes))->toBe(['edit.members'])
+        ->and($nodes['edit.members']['props']['table'])->toHaveCount(1)
+        ->and($nodes['edit.members']['schema'][0]['schema'])->toHaveCount(1);
+});
+
+it('refreshes a dynamically built repeater when switching to cards but keeps fixed non-table row patches local', function (): void {
+    $form = Form::make('edit')->schema([
+        TextInput::make('mode')->live()->rendersOnly(['/members.a', '/header.teams.b']),
+        Section::make()
+            ->header([Repeater::make('teams')->schema([TextInput::make('name')])])
+            ->schema(static fn (Get $get): array => [
+                Repeater::make('members')->table($get('mode') === 'table' ? [TableColumn::make('Name')] : null)
+                    ->schema([TextInput::make('name')]),
+            ]),
+    ]);
+    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+    $update = fn (string $mode) => $this->postJson('/admin/teams', [
+        'component' => 'edit', 'method' => 'afterStateUpdated', 'updated' => ['mode'],
+        'state' => ['mode' => $mode, 'members' => ['a'], 'members.a.name' => 'Ada', 'header.teams' => ['b'], 'header.teams.b.name' => 'Design'],
+    ])->assertOk()->assertJsonMissingPath('schema')->json('nodes');
+
+    expect($update('table')['edit.members']['props']['table'])->toHaveCount(1);
+    $nodes = $update('cards');
+    expect(array_keys($nodes))->toBe(['edit.members', 'edit.header.teams.b'])
+        ->and($nodes['edit.members']['props'])->not->toHaveKey('table');
 });
 
 it('keeps nested repeater keys when a hook replaces the parent and updates a child', function (): void {
