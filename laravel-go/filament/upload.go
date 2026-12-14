@@ -104,7 +104,7 @@ func NewUpload(name string) *Upload {
 
 // ScopeUsing checks access on every operation. Return an owner-specific scope,
 // including any tenant, record and row, or an empty string to deny access.
-func (u *Upload) ScopeUsing(authorize func(*Context) (string, error)) *Upload {
+func (u *Upload) ScopeUsing(authorize func(ctx *Context) (string, error)) *Upload {
 	u.authorize = authorize
 
 	return u
@@ -214,7 +214,7 @@ func (u *Upload) NamePrefix[V string | func(ctx *Context) (string, error)](prefi
 // FileNameUsing supplies a unique stem for each new permanent copy, before
 // the prefix and detected extension. Pass nil to restore random names.
 // The destination check and write aren't atomic.
-func (u *Upload) FileNameUsing(name func(*Context, UploadFile) (string, error)) *Upload {
+func (u *Upload) FileNameUsing(name func(ctx *Context, file UploadFile) (string, error)) *Upload {
 	u.fileName = name
 
 	return u
@@ -229,14 +229,14 @@ func (u *Upload) ResolveExistingUsing(resolve func(ctx *Context, reference, scop
 }
 
 // PreviewURLUsing supplies a full-size link to preview or edit an authorized file.
-func (u *Upload) PreviewURLUsing(link func(*Context, UploadFile) (string, error)) *Upload {
+func (u *Upload) PreviewURLUsing(link func(ctx *Context, file UploadFile) (string, error)) *Upload {
 	u.previewURL = link
 
 	return u
 }
 
 // OpenURLUsing supplies a link to open an authorized file separately from its preview.
-func (u *Upload) OpenURLUsing(link func(*Context, UploadFile) (string, error)) *Upload {
+func (u *Upload) OpenURLUsing(link func(ctx *Context, file UploadFile) (string, error)) *Upload {
 	u.openURL = link
 
 	return u
@@ -244,14 +244,14 @@ func (u *Upload) OpenURLUsing(link func(*Context, UploadFile) (string, error)) *
 
 // ThumbnailURLUsing supplies a display-only image for an authorized file.
 // Without it the field displays the full-size preview.
-func (u *Upload) ThumbnailURLUsing(link func(*Context, UploadFile) (string, error)) *Upload {
+func (u *Upload) ThumbnailURLUsing(link func(ctx *Context, file UploadFile) (string, error)) *Upload {
 	u.thumbnailURL = link
 
 	return u
 }
 
 // DownloadURLUsing supplies a download link only for authorized files.
-func (u *Upload) DownloadURLUsing(link func(*Context, UploadFile) (string, error)) *Upload {
+func (u *Upload) DownloadURLUsing(link func(ctx *Context, file UploadFile) (string, error)) *Upload {
 	u.downloadURL = link
 
 	return u

@@ -276,7 +276,7 @@ func fixedSchema[V []Component | *Schema](value V) *Schema {
 	panic("filament: invalid schema configuration")
 }
 
-func schemaSetting[V []Component | *Schema | func(*Context) ([]Component, error) | func(*Context) (*Schema, error)](value V) Prop[*Schema] {
+func schemaSetting[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](value V) Prop[*Schema] {
 	switch value := any(value).(type) {
 	case []Component:
 		return fixed(NewSchema(value))

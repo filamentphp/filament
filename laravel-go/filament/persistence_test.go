@@ -2,6 +2,7 @@ package filament_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -413,7 +414,7 @@ func TestPersistenceReplacesValuesForTheSameColumnWithoutRunningReplacedCallback
 	client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 		Value("owner", func(*filament.Context) (any, error) {
-			return nil, fmt.Errorf("replaced value callback")
+			return nil, errors.New("replaced value callback")
 		}).
 		Value("title", "Superseded title").
 		Value("owner", "server").

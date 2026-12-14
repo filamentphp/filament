@@ -58,7 +58,7 @@ func NewActionBase[Self actionBuilder[Self]](self Self, key string, newAction fu
 }
 
 // Label also supplies the accessible name of an icon button.
-func (a *ActionBase[Self]) Label[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
+func (a *ActionBase[Self]) Label[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	a.label = NewProp[string](label)
 	a.modalLabel = ""
 
@@ -66,14 +66,14 @@ func (a *ActionBase[Self]) Label[V string | func(*Context) (string, error) | Exp
 }
 
 // Icon names the icon shown alongside or instead of the label.
-func (a *ActionBase[Self]) Icon[V string | func(*Context) (string, error) | Expression[string]](icon V) Self {
+func (a *ActionBase[Self]) Icon[V string | func(ctx *Context) (string, error) | Expression[string]](icon V) Self {
 	a.icon = NewProp[string](icon)
 
 	return a.self
 }
 
 // Color sets the action color using a [Color], a callback or a browser expression.
-func (a *ActionBase[Self]) Color[V Color | func(*Context) (Color, error) | Expression[Color]](color V) Self {
+func (a *ActionBase[Self]) Color[V Color | func(ctx *Context) (Color, error) | Expression[Color]](color V) Self {
 	setting := NewProp[Color](color)
 	a.color = &setting
 
@@ -104,10 +104,10 @@ func (o *actionOptions) set(name string, value any) {
 }
 
 type textSetting interface {
-	string | func(*Context) (string, error) | Expression[string]
+	string | func(ctx *Context) (string, error) | Expression[string]
 }
 type flagSetting interface {
-	bool | func(*Context) (bool, error) | Expression[bool]
+	bool | func(ctx *Context) (bool, error) | Expression[bool]
 }
 
 type actionChoice[T ~string] struct {
@@ -262,7 +262,7 @@ func (a *ActionBase[Self]) Action(handler Method) Self {
 }
 
 // URL replaces the operation with navigation to a trusted destination.
-func (a *ActionBase[Self]) URL[V string | func(*Context) (string, error) | Expression[string]](url V) Self {
+func (a *ActionBase[Self]) URL[V string | func(ctx *Context) (string, error) | Expression[string]](url V) Self {
 	a.Action(Method{})
 	a.url = NewProp[string](url)
 
@@ -301,7 +301,7 @@ func (a *ActionBase[Self]) ParentForm[V bool | string](target V) Self {
 
 // RequiresConfirmation controls whether a simple operation opens its modal.
 // It never bypasses a schema or removes presentation settings.
-func (a *ActionBase[Self]) RequiresConfirmation[V bool | func(*Context) (bool, error) | Expression[bool]](required V) Self {
+func (a *ActionBase[Self]) RequiresConfirmation[V bool | func(ctx *Context) (bool, error) | Expression[bool]](required V) Self {
 	condition := NewProp[bool](required)
 	a.requiresConfirmation = &condition
 
@@ -339,7 +339,7 @@ func (a *ActionBase[Self]) Schema[V []Component | *Schema](schema V) Self {
 
 // FillForm replaces browser bindings or loads initial values through the normal
 // form fill pipeline. The callback reads the opening owner's draft.
-func (a *ActionBase[Self]) FillForm[V map[string]any | func(*Context) (any, error) | func(*Context) (map[string]any, error)](fill V) Self {
+func (a *ActionBase[Self]) FillForm[V map[string]any | func(ctx *Context) (any, error) | func(ctx *Context) (map[string]any, error)](fill V) Self {
 	a.fill, a.fillUsing = nil, nil
 	switch fill := any(fill).(type) {
 	case map[string]any:

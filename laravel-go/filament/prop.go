@@ -2,6 +2,7 @@ package filament
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -138,7 +139,7 @@ func (p Prop[T]) resolve(ctx context.Context, state *FormState) (T, error) {
 		if ctx.Value(itemTemplateKey{}) != nil {
 			var zero T
 
-			return zero, fmt.Errorf("filament: item templates cannot evaluate callbacks")
+			return zero, errors.New("filament: item templates cannot evaluate callbacks")
 		}
 
 		return p.using(newContext(ctx, state))

@@ -63,7 +63,7 @@ func NewModelPersistence[T any]() *ModelPersistence[T] {
 
 // RecordUsing selects an existing root through an application-scoped lookup.
 // A lookup error or nil result never becomes a request to create a record.
-func (p *ModelPersistence[T]) RecordUsing(resolve func(*Context) (*T, error)) *ModelPersistence[T] {
+func (p *ModelPersistence[T]) RecordUsing(resolve func(ctx *Context) (*T, error)) *ModelPersistence[T] {
 	p.resolve = resolve
 
 	return p
@@ -72,7 +72,7 @@ func (p *ModelPersistence[T]) RecordUsing(resolve func(*Context) (*T, error)) *M
 // AuthorizeUsing authorizes each operation with its existing Record, if any.
 // For related models, ParentSubject supplies the immediate owner. The callback
 // may run more than once and must not write data.
-func (p *ModelPersistence[T]) AuthorizeUsing(authorize func(*Context, PersistenceOperation) error) *ModelPersistence[T] {
+func (p *ModelPersistence[T]) AuthorizeUsing(authorize func(ctx *Context, operation PersistenceOperation) error) *ModelPersistence[T] {
 	p.authorize = authorize
 
 	return p
@@ -292,7 +292,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) 
 // SaveUsing replaces this model's native write while retaining authorization,
 // the transaction and related writes. The callback must return the saved
 // model and maintain its owning relationship when creating it.
-func (p *ModelPersistence[T]) SaveUsing[V any](save func(*Context, V) (*T, error)) *ModelPersistence[T] {
+func (p *ModelPersistence[T]) SaveUsing[V any](save func(ctx *Context, input V) (*T, error)) *ModelPersistence[T] {
 	p.save = func(ctx *Context) (*T, error) {
 		var input V
 		if err := ctx.State.decode(&input); err != nil {
@@ -308,7 +308,7 @@ func (p *ModelPersistence[T]) SaveUsing[V any](save func(*Context, V) (*T, error
 // AfterSave runs after a root transaction commits with its saved Record
 // available. Use it for a server-session or edit-route continuation. An error
 // here cannot roll back committed data. Related mappings cannot use this hook.
-func (p *ModelPersistence[T]) AfterSave(callback func(*Context) error) *ModelPersistence[T] {
+func (p *ModelPersistence[T]) AfterSave(callback func(ctx *Context) error) *ModelPersistence[T] {
 	p.afterSave = callback
 
 	return p

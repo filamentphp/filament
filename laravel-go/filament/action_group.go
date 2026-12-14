@@ -34,7 +34,7 @@ func (g *ActionGroupBase[Self]) Icon[V textSetting](icon V) Self {
 }
 
 // Color sets the group color.
-func (g *ActionGroupBase[Self]) Color[V Color | func(*Context) (Color, error) | Expression[Color]](color V) Self {
+func (g *ActionGroupBase[Self]) Color[V Color | func(ctx *Context) (Color, error) | Expression[Color]](color V) Self {
 	g.color = new(NewProp[Color](color))
 	return g.self
 }

@@ -67,7 +67,7 @@ func NewRepeater(name string) *Repeater {
 }
 
 type actionCustomizer interface {
-	func(*schemas.Action) *schemas.Action | func(*filament.Context, *schemas.Action) (filament.Component, error)
+	func(*schemas.Action) *schemas.Action | func(ctx *filament.Context, action *schemas.Action) (filament.Component, error)
 }
 
 // ModifyAddActionUsing customizes the button beneath the collection.

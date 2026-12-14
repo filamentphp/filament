@@ -73,7 +73,7 @@ func (m *ModalBase[Self, Button]) Key(key string) Self {
 }
 
 // Schema configures the body. A callback reads a copy of the owner's draft.
-func (m *ModalBase[Self, Button]) Schema[V []Component | *Schema | func(*Context) ([]Component, error) | func(*Context) (*Schema, error)](schema V) Self {
+func (m *ModalBase[Self, Button]) Schema[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](schema V) Self {
 	m.schema = schemaSetting(schema)
 
 	return m.self
@@ -149,7 +149,7 @@ func (m *ModalBase[Self, Button]) ApplyUsing[T, Result any](form string, apply f
 }
 
 // SlideOver presents the same dialog at the end edge of the screen.
-func (m *ModalBase[Self, Button]) SlideOver[V bool | func(*Context) (bool, error) | Expression[bool]](slideOver V) Self {
+func (m *ModalBase[Self, Button]) SlideOver[V bool | func(ctx *Context) (bool, error) | Expression[bool]](slideOver V) Self {
 	m.options.set("slideOver", NewProp[bool](slideOver))
 
 	return m.self
@@ -162,7 +162,7 @@ func (m *ModalBase[Self, Button]) Width[V textSetting](width V) Self {
 }
 
 // Alignment positions the modal heading and controls.
-func (m *ModalBase[Self, Button]) Alignment[V Alignment | func(*Context) (Alignment, error) | Expression[Alignment]](alignment V) Self {
+func (m *ModalBase[Self, Button]) Alignment[V Alignment | func(ctx *Context) (Alignment, error) | Expression[Alignment]](alignment V) Self {
 	m.alignment = new(NewProp[Alignment](alignment))
 	return m.self
 }
@@ -223,28 +223,28 @@ func (m *ModalBase[Self, Button]) Eyebrow[V textSetting](eyebrow V) Self {
 }
 
 // Heading sets the dialog title in the owner's state scope.
-func (m *ModalBase[Self, Button]) Heading[V string | func(*Context) (string, error) | Expression[string]](heading V) Self {
+func (m *ModalBase[Self, Button]) Heading[V string | func(ctx *Context) (string, error) | Expression[string]](heading V) Self {
 	m.heading = NewProp[string](heading)
 
 	return m.self
 }
 
 // Description adds supporting text below the heading.
-func (m *ModalBase[Self, Button]) Description[V string | func(*Context) (string, error) | Expression[string]](description V) Self {
+func (m *ModalBase[Self, Button]) Description[V string | func(ctx *Context) (string, error) | Expression[string]](description V) Self {
 	m.description = NewProp[string](description)
 
 	return m.self
 }
 
 // SubmitActionLabel replaces Confirm or Apply in the default footer.
-func (m *ModalBase[Self, Button]) SubmitActionLabel[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
+func (m *ModalBase[Self, Button]) SubmitActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	m.submitActionLabel = NewProp[string](label)
 
 	return m.self
 }
 
 // CancelActionLabel replaces Cancel or Close in the default footer.
-func (m *ModalBase[Self, Button]) CancelActionLabel[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
+func (m *ModalBase[Self, Button]) CancelActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	m.cancelActionLabel = NewProp[string](label)
 
 	return m.self

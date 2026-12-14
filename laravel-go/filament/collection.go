@@ -56,7 +56,7 @@ func (r *CollectionBase[Self]) Gap(gap Gap) Self {
 // Schema sets each item's components, fixed or resolved inside that item from
 // its current state. Callbacks never run during startup checks. It replaces
 // [CollectionBase.Simple].
-func (r *CollectionBase[Self]) Schema[V []Component | *Schema | func(*Context) ([]Component, error) | func(*Context) (*Schema, error)](components V) Self {
+func (r *CollectionBase[Self]) Schema[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
 	r.schema = schemaSetting(components)
 	r.simpleItem = ""
 

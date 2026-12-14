@@ -280,15 +280,15 @@ func (r *methodRequest) Rules() validation.Rules {
 // maxBytes is a rule that a text holds at most limit bytes.
 type maxBytes int
 
-func (limit maxBytes) Validate(_ context.Context, field validation.Field) error {
-	if len(field.String()) <= int(limit) {
+func (m maxBytes) Validate(_ context.Context, field validation.Field) error {
+	if len(field.String()) <= int(m) {
 		return nil
 	}
 
 	return &validation.Failure{
 		Rule:    "max",
 		Message: "The :attribute field must not be greater than :max bytes.",
-		Replace: map[string]string{"max": strconv.Itoa(int(limit))},
+		Replace: map[string]string{"max": strconv.Itoa(int(m))},
 	}
 }
 
