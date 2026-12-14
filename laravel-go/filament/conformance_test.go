@@ -2288,7 +2288,7 @@ func conformanceDefaults() *filament.Form {
 // that leave or change what they submit.
 func conformanceNestedSubmission() *filament.Form {
 	return recordingConformanceForm("nested_submission",
-		filament.NewTextInput("show"),
+		filament.NewTextInput("show").MaxLength(3),
 		filament.NewRepeater("rows").Schema([]filament.Component{
 			filament.NewTextInput("code"),
 			filament.NewTextInput("name").SubmitUsing(func(ctx *filament.Context, value any) (any, error) {
@@ -2311,6 +2311,19 @@ func conformanceNestedSubmission() *filament.Form {
 		}),
 		filament.NewRepeater("extras").Hidden(filament.State("show").IsBlank()).SubmittedWhenHidden(true).
 			Schema([]filament.Component{filament.NewTextInput("e")}),
+		filament.NewRepeater("teams").Hidden(true).SubmittedWhenHidden(true).
+			Schema(func(*filament.Context) ([]filament.Component, error) {
+				return []filament.Component{
+					filament.NewTextInput("name"),
+					filament.NewTextInput("role").Default("Member").Submitted(false),
+					filament.NewRepeater("members").Schema(func(*filament.Context) ([]filament.Component, error) {
+						return []filament.Component{filament.NewTextInput("name")}, nil
+					}),
+				}, nil
+			}),
+		filament.NewTextEntry("preview").State(func(ctx *filament.Context) (any, error) { return ctx.Get("note"), nil }),
+		filament.NewTextInput("note").Default("Draft").
+			Visible(func(ctx *filament.Context) (bool, error) { return ctx.Get("teams.0.role") == "Member", nil }),
 		filament.NewRepeater("tags").
 			SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 				if items, ok := value.([]any); ok {
@@ -2321,10 +2334,13 @@ func conformanceNestedSubmission() *filament.Form {
 			}).
 			Schema([]filament.Component{filament.NewTextInput("t")}),
 	).FillUsing(func(*filament.Context) (any, error) {
-		return map[string]any{"rows": []any{
-			map[string]any{"code": "keep", "locked": "first"},
-			map[string]any{"code": "drop", "locked": "second"},
-		}}, nil
+		return map[string]any{
+			"rows": []any{
+				map[string]any{"code": "keep", "locked": "first"},
+				map[string]any{"code": "drop", "locked": "second"},
+			},
+			"teams": []any{map[string]any{"name": "Engineering", "members": []any{map[string]any{"name": "Ada"}}}},
+		}, nil
 	})
 }
 

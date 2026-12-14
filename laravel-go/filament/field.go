@@ -662,7 +662,7 @@ func (f *fieldSettings) isHidden(ctx context.Context, state *FormState) (bool, e
 func (f *fieldSettings) ownHidden(ctx context.Context, state *FormState) (bool, error) {
 	// Visibility determines which fields a state preview can read. Match the
 	// initial tree walk even when rendering or submitting a resolved field.
-	if f.hidden.using != nil && whereOf(ctx).entryScope.fromState {
+	if f.hidden.using != nil {
 		here := newContext(ctx, state)
 		here.where.tree = nil
 
@@ -670,6 +670,12 @@ func (f *fieldSettings) ownHidden(ctx context.Context, state *FormState) (bool, 
 	}
 
 	return f.hidden.resolve(ctx, state)
+}
+
+func (f *fieldSettings) maySubmitWhenHidden() bool {
+	submit, fixed := f.submittedHidden.Value()
+
+	return !fixed || submit
 }
 
 func (f *fieldSettings) applySubmitUsing(ctx *Context, value any) (any, error) {

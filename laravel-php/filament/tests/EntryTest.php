@@ -330,6 +330,7 @@ it('does not read raw or partially resolved fields while building schemas or dec
     $city = TextEntry::make('city');
     $secret = TextEntry::make('secret');
     $fallback = TextEntry::make('city')->default(Expression::when(Expression::state('secret')->isFilled(), 'Known', 'Missing'));
+    $flag = TextEntry::make('flag')->state(Expression::state('secret')->isFilled());
     $details = static fn (Context $context): array => [Text::make($city->getState($context) ?? 'Pending')];
     $form = Form::make('edit')->fillUsing(static fn (): array => ['city' => 'Bath', 'secret' => 'Private'])
         ->schema(Schema::make()->fromState()->components([
@@ -340,6 +341,10 @@ it('does not read raw or partially resolved fields while building schemas or dec
             TextInput::make('district')->visible(static fn (Context $context): bool => $secret->getState($context) !== null),
             $city,
             TextInput::make('region')->visible(static fn (Context $context): bool => $fallback->getState($context) === 'Known'),
+            Section::make('Location')->schema(Schema::make()->fromState(false)->components([
+                TextInput::make('country')->visible(static fn (Context $context): bool => $flag->getState($context)),
+                $flag,
+            ])),
         ]));
 
     $nodes = Schema::render([$form], new Context(Request::create('/')))[0]['schema'];
@@ -347,7 +352,9 @@ it('does not read raw or partially resolved fields while building schemas or dec
         ->and($nodes[3]['schema'][0]['props']->content)->toBe('Pending')
         ->and($nodes[4]['hidden'] ?? false)->toBeTrue()
         ->and($nodes[5]['props']->state)->toBe('Bath')
-        ->and($nodes[6]['props']->name)->toBe('region');
+        ->and($nodes[6]['props']->name)->toBe('region')
+        ->and($nodes[7]['schema'][0]['props']->name)->toBe('country')
+        ->and($nodes[7]['schema'][1]['props']->state)->toBeFalse();
 
     $submitted = null;
     $form->submitUsing(static function (array $data) use (&$submitted): void {
@@ -355,9 +362,9 @@ it('does not read raw or partially resolved fields while building schemas or dec
     });
     Panel::make('admin')->pages([Page::make('account')->schema([$form])])->register();
     $this->postJson('/admin/account', ['component' => 'edit', 'method' => 'submit', 'state' => [
-        'city' => 'York', 'region' => 'Yorkshire', 'district' => 'Unused',
+        'city' => 'York', 'region' => 'Yorkshire', 'district' => 'Unused', 'country' => 'England',
     ]])->assertOk();
-    expect($submitted)->toBe(['city' => 'York', 'region' => 'Yorkshire']);
+    expect($submitted)->toBe(['city' => 'York', 'region' => 'Yorkshire', 'country' => 'England']);
 });
 
 it('starts independent form scopes and keeps item paths separate from state, method keys and partial renders', function (): void {

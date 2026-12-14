@@ -138,7 +138,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, c
 				// A dynamic schema can reveal a field after the initial fill.
 				// An existing owner's attribute, even null, precedes the default.
 				if !ok && entry.owner != nil && (convert || entry.itemSchema() == nil || entry.field.relationship != nil) {
-					value, ok, err = persistenceFieldValue(resolved.contextFor(ctx, index, values), entry)
+					value, ok, err = resolved.persistenceFieldValue(ctx, index, values)
 					if err != nil {
 						return nil, err
 					}

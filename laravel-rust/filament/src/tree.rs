@@ -72,6 +72,8 @@ pub(crate) struct Entry {
     schema_layout: SchemaLayout,
     /// Whether the components inside it come from a `schema()` callback.
     pub(crate) dynamic: bool,
+    /// Whether this collection or one around it could opt into submission while hidden.
+    pub(crate) may_submit_when_hidden: bool,
     // Construction lacks settled item paths, so final withholding evaluates
     // visibility separately with its complete expression context.
     hidden_by_closure: Option<((usize, u64), bool)>,
@@ -102,6 +104,7 @@ impl Entry {
             children: Vec::new(),
             schema_layout: SchemaLayout::default(),
             dynamic: false,
+            may_submit_when_hidden: false,
             hidden_by_closure: None,
         }
     }
@@ -309,7 +312,9 @@ impl Tree {
 
     #[cfg(feature = "database")]
     pub(crate) fn at_owner(&self, context: &Context, index: usize) -> Context {
+        // Loading a missing relationship can itself change which fields are available.
         self.at(context, index)
+            .with_paths(Arc::clone(&self.items), None)
             .with_subject(self.entries[index].owner(&self.entries, context))
     }
 
@@ -954,15 +959,22 @@ pub(crate) struct Children<'a> {
     body: &'a Schema,
     inherited: EntryScope,
     defaults: EntryScope,
+    may_submit_when_hidden: bool,
 }
 
 impl<'a> Children<'a> {
-    pub(crate) fn new(slots: &'a [Component], schema: &'a Schema, inherited: &EntryScope) -> Self {
+    pub(crate) fn new(
+        slots: &'a [Component],
+        schema: &'a Schema,
+        inherited: &EntryScope,
+        may_submit_when_hidden: bool,
+    ) -> Self {
         Self {
             slots,
             body: schema,
             inherited: inherited.clone(),
             defaults: schema.entry_scope(inherited),
+            may_submit_when_hidden,
         }
     }
 
@@ -988,13 +1000,20 @@ impl<'a> Children<'a> {
             .clone();
         let item = owner.and_then(|entry| entry.item.as_ref().zip(entry.parent));
         let body = if let Some(subject) = &self.body.subject {
+            // Persistence resolves a retained item schema as the root of its own tree.
+            let selector = match owner {
+                None => context.item_key().zip(context.item_index()),
+                Some(_) => {
+                    item.map(|(key, field)| (key.as_str(), entries[field].item_scopes.len()))
+                }
+            };
             let mut context = context
                 .at(state)
                 .with_state(values.snapshot())
                 .with_subject(inherited.clone())
                 .with_entry_scope(&self.inherited);
-            if let Some((item, field)) = item {
-                context = context.with_item(item, entries[field].item_scopes.len());
+            if let Some((key, index)) = selector {
+                context = context.with_item(key, index);
             }
             let location = owner.map_or("", |entry| entry.location.as_str());
             subject
@@ -1020,7 +1039,7 @@ impl<'a> Children<'a> {
 
 impl<'a> From<&'a Schema> for Children<'a> {
     fn from(schema: &'a Schema) -> Self {
-        Self::new(&[], schema, &EntryScope::default())
+        Self::new(&[], schema, &EntryScope::default(), false)
     }
 }
 
@@ -1288,6 +1307,7 @@ fn walk<'f>(
             check_relationship(entries, component, parent)?;
 
             let mut here = Entry::new(Some(component), keys, state, location.clone(), parent);
+            here.may_submit_when_hidden = children.may_submit_when_hidden;
             let slot = position < children.slots.len();
             here.defaults = if slot {
                 children.inherited.clone()
@@ -1439,27 +1459,20 @@ async fn walk_node(
 
     let schema = match (node.schema.value(), mode) {
         (Some(schema), _) => schema.clone(),
+        (None, Mode::Static) => Schema::default(),
+        (None, _) if hidden_while_resolving(entries, index, mode).await? => Schema::default(),
         (
             None,
             Mode::Live {
                 context,
                 state: values,
-                discover_hidden_schemas,
-                schemas_hidden,
+                ..
             },
         ) => {
-            if !discover_hidden_schemas
-                && (schemas_hidden
-                    || hidden_while_resolving(entries, index, context, values).await?)
-            {
-                Schema::default()
-            } else {
-                node.schema
-                    .resolve_in(&entries[index].context(context), values)
-                    .await?
-            }
+            node.schema
+                .resolve_in(&entries[index].context(context), values)
+                .await?
         }
-        (None, Mode::Static) => Schema::default(),
     };
     entries[index].schema_layout = schema.layout.clone();
     let mut inherited = entries[index].defaults.clone();
@@ -1470,7 +1483,12 @@ async fn walk_node(
         inherited.subject_path =
             Some(join(inherited.subject_path.as_deref().unwrap_or_default(), path).into());
     }
-    let children = Children::new(&node.slots, &schema, &inherited);
+    let children = Children::new(
+        &node.slots,
+        &schema,
+        &inherited,
+        entries[index].may_submit_when_hidden,
+    );
     walk(
         entries,
         &children,
@@ -1485,9 +1503,21 @@ async fn walk_node(
 async fn hidden_while_resolving(
     entries: &mut [Entry],
     index: usize,
-    context: &Context,
-    state: &FormState,
+    mode: Mode<'_>,
 ) -> laravel::Result<bool> {
+    let Mode::Live {
+        context,
+        state,
+        discover_hidden_schemas: false,
+        schemas_hidden,
+    } = mode
+    else {
+        return Ok(false);
+    };
+    if schemas_hidden {
+        return Ok(true);
+    }
+
     let mut current = Some(index);
 
     while let Some(index) = current {
@@ -1520,7 +1550,7 @@ async fn walk_items(
     index: usize,
     field: &dyn Field,
     keys: &[String],
-    state: &[String],
+    path: &[String],
     mode: Mode<'_>,
 ) -> laravel::Result<()> {
     let Some(schema) = field.item_schema() else {
@@ -1529,11 +1559,18 @@ async fn walk_items(
 
     let dynamic = schema.value().is_none();
     entries[index].dynamic = dynamic;
+    entries[index].may_submit_when_hidden |=
+        field.base().submitted_when_hidden.value() != Some(&false);
     let location = entries[index].location.clone();
     let items: Vec<String> = match mode {
         Mode::Static => vec!["*".to_owned()],
-        Mode::Live { state: values, .. } => live_items(values, &state.join(".")),
+        Mode::Live { state, .. } => live_items(state, &path.join(".")),
     };
+    // An opt-in needs the same protected fields during fill, updates and submission.
+    let hidden = dynamic
+        && !items.is_empty()
+        && hidden_while_resolving(entries, index, mode).await?
+        && !entries[index].may_submit_when_hidden;
 
     // Browser item keys identify form state, never a branch of a subject.
     let mut inherited = entries[index].defaults.clone();
@@ -1542,17 +1579,11 @@ async fn walk_items(
     }
     for (position, item) in items.into_iter().enumerate() {
         let item_keys = with(keys, &item);
-        let item_state = with(state, &item);
+        let item_state = with(path, &item);
         let subject = entries[index].subject.clone();
         #[cfg(feature = "database")]
-        let subject = if let (
-            Some(relationship),
-            Mode::Live {
-                context,
-                state: values,
-                ..
-            },
-        ) = (&field.base().relationship, mode)
+        let subject = if let (Some(relationship), Mode::Live { context, state, .. }) =
+            (&field.base().relationship, mode)
         {
             let owner = if context.persistent {
                 entries[index].owner(entries, context)
@@ -1564,7 +1595,7 @@ async fn walk_items(
                 .context(
                     &context
                         .at(&item_state)
-                        .with_state(values.snapshot())
+                        .with_state(state.snapshot())
                         .with_entry_scope(&entries[index].defaults)
                         .with_subject(owner),
                     &format!("relationship/{}/{location}/{item}", keys.join(".")),
@@ -1577,14 +1608,8 @@ async fn walk_items(
         let schema = match (schema.value(), mode) {
             (Some(schema), _) => schema.clone(),
             (None, Mode::Static) => continue,
-            (
-                None,
-                Mode::Live {
-                    context,
-                    state: values,
-                    ..
-                },
-            ) => {
+            (None, _) if hidden => Schema::default(),
+            (None, Mode::Live { context, state, .. }) => {
                 schema
                     .resolve_in(
                         &context
@@ -1592,12 +1617,17 @@ async fn walk_items(
                             .with_subject(subject.clone())
                             .with_entry_scope(&inherited)
                             .with_item(&item, position),
-                        values,
+                        state,
                     )
                     .await?
             }
         };
-        let children = Children::new(&[], &schema, &inherited);
+        let children = Children::new(
+            &[],
+            &schema,
+            &inherited,
+            entries[index].may_submit_when_hidden,
+        );
         let item_index = push(
             entries,
             Entry {
@@ -1608,7 +1638,7 @@ async fn walk_items(
                 path: Some(item_state.join(".")),
                 dynamic,
                 schema_layout: schema.layout.clone(),
-                ..Entry::new(None, keys, state, format!("{location}/{item}"), Some(index))
+                ..Entry::new(None, keys, path, format!("{location}/{item}"), Some(index))
             },
         );
         walk(

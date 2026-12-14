@@ -1198,6 +1198,22 @@ it('resolves transform-created item schemas with their own key and submitted ind
     expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Updated', 'Created']);
 });
 
+it('requires field opt-ins when a hidden relationship transform creates a row', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Repeater::make('comments')->relationship()->hidden()->submittedWhenHidden()
+            ->schema(static fn (): array => [
+                TextInput::make('body')->submittedWhenHidden(),
+                TextInput::make('position'),
+            ])
+            ->submitUsing(static fn (): array => [['body' => 'Created', 'position' => 42]]),
+    ]));
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['comments' => []]])
+        ->assertOk()->assertJsonMissingPath('errors');
+    expect($post->comments()->sole())->body->toBe('Created')->position->toBe(0);
+});
+
 it('preserves field participation when a relationship transform supplies values', function (string $restriction, bool $optIn): void {
     $post = PersistedPost::create(['title' => 'Post']);
     $comment = $post->comments()->create(['body' => 'Original']);
@@ -1298,6 +1314,50 @@ it('checks relationship repeater visibility against the surrounding schema befor
     $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->assertDontSee('Confidential');
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'afterStateUpdated', 'state' => ['title' => 'Draft'], 'updated' => ['title']])
         ->assertOk()->assertDontSee('Confidential');
+});
+
+it('loads hidden relationship items and their nested values before an opted-in collection fills', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'Comment']);
+    $comment->replies()->create(['body' => 'Reply']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Repeater::make('comments')->relationship()->hidden()->submittedWhenHidden()
+            ->schema(static fn (): array => [
+                TextInput::make('body'),
+                Repeater::make('replies')->relationship()->schema(static fn (): array => [TextInput::make('body')]),
+            ])
+            ->fillUsing(static function (array $state): array {
+                $state[0]['body'] = strtoupper($state[0]['body'] . ' ' . $state[0]['replies'][0]['body']);
+
+                return $state;
+            }),
+        TextEntry::make('summary')->state(static fn (Get $get): mixed => $get('comments.0.body')),
+    ]));
+
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state', [])
+        ->assertJsonPath('props.page.schema.0.schema.1.props.state', 'COMMENT REPLY');
+});
+
+it('defers field previews while loading a newly revealed relationship schema', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $post->comments()->create(['body' => 'Stored']);
+    $preview = TextEntry::make('/title')->default('Pending');
+    $comments = Repeater::make('comments')->relationship()->hidden()->submittedWhenHidden()
+        ->schema(static function (Context $context) use ($preview): array {
+            expect($preview->getState($context))->toBe('Pending');
+
+            return [TextInput::make('body')];
+        });
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema(FilamentSchema::make()->fromState()->components([
+        TextInput::make('title')->live(),
+        Section::make('Discussion')->schema(static fn (Get $get): array => $get('title') === 'Edited' ? [$comments] : []),
+        TextEntry::make('summary')->state(static fn (Get $get): mixed => $get('comments.0.body')),
+    ])));
+
+    $this->postJson('/admin/persistence', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['title'], 'state' => ['title' => 'Edited'],
+    ])->assertOk()->assertJsonPath('schema.2.props.state', 'Stored');
 });
 
 it('exposes relationship item selectors only while resolving the item schema and its subject', function (): void {

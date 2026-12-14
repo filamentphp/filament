@@ -215,7 +215,9 @@ For an omitted row, recursive deletion resolves its dynamic schemas from stored 
 
 Callbacks for reconstructed items still receive a key and zero-based index. Filament supplies a synthetic key when no browser item exists. Neither identifies a record: choose deletion schemas from stored values and defaults, never item keys or positions.
 
-Hidden layouts and named slots do not skip this deletion discovery or their descendants' authorization checks. During normal loading, hidden dynamic schemas stay unevaluated; fixed children still load their protected server values.
+Hidden layouts and named slots do not skip this deletion discovery or their descendants' authorization checks.
+
+During normal loading, Filament skips dynamic schemas inside a layout or repeater hidden by a fixed setting or server callback, except for [repeaters that opt into hidden submission](../03-schemas/01-overview.md#hiding-components). It still loads related rows and protected values for fixed children. A browser expression can reveal the content again, so Filament still resolves schemas hidden by expressions. Authorize subject lookups independently of visibility.
 
 Additional rows introduced by a trusted collection transform rebuild only their item schema. Hidden and disabled fields still require their respective submission opt-ins, but do not inherit those opt-ins from a containing Repeater outside the rebuilt schema. Configure the opt-ins on the affected fields when your transform creates such rows.
 

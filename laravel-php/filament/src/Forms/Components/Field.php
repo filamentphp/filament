@@ -252,6 +252,12 @@ abstract class Field extends Component
         return $this->evaluateBoolean($this->isSubmittedWhenHidden, $context);
     }
 
+    /** @internal */
+    public function maySubmitWhenHidden(): bool
+    {
+        return $this->isSubmittedWhenHidden !== false;
+    }
+
     /** @param bool | Expression<bool> | Closure $condition */
     public function submittedWhenDisabled(bool | Expression | Closure $condition = true): static
     {

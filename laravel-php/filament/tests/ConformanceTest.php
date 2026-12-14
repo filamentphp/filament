@@ -1147,7 +1147,7 @@ class ConformanceFixture
                 ]),
             ])->fillUsing(static fn (): array => ['picked' => null, 'rows' => [['base' => 'x']]]),
             static::recordingForm('nested_submission', [
-                TextInput::make('show'), Repeater::make('rows')->schema([
+                TextInput::make('show')->maxLength(3), Repeater::make('rows')->schema([
                     TextInput::make('code'), TextInput::make('name')->submitUsing(static fn (Context $context, mixed $state): string => (is_string($state) ? $state : '') . '/' . $context->getString('code')),
                     Section::make('Meta')->statePath('meta')->schema([TextInput::make('note')->submitted(false), TextInput::make('kept')]),
                     Repeater::make('drafts')->submitted(false)->schema([TextInput::make('d')]),
@@ -1155,8 +1155,18 @@ class ConformanceFixture
                         ->submitUsing(static fn (mixed $state): string => is_string($state) ? strtoupper($state) : ''),
                 ]),
                 Repeater::make('extras')->hidden(Expression::state('show')->isBlank())->submittedWhenHidden()->schema([TextInput::make('e')]),
+                Repeater::make('teams')->hidden()->submittedWhenHidden()->schema(static fn (): array => [
+                    TextInput::make('name'),
+                    TextInput::make('role')->default('Member')->submitted(false),
+                    Repeater::make('members')->schema(static fn (): array => [TextInput::make('name')]),
+                ]),
+                TextEntry::make('preview')->state(static fn (Context $context): mixed => $context->get('note')),
+                TextInput::make('note')->default('Draft')->visible(static fn (Context $context): bool => $context->get('teams.0.role') === 'Member'),
                 Repeater::make('tags')->submitUsing(static fn (array $state): string => count($state) . ' items')->schema([TextInput::make('t')]),
-            ])->fillUsing(static fn (): array => ['rows' => [['code' => 'keep', 'locked' => 'first'], ['code' => 'drop', 'locked' => 'second']]]),
+            ])->fillUsing(static fn (): array => [
+                'rows' => [['code' => 'keep', 'locked' => 'first'], ['code' => 'drop', 'locked' => 'second']],
+                'teams' => [['name' => 'Engineering', 'members' => [['name' => 'Ada']]]],
+            ]),
             Form::make('liveness')->schema([
                 TextInput::make('lock'), TextInput::make('hide'), TextInput::make('log'), TextInput::make('fixed_off')->live()->disabled(),
                 TextInput::make('expr_off')->live()->disabled(Expression::state('lock')->isFilled()),

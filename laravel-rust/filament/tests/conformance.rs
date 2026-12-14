@@ -3520,7 +3520,7 @@ fn nested_submission() -> Form {
     recording(
         "nested_submission",
         vec![
-            Component::from(TextInput::new("show")),
+            Component::from(TextInput::new("show").max_length(3)),
             Repeater::new("rows")
                 .schema([
                     Component::from(TextInput::new("code")),
@@ -3528,7 +3528,10 @@ fn nested_submission() -> Form {
                         .submit_using(|context: Context, value: Value| async move {
                             let code = context.get_string("code").unwrap_or_default();
 
-                            Ok(Value::from(format!("{}/{code}", value.as_str().unwrap_or_default())))
+                            Ok(Value::from(format!(
+                                "{}/{code}",
+                                value.as_str().unwrap_or_default()
+                            )))
                         })
                         .into(),
                     Section::new("Meta")
@@ -3548,7 +3551,9 @@ fn nested_submission() -> Form {
                             Ok(context.get_string("code").as_deref() == Some("keep"))
                         })
                         .submit_using(|_, value: Value| async move {
-                            Ok(Value::from(value.as_str().unwrap_or_default().to_uppercase()))
+                            Ok(Value::from(
+                                value.as_str().unwrap_or_default().to_uppercase(),
+                            ))
                         })
                         .into(),
                 ])
@@ -3557,6 +3562,31 @@ fn nested_submission() -> Form {
                 .hidden(state("show").is_blank())
                 .submitted_when_hidden(true)
                 .schema([TextInput::new("e")])
+                .into(),
+            Repeater::new("teams")
+                .hidden(true)
+                .submitted_when_hidden(true)
+                .schema(|_| async {
+                    Ok(vec![
+                        Component::from(TextInput::new("name")),
+                        TextInput::new("role")
+                            .default("Member")
+                            .submitted(false)
+                            .into(),
+                        Repeater::new("members")
+                            .schema(|_| async { Ok(vec![Component::from(TextInput::new("name"))]) })
+                            .into(),
+                    ])
+                })
+                .into(),
+            TextEntry::new("preview")
+                .state(|context: Context| async move { Ok(context.get("note")) })
+                .into(),
+            TextInput::new("note")
+                .default("Draft")
+                .visible(
+                    |context: Context| async move { Ok(context.get("teams.0.role") == "Member") },
+                )
                 .into(),
             Repeater::new("tags")
                 .submit_using(|_, value: Value| async move {
@@ -3570,7 +3600,10 @@ fn nested_submission() -> Form {
         ],
     )
     .fill_using(|_| async {
-        Ok(json!({ "rows": [{ "code": "keep", "locked": "first" }, { "code": "drop", "locked": "second" }] }))
+        Ok(json!({
+            "rows": [{ "code": "keep", "locked": "first" }, { "code": "drop", "locked": "second" }],
+            "teams": [{ "name": "Engineering", "members": [{ "name": "Ada" }] }]
+        }))
     })
 }
 

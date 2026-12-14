@@ -233,7 +233,7 @@ When an item is omitted, Filament rebuilds its schema from stored native values 
 
 Rebuilt schemas receive an item key and index, but these may be synthetic. Never use them to identify a persisted record or select its deletion schema. Hidden layouts and named slots do not skip descendant deletion or authorization.
 
-During normal loading, Filament skips hidden layouts' dynamic child schemas and still loads protected values for fixed children. A hidden repeater can still resolve its item schema for existing rows. Authorize subject lookups independently of visibility.
+During normal loading, Filament skips dynamic schemas inside a layout or repeater hidden by a fixed setting or server callback, except for [repeaters that opt into hidden submission](../schemas/overview#hiding-components). It still loads related rows and protected values for fixed children. A browser expression can reveal the content again, so Filament still resolves schemas hidden by expressions. Authorize subject lookups independently of visibility.
 
 ### Transforming collections before saving
 

@@ -198,10 +198,11 @@ impl Context {
     }
 
     /// The same request and state, for a component inside the container whose state path has
-    /// the levels `container`.
+    /// the levels `container`. Item selectors belong to the item schema, not its components.
     pub(crate) fn at(&self, container: &[String]) -> Self {
         Self {
             container: Arc::from(container),
+            item: None,
             ..self.clone()
         }
     }

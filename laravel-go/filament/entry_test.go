@@ -662,8 +662,14 @@ func TestStateEntriesDoNotReadRawValuesWhileResolvingSchemasOrVisibility(t *test
 		return value != nil, err
 	}
 	fallback := filament.NewTextEntry("city").Default(filament.When(filament.State("secret").IsFilled(), "Known", "Missing"))
+	flag := filament.NewTextEntry("flag").State(filament.State("secret").IsFilled())
+	var submitted map[string]any
 	client := newPage(t, filament.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"city": "Bath", "secret": "Private"}, nil
+	}).SubmitUsing(func(_ *filament.Context, values map[string]any) error {
+		submitted = values
+
+		return nil
 	}).Schema(filament.NewSchema([]filament.Component{
 		filament.NewSection("Before").Schema(details),
 		filament.NewTextInput("city").Live(true).RendersOnly([]string{"district", "area", "region"}),
@@ -679,6 +685,14 @@ func TestStateEntriesDoNotReadRawValuesWhileResolvingSchemasOrVisibility(t *test
 
 			return value == "Known", err
 		}),
+		filament.NewSection("Location").Schema(filament.NewSchema([]filament.Component{
+			filament.NewTextInput("country").Visible(func(ctx *filament.Context) (bool, error) {
+				value, err := flag.ResolveState(ctx)
+
+				return value == true, err
+			}),
+			flag,
+		}).FromState(false)),
 	}).FromState(true)))
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.schema.0.schema.0.props.state", "Pending").
@@ -686,12 +700,17 @@ func TestStateEntriesDoNotReadRawValuesWhileResolvingSchemasOrVisibility(t *test
 		AssertProp("page.schema.0.schema.4.hidden", true).
 		AssertProp("page.schema.0.schema.5.props.state", "Bath").
 		AssertProp("page.schema.0.schema.6.schema.0.hidden", true).
-		AssertProp("page.schema.0.schema.7.props.name", "region")
+		AssertProp("page.schema.0.schema.7.props.name", "region").
+		AssertProp("page.schema.0.schema.8.schema.0.props.name", "country").
+		AssertProp("page.schema.0.schema.8.schema.1.props.state", false)
 
 	nodes := renderedNodes(t, client.PostJSON(methodsURL, update("city", map[string]any{"city": "York"})).AssertOK())
 	assertJSONEqual(t, nodes["form.district"].(map[string]any)["hidden"], true)
 	assertJSONEqual(t, nodes["form.area"].(map[string]any)["hidden"], true)
 	assertJSONEqual(t, nodes["form.region"].(map[string]any)["props"].(map[string]any)["name"], "region")
+
+	assertSubmitted(t, submit(client, map[string]any{"city": "York", "region": "Yorkshire", "country": "England"}))
+	assertJSONEqual(t, submitted, map[string]any{"city": "York", "region": "Yorkshire", "country": "England"})
 }
 
 func TestEntriesSendFixedAndExpressionDefaultsButResolveCallbackDefaultsLazilyOnTheServer(t *testing.T) {

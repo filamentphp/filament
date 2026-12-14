@@ -207,6 +207,8 @@ Only declared fields sent to the browser can supply a direct preview value. Unde
 
 While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `resolve_state()` treats a direct `from_state(true)` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `context.get("city")`.
 
+If you call `resolve_state()` in those callbacks, an expression in `state()` or `default()` can read server-only fields. The same expression on a rendered entry reads those fields as `null`. Don't pass the callback result to the browser unless the user may see it.
+
 The browser follows a direct field read or a `state()` expression with no default, a fixed default or a `default()` expression. Callbacks only run on the server. Presentation callbacks see the value, including any default, at render time. Make the fields your callbacks depend on [live](../forms/live-updates) to recalculate as the user edits them.
 
 For example, calculate a summary with `context.get_string()`. The browser follows the label expression without waiting for the server:

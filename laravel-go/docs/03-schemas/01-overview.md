@@ -308,7 +308,9 @@ filament.NewSection("Advanced").
 	Hidden(true)
 ```
 
-A hidden component and everything inside it don't render: their fields aren't validated or submitted, and their methods can't be called. It keeps its place, so it shows there again when it stops being hidden.
+A hidden component keeps its place in the schema. Filament skips its content and child-schema callbacks when rendering, and you can't call its methods while it's hidden.
+
+By default, hidden fields don't submit. A [repeater](../forms/repeater) that opts in with `SubmittedWhenHidden(true)` is an exception: Filament resolves its item schemas even while hidden, including nested items. This lets server callbacks read the same protected values when filling, editing and submitting the form. A conditional opt-in also needs these values to evaluate the condition. Filament still withholds the hidden items from the browser.
 
 <DynamicSetting language="go" methods="Hidden() Visible()" expressions="browser" />
 

@@ -51,6 +51,8 @@ class ModelPersistence
 
     protected bool $schemasHidden = false;
 
+    protected bool $maySubmitWhenHidden = false;
+
     /** @var array<string, mixed> */
     protected array $values = [];
 
@@ -247,7 +249,7 @@ class ModelPersistence
     {
         /** @var Field $field */
         $field = $entry->component;
-        $context = $entry->context($context, $state)->withSubjectScope($entry->persistenceOwner);
+        $context = $entry->context($context, $state, resolvingSchema: true)->withSubjectScope($entry->persistenceOwner);
         $record = $context->getSubject();
         $exists = false;
 
@@ -258,6 +260,7 @@ class ModelPersistence
 
         if ($configuration !== null && $field->getItemSchema() !== null) {
             $mapping = $configuration['mapping']->withSchema($field, $entry->isServerHidden($context, $context->state));
+            $mapping->maySubmitWhenHidden = $entry->maySubmitWhenHidden();
             $relationship = $this->relationship($record, [...$configuration, 'many' => true, 'mapping' => $mapping]);
             $exists = true;
             $items = [];
@@ -694,6 +697,7 @@ class ModelPersistence
 
             if (($relationship = $component->getRelationship($this->model)) !== null) {
                 $mapping = $relationship['mapping']->withSchema($component, $component instanceof Field && $entry->isServerHidden($source, $source->state));
+                $mapping->maySubmitWhenHidden = $entry->maySubmitWhenHidden();
                 $mapping->relationshipLocation = $entry->location;
                 $mapping->entryScope = $entry->entryScope;
                 $relationships[$path] = [
@@ -728,6 +732,7 @@ class ModelPersistence
 
         if ($schema === null) {
             $schemasHidden = $schemasHidden || $this->schemasHidden;
+            $hidden = $hidden || $schemasHidden;
 
             if ($this->schema instanceof Component) {
                 $here = $context;
@@ -744,7 +749,8 @@ class ModelPersistence
                 if (! $reconstruct && $here !== null && ! $this->schema instanceof Field && $this->schema->getHiddenExpression() === null) {
                     $schemasHidden = $schemasHidden || $this->schema->isHidden($here);
                 }
-                $schemaContext = $schemasHidden && ! $reconstruct ? null : $here;
+                $resolveItems = $this->schema instanceof Field && $this->maySubmitWhenHidden;
+                $schemaContext = $schemasHidden && ! $reconstruct && ! $resolveItems ? null : $here;
                 $slots = $this->schema->getSlots();
                 $schema = $this->schema instanceof Field
                     ? ($this->schema->getItemSchema($schemaContext) ?? $this->schema->getSchema($schemaContext))
@@ -799,6 +805,7 @@ class ModelPersistence
                     throw new LogicException('Relationship components must have distinct state paths within their persistence scope.');
                 }
                 $mapping = $relationship['mapping']->withSchema($component, $schemasHidden);
+                $mapping->maySubmitWhenHidden = $this->maySubmitWhenHidden || ($component instanceof Field && $component->maySubmitWhenHidden());
                 $mapping->entryScope = $context?->getEntryScope();
                 $mapping->collectionSubject = $context?->getSubjectScope();
 

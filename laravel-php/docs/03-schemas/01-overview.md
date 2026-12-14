@@ -324,7 +324,9 @@ Keys and state paths are fixed configuration, not callbacks or expressions.
 
 ## Hiding components
 
-Use `hidden(true)` or `visible(false)` to hide a component, or pass a callback to either method. A component hidden this way keeps its place in the schema but sends no props or children. Its content and child-schema callbacks are not evaluated. [Expression-hidden](02-expressions.md) components still send their content so the browser can show them locally; never use expressions to withhold confidential data.
+Use `hidden(true)` or `visible(false)` to hide a component, or pass a callback to either method. A component hidden this way keeps its place in the schema but sends no props or children. Filament skips its content and child-schema callbacks when rendering. [Expression-hidden](02-expressions.md) components still send their content so the browser can show them locally; never use expressions to withhold confidential data.
+
+By default, hidden fields don't submit. A [repeater](../04-forms/04-repeater.md) that opts in with `submittedWhenHidden()` is an exception: Filament resolves its item schemas even while hidden, including nested items. This lets server callbacks read the same protected values when filling, editing and submitting the form. A conditional opt-in also needs these values to evaluate the condition. Filament still withholds the hidden items from the browser.
 
 ```php
 use Filament\Schema\Components\Section;

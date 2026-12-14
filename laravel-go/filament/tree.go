@@ -356,6 +356,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			}
 		}
 		if mode.live {
+			if bound, ok := mode.ctx.(*Context); ok {
+				mode.ctx = bound.forSchemaComponent(component)
+			}
 			here.owner = mode.owner
 			setting := subjectSetting{}
 			ownKey := ""
@@ -441,6 +444,18 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				items = itemKeys(mode.state.Get(here.path))
 			}
 
+			// Keep the rows and their identities even when the server withholds
+			// the dynamic schema. Fixed children still supply protected values.
+			hidden := false
+			if mode.live && !fixed && len(items) > 0 {
+				var err error
+				hidden, err = t.schemaHidden(mode.ctx, index, mode.state)
+				if err != nil {
+					return err
+				}
+				hidden = hidden && !t.maySubmitWhenHidden(index)
+			}
+
 			for position, item := range items {
 				itemKeys := with(fieldKeys, item)
 				itemState := with(fieldState, item)
@@ -461,7 +476,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				if !fixed && !mode.live {
 					continue
 				}
-				if mode.live && (!fixed || schema != nil && schema.subject.set) {
+				if mode.live && !hidden && (!fixed || schema != nil && schema.subject.set) {
 					callback := at(itemMode.ctx, where{container: itemState, entryScope: itemMode.entryScope}, nil)
 					callback.itemKey, callback.itemIndex = item, position
 					if !fixed {
@@ -532,21 +547,11 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				childMode.dynamic = true
 
 				if mode.live {
-					if !t.resolvingValues.sameValues(mode.state) {
-						t.resolvingValues = copyState(mode.state)
-						clear(t.hiddenUsing)
+					hidden, err := t.schemaHidden(mode.ctx, index, mode.state)
+					if err != nil {
+						return err
 					}
-					hidden := false
-					for _, ancestor := range append([]int{index}, t.ancestors(index)...) {
-						var err error
-						if hidden, err = t.hiddenByCallback(mode.ctx, ancestor, mode.state); err != nil {
-							return err
-						}
-						if hidden {
-							break
-						}
-					}
-					if !hidden {
+					if !hidden || resolvesHiddenItem(component) {
 						resolved, err := settings.schema.resolve(at(mode.ctx, place, nil), mode.state)
 						if err != nil {
 							return err
@@ -567,6 +572,31 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 	}
 
 	return nil
+}
+
+// An opt-in needs the same protected fields during fill, updates and submission.
+func (t *tree) maySubmitWhenHidden(index int) bool {
+	for ancestor := index; ancestor >= 0; ancestor = t.entries[ancestor].parent {
+		if field := t.entries[ancestor].field; field != nil && field.maySubmitWhenHidden() {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (t *tree) schemaHidden(ctx context.Context, index int, state *FormState) (bool, error) {
+	if t.values == nil && !t.resolvingValues.sameValues(state) {
+		t.resolvingValues = copyState(state)
+		clear(t.hiddenUsing)
+	}
+	for ancestor := index; ancestor >= 0; ancestor = t.entries[ancestor].parent {
+		if hidden, err := t.hiddenByCallback(ctx, ancestor, state); err != nil || hidden {
+			return hidden, err
+		}
+	}
+
+	return false, nil
 }
 
 // with returns levels with one more level, name, in a slice of its own.
@@ -621,6 +651,7 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 	here := at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: t}, state)
 	here.where.entryScope = entry.entryScope
 	here.subject = entry.subject
+	here.itemKey, here.itemIndex = "", 0
 	here.itemIndexes = entry.itemIndexes
 
 	return here
@@ -1000,18 +1031,21 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 				continue
 			}
 			field := &persistenceField{Field: entry.field.Field, settings: *entry.field.fieldSettings, source: t.contextFor(ctx, index, copyState(state))}
-			hidden, err := t.hiddenByCallback(ctx, index, state)
-			if err != nil {
-				return nil, err
-			}
-			field.settings.hidden = fixed(hidden)
 			if schema := entry.field.ItemSchema(); schema != nil {
 				setting := *schema
 				field.schema = &setting
 			}
 			if relationship := field.settings.relationship; relationship != nil {
+				// Matched rows use their own snapshot, detached from the enclosing
+				// fields. Keep their visibility and opt-ins for schema discovery only.
+				hidden, err := t.schemaHidden(ctx, index, state)
+				if err != nil {
+					return nil, err
+				}
+				field.settings.hidden = fixed(hidden)
 				local := *relationship
 				local.source = field.source
+				local.inheritedOptIn = t.maySubmitWhenHidden(entry.parent)
 				local.itemSchemas = make([][]Component, 0, len(entry.children))
 				local.itemSelectors = make([]any, 0, len(entry.children))
 				for _, item := range entry.children {

@@ -672,15 +672,16 @@ type persistedRelation[T any] struct {
 }
 
 type relationshipSetting struct {
-	err           error
-	parent        reflect.Type
-	build         func(string, []Component, [][]Component, []any, *Context, bool, bool) any
-	subject       *Subject
-	itemSchemas   [][]Component
-	itemSelectors []any
-	load          func(*Context, []Component) (any, bool, error)
-	source        *Context
-	excluded      bool
+	err            error
+	parent         reflect.Type
+	build          func(string, []Component, [][]Component, []any, *Context, bool, bool) any
+	subject        *Subject
+	itemSchemas    [][]Component
+	itemSelectors  []any
+	load           func(*Context, []Component) (any, bool, error)
+	source         *Context
+	inheritedOptIn bool
+	excluded       bool
 }
 
 func newRelationship[Parent, Related any](name string, policies []*ModelPersistence[Related], collection bool) *relationshipSetting {
@@ -791,11 +792,37 @@ func newRelationship[Parent, Related any](name string, policies []*ModelPersiste
 
 type persistenceGroup struct {
 	componentSettings
-	source *Context
+	source              *Context
+	item                bool
+	maySubmitWhenHidden bool
 }
 
 func (p *persistenceGroup) Node() Node                        { return Node{} }
 func (p *persistenceGroup) componentBase() *componentSettings { return &p.componentSettings }
+
+// Resolve the item schema without making its children visible or opting
+// reconstructed fields into submission on their behalf.
+func resolvesHiddenItem(component Component) bool {
+	group, ok := component.(*persistenceGroup)
+
+	return ok && group.item && group.maySubmitWhenHidden
+}
+
+// Persistence walks the item schema through synthetic groups before reaching
+// its components. Only those groups need the selectors to resolve the schema
+// and its subject, including when rebuilding a transformed row.
+func (c *Context) forSchemaComponent(component Component) *Context {
+	if c.itemKey == "" {
+		return c
+	}
+	if group, ok := component.(*persistenceGroup); ok && group.source == nil {
+		return c
+	}
+	here := *c
+	here.itemKey, here.itemIndex = "", 0
+
+	return &here
+}
 
 type persistenceField struct {
 	Field
@@ -840,6 +867,8 @@ func (p *ModelPersistence[T]) scoped(ctx *Context, record *T, index int) *Contex
 		}
 		here.itemKey, here.itemIndex = key, index
 		path = join(path, key)
+	} else {
+		here.itemKey, here.itemIndex = "", 0
 	}
 	here.where.container = persistenceContainer(path)
 	here.where.path = path
@@ -858,16 +887,27 @@ func persistenceContainer(path string) []string {
 	return strings.Split(path, ".")
 }
 
-func persistenceFieldValue(ctx *Context, entry *entry) (any, bool, error) {
+func (t *tree) persistenceFieldValue(ctx context.Context, index int, state *FormState) (any, bool, error) {
+	here := t.contextFor(ctx, index, state)
+	entry := &t.entries[index]
 	field := entry.field
 	if field.relationship != nil {
-		owner := *ctx
-		owner.subject = entry.owner
 		var children []Component
 		if setting := field.ItemSchema(); setting != nil {
-			children = []Component{&persistenceGroup{componentSettings: componentSettings{schema: *setting}}}
+			// Earlier fields may already have filled since the tree was resolved.
+			t.forget()
+			hidden, err := t.schemaHidden(ctx, index, state)
+			if err != nil {
+				return nil, false, err
+			}
+			children = []Component{&persistenceGroup{
+				componentSettings:   componentSettings{schema: *setting, hidden: fixed(hidden)},
+				item:                true,
+				maySubmitWhenHidden: t.maySubmitWhenHidden(index),
+			}}
 		}
-		value, present, err := field.relationship.load(&owner, children)
+		here.subject = entry.owner
+		value, present, err := field.relationship.load(here, children)
 		if err != nil || !present {
 			return nil, present, err
 		}
@@ -876,7 +916,7 @@ func persistenceFieldValue(ctx *Context, entry *entry) (any, bool, error) {
 		return value, true, err
 	}
 	record := entry.owner.instance
-	if replacement, ok := ctx.replacements[entry.owner]; ok {
+	if replacement, ok := here.replacements[entry.owner]; ok {
 		record = replacement
 	}
 	if record == nil {
@@ -889,7 +929,7 @@ func persistenceFieldValue(ctx *Context, entry *entry) (any, bool, error) {
 			return value, true, err
 		}
 	}
-	submitted, err := field.submitted.resolve(ctx, ctx.State)
+	submitted, err := field.submitted.resolve(here, state)
 	if err != nil || !submitted {
 		return nil, false, err
 	}
@@ -921,8 +961,8 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 			}
 		}
 	}
-	var walk func(*Context, *Schema, []*slot, string, string, bool) error
-	walk = func(parent *Context, schema *Schema, named []*slot, container, location string, schemasHidden bool) error {
+	var walk func(*Context, *Schema, []*slot, string, string, bool, bool) error
+	walk = func(parent *Context, schema *Schema, named []*slot, container, location string, schemasHidden, inheritedOptIn bool) error {
 		levels := ctx.where.container
 		if container != "" {
 			levels = persistenceContainer(join(base, container))
@@ -964,11 +1004,15 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 			}
 			// Callback subjects are passive: the enclosing policy still owns
 			// the record and every attribute and relationship written below.
-			scoped := at(inherited, where{container: levels, tree: ctx.where.tree, entryScope: scope}, state)
+			// As in `tree.walk()`, subjects, visibility and schemas resolve
+			// before the tree can tell entries which fields they can preview.
+			scoped := at(inherited.forSchemaComponent(component), where{container: levels, entryScope: scope}, state)
 			var source *Context
+			maySubmitWhenHidden := inheritedOptIn
 			switch component := component.(type) {
 			case *persistenceGroup:
 				source = component.source
+				maySubmitWhenHidden = maySubmitWhenHidden || component.maySubmitWhenHidden
 			case *persistenceField:
 				source = component.source
 			}
@@ -990,21 +1034,13 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 			var body *Schema
 			var slots []*slot
 			var dynamic *componentSettings
+			var itemSchema *Prop[*Schema]
 			conditionSetting := fixed(true)
 			path := container
 			if field, ok := component.(Field); ok {
 				settings := field.base()
 				path = join(container, settings.name)
 				relationship = settings.relationship
-				itemSchema := field.ItemSchema()
-				if itemSchema != nil {
-					schema, fixed := itemSchema.Value()
-					if fixed {
-						body = schema.snapshot()
-					} else {
-						body = NewSchema([]Component{&persistenceGroup{componentSettings: componentSettings{schema: *itemSchema}}})
-					}
-				}
 				if relationship == nil {
 					attribute := persistenceAttribute{path: path, column: cmp.Or(settings.attribute, settings.name)}
 					if p.deleting || p.reconstruct {
@@ -1097,9 +1133,14 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 
 					continue
 				}
+				itemSchema = field.ItemSchema()
 				if itemSchema == nil {
 					return errors.New("filament: a collection relationship requires an item schema")
 				}
+				if schema, fixed := itemSchema.Value(); fixed {
+					body = schema.snapshot()
+				}
+				maySubmitWhenHidden = maySubmitWhenHidden || relationship.inheritedOptIn || settings.maySubmitWhenHidden()
 			} else if settings := settingsOf(component); settings != nil {
 				if settings.statePath != "" {
 					path = join(container, settings.statePath)
@@ -1122,7 +1163,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 			}
 			hidden := schemasHidden
 			if relationship != nil {
-				if _, collection := component.(Field); collection {
+				if itemSchema != nil {
 					// A collection's visibility belongs to its owner, not each row.
 					if !p.deleting && !hidden && ownHidden.expr == nil {
 						var err error
@@ -1135,9 +1176,15 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 				}
 				// Resolve the owner's visibility and schema only after the related
 				// record's read check, retaining fixed children for protected values.
-				wrapper := &persistenceGroup{componentSettings: componentSettings{schema: fixed(body), slots: slots}}
+				wrapper := &persistenceGroup{
+					componentSettings:   componentSettings{schema: fixed(body), slots: slots},
+					item:                itemSchema != nil,
+					maySubmitWhenHidden: maySubmitWhenHidden,
+				}
 				callbackScope := where{container: levels, entryScope: scoped.where.entryScope}
-				if dynamic != nil {
+				if itemSchema != nil && itemSchema.dynamic() {
+					wrapper.schema = *itemSchema
+				} else if dynamic != nil {
 					callback := dynamic.schema
 					wrapper.schema = schemaSetting(func(here *Context) (*Schema, error) {
 						return callback.resolve(at(here, callbackScope, here.State), here.State)
@@ -1163,8 +1210,8 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 			}
 			if dynamic != nil {
 				body = nil
-				if p.deleting || !hidden {
-					schema, err := dynamic.schema.resolve(at(scoped, where{container: levels, entryScope: scoped.where.entryScope}, state), state)
+				if p.deleting || !hidden || resolvesHiddenItem(component) {
+					schema, err := dynamic.schema.resolve(scoped, state)
 					if err != nil {
 						return err
 					}
@@ -1219,7 +1266,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 				}
 			} else {
 				scoped.where.entryScope = scoped.where.entryScope.nested(settingsOf(component))
-				if err := walk(scoped, body, slots, path, address, hidden); err != nil {
+				if err := walk(scoped, body, slots, path, address, hidden, maySubmitWhenHidden); err != nil {
 					return err
 				}
 			}
@@ -1233,7 +1280,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 		before := state.values()
 		local.related = nil
 		local.attributes = slices.Clone(p.attributes)
-		if err := walk(ctx, &Schema{components: p.schema}, nil, "", fmt.Sprintf("%p/%s/persistence", ctx.subject, base), false); err != nil {
+		if err := walk(ctx, &Schema{components: p.schema}, nil, "", fmt.Sprintf("%p/%s/persistence", ctx.subject, base), false, false); err != nil {
 			return nil, err
 		}
 		if !p.deleting || reflect.DeepEqual(before, state.values()) {

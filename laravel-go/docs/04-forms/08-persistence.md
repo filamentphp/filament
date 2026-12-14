@@ -223,7 +223,7 @@ Rebuilt items have synthetic keys and positional indexes, not record identities.
 
 Hidden layouts and named slots do not skip this deletion discovery or their descendants' authorization checks.
 
-During normal loading, Filament skips hidden layouts' dynamic child schemas and still loads protected values for fixed children. A hidden repeater can still resolve its item schema for existing rows. Authorize subject lookups independently of visibility.
+During normal loading, Filament skips dynamic schemas inside a layout or repeater hidden by a fixed setting or server callback, except for [repeaters that opt into hidden submission](../schemas/overview#hiding-components). It still loads related rows and protected values for fixed children. A browser expression can reveal the content again, so Filament still resolves schemas hidden by expressions. Authorize subject lookups independently of visibility.
 
 ### Conditioning singular relationship writes
 

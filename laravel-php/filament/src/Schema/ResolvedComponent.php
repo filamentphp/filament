@@ -52,7 +52,7 @@ class ResolvedComponent
             ->withItemScopes($this->itemSubjects, $this->itemEntryScopes);
 
         // The schema and visibility callbacks determine which fields a preview can read.
-        if ($resolvingSchema && ($this->entryScope['fromState'] ?? false)) {
+        if ($resolvingSchema) {
             return $here->withExpressionValues(null);
         }
 
@@ -66,7 +66,12 @@ class ResolvedComponent
 
     public function isServerHidden(Context $context, FormState $state): bool
     {
-        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getHiddenExpression() === null && $entry->component->isHidden($entry->context($context, $state)->withExpressionValues(null)));
+        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getHiddenExpression() === null && $entry->component->isHidden($entry->context($context, $state, resolvingSchema: true)));
+    }
+
+    public function maySubmitWhenHidden(): bool
+    {
+        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component instanceof Field && $entry->component->maySubmitWhenHidden());
     }
 
     public function isServerDisabled(Context $context, FormState $state): bool

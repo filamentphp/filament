@@ -41,7 +41,7 @@ filament.NewSchema([]filament.Component{
 
 Dots descend into `map[string]any` and `[]any`. Use zero-based list positions like `0` and `1`, without signs or leading zeros. In maps, keys like `01` are literal. The second entry displays `Ada` with the label `Display name`, from the last segment.
 
-Select a string, number, boolean or `nil`. Selecting a record, map or list fails rendering. A missing path gives `nil`, not a value from a parent subject or form field. For request-specific values, bind `NewSubject[map[string]any]()` with a [resolver](../forms/subjects#resolving-and-authorizing-an-existing-record) returning `(*map[string]any, error)`. The same name lookup applies. For structs, use a [typed callback](#reading-a-subject).
+Select a string, finite number, boolean or `nil`. Selecting a record, map or list fails rendering. A missing path gives `nil`, not a value from a parent subject or form field. For request-specific values, bind `NewSubject[map[string]any]()` with a [resolver](../forms/subjects#resolving-and-authorizing-an-existing-record) returning `(*map[string]any, error)`. The same name lookup applies. For structs, use a [typed callback](#reading-a-subject).
 
 ## Sharing a subject and nesting entries
 
@@ -202,6 +202,8 @@ Both the preview and `filament.State("city")` read the field at `address.city`. 
 `FromState(true)` reads only declared fields sent to the browser. Undeclared paths, withheld fields, lists and objects count as missing. Filament never falls back to the subject. Record selectors carried as repeater metadata aren't fields either, but an [explicit expression](../schemas/expressions#building-expressions) can read them.
 
 While Filament builds the schema or decides visibility, it doesn't yet know which fields it can show. In those callbacks, `ResolveState()` treats a direct `FromState(true)` lookup as missing and applies the default. To make a decision using the form state itself, read it explicitly with `ctx.Get("city")`.
+
+If you call `ResolveState()` in those callbacks, an expression in `State()` or `Default()` can read server-only fields. The same expression on a rendered entry reads those fields as `null`. Don't pass the callback result to the browser unless the user may see it.
 
 The server resolves the initial entry state and any needed default. If a fixed value, map subject or a `State()` callback supplies blank state, the browser can still follow a `Default()` expression. If the state is filled, Filament omits that expression.
 

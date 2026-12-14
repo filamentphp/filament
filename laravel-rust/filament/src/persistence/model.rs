@@ -264,6 +264,7 @@ impl<M: Model> ModelPersistence<M> {
                 let context = related_context::<N>(&source, &save_path, None);
                 if let Some(source) = &mut mapping.source {
                     source.container = context.container_levels().to_vec();
+                    source.item = None;
                 }
                 let mapping = Arc::new(mapping);
                 Box::pin(async move {
@@ -950,10 +951,12 @@ impl<M: Model> ModelPersistence<M> {
                     continue;
                 }
 
-                let resolved = &tree.resolve_field(index, context, &state).await?.field;
+                // A rebuilt item keeps its owner's visibility, but not its submission opt-in.
+                let mut resolved = tree.resolve_field(index, context, &state).await?.field;
+                resolved.hidden |= schemas_hidden;
 
                 if (resolved.disabled || resolved.hidden)
-                    && !submitted_anyway(&tree, index, resolved, context, &state).await?
+                    && !submitted_anyway(&tree, index, &resolved, context, &state).await?
                 {
                     continue;
                 }
@@ -1094,6 +1097,7 @@ struct RetainedSchema {
     slots: Vec<Component>,
     hidden: Prop<bool>,
     inherited_hidden: bool,
+    may_submit_when_hidden: bool,
 }
 
 impl RetainedSchema {
@@ -1105,6 +1109,7 @@ impl RetainedSchema {
             slots: Vec::new(),
             hidden: Prop::fixed(false),
             inherited_hidden: false,
+            may_submit_when_hidden: false,
         }
     }
 
@@ -1123,6 +1128,7 @@ impl RetainedSchema {
                 hidden: node.hidden.clone(),
                 inherited_hidden: inherited_hidden
                     || entry.parent.is_some_and(|parent| hidden.contains(&parent)),
+                may_submit_when_hidden: entry.may_submit_when_hidden,
             },
             Some(Inner::Field(field)) => Self {
                 owner: None,
@@ -1134,6 +1140,7 @@ impl RetainedSchema {
                 slots: Vec::new(),
                 hidden: Prop::fixed(false),
                 inherited_hidden: inherited_hidden || hidden.contains(&index),
+                may_submit_when_hidden: entry.may_submit_when_hidden,
             },
             _ => Self::fixed(Schema::default()),
         }
@@ -1150,13 +1157,20 @@ impl RetainedSchema {
         let hidden = !discover_hidden_schemas
             && (self.inherited_hidden
                 || (!self.hidden.is_expression() && self.hidden.resolve(owner).await?));
-        let schema = if hidden {
+        // Only item schemas opt in. Nested sections still inherit the hidden state.
+        let resolve_hidden_items = self.owner.is_none() && self.may_submit_when_hidden;
+        let schema = if hidden && !resolve_hidden_items {
             self.body.value().cloned().unwrap_or_default()
         } else {
             self.body.resolve(owner).await?
         };
         let tree = tree::resolve(
-            Children::new(&self.slots, &schema, &self.defaults),
+            Children::new(
+                &self.slots,
+                &schema,
+                &self.defaults,
+                self.may_submit_when_hidden,
+            ),
             &[],
             context.container_levels(),
             Mode::Live {
@@ -1623,7 +1637,6 @@ fn related_context<M: Model>(
 ) -> Context {
     let mut container = context.container_levels().to_vec();
     container.extend(path.split('.').map(str::to_owned));
-    let mut context = context.clone();
     if let Some((selector, fallback, mut position)) = item {
         let state = context.state().snapshot();
         let key = get_path(&state, &container.join("."))
@@ -1646,8 +1659,8 @@ fn related_context<M: Model>(
                 }
                 key
             });
-        context = context.with_item(&key, position);
-        container.push(key);
+        container.push(key.clone());
+        return context.at(&container).with_item(&key, position);
     }
     context.at(&container)
 }

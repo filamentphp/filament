@@ -186,7 +186,9 @@ class Tree
                 continue;
             }
 
-            $children = $component->getSchema($entry->isServerHidden($context, $state) ? null : $entry->context($context, $state, resolvingSchema: true));
+            // An opt-in needs the same protected fields during fill, updates and submission.
+            $resolve = ! $entry->isServerHidden($context, $state) || ($component instanceof Item && $entry->maySubmitWhenHidden());
+            $children = $component->getSchema($resolve ? $entry->context($context, $state, resolvingSchema: true) : null);
             $entry->schemaLayoutProps = $children->getLayoutProps();
             $childContext = $children->scopeContext($bound, $key . '/' . $entry->location, $path, $component instanceof Item ? $component : null);
 
