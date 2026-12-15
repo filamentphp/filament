@@ -10,6 +10,7 @@ How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `r
 - Built-in text, such as button labels, messages and the required mark, is hard-coded English in the component. Backends send only text the developer set.
 - Declare types before their first use. Use `type` for unions, mapped and derived types (`Pick<…>`), and `interface` otherwise. Use named exports, except where a tool needs a default export.
 - Imports: package imports, a blank line, then relative imports.
+- Build conditional class lists as an array joined with `.filter(Boolean).join(' ')`. The formatter's Tailwind plugin trims the leading space from a `className` template literal branch such as `${inline ? ' fi-inline' : ''}`, which glues the class names together.
 
 ## JavaScript and TypeScript spacing
 
