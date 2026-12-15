@@ -3,10 +3,25 @@
 > [!WARNING]
 > Filament for Laravel Rust is unreleased and experimental, with no compatibility guarantees.
 
-Build admin panels for [Laravel Rust](https://laravel.com/rust) applications with Rust schemas and an Inertia + React frontend. The `filament-laravel` crate is imported as `filament`.
+Filament for Laravel Rust builds admin panels for [Laravel Rust](https://laravel.com/rust) applications. You describe each page in Rust, and Filament renders it with React through [Inertia](https://inertiajs.com). The `filament-laravel` crate is imported as `filament`.
 
-Get started with the [installation guide](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/01-introduction/02-installation.md) and [quickstart](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/01-introduction/03-quickstart.md). Filament provides panels, pages, sections, text, actions, modal editors, forms, text inputs, selects, [file uploads](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/04-forms/10-file-upload.md) and repeaters. Import `Schema` from `filament` and components such as `Section` and `Action` from `filament::schemas`. Build [infolists](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/05-infolists/01-overview.md) by adding `TextEntry` for read-only values and `RepeatableEntry` for collections from `filament::infolists` directly to a page or form schema. You may also build custom components, fields and entries, or opt into model and owned-relationship persistence.
+## Getting started
 
-Attach a reusable [upload policy](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/04-forms/09-uploads.md) directly to `FileUpload`, custom fields or editors in the page schema, not modal forms. The page handles uploads and metadata lookups with per-policy rate limits. Authorize each operation, receive files on a private local or S3 disk and choose whether to submit references, stored paths or application IDs. Enable the `s3` feature for direct uploads to private S3, including native multipart transfers with signed PUTs for up to 1,000 parts.
+Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/01-introduction/02-installation.md) to add Filament to your application, then build a settings page with the [quickstart](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/01-introduction/03-quickstart.md).
+
+## What's included
+
+- [Panels](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/02-panels/01-overview.md), [pages](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/02-panels/02-pages.md) and [themes](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/02-panels/03-themes.md)
+- [Schemas](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/01-overview.md) with [sections](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/02-sections.md), [text and lists](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/03-primes.md), [custom components](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/04-custom-components.md) and [expressions](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/05-expressions.md)
+- [Forms](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/04-forms/01-overview.md) with [text inputs](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/04-forms/02-text-input.md), [selects](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/04-forms/03-select.md), [repeaters](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/04-forms/04-repeater.md), [file uploads](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/04-forms/10-file-upload.md), [custom fields](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/04-forms/06-custom-fields.md) and [live updates](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/04-forms/05-live-updates.md)
+- [Subjects](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/04-forms/07-subjects.md) and [model persistence](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/04-forms/08-persistence.md) for records and their has-one and has-many relationships
+- [Infolists](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/05-infolists/01-overview.md) with text entries and [repeatable entries](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/05-infolists/02-repeatable-entry.md)
+- [Actions](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/06-actions/01-overview.md), [modals](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/06-actions/02-modals.md) and [action groups](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/06-actions/03-grouping-actions.md)
+
+Model persistence needs the crate's `database` feature, and direct uploads to S3 need its `s3` feature.
+
+Resources, tables, notifications, widgets, authentication pages, and belongs-to and many-to-many persistence aren't available yet.
+
+## Contributing
 
 Please open issues and pull requests in the [Filament monorepo](https://github.com/filamentphp/filament).
