@@ -104,7 +104,7 @@ Method bodies are limited to 512 KiB, 64 nesting levels and the app's `server.ma
 When your app boots, it rejects duplicate panel IDs, and each panel checks the setup of its pages, forms and fields, such as duplicate page slugs, two fields with the same name, a form without a key, or a component with methods but no key. If anything is wrong, the app stops and lists every problem once, in definition order, each with its location:
 
 ```
-panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values
+panel "admin", page "settings", form "settings", field "owner": a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values
 ```
 
 Callbacks are not evaluated at startup. Components that only a `schema()` callback returns can't be checked until a request, so problems with them, such as two components with the same key, fail the request instead.

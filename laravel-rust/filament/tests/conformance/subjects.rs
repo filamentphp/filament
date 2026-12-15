@@ -217,10 +217,10 @@ fn methods(subject: Subject) -> Form {
             })
             .into(),
         Select::new("lookup")
-            .search_options_using(|context: Context, _: String| async move {
+            .get_search_results_using(|context: Context, _: String| async move {
                 Ok(vec![SelectOption::new("0", description(&context)?)])
             })
-            .resolve_options_using(|context: Context, _: Vec<String>| async move {
+            .get_option_labels_using(|context: Context, _: Vec<String>| async move {
                 Ok(vec![SelectOption::new("0", description(&context)?)])
             })
             .disable_option_when(|context: Context, value, label| async move {

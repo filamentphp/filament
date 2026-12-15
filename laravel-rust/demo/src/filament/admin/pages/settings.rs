@@ -207,7 +207,7 @@ pub fn page() -> Page {
                     Select::new("owner")
                         .label("Owner")
                         .placeholder("Search for a person")
-                        .search_options_using(|_, search: String| async move {
+                        .get_search_results_using(|_, search: String| async move {
                             let search = search.to_lowercase();
 
                             Ok(PEOPLE
@@ -216,7 +216,7 @@ pub fn page() -> Page {
                                 .map(|(id, name)| SelectOption::new(*id, *name))
                                 .collect())
                         })
-                        .resolve_options_using(|_, values: Vec<String>| async move {
+                        .get_option_labels_using(|_, values: Vec<String>| async move {
                             Ok(PEOPLE
                                 .iter()
                                 .filter(|(id, _)| values.iter().any(|value| value == id))

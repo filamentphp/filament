@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use laravel::validation::InvalidInput;
+use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -21,13 +22,19 @@ type ResolveFn =
     Arc<dyn Fn(Context, Vec<String>) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
 type DisableOptionFn = Arc<dyn Fn(Context, String, String) -> CallbackFuture<bool> + Send + Sync>;
 
-/// One option of a [`Select`]: the value the form submits and the label the user sees.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// One option of a [`Select`]: the value the form submits and the label the user sees, or a
+/// [group](SelectOption::group) of options under a label.
+///
+/// An option serializes as `{ "value", "label", "disabled"? }` and a group as
+/// `{ "label", "options" }`, and both deserialize from those shapes, such as from an
+/// [`Expression`](crate::expression::Expression) that returns options.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "SelectOptionData")]
 pub struct SelectOption {
     pub(super) value: String,
     pub(super) label: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) disabled: bool,
+    pub(super) options: Option<Vec<SelectOption>>,
 }
 
 impl SelectOption {
@@ -38,6 +45,23 @@ impl SelectOption {
             value: value.into(),
             label: label.into(),
             disabled: false,
+            options: None,
+        }
+    }
+
+    /// Creates a group that shows `options` together under `label`, such as
+    /// `SelectOption::group("In process", [("draft", "Draft"), ("review", "In review")])`. A
+    /// group's label is never a value the user can choose, and groups can't contain groups.
+    #[must_use]
+    pub fn group(
+        label: impl Into<String>,
+        options: impl IntoIterator<Item = impl Into<SelectOption>>,
+    ) -> Self {
+        Self {
+            value: String::new(),
+            label: label.into(),
+            disabled: false,
+            options: Some(options.into_iter().map(Into::into).collect()),
         }
     }
 
@@ -49,7 +73,7 @@ impl SelectOption {
         self
     }
 
-    /// The value the form submits for the option.
+    /// The value the form submits for the option, empty for a group.
     #[must_use]
     pub fn value(&self) -> &str {
         &self.value
@@ -66,12 +90,59 @@ impl SelectOption {
     pub fn is_disabled(&self) -> bool {
         self.disabled
     }
+
+    /// The options of a group, or `None` for an option.
+    #[must_use]
+    pub fn options(&self) -> Option<&[SelectOption]> {
+        self.options.as_deref()
+    }
+}
+
+impl Serialize for SelectOption {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+
+        if let Some(options) = &self.options {
+            map.serialize_entry("label", &self.label)?;
+            map.serialize_entry("options", options)?;
+        } else {
+            map.serialize_entry("value", &self.value)?;
+            map.serialize_entry("label", &self.label)?;
+            if self.disabled {
+                map.serialize_entry("disabled", &true)?;
+            }
+        }
+
+        map.end()
+    }
+}
+
+impl TryFrom<SelectOptionData> for SelectOption {
+    type Error = &'static str;
+
+    fn try_from(data: SelectOptionData) -> Result<Self, Self::Error> {
+        match (data.options, data.value) {
+            (Some(options), _) => Ok(Self::group(data.label, options)),
+            (None, Some(value)) => Ok(Self::new(value, data.label).disabled(data.disabled)),
+            (None, None) => Err("a select option needs a value, or options for a group"),
+        }
+    }
 }
 
 impl<V: Into<String>, L: Into<String>> From<(V, L)> for SelectOption {
     fn from((value, label): (V, L)) -> Self {
         Self::new(value, label)
     }
+}
+
+/// The JSON shape of an option or a group, which [`SelectOption`] deserializes from.
+#[derive(Deserialize)]
+struct SelectOptionData {
+    value: Option<String>,
+    label: String,
+    #[serde(default)]
+    disabled: bool,
+    options: Option<Vec<SelectOption>>,
 }
 
 impl<O: Into<SelectOption>> From<Vec<O>> for Prop<Vec<SelectOption>> {
@@ -118,12 +189,14 @@ pub struct Select {
     pub(super) searchable: Prop<bool>,
     pub(super) options: Prop<Vec<SelectOption>>,
     pub(super) search: Option<SearchFn>,
-    resolve_options: Option<ResolveFn>,
+    get_option_labels: Option<ResolveFn>,
     disable_option: Option<DisableOptionFn>,
     search_debounce: Prop<Duration>,
-    options_limit: Prop<Option<u32>>,
-    case_sensitive_search: Prop<bool>,
-    pub(super) clearable: Prop<bool>,
+    options_limit: Prop<u32>,
+    search_labels: Prop<bool>,
+    search_values: Prop<bool>,
+    wrap_option_labels: Prop<bool>,
+    pub(super) selectable_placeholder: Prop<bool>,
     item_count: ItemCount,
     pub(super) messages: Messages,
 }
@@ -135,12 +208,6 @@ pub(super) struct Messages {
     no_search_results: Prop<String>,
     search_prompt: Prop<String>,
     searching: Prop<String>,
-    search_failed: Prop<String>,
-    search_results: Prop<BTreeMap<String, String>>,
-    search_placeholder: Prop<String>,
-    search_input_label: Prop<String>,
-    remove_option_action_label: Prop<String>,
-    clear_action_label: Prop<String>,
     max_items: Prop<String>,
 }
 
@@ -153,19 +220,10 @@ impl Default for Messages {
             no_search_results: text(),
             search_prompt: text(),
             searching: text(),
-            search_failed: text(),
-            search_results: Prop::fixed(BTreeMap::new()),
-            search_placeholder: text(),
-            search_input_label: text(),
-            remove_option_action_label: text(),
-            clear_action_label: text(),
             max_items: text(),
         }
     }
 }
-
-/// The plural categories a result count's forms may use, as `Intl.PluralRules` names them.
-const PLURAL_CATEGORIES: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
 
 field_builders!(Select, own_default);
 
@@ -182,25 +240,27 @@ impl Select {
             searchable: Prop::fixed(false),
             options: Prop::fixed(Vec::new()),
             search: None,
-            resolve_options: None,
+            get_option_labels: None,
             disable_option: None,
-            search_debounce: Prop::fixed(Duration::from_millis(300)),
-            options_limit: Prop::fixed(None),
-            case_sensitive_search: Prop::fixed(false),
-            clearable: Prop::fixed(true),
+            search_debounce: Prop::fixed(Duration::from_millis(1000)),
+            options_limit: Prop::fixed(50),
+            search_labels: Prop::fixed(true),
+            search_values: Prop::fixed(false),
+            wrap_option_labels: Prop::fixed(true),
+            selectable_placeholder: Prop::fixed(true),
             item_count: ItemCount::default(),
             messages: Messages::default(),
         }
     }
 
-    /// Sets whether the user can clear a single select back to nothing chosen, which it can
-    /// unless this is `false`: a `bool`, a closure, or an [`Expression`](crate::expression::Expression) that the
-    /// browser follows. Clearing is separate from [`required()`](Select::required): a required
+    /// Sets whether the user can return a single select to its placeholder, nothing chosen,
+    /// which it can unless this is `false`: a `bool`, a closure, or an [`Expression`](crate::expression::Expression) that the
+    /// browser follows. This is separate from [`required()`](Select::required): a required
     /// select that the user clears fails validation on submit. A multiple select ignores it,
     /// since each chosen option has its own remove button.
     #[must_use]
-    pub fn clearable(mut self, clearable: impl Into<Prop<bool>>) -> Self {
-        self.clearable = clearable.into();
+    pub fn selectable_placeholder(mut self, selectable: impl Into<Prop<bool>>) -> Self {
+        self.selectable_placeholder = selectable.into();
         self
     }
 
@@ -234,60 +294,6 @@ impl Select {
         self
     }
 
-    /// Sets the message shown when a server search fails.
-    #[must_use]
-    pub fn search_failed_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.messages.search_failed = message.into();
-        self
-    }
-
-    /// Sets the message that counts a server search's results, with a form for each plural
-    /// category the language uses (`zero`, `one`, `two`, `few`, `many` and `other`), in which
-    /// `:count` is the number, such as `[("one", ":count result"), ("other", ":count results")]`.
-    /// Set the optional `locale` entry to the text's language, including after translation
-    /// fallback. The browser selects a cardinal form and formats `:count` in that language,
-    /// or the page's language when omitted, then uses `other`, which every message needs.
-    /// An empty map keeps the English one.
-    #[must_use]
-    pub fn search_results_message(
-        mut self,
-        message: impl Into<Prop<BTreeMap<String, String>>>,
-    ) -> Self {
-        self.messages.search_results = message.into();
-        self
-    }
-
-    /// Sets the placeholder of a single select's search field.
-    #[must_use]
-    pub fn search_placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
-        self.messages.search_placeholder = placeholder.into();
-        self
-    }
-
-    /// Sets the accessible label of a single select's search field, in which `:label` is the
-    /// field's label.
-    #[must_use]
-    pub fn search_input_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.messages.search_input_label = label.into();
-        self
-    }
-
-    /// Sets the accessible label of the button that removes a chosen option from a multiple
-    /// select, in which `:label` is the option's label.
-    #[must_use]
-    pub fn remove_option_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.messages.remove_option_action_label = label.into();
-        self
-    }
-
-    /// Sets the accessible label of the button that clears the select, in which `:label` is the
-    /// field's label.
-    #[must_use]
-    pub fn clear_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.messages.clear_action_label = label.into();
-        self
-    }
-
     /// Sets the message the list shows once a multiple select holds its
     /// [`max_items()`](Select::max_items), in which `:count` is the maximum.
     #[must_use]
@@ -299,9 +305,11 @@ impl Select {
     /// Sets the options: a list, such as `[("draft", "Draft"), ("published", "Published")]`, a
     /// closure that loads them from the [`Context`] each time the form renders, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows as the user changes the form, such
-    /// as a list for each country. A local select accepts only enabled options from this list.
-    /// With [`Select::search_options_using`], this list appears when the search is empty and
-    /// [`Select::resolve_options_using`] supplies selected labels and validates submitted values.
+    /// as a list for each country. The list may contain [groups](SelectOption::group) of
+    /// options. A local select accepts only enabled options from this list, and never a group's
+    /// label. With [`Select::get_search_results_using`], this list appears when the search is
+    /// empty and [`Select::get_option_labels_using`] supplies selected labels and validates
+    /// submitted values.
     ///
     /// A closure runs again only when a [`live()`](Select::live) field changes, so make each
     /// field it reads live. It reads the values from [`Context::state`]; after the page loads,
@@ -323,12 +331,13 @@ impl Select {
     }
 
     /// Searches the server for options as the user types, such as records in a large table.
-    /// Also set [`Select::resolve_options_using`], which resolves and validates chosen values.
+    /// The results may contain [groups](SelectOption::group) of options. Also set
+    /// [`Select::get_option_labels_using`], which labels and validates chosen values.
     ///
     /// The search and [`Context::state`] come from the browser unvalidated, so authorize with
     /// [`Context::request`] before querying with them.
     #[must_use]
-    pub fn search_options_using<F, Fut>(mut self, search: F) -> Self
+    pub fn get_search_results_using<F, Fut>(mut self, search: F) -> Self
     where
         F: Fn(Context, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
@@ -339,44 +348,65 @@ impl Select {
         self
     }
 
-    /// Sets how long typing must pause before a server search runs, 300 milliseconds until you
-    /// set it: a [`Duration`] or a closure. The browser reads it when the select first renders.
+    /// Sets how long typing must pause before a server search runs, 1000 milliseconds until
+    /// you set it: a [`Duration`] or a closure. The browser reads it when the select first
+    /// renders.
     #[must_use]
     pub fn search_debounce(mut self, debounce: impl Into<Prop<Duration>>) -> Self {
         self.search_debounce = debounce.into();
         self
     }
 
-    /// Sets the most matching options the list shows while the user can filter it, such as
-    /// `20`, `None` for every match, a closure, or an [`Expression`](crate::expression::Expression).
-    /// It limits what the browser shows, not what a search callback returns, and chosen values
-    /// keep their labels. A closure's `Some(0)` shows every match.
+    /// Sets the most matching options the list shows while the user can filter it, 50 until
+    /// you set it: a positive number such as `20`, a closure, or an
+    /// [`Expression`](crate::expression::Expression). It limits what the browser shows, not
+    /// what a search callback returns, and chosen values keep their labels.
     #[must_use]
-    pub fn options_limit(mut self, limit: impl Into<Prop<Option<u32>>>) -> Self {
+    pub fn options_limit(mut self, limit: impl Into<Prop<u32>>) -> Self {
         self.options_limit = limit.into();
         self
     }
 
-    /// Sets whether filtering loaded options matches letter case, which it doesn't until this
-    /// is `true`: a `bool`, a closure, or an [`Expression`](crate::expression::Expression). Default
-    /// matching follows the user's language. A server search matches in its own callback.
+    /// Sets whether filtering loaded options matches their labels, ignoring case and accents,
+    /// which it does unless this is `false`: a `bool`, a closure, or an
+    /// [`Expression`](crate::expression::Expression). A server search matches in its own
+    /// callback.
     #[must_use]
-    pub fn case_sensitive_search(mut self, case_sensitive: impl Into<Prop<bool>>) -> Self {
-        self.case_sensitive_search = case_sensitive.into();
+    pub fn search_labels(mut self, search: impl Into<Prop<bool>>) -> Self {
+        self.search_labels = search.into();
         self
     }
 
-    /// Resolves up to 100 exact chosen IDs in one batch, including for a single select.
-    /// Return canonical options in any order, omitting unknown or unauthorized IDs. Missing
-    /// and disabled options fail validation. Use the same access scope as the search.
+    /// Sets whether filtering loaded options matches their values, ignoring case and accents,
+    /// which it doesn't until this is `true`: a `bool`, a closure, or an
+    /// [`Expression`](crate::expression::Expression).
     #[must_use]
-    pub fn resolve_options_using<F, Fut>(mut self, resolve: F) -> Self
+    pub fn search_values(mut self, search: impl Into<Prop<bool>>) -> Self {
+        self.search_values = search.into();
+        self
+    }
+
+    /// Sets whether long option labels wrap onto more lines, which they do unless this is
+    /// `false`, when they're truncated: a `bool`, a closure, or an
+    /// [`Expression`](crate::expression::Expression).
+    #[must_use]
+    pub fn wrap_option_labels(mut self, wrap: impl Into<Prop<bool>>) -> Self {
+        self.wrap_option_labels = wrap.into();
+        self
+    }
+
+    /// Labels up to 100 exact chosen values in one batch, including for a single select.
+    /// Return canonical options in any order, or in groups, omitting unknown or unauthorized
+    /// values. Missing and disabled options fail validation. Use the same access scope as the
+    /// search.
+    #[must_use]
+    pub fn get_option_labels_using<F, Fut>(mut self, labels: F) -> Self
     where
         F: Fn(Context, Vec<String>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
     {
-        self.resolve_options = Some(Arc::new(move |context, values| {
-            Box::pin(resolve(context, values))
+        self.get_option_labels = Some(Arc::new(move |context, values| {
+            Box::pin(labels(context, values))
         }));
         self
     }
@@ -448,71 +478,98 @@ impl Select {
     }
 
     async fn loaded_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
-        self.apply_option_disabling(context, self.options.resolve(context).await?)
-            .await
+        let options = checked_groups(self.options.resolve(context).await?)?;
+
+        self.apply_option_disabling(context, options).await
     }
 
+    /// Disables options, including those in groups, with [`Select::disable_option_when`].
     async fn apply_option_disabling(
         &self,
         context: &Context,
         mut options: Vec<SelectOption>,
     ) -> laravel::Result<Vec<SelectOption>> {
-        if let Some(disable) = &self.disable_option {
-            for option in &mut options {
-                if !option.disabled {
-                    option.disabled = disable(
-                        context.with_state(context.state().snapshot()),
-                        option.value.clone(),
-                        option.label.clone(),
-                    )
+        if self.disable_option.is_none() {
+            return Ok(options);
+        }
+
+        for option in &mut options {
+            if let Some(group) = &mut option.options {
+                self.disable_options(context, group).await?;
+            } else {
+                self.disable_options(context, std::slice::from_mut(option))
                     .await?;
-                }
             }
         }
+
         Ok(options)
     }
 
+    async fn disable_options(
+        &self,
+        context: &Context,
+        options: &mut [SelectOption],
+    ) -> laravel::Result<()> {
+        if let Some(disable) = &self.disable_option {
+            for option in options.iter_mut().filter(|option| !option.disabled) {
+                option.disabled = disable(
+                    context.with_state(context.state().snapshot()),
+                    option.value.clone(),
+                    option.label.clone(),
+                )
+                .await?;
+            }
+        }
+
+        Ok(())
+    }
+
+    /// The options that may hold `values`, without groups: those the label callback returns for
+    /// a select that searches the server, otherwise every option.
     async fn selected_options(
         &self,
         context: &Context,
         values: &[&str],
     ) -> laravel::Result<Vec<SelectOption>> {
-        if let Some(resolve) = &self.resolve_options {
-            if values.is_empty() {
-                return Ok(Vec::new());
-            }
+        let Some(get_option_labels) = &self.get_option_labels else {
+            return Ok(flatten(self.loaded_options(context).await?));
+        };
 
-            let mut options = resolve(
-                context.with_state(context.state().snapshot()),
-                values.iter().map(|value| (*value).to_owned()).collect(),
-            )
-            .await?;
-            let requested: HashSet<&str> = values.iter().copied().collect();
-            options.retain(|option| requested.contains(option.value.as_str()));
-
-            let mut matched = HashMap::new();
-
-            for option in options {
-                if matched
-                    .get(&option.value)
-                    .is_some_and(|previous| previous != &option)
-                {
-                    return Err(laravel::Error::msg(
-                        "the select resolver returned conflicting options for the same value",
-                    ));
-                }
-
-                matched.insert(option.value.clone(), option);
-            }
-
-            let options = values
-                .iter()
-                .filter_map(|value| matched.remove(*value))
-                .collect();
-            return self.apply_option_disabling(context, options).await;
+        if values.is_empty() {
+            return Ok(Vec::new());
         }
 
-        self.loaded_options(context).await
+        let options = get_option_labels(
+            context.with_state(context.state().snapshot()),
+            values.iter().map(|value| (*value).to_owned()).collect(),
+        )
+        .await?;
+        let mut options = flatten(checked_groups(options)?);
+        let requested: HashSet<&str> = values.iter().copied().collect();
+        options.retain(|option| requested.contains(option.value.as_str()));
+
+        let mut matched = HashMap::new();
+
+        for option in options {
+            if matched
+                .get(&option.value)
+                .is_some_and(|previous| previous != &option)
+            {
+                return Err(laravel::Error::msg(
+                    "the select label callback returned conflicting options for the same value",
+                ));
+            }
+
+            matched.insert(option.value.clone(), option);
+        }
+
+        let mut options: Vec<SelectOption> = values
+            .iter()
+            .filter_map(|value| matched.remove(*value))
+            .collect();
+        self.disable_options(context, &mut options).await?;
+
+        Ok(options)
     }
 
     async fn option_labels(
@@ -530,15 +587,13 @@ impl Select {
         let mut seen = BTreeSet::new();
         values.retain(|value| seen.insert(*value));
         values.truncate(MAX_LABELS);
-        let resolved_options;
         let selected_options = if self.search.is_some() {
-            resolved_options = self.selected_options(context, &values).await?;
-            &resolved_options
+            self.selected_options(context, &values).await?
         } else {
-            options
+            flatten(options.to_vec())
         };
-        let mut labels = enabled_labels(selected_options);
-        for option in selected_options {
+        let mut labels = enabled_labels(&selected_options);
+        for option in &selected_options {
             labels
                 .entry(option.value.as_str())
                 .or_insert(option.label.as_str());
@@ -554,6 +609,29 @@ impl Select {
         }
 
         Ok(option_labels)
+    }
+
+    /// The search debounce in milliseconds, unless it's under a millisecond without being zero.
+    async fn search_debounce_millis(&self, context: &Context) -> laravel::Result<u32> {
+        let debounce = self.search_debounce.resolve(context).await?;
+        if !debounce.is_zero() && debounce < Duration::from_millis(1) {
+            return Err(laravel::Error::msg(
+                "search debounce must be zero or at least one millisecond",
+            ));
+        }
+
+        Ok(u32::try_from(debounce.as_millis()).unwrap_or(u32::MAX))
+    }
+
+    async fn positive_options_limit(&self, context: &Context) -> laravel::Result<u32> {
+        let limit = self.options_limit.resolve(context).await?;
+        if limit < 1 {
+            return Err(laravel::Error::msg(
+                "options_limit() must be a positive integer",
+            ));
+        }
+
+        Ok(limit)
     }
 
     fn values(value: &Value) -> Vec<&str> {
@@ -575,7 +653,7 @@ impl fmt::Debug for Select {
             .field("multiple", &self.multiple)
             .field("searchable", &self.searchable)
             .field("options", &self.options)
-            .field("clearable", &self.clearable)
+            .field("selectable_placeholder", &self.selectable_placeholder)
             .field("messages", &self.messages)
             .finish_non_exhaustive()
     }
@@ -592,7 +670,7 @@ impl Field for Select {
 
     fn supports_local_items(&self) -> bool {
         self.search.is_none()
-            && self.resolve_options.is_none()
+            && self.get_option_labels.is_none()
             && self.disable_option.is_none()
             && self.options.is_local()
             && self.multiple.is_local()
@@ -600,20 +678,16 @@ impl Field for Select {
             && self.searchable.is_local()
             && self.search_debounce.value().is_some()
             && self.options_limit.is_local()
-            && self.case_sensitive_search.is_local()
-            && self.clearable.is_local()
+            && self.search_labels.is_local()
+            && self.search_values.is_local()
+            && self.wrap_option_labels.is_local()
+            && self.selectable_placeholder.is_local()
             && self.item_count.min.is_local()
             && self.item_count.max.is_local()
             && self.messages.no_options.is_local()
             && self.messages.no_search_results.is_local()
             && self.messages.search_prompt.is_local()
             && self.messages.searching.is_local()
-            && self.messages.search_failed.is_local()
-            && self.messages.search_results.is_local()
-            && self.messages.search_placeholder.is_local()
-            && self.messages.search_input_label.is_local()
-            && self.messages.remove_option_action_label.is_local()
-            && self.messages.clear_action_label.is_local()
             && self.messages.max_items.is_local()
     }
 
@@ -626,19 +700,19 @@ impl Field for Select {
 
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
-            let debounce = self.search_debounce.resolve(context).await?;
-            if !debounce.is_zero() && debounce < Duration::from_millis(1) {
-                return Err(laravel::Error::msg(
-                    "search debounce must be zero or at least one millisecond",
-                ));
-            }
+            let debounce = self.search_debounce_millis(context).await?;
+            let options_limit = self.positive_options_limit(context).await?;
             let options = self.loaded_options(context).await?;
             let option_labels = self.option_labels(context, field, &options).await?;
             let messages = &self.messages;
             let props = Props::new()
                 .prop_map("placeholder", &self.placeholder, context, non_empty)
                 .await?
-                .prop("clearable", &self.clearable, context)
+                .prop(
+                    "selectablePlaceholder",
+                    &self.selectable_placeholder,
+                    context,
+                )
                 .await?
                 .prop_map("noOptionsMessage", &messages.no_options, context, non_empty)
                 .await?
@@ -653,61 +727,17 @@ impl Field for Select {
                 .await?
                 .prop_map("searchingMessage", &messages.searching, context, non_empty)
                 .await?
-                .prop_map(
-                    "searchFailedMessage",
-                    &messages.search_failed,
-                    context,
-                    non_empty,
-                )
-                .await?
-                .prop_map(
-                    "searchResultsMessage",
-                    &messages.search_results,
-                    context,
-                    |forms| Some(forms).filter(|forms| !forms.is_empty()),
-                )
-                .await?
-                .prop_map(
-                    "searchPlaceholder",
-                    &messages.search_placeholder,
-                    context,
-                    non_empty,
-                )
-                .await?
-                .prop_map(
-                    "searchInputLabel",
-                    &messages.search_input_label,
-                    context,
-                    non_empty,
-                )
-                .await?
-                .prop_map(
-                    "removeOptionActionLabel",
-                    &messages.remove_option_action_label,
-                    context,
-                    non_empty,
-                )
-                .await?
-                .prop_map(
-                    "clearActionLabel",
-                    &messages.clear_action_label,
-                    context,
-                    non_empty,
-                )
-                .await?
                 .prop("multiple", &self.multiple, context)
                 .await?
                 .insert("searchesServer", self.search.is_some())
                 .insert("optionLabels", option_labels)
-                .insert(
-                    "searchDebounce",
-                    u32::try_from(debounce.as_millis()).unwrap_or(u32::MAX),
-                )
-                .prop_map("optionsLimit", &self.options_limit, context, |limit| {
-                    limit.filter(|limit| *limit > 0)
-                })
+                .insert("searchDebounce", debounce)
+                .resolved("optionsLimit", options_limit, &self.options_limit, context)
+                .prop("searchLabels", &self.search_labels, context)
                 .await?
-                .prop("caseSensitiveSearch", &self.case_sensitive_search, context)
+                .prop("searchValues", &self.search_values, context)
+                .await?
+                .prop("wrapOptionLabels", &self.wrap_option_labels, context)
                 .await?
                 .prop_map("maxItemsMessage", &messages.max_items, context, non_empty)
                 .await?;
@@ -871,7 +901,7 @@ impl Field for Select {
     }
 
     /// What the select's React component calls: `search`, for a select with
-    /// [`Select::search_options_using`], which takes `{ "search": "..." }`.
+    /// [`Select::get_search_results_using`], which takes `{ "search": "..." }`.
     fn methods(&self) -> BTreeMap<String, Method> {
         #[derive(Deserialize)]
         struct Search {
@@ -898,7 +928,9 @@ impl Field for Select {
                         let options =
                             search_using(context.with_state(context.state().snapshot()), search)
                                 .await?;
-                        select.apply_option_disabling(&context, options).await
+                        select
+                            .apply_option_disabling(&context, checked_groups(options)?)
+                            .await
                     }
                 }),
             );
@@ -910,20 +942,25 @@ impl Field for Select {
     fn validate(&self) -> Result<(), Vec<String>> {
         let mut problems = Vec::new();
 
-        match (&self.search, &self.resolve_options) {
-            (Some(_), None) => problems.push(
-                "it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values"
+        if self.search.is_some() != self.get_option_labels.is_some() {
+            problems.push(
+                "a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values"
                     .to_owned(),
-            ),
-            (None, Some(_)) => problems.push(
-                "it has resolve_options_using() without search_options_using(), which is the only kind of select that uses it"
-                    .to_owned(),
-            ),
-            _ => {}
+            );
         }
 
-        if self.options_limit.value() == Some(&Some(0)) {
-            problems.push("its options_limit() is 0; use None to show every match".to_owned());
+        if self
+            .options
+            .value()
+            .is_some_and(|options| has_nested_groups(options))
+        {
+            problems.push(
+                "its options() has a group inside a group; groups cannot contain groups".to_owned(),
+            );
+        }
+
+        if self.options_limit.value() == Some(&0) {
+            problems.push("options_limit() must be a positive integer".to_owned());
         }
 
         problems.extend(self.item_count.problems());
@@ -932,29 +969,6 @@ impl Field for Select {
             problems.push(
                 "search_debounce() takes a duration or a closure, not an expression".to_owned(),
             );
-        }
-
-        if let Some(forms) = self
-            .messages
-            .search_results
-            .value()
-            .filter(|forms| !forms.is_empty())
-        {
-            for category in forms.keys().filter(|category| {
-                category.as_str() != "locale" && !PLURAL_CATEGORIES.contains(&category.as_str())
-            }) {
-                problems.push(format!(
-                    "its search_results_message() has the form \"{category}\", which isn't one of {}",
-                    PLURAL_CATEGORIES.join(", ")
-                ));
-            }
-
-            if !forms.contains_key("other") {
-                problems.push(
-                    "its search_results_message() has no \"other\" form, which every language uses"
-                        .to_owned(),
-                );
-            }
         }
 
         if problems.is_empty() {
@@ -1094,4 +1108,35 @@ fn enabled_labels(options: &[SelectOption]) -> HashMap<&str, &str> {
     }
 
     labels
+}
+
+/// `options`, unless a group contains a group.
+fn checked_groups(options: Vec<SelectOption>) -> laravel::Result<Vec<SelectOption>> {
+    if has_nested_groups(&options) {
+        return Err(laravel::Error::msg(
+            "a select option group contains a group; groups cannot contain groups",
+        ));
+    }
+
+    Ok(options)
+}
+
+/// Whether a group in `options` contains a group.
+fn has_nested_groups(options: &[SelectOption]) -> bool {
+    options
+        .iter()
+        .filter_map(SelectOption::options)
+        .flatten()
+        .any(|option| option.options.is_some())
+}
+
+/// The options of `options` with each group replaced by its own options.
+fn flatten(options: Vec<SelectOption>) -> Vec<SelectOption> {
+    options
+        .into_iter()
+        .flat_map(|option| match option.options {
+            Some(group) => group,
+            None => vec![option],
+        })
+        .collect()
 }

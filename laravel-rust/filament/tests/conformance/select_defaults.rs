@@ -41,8 +41,10 @@ fn defaults() -> Form {
                         context.get_string("single").unwrap_or_default(),
                     ])
                 })
-                .search_options_using(|_, _| async { Ok(Vec::new()) })
-                .resolve_options_using(|_, _| async { Ok(OPTIONS.map(SelectOption::from).into()) })
+                .get_search_results_using(|_, _| async { Ok(Vec::new()) })
+                .get_option_labels_using(|_, _| async {
+                    Ok(OPTIONS.map(SelectOption::from).into())
+                })
                 .into(),
         ],
     )
@@ -145,7 +147,7 @@ fn invalid() -> Form {
         Select::new("remote")
             .multiple(true)
             .default(["missing"])
-            .search_options_using(|_, _| async { Ok(Vec::new()) })
-            .resolve_options_using(|_, _| async { Ok(Vec::new()) }),
+            .get_search_results_using(|_, _| async { Ok(Vec::new()) })
+            .get_option_labels_using(|_, _| async { Ok(Vec::new()) }),
     ])
 }

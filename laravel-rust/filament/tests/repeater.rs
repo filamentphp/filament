@@ -608,8 +608,8 @@ async fn server_controls_block_all_local_edits_only_in_their_own_branch() {
     let app = common::form_app(Form::new("settings").schema(vec![
             Repeater::new("records").record_identity(true),
             Repeater::new("search").schema([Select::new("name")
-                .search_options_using(|_, _| async { panic!("not searching") })
-                .resolve_options_using(|_, _| async { panic!("no selection") })]),
+                .get_search_results_using(|_, _| async { panic!("not searching") })
+                .get_option_labels_using(|_, _| async { panic!("no selection") })]),
             Repeater::new("count").addable(|_: Context| async { Ok(false) }),
             Repeater::new("insertion").add_between(|_: Context| async { Ok(true) }),
             Repeater::new("deletion").deletable(|_: Context| async { panic!("no rows") }),

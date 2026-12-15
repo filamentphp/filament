@@ -363,7 +363,7 @@ impl ServiceProvider for Panel {
 
     /// Stops the app from starting when another panel has the same ID, or a page, form, or field
     /// can't work as configured, such as a select that searches the server without
-    /// `resolve_options_using()`, so the mistake shows at startup instead of on a request.
+    /// `get_option_labels_using()`, so the mistake shows at startup instead of on a request.
     fn boot(&self, app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
         let panel = self.clone();
 

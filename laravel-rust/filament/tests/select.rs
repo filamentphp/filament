@@ -51,20 +51,16 @@ async fn a_select_sends_its_props_and_options() {
                     { "value": "archived", "label": "Archived", "disabled": true },
                 ],
                 "optionLabels": { "draft": "Draft" },
-                "clearable": true,
+                "selectablePlaceholder": true,
                 "noOptionsMessage": null,
                 "noSearchResultsMessage": null,
                 "searchPrompt": null,
                 "searchingMessage": null,
-                "searchFailedMessage": null,
-                "searchResultsMessage": null,
-                "searchPlaceholder": null,
-                "searchInputLabel": null,
-                "removeOptionActionLabel": null,
-                "clearActionLabel": null,
-                "searchDebounce": 300,
-                "optionsLimit": null,
-                "caseSensitiveSearch": false,
+                "searchDebounce": 1000,
+                "optionsLimit": 50,
+                "searchLabels": true,
+                "searchValues": false,
+                "wrapOptionLabels": true,
                 "minItems": null,
                 "maxItems": null,
                 "maxItemsMessage": null,
@@ -141,6 +137,14 @@ async fn a_selects_multiple_searchable_and_default_can_come_from_callbacks() {
 async fn a_select_rejects_a_positive_search_debounce_below_one_millisecond() {
     let field =
         Select::new("owner").search_debounce(|_: Context| async { Ok(Duration::from_nanos(1)) });
+    let app = common::form_app(Form::new("settings").schema([field]));
+
+    app.get(PAGE).await.assert_status(500);
+}
+
+#[laravel::test]
+async fn a_select_rejects_an_options_limit_below_one_from_a_closure() {
+    let field = Select::new("owner").options_limit(|_: Context| async { Ok(0_u32) });
     let app = common::form_app(Form::new("settings").schema([field]));
 
     app.get(PAGE).await.assert_status(500);
@@ -241,6 +245,119 @@ async fn a_select_accepts_only_its_enabled_options() {
 }
 
 #[laravel::test]
+async fn a_select_sends_option_groups_and_validates_their_options_like_any_other() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted.form().schema([
+            Component::from(
+                Select::new("nested")
+                    .options([
+                        SelectOption::new("top", "Top"),
+                        SelectOption::group(
+                            "In process",
+                            [("draft", "Draft"), ("review", "Review")],
+                        ),
+                    ])
+                    .disable_option_when(
+                        |_, value: String, _| async move { Ok(value == "review") },
+                    ),
+            ),
+            Select::new("grouped")
+                .options([SelectOption::group(
+                    "Reviewed",
+                    [
+                        SelectOption::new("published", "Published"),
+                        SelectOption::new("rejected", "Rejected").disabled(true),
+                    ],
+                )])
+                .into(),
+        ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.props.options",
+            json!([
+                { "value": "top", "label": "Top" },
+                {
+                    "label": "In process",
+                    "options": [
+                        { "value": "draft", "label": "Draft" },
+                        { "value": "review", "label": "Review", "disabled": true },
+                    ],
+                },
+            ]),
+        )
+        .equals(
+            "page.schema.0.schema.1.props.options.0.options.1",
+            json!({ "value": "rejected", "label": "Rejected", "disabled": true }),
+        );
+
+    for invalid in ["review", "In process"] {
+        app.post(METHODS)
+            .json(common::submit(
+                json!({ "nested": invalid, "grouped": "published" }),
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("errors.nested", "The selected nested is invalid.");
+    }
+
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "nested": "draft", "grouped": "rejected" }),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("errors.grouped", "The selected grouped is invalid.");
+
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "nested": "draft", "grouped": "published" }),
+        ))
+        .await
+        .assert_submitted();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "nested": "draft", "grouped": "published" }))
+    );
+}
+
+#[test]
+fn select_options_round_trip_through_json_as_options_and_groups() {
+    let options = vec![
+        SelectOption::new("top", "Top").disabled(true),
+        SelectOption::group("Group", [("a", "A")]),
+    ];
+    let encoded = json!([
+        { "value": "top", "label": "Top", "disabled": true },
+        { "label": "Group", "options": [{ "value": "a", "label": "A" }] },
+    ]);
+
+    assert_eq!(serde_json::to_value(&options).expect("serializes"), encoded);
+    assert_eq!(
+        serde_json::from_value::<Vec<SelectOption>>(encoded).expect("deserializes"),
+        options
+    );
+    assert!(serde_json::from_value::<SelectOption>(json!({ "label": "No value" })).is_err());
+}
+
+#[laravel::test]
+async fn a_select_fails_to_render_options_from_a_closure_with_a_group_inside_a_group() {
+    let field = Select::new("status").options(|_: Context| async {
+        Ok(vec![SelectOption::group(
+            "Outer",
+            [SelectOption::group("Inner", [("a", "A")])],
+        )])
+    });
+    let app = common::form_app(Form::new("settings").schema([field]));
+
+    app.get(PAGE).await.assert_status(500);
+}
+
+#[laravel::test]
 async fn a_select_rejects_values_of_the_wrong_shape() {
     let app = common::form_app(
         Form::new("settings").schema([
@@ -335,10 +452,10 @@ fn people(lookups: &Arc<AtomicUsize>) -> Select {
 
     Select::new("owners")
         .multiple(true)
-        .search_options_using(|_, search: String| async move {
+        .get_search_results_using(|_, search: String| async move {
             Ok(vec![SelectOption::new("1", format!("Person {search}"))])
         })
-        .resolve_options_using(move |_, values: Vec<String>| {
+        .get_option_labels_using(move |_, values: Vec<String>| {
             lookups.fetch_add(1, Ordering::SeqCst);
             async move {
                 Ok(values

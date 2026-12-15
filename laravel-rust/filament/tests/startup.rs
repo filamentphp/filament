@@ -44,8 +44,8 @@ async fn a_well_configured_panel_boots() {
                         .key("preview")
                         .into(),
                     Select::new("owner")
-                        .search_options_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })
-                        .resolve_options_using(|_, _| async { Ok(Vec::new()) })
+                        .get_search_results_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })
+                        .get_option_labels_using(|_, _| async { Ok(Vec::new()) })
                         .into(),
                 ])]),
             ],
@@ -325,7 +325,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
     let settings = Form::new("settings").schema([
         Component::from(
             Select::new("owner")
-                .search_options_using(|_, _| async { Ok(Vec::<SelectOption>::new()) }),
+                .get_search_results_using(|_, _| async { Ok(Vec::<SelectOption>::new()) }),
         ),
         Select::new("city")
             .live(true)
@@ -342,7 +342,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
         Select::new("tags").multiple(true).default("news").into(),
         TextInput::new("owner").into(),
         Select::new("status")
-            .resolve_options_using(|_, _| async { Ok(Vec::new()) })
+            .get_option_labels_using(|_, _| async { Ok(Vec::new()) })
             .into(),
         Select::new("narrow").options_limit(0).into(),
         Select::new("empty").multiple(true).max_items(0).into(),
@@ -358,17 +358,6 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
                 Duration::from_secs(1),
             ))
             .into(),
-        Select::new("counts")
-            .search_results_message([
-                ("one", ":count result"),
-                ("plenty", ":count results"),
-                ("lots", ":count"),
-            ])
-            .into(),
-        // Forms for every category but `other` are valid alongside it.
-        Select::new("totals")
-            .search_results_message([("zero", "None"), ("few", ":count"), ("other", ":count")])
-            .into(),
         TextInput::new("phone").tel().tel_regex("(").into(),
         TextInput::new("trimmed")
             .trim(filament::expression::state("mode").is("on"))
@@ -383,16 +372,13 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
     assert_eq!(
         error,
         [
-            r#"panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values"#,
+            r#"panel "admin", page "settings", form "settings", field "owner": a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values"#,
             r#"panel "admin", page "settings", form "settings", field "city": partially_render_components_after_state_updated() names "region", which isn't a component in the form"#,
-            r#"panel "admin", page "settings", form "settings", field "status": it has resolve_options_using() without search_options_using(), which is the only kind of select that uses it"#,
-            r#"panel "admin", page "settings", form "settings", field "narrow": its options_limit() is 0; use None to show every match"#,
+            r#"panel "admin", page "settings", form "settings", field "status": a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values"#,
+            r#"panel "admin", page "settings", form "settings", field "narrow": options_limit() must be a positive integer"#,
             r#"panel "admin", page "settings", form "settings", field "empty": its max_items() is 0; use None for no maximum"#,
             r#"panel "admin", page "settings", form "settings", field "crossed": its min_items() is greater than its max_items()"#,
             r#"panel "admin", page "settings", form "settings", field "dynamic": search_debounce() takes a duration or a closure, not an expression"#,
-            r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has the form "lots", which isn't one of zero, one, two, few, many, other"#,
-            r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has the form "plenty", which isn't one of zero, one, two, few, many, other"#,
-            r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has no "other" form, which every language uses"#,
             r#"panel "admin", page "settings", form "settings", field "phone": its tel_regex() isn't a valid pattern: unclosed group"#,
             r#"panel "admin", page "settings", form "settings", field "trimmed": trim() takes a fixed value or a closure, not an expression"#,
             r#"panel "admin", page "settings", form "settings", field "title": max_items_for_processing() only applies to a field with items, such as a repeater"#,
@@ -410,14 +396,14 @@ async fn a_selects_problems_are_listed_in_order() {
         .multiple(true)
         .default("news")
         .partially_render_components_after_state_updated(["country"])
-        .search_options_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })]);
+        .get_search_results_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })]);
     let error =
         boot_error(Panel::new("admin").pages([Page::new("settings").content([settings])])).await;
 
     assert_eq!(
         error,
         [
-            r#"panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values"#,
+            r#"panel "admin", page "settings", form "settings", field "tags": a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values"#,
             r#"panel "admin", page "settings", form "settings", field "tags": partially_render_components_after_state_updated() names "country", which isn't a component in the form"#,
         ]
         .join("\n"),
@@ -425,10 +411,26 @@ async fn a_selects_problems_are_listed_in_order() {
 }
 
 #[laravel::test]
+async fn a_select_option_group_cannot_contain_a_group() {
+    let settings =
+        Form::new("settings").schema([Select::new("status").options([SelectOption::group(
+            "Outer",
+            [SelectOption::group("Inner", [("a", "A")])],
+        )])]);
+    let error =
+        boot_error(Panel::new("admin").pages([Page::new("settings").content([settings])])).await;
+
+    assert_eq!(
+        error,
+        r#"panel "admin", page "settings", form "settings", field "status": its options() has a group inside a group; groups cannot contain groups"#,
+    );
+}
+
+#[laravel::test]
 async fn a_repeated_slug_or_key_is_reported_once() {
     let form = || {
         Form::new("settings").schema([Select::new("owner")
-            .search_options_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })])
+            .get_search_results_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })])
     };
     let page = move || Page::new("settings").content([form(), form()]);
     let error = boot_error(Panel::new("admin").pages([page(), page(), page()])).await;
@@ -436,7 +438,7 @@ async fn a_repeated_slug_or_key_is_reported_once() {
     assert_eq!(
         error,
         [
-            r#"panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values"#,
+            r#"panel "admin", page "settings", form "settings", field "owner": a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values"#,
             r#"panel "admin", page "settings": more than one component has the key "settings", so give one of them another key()"#,
             r#"panel "admin", page "settings": another page in the panel has the same slug"#,
         ]
