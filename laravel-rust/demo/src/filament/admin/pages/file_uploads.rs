@@ -54,7 +54,7 @@ fn session_upload(name: &'static str) -> Upload {
             )))
         })
         .directory(name)
-        .resolve_existing_using(move |context, reference| async move {
+        .resolve_existing_using(move |context, reference, _| async move {
             let paths = context
                 .request()
                 .session()?

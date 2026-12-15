@@ -753,7 +753,7 @@ async fn only_a_valid_form_can_store_a_checked_file_and_only_moving_deletes_the_
             }
             Ok(context.request().header("x-owner").map(str::to_owned))
         })
-        .resolve_existing_using(|_, reference| async move {
+        .resolve_existing_using(|_, reference, _| async move {
             Ok((reference == "saved").then(|| "saved.png".to_owned()))
         });
     let form = Form::new("settings")
@@ -889,7 +889,7 @@ async fn only_a_successful_validation_for_submission_stores_paths_and_processes_
     let submitted = Submitted::default();
     let calls = Arc::new(AtomicUsize::new(0));
     let processed = Arc::clone(&calls);
-    let policy = documents().resolve_existing_using(|_, reference| async move {
+    let policy = documents().resolve_existing_using(|_, reference, _| async move {
         Ok((reference == "saved").then(|| "old/photo.png".to_owned()))
     });
     let cover = FileUpload::new("cover")
@@ -975,7 +975,7 @@ async fn only_a_successful_validation_for_submission_stores_paths_and_processes_
 async fn automatic_storage_preserves_names_order_and_empty_values_and_never_trusts_paths() {
     let submitted = Submitted::default();
     let policy = documents()
-        .resolve_existing_using(|_, reference| async move {
+        .resolve_existing_using(|_, reference, _| async move {
             Ok((reference == "saved").then(|| "old/photo.png".to_owned()))
         })
         .get_uploaded_file_name_for_storage_using(|_, _| async { Ok("fresh".to_owned()) });
@@ -1072,7 +1072,7 @@ async fn a_multiple_upload_checks_every_name_and_reference_before_submitting_the
     let calls = Arc::new(AtomicUsize::new(0));
     let lookups = Arc::clone(&calls);
     let upload = documents()
-        .resolve_existing_using(move |_, reference| {
+        .resolve_existing_using(move |_, reference, _| {
             lookups.fetch_add(1, Ordering::Relaxed);
             async move {
                 Ok(matches!(reference.as_str(), "a" | "b").then(|| format!("{reference}.png")))
@@ -1171,7 +1171,7 @@ async fn a_protected_reference_opted_into_submission_still_needs_authorization()
 #[laravel::test]
 async fn storing_submits_existing_values_unchanged_even_from_a_disabled_field() {
     let submitted = Submitted::default();
-    let policy = documents().resolve_existing_using(|_, reference| async move {
+    let policy = documents().resolve_existing_using(|_, reference, _| async move {
         Ok((reference == "saved").then(|| "old/photo.png".to_owned()))
     });
     let form = submitted
@@ -1245,7 +1245,7 @@ async fn dimension_rules_fail_non_images_and_keep_each_fields_results_apart() {
     let submitted = Submitted::default();
     let upload = documents()
         .accepted_file_types(["image/png", "application/pdf"])
-        .resolve_existing_using(|_, reference| async move { Ok(Some(reference)) });
+        .resolve_existing_using(|_, reference, _| async move { Ok(Some(reference)) });
     let form = submitted.form().schema([
         FileUpload::new("wide")
             .upload(upload.clone())
@@ -1293,7 +1293,7 @@ async fn dimension_rules_fail_non_images_and_keep_each_fields_results_apart() {
 #[laravel::test]
 async fn custom_storage_preserves_a_disabled_fields_authorized_id_but_cannot_process_a_new_file() {
     let submitted = Submitted::default();
-    let policy = documents().resolve_existing_using(|context, reference| async move {
+    let policy = documents().resolve_existing_using(|context, reference, _| async move {
         Ok(
             (reference == "saved" && context.request().header("x-owner") == Some("member"))
                 .then(|| "saved.png".to_owned()),
@@ -1351,7 +1351,7 @@ async fn a_protected_file_validates_but_cannot_be_stored_by_a_field_or_form_hand
     for (hidden, status) in [(true, 404), (false, 403)] {
         let checked = Arc::new(AtomicUsize::new(0));
         let reads = Arc::clone(&checked);
-        let policy = documents().resolve_existing_using(move |_, reference| {
+        let policy = documents().resolve_existing_using(move |_, reference, _| {
             assert_eq!(reference, "saved");
             reads.fetch_add(1, Ordering::SeqCst);
             async { Ok(Some("saved.png".to_owned())) }
@@ -1408,7 +1408,8 @@ async fn a_protected_file_validates_but_cannot_be_stored_by_a_field_or_form_hand
 #[laravel::test]
 async fn the_field_checks_image_headers_and_accepts_only_configured_ratios_with_pixel_rounding() {
     let submitted = Submitted::default();
-    let upload = documents().resolve_existing_using(|_, _| async { Ok(Some("cover".to_owned())) });
+    let upload =
+        documents().resolve_existing_using(|_, _, _| async { Ok(Some("cover".to_owned())) });
     let form = submitted.form().schema([FileUpload::new("cover")
         .upload(upload)
         .store_files(false)
@@ -1515,7 +1516,8 @@ async fn webp_requires_opt_in_and_ratios_and_dimension_rules_check_the_uploaded_
 #[laravel::test]
 async fn dimension_rules_apply_to_existing_files_and_pass_on_other_fields() {
     let submitted = Submitted::default();
-    let upload = documents().resolve_existing_using(|_, _| async { Ok(Some("cover".to_owned())) });
+    let upload =
+        documents().resolve_existing_using(|_, _, _| async { Ok(Some("cover".to_owned())) });
     let dimensions = Dimensions::new()
         .min_width(12)
         .max_width(12)
@@ -1565,7 +1567,7 @@ async fn free_cropping_allows_other_ratios_but_skipping_metadata_never_skips_siz
     bytes.resize(1024, 0);
     let upload = documents()
         .min_size(1)
-        .resolve_existing_using(|_, _| async { Ok(Some("cover".to_owned())) });
+        .resolve_existing_using(|_, _, _| async { Ok(Some("cover".to_owned())) });
     let form = submitted.form().schema([FileUpload::new("cover")
         .upload(upload)
         .fetch_file_information(false)
