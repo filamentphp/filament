@@ -35,6 +35,19 @@ export interface FilamentOptions {
     packages?: (string | { path: string })[]
     /** Trusted SVG directories relative to the Vite root or Iconify JSON collections, by prefix. */
     icons?: Record<string, string | IconifyCollection>
+    /**
+     * Icon names that replace Filament's built-in icons and those of
+     * `packages`, by icon alias, such as
+     * `{ 'modal.close-button': 'heroicon-o-x-circle' }`. Each must be a
+     * Heroicon or an icon from `icons`. The initial bundle includes each
+     * alias's icon: its replacement, or else its default.
+     */
+    iconAliases?: Record<string, string>
+    /**
+     * Heroicons or icons from `icons` to include in the initial bundle
+     * instead of loading them when first drawn.
+     */
+    bundledIcons?: string[]
 }
 
 /** The module that exports the merged schema components of `packages`. */

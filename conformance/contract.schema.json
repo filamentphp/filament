@@ -18,13 +18,6 @@
                     "items": {
                         "$ref": "#/definitions/NavigationItem"
                     }
-                },
-                "icons": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    },
-                    "description": "Icon names that replace Filament's default icons, by icon alias, such as `modal.close-button`."
                 }
             },
             "required": [

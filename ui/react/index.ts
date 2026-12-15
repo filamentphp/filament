@@ -69,7 +69,7 @@ export {
     DisclosureTrigger,
 } from './disclosure'
 export { Icon, type IconProps, hasIcon, isIconAlias } from './icon'
-export type { IconAlias } from '../core/icon-aliases'
+export type { IconAlias, IconAliases } from '../core/icon-aliases'
 export { Modal } from './modal'
 export { Action } from './action'
 export { openAction } from './form-targets'

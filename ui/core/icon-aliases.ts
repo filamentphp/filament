@@ -55,5 +55,12 @@ export const iconAliases = {
     'section.collapse-button': 'heroicon-m-chevron-down',
 } as const satisfies Record<string, string>
 
-/** An alias of a built-in icon, which apps can point at another icon. */
-export type IconAlias = keyof typeof iconAliases
+/**
+ * Every icon alias. A package adds its `filamentIconAliases` here:
+ * `declare module '@filament-hq/ui/react' { interface IconAliases { 'rating::star': true } }`.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface IconAliases extends Record<keyof typeof iconAliases, true> {}
+
+/** An icon alias, which apps can point at another icon. */
+export type IconAlias = keyof IconAliases

@@ -39,20 +39,7 @@ The Filament Vite plugin includes the default theme automatically. Keep CSS in t
 
 ## Replacing the default icons
 
-Use `FilamentIcon::register()` in a service provider's `boot()` method to replace an icon that Filament draws by default. Each key is an icon alias, and each value is the name of another icon, such as a `Heroicon` or an [icon you added](../../../ui/docs/10-icons.md#registering-icon-sets):
-
-```php
-use Filament\FilamentIcon;
-use Filament\Heroicon;
-use Filament\View\SupportIconAlias;
-
-FilamentIcon::register([
-    SupportIconAlias::MODAL_CLOSE_BUTTON => Heroicon::OutlinedXCircle,
-    SupportIconAlias::SECTION_COLLAPSE_BUTTON => 'lucide-chevron-up',
-]);
-```
-
-The alias constants are in `Filament\View\SupportIconAlias`, `Filament\View\PanelsIconAlias`, `Filament\Actions\View\ActionsIconAlias` and `Filament\Forms\View\FormsIconAlias`. Replacements apply to every panel.
+To replace the icons that Filament draws by default, pass `iconAliases` to the Filament Vite plugin, as the [Icons UI documentation](../../../ui/docs/10-icons.md#replacing-the-default-icons) describes.
 
 ## Supporting dark mode
 

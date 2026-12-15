@@ -7,7 +7,6 @@ use Filament\Alignment;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
-use Filament\FilamentIcon;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
@@ -34,7 +33,6 @@ use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
 use Filament\Schemas\TableColumn;
 use Filament\Upload;
-use Filament\View\SupportIconAlias;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
@@ -186,8 +184,6 @@ class ConformanceFixture
             ->rateLimit(1)
             ->metadataRateLimit(2);
         $restricted = Upload::make('restricted')->scopeUsing(static fn (): null => null)->acceptedFileTypes(['image/png'])->maxSize(1);
-
-        FilamentIcon::register([SupportIconAlias::MODAL_CLOSE_BUTTON => Heroicon::OutlinedXCircle]);
 
         return Panel::make('admin')->pages([static::primaryPage([
             Form::make('form')->schema([

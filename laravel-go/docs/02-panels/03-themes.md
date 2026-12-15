@@ -29,20 +29,7 @@ Import `@filament-hq/ui/theme.css` in your theme, not in `resources/js/app.tsx`.
 
 ## Replacing the default icons
 
-Use `RegisterIcons()` before your app starts serving requests to replace an icon that Filament draws by default. Each key is an icon alias, and each value is the name of another icon, such as a Heroicon or an [icon you added](../../../ui/docs/10-icons.md#registering-icon-sets):
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-func init() {
-	filament.RegisterIcons(map[string]string{
-		filament.SupportIconAliasModalCloseButton:      filament.HeroiconOutlinedXCircle,
-		filament.SupportIconAliasSectionCollapseButton: "lucide-chevron-up",
-	})
-}
-```
-
-The alias constants start with `SupportIconAlias`, `PanelsIconAlias`, `ActionsIconAlias` and `FormsIconAlias`. Replacements apply to every panel.
+To replace the icons that Filament draws by default, pass `iconAliases` to the Filament Vite plugin, as the [Icons UI documentation](../../../ui/docs/10-icons.md#replacing-the-default-icons) describes.
 
 ## Supporting dark mode
 

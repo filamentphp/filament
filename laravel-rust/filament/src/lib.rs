@@ -12,7 +12,6 @@ pub mod forms;
     reason = "the generated icon key lookup matches every Heroicon variant"
 )]
 mod heroicon;
-mod icon;
 mod icon_position;
 mod icon_size;
 pub mod infolists;
@@ -35,7 +34,6 @@ pub use color::Color;
 pub use context::Context;
 pub use font_weight::FontWeight;
 pub use heroicon::Heroicon;
-pub use icon::{ActionsIconAlias, FilamentIcon, FormsIconAlias, PanelsIconAlias, SupportIconAlias};
 pub use icon_position::IconPosition;
 pub use icon_size::IconSize;
 pub use page::Page;

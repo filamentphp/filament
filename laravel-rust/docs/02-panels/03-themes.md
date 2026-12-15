@@ -35,18 +35,7 @@ Keep theme imports in the CSS file, not in `resources/js/app.tsx`, so styles loa
 
 ## Replacing the default icons
 
-Use `FilamentIcon::register()` before your app starts serving requests to replace an icon that Filament draws by default. Each pair is an icon alias and the name of another icon, such as a `Heroicon` or an [icon you added](../../../ui/docs/10-icons.md#registering-icon-sets):
-
-```rust
-use filament::{FilamentIcon, Heroicon, SupportIconAlias};
-
-FilamentIcon::register([
-    (SupportIconAlias::MODAL_CLOSE_BUTTON, String::from(Heroicon::OutlinedXCircle)),
-    (SupportIconAlias::SECTION_COLLAPSE_BUTTON, String::from("lucide-chevron-up")),
-]);
-```
-
-The alias constants are on `SupportIconAlias`, `PanelsIconAlias`, `ActionsIconAlias` and `FormsIconAlias`. Replacements apply to every panel.
+To replace the icons that Filament draws by default, pass `iconAliases` to the Filament Vite plugin, as the [Icons UI documentation](../../../ui/docs/10-icons.md#replacing-the-default-icons) describes.
 
 ## Supporting dark mode
 

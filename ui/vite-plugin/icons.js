@@ -120,12 +120,62 @@ function readIconify(collection) {
     return icons
 }
 
-/** Index trusted sources at build time. Runtime keys never become import paths. */
-export function iconModules(root, packages, options = {}) {
+// Each generated Heroicon pack line holds one name and its artwork: `    'trash': '<path ... />',`.
+function readHeroicons(directory) {
+    const artwork = new Map()
+    const withoutMicro = new Set()
+    if (!existsSync(directory)) return { artwork, withoutMicro }
+
+    for (const file of readdirSync(directory)) {
+        const pack = /^([cmso])-\d+\.ts$/.exec(file)
+        const source = readFileSync(path.join(directory, file), 'utf8')
+        if (pack) {
+            for (const [, key, body] of source.matchAll(
+                /^ {4}'([a-z0-9-]+)': '([^']*)',$/gm,
+            )) {
+                artwork.set(`${pack[1]}-${key}`, body)
+            }
+        } else if (file === 'index.ts') {
+            const missing = /withoutMicro = new Set\('([^']*)'/.exec(source)
+            for (const key of missing?.[1].split(' ') ?? []) {
+                withoutMicro.add(key)
+            }
+        }
+    }
+    return { artwork, withoutMicro }
+}
+
+// The UI's table of built-in icon aliases and their default icons.
+function readAliasTable(file) {
+    if (!existsSync(file)) return new Map()
+    return new Map(
+        Array.from(
+            readFileSync(file, 'utf8').matchAll(
+                /^\s*'([^']+)':\s*'([^']+)',?$/gm,
+            ),
+            ([, alias, name]) => [alias, name],
+        ),
+    )
+}
+
+/**
+ * Index trusted sources at build time. Runtime keys never become import paths.
+ * `ui` is Filament's UI directory, whose alias table and Heroicon packs decide
+ * the icons in the initial bundle: each alias's icon, which is its replacement
+ * in `aliases` or else its default, and each of `bundled`. Packages add
+ * aliases and their defaults with `filamentIconAliases`.
+ */
+export function iconModules(
+    root,
+    packages,
+    options = {},
+    { aliases = {}, bundled = [], ui = '' } = {},
+) {
     const directories = new Set()
     const modules = new Map()
     const packs = []
     const prefixes = new Set(['heroicon'])
+    const registered = new Map()
 
     function register(prefix, source) {
         if (!/^[a-z][a-z0-9]*$/.test(prefix) || prefixes.has(prefix)) {
@@ -161,6 +211,7 @@ export function iconModules(root, packages, options = {}) {
                     )
                 }
                 pack[name] = scopeIds(svg)
+                registered.set(name, pack[name])
             }
 
             const id = `virtual:filament/icons/${prefix}-${start}`
@@ -193,9 +244,86 @@ export function iconModules(root, packages, options = {}) {
         }
     }
 
+    const { artwork, withoutMicro } = readHeroicons(
+        path.join(ui, 'react/heroicons'),
+    )
+    const table = readAliasTable(path.join(ui, 'core/icon-aliases.ts'))
+    const packageIconAliases = {}
+    for (const { name, filamentIconAliases } of packages) {
+        for (const [alias, icon] of Object.entries(filamentIconAliases ?? {})) {
+            if (table.has(alias)) {
+                throw new Error(
+                    `The icon alias "${alias}" of ${name} is already defined.`,
+                )
+            }
+            table.set(alias, icon)
+            packageIconAliases[alias] = icon
+        }
+    }
+    const bundledIcons = {}
+
+    // Bundles every variant `Icon` may draw for the name.
+    function bundle(name, setting) {
+        if (typeof name !== 'string') {
+            throw new Error(`Filament expected an icon name in ${setting}.`)
+        }
+        if (registered.has(name)) {
+            bundledIcons[name] = registered.get(name)
+            return
+        }
+
+        const match = /^heroicon-(?:([cmso])-)?([a-z0-9-]+)$/.exec(name)
+        const key = match?.[2]
+        const variants = (match?.[1] ? [match[1]] : ['c', 'm', 's']).map(
+            (variant) =>
+                variant === 'c' && withoutMicro.has(key) ? 'm' : variant,
+        )
+        if (
+            !key ||
+            !variants.every((variant) => artwork.has(`${variant}-${key}`))
+        ) {
+            throw new Error(
+                `Filament couldn't find the icon "${name}" in ${setting}. Use a Heroicon or an icon from a registered set.`,
+            )
+        }
+        for (const variant of variants) {
+            bundledIcons[`heroicon-${variant}-${key}`] = artwork.get(
+                `${variant}-${key}`,
+            )
+        }
+    }
+
+    if (!Array.isArray(bundled)) {
+        throw new Error(
+            'Filament expected `bundledIcons` to be a list of icon names.',
+        )
+    }
+    for (const name of bundled) bundle(name, '`bundledIcons`')
+
+    const iconReplacements = {}
+    for (const [alias, name] of Object.entries(aliases ?? {})) {
+        if (!table.has(alias)) {
+            throw new Error(
+                `Filament has no icon alias "${alias}" in \`iconAliases\`.`,
+            )
+        }
+        bundle(name, `\`iconAliases['${alias}']\``)
+        iconReplacements[alias] = name
+    }
+    for (const [alias, name] of table) {
+        if (!Object.hasOwn(iconReplacements, alias)) {
+            bundle(name, `the default for "${alias}"`)
+        }
+    }
+
     return {
         directories,
         modules,
-        index: `export const customIcons = [${packs.join(', ')}]`,
+        index: [
+            `export const customIcons = [${packs.join(', ')}]`,
+            `export const iconReplacements = ${JSON.stringify(iconReplacements)}`,
+            `export const packageIconAliases = ${JSON.stringify(packageIconAliases)}`,
+            `export const bundledIcons = ${JSON.stringify(bundledIcons)}`,
+        ].join('\n'),
     }
 }

@@ -172,24 +172,54 @@ test('`Icon` shows its fallback until the pack loads and scopes shared SVG IDs t
     }
 })
 
-test('`Icon` draws an alias’s default unless the panel replaces it, including an alias passed as its name', async (context) => {
+test('`Icon` draws the build’s alias replacements, defaults and bundled icons without loading a pack', async (context) => {
     const root = mkdtempSync(join(tmpdir(), 'filament-icon-alias-'))
     context.after(() => rmSync(root, { recursive: true, force: true }))
+    writeFileSync(
+        join(root, 'chevron-up.svg'),
+        '<svg viewBox="0 0 16 16"><path d="M2 10l6-6 6 6" /></svg>',
+    )
+    const { index, modules } = iconModules(
+        root,
+        [],
+        { brand: root },
+        {
+            ui: resolve('ui'),
+            aliases: { 'modal.close-button': 'heroicon-o-x-circle' },
+            bundled: ['brand-chevron-up'],
+        },
+    )
     const bundle = await build({
         stdin: {
             resolveDir: resolve('ui'),
             loader: 'tsx',
             contents: `import { createRoot } from 'react-dom/client'
-                import { Icon, IconAliasesContext } from './react/icon'
+                import { Icon } from './react/icon'
                 createRoot(document.querySelector('main')).render(<>
                     <Icon alias="modal.close-button" />
-                    <IconAliasesContext.Provider value={{ 'modal.close-button': 'heroicon-m-chevron-down' }}>
-                        <Icon alias="modal.close-button" />
-                        <Icon alias="section.collapse-button" />
-                        <Icon name="modal.close-button" />
-                    </IconAliasesContext.Provider>
+                    <Icon alias="section.collapse-button" />
+                    <Icon name="section.collapse-button" />
+                    <Icon name="brand-chevron-up" />
                 </>)`,
         },
+        plugins: [
+            {
+                name: 'filament-icons',
+                setup(builder) {
+                    builder.onLoad({ filter: /custom-icons\.ts$/ }, () => ({
+                        contents: index,
+                    }))
+                    builder.onResolve(
+                        { filter: /^virtual:filament/ },
+                        ({ path }) => ({ path, namespace: 'icons' }),
+                    )
+                    builder.onLoad(
+                        { filter: /.*/, namespace: 'icons' },
+                        ({ path }) => ({ contents: modules.get(path) }),
+                    )
+                },
+            },
+        ],
         nodePaths: [resolve('laravel-php/demo/node_modules')],
         outdir: root,
         format: 'esm',
@@ -201,6 +231,7 @@ test('`Icon` draws an alias’s default unless the panel replaces it, including 
     const browser = await chromium.launch()
     context.after(() => browser.close())
     const page = await browser.newPage()
+    const packs = []
     await page.route('http://filament.test/**', async (route) => {
         const file = new URL(route.request().url()).pathname.slice(1)
         if (!file)
@@ -208,31 +239,36 @@ test('`Icon` draws an alias’s default unless the panel replaces it, including 
                 contentType: 'text/html',
                 body: '<main></main><script type="module" src="/stdin.js"></script>',
             })
-        return route.fulfill({
-            contentType: 'text/javascript',
-            body: bundle.outputFiles.find(
-                (output) => output.path === join(root, file),
-            ).text,
-        })
+        const source = bundle.outputFiles.find(
+            (output) => output.path === join(root, file),
+        ).text
+        // Never serve a lazy pack, so every icon must come from the entry.
+        if (file !== 'stdin.js' && /\bicons = \{/.test(source)) {
+            packs.push(file)
+            return route.abort()
+        }
+        return route.fulfill({ contentType: 'text/javascript', body: source })
     })
     await page.goto('http://filament.test/')
-    const paths = page.locator('main > svg path:first-child')
-    await expect(paths).toHaveCount(4)
+    const icons = page.locator('main > svg')
+    await expect(icons).toHaveCount(4)
     const artwork = (file) =>
-        readFileSync(
-            `ui/node_modules/heroicons/20/solid/${file}.svg`,
-            'utf8',
-        ).match(/ d="([^"]+)"/)[1]
+        readFileSync(`ui/node_modules/heroicons/${file}.svg`, 'utf8').match(
+            / d="([^"]+)"/,
+        )[1]
 
     assert.deepEqual(
-        await paths.evaluateAll((icons) =>
-            icons.map((icon) => icon.getAttribute('d')),
+        await icons.evaluateAll((elements) =>
+            elements.map((icon) =>
+                icon.querySelector('path').getAttribute('d'),
+            ),
         ),
         [
-            artwork('x-mark'),
-            artwork('chevron-down'),
-            artwork('chevron-down'),
-            artwork('chevron-down'),
+            artwork('24/outline/x-circle'),
+            artwork('20/solid/chevron-down'),
+            artwork('20/solid/chevron-down'),
+            'M2 10l6-6 6 6',
         ],
     )
+    assert.deepEqual(packs, [])
 })
