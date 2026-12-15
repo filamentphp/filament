@@ -528,7 +528,7 @@ async fn a_bound_form_keeps_layout_positions_without_rerendering_unrelated_conte
     let app = common::form_app(
         Form::new("settings").subject(subject).schema((
             title,
-            UnorderedList::new().schema([Text::new("One")]),
+            UnorderedList::new(["One"]),
             Section::new("Data")
                 .key("details")
                 .state_path("data")

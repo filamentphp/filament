@@ -1252,7 +1252,9 @@ class Form extends Component
                 $data = is_array($data) ? $data : [];
                 Arr::set($data, $name, $value);
                 $attributes = [$name => $field->getValidationAttribute($here)];
-                $rules = static::resolveRulePaths(['bail', ...$submissionRules, ...$field->getRules($here)], $entry->container, $validationValues, $data, $attributes);
+                // A field that shows every failing rule's message runs all of them.
+                $showsAllMessages = $field->shouldShowAllValidationMessages($here);
+                $rules = static::resolveRulePaths([...($showsAllMessages ? [] : ['bail']), ...$submissionRules, ...$field->getRules($here)], $entry->container, $validationValues, $data, $attributes);
                 $validator = Validator::make(
                     $data,
                     [$name => $rules],
@@ -1277,7 +1279,7 @@ class Form extends Component
                 }
 
                 if ($validator->fails()) {
-                    $errors[$entry->path] = $validator->errors()->first($name);
+                    $errors[$entry->path] = $showsAllMessages ? $validator->errors()->get($name) : $validator->errors()->first($name);
 
                     continue;
                 }

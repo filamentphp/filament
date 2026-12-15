@@ -17,7 +17,8 @@
                         "code": "ok",
                         "token": "short",
                         "pin": "12",
-                        "lead": ""
+                        "lead": "",
+                        "slug": ""
                     }
                 }
             },
@@ -47,7 +48,8 @@
                         "code": "",
                         "token": "short",
                         "pin": "1234",
-                        "lead": ""
+                        "lead": "",
+                        "slug": ""
                     }
                 }
             },
@@ -67,11 +69,12 @@
                             "$any",
                             "$any",
                             "$any",
+                            "$any",
                             {
                                 "type": "text",
                                 "key": "validation.received",
                                 "props": {
-                                    "content": "code: null, lead: null, members: [], nickname: \"n\", plan: null, seats: null, username: \"ada\"",
+                                    "content": "code: null, lead: null, members: [], nickname: \"n\", plan: null, seats: null, slug: null, username: \"ada\"",
                                     "color": "gray",
                                     "size": null,
                                     "weight": null,

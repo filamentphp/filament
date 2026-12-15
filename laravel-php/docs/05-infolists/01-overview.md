@@ -184,7 +184,7 @@ Only the value or placeholder becomes a link. The UI limits links to relative an
 
 <DynamicSetting language="php" methods="label() hiddenLabel() inlineLabel() alignment() tooltip() url() openUrlInNewTab()" expressions="browser" />
 
-Use `emptyTooltip()` to show a different tooltip while the entry shows its placeholder. Without one, the entry keeps its `tooltip()`:
+Use `emptyTooltip()` to show a tooltip while the entry shows its placeholder. The `tooltip()` shows only on a value:
 
 ```php
 use Filament\Infolists\Components\TextEntry;

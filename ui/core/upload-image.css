@@ -1,69 +1,11 @@
-.fi-fo-file-upload-editor-overlay {
-    @apply fixed inset-0 m-0 h-auto w-auto p-0;
-
-    border: 0;
-    background-color: color-mix(
-        in oklab,
-        var(--fi-text-color) 50%,
-        transparent
-    );
-
-    .dark & {
-        background-color: color-mix(
-            in oklab,
-            var(--fi-body-bg) 75%,
-            transparent
-        );
-    }
-}
-
 .fi-fo-file-upload-editor {
-    @apply gap-fi-group bg-fi-surface p-fi-section text-fi-body text-fi-text fixed inset-0 m-auto grid h-fit w-fit grid-cols-1 overflow-y-auto overscroll-contain;
-
-    max-width: calc(100% - 2rem);
-    max-height: calc(100dvh - 2rem);
-    border: var(--fi-border-width) solid var(--fi-surface-ring-color);
-    border-radius: var(--fi-modal-radius);
-    box-shadow: var(--fi-modal-shadow);
-    outline: none;
-
-    @media (width < 40rem) {
-        @apply p-fi-group;
-
-        max-width: calc(100% - 1rem);
-        max-height: calc(100dvh - 1rem);
-    }
-
-    & .fi-fo-file-upload-editor-header {
-        @apply gap-fi-action flex flex-wrap items-center justify-between;
-
-        & span {
-            @apply text-fi-caption text-fi-muted tabular-nums;
-
-            font-weight: var(--font-weight-medium, 500);
-        }
-    }
-
-    & .fi-fo-file-upload-editor-heading {
-        @apply text-fi-title m-0;
-
-        font-weight: var(--font-weight-semibold, 600);
-        letter-spacing: var(--fi-letter-spacing-title);
-    }
-
-    & .fi-fo-file-upload-editor-description {
-        @apply text-fi-muted m-0 text-pretty;
-    }
+    @apply gap-fi-group grid min-w-0 grid-cols-1;
 
     & .fi-fo-file-upload-editor-error-message {
         @apply text-fi-danger m-0;
     }
 
     & .fi-fo-file-upload-editor-control-panel-footer {
-        @apply gap-fi-action pt-fi-group flex flex-wrap justify-end;
-
-        border-top: var(--fi-border-width) solid var(--fi-divider-color);
-
         & .fi-fo-file-upload-editor-tool {
             @apply me-auto;
         }
@@ -102,6 +44,12 @@
             }
         }
     }
+}
+
+.fi-fo-file-upload-editor-output-size {
+    @apply text-fi-caption text-fi-muted tabular-nums;
+
+    font-weight: var(--font-weight-medium, 500);
 }
 
 .fi-fo-file-upload-editor-image-ctn,

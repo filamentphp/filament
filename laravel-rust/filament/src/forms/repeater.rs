@@ -493,8 +493,9 @@ impl Repeater {
                 async move {
                     let label = match operation {
                         RepeaterAction::Add => {
-                            let label =
-                                ResolvedField::label_for_validation(&label.resolve(&field).await?);
+                            let label = ResolvedField::lcfirst_preserving_acronyms(
+                                &label.resolve(&field).await?,
+                            );
                             add.or_if_blank(format!("Add to {label}"))
                                 .scoped(&field)
                                 .await?

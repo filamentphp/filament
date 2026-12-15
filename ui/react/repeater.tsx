@@ -18,6 +18,7 @@ import type {
 } from '../core/contract'
 import { sameValue } from '../core/expression'
 import { ownValue } from '../core/object'
+import { lcfirstPreservingAcronyms } from '../core/string'
 import { ButtonScope } from './action'
 import { useField } from './component-methods'
 import { components } from './components'
@@ -349,7 +350,7 @@ export function RepeaterField({
                         {control(slots, 'addButton', {
                             label:
                                 addActionLabel ||
-                                `Add to ${label.replace(/^.(?!\p{Uppercase})/u, (first) => first.toLowerCase())}`,
+                                `Add to ${lcfirstPreservingAcronyms(label)}`,
                             action: {
                                 component: componentKey,
                                 method: 'add',
@@ -420,7 +421,7 @@ export function RepeaterItem({
         elements,
     } = repeater
     const index = items.indexOf(item)
-    const position = `item ${index + 1} of ${label.toLowerCase()}`
+    const position = `item ${index + 1} of ${lcfirstPreservingAcronyms(label)}`
     const identity = itemIdentity
         ? { identity: form.values[`${name}.${item}.${itemIdentity}`] ?? null }
         : {}
@@ -580,7 +581,7 @@ export function RepeaterItem({
                                 : () => ({ name, after: item }),
                         lifetime,
                         isCurrent,
-                        labelSuffix: `items ${index + 1} and ${index + 2} of ${label.toLowerCase()}`,
+                        labelSuffix: `items ${index + 1} and ${index + 2} of ${lcfirstPreservingAcronyms(label)}`,
                         run: (execute, component, options) =>
                             run(execute, component, 'added', options),
                     }}

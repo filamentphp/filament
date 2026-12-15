@@ -155,6 +155,32 @@ export function reconcileValues(
     )
 }
 
+/** The state paths of the fields whose validation messages render as HTML. */
+export function htmlMessageNames(schema: SchemaComponent[]): Set<string> {
+    const names = new Set<string>()
+    const collect = (components: SchemaComponent[]) => {
+        for (const component of components) {
+            if (component.hidden) {
+                continue
+            }
+
+            if (
+                'allowHtmlValidationMessages' in component.props &&
+                component.props.allowHtmlValidationMessages === true &&
+                typeof component.props.name === 'string'
+            ) {
+                names.add(component.props.name)
+            }
+
+            collect(component.schema ?? [])
+        }
+    }
+
+    collect(schema)
+
+    return names
+}
+
 /** The state paths available to expressions, including item identities. */
 export function fieldNames(schema: SchemaComponent[]): Set<string> {
     const names = new Set<string>()

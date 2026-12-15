@@ -1,0 +1,99 @@
+{
+    "description": "Text sends Classic's font family, tooltip, copy and badge icon settings only when they are set, and evaluates callbacks for them on the server. An unordered list made from strings renders each one as text.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/text-presentation",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "28o.-AK%D",
+                                        "color": "gray",
+                                        "size": null,
+                                        "weight": null,
+                                        "badge": false,
+                                        "fontFamily": "mono",
+                                        "tooltip": "Your secret recovery code",
+                                        "copyable": true,
+                                        "copyMessage": "Code copied",
+                                        "copyMessageDuration": 1500
+                                    }
+                                },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Warning",
+                                        "color": "warning",
+                                        "size": null,
+                                        "weight": null,
+                                        "badge": true,
+                                        "icon": "heroicon-exclamation-triangle",
+                                        "iconPosition": "after",
+                                        "iconSize": "md"
+                                    }
+                                },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Plain",
+                                        "color": "gray",
+                                        "size": null,
+                                        "weight": null,
+                                        "badge": false,
+                                        "tooltip": "Draft",
+                                        "copyable": false,
+                                        "copyMessage": null,
+                                        "copyMessageDuration": 2000
+                                    }
+                                },
+                                {
+                                    "type": "unordered-list",
+                                    "props": {
+                                        "size": null
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "text",
+                                            "props": {
+                                                "content": "Tables",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            }
+                                        },
+                                        {
+                                            "type": "text",
+                                            "props": {
+                                                "content": "Schemas",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false,
+                                                "fontFamily": "mono"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

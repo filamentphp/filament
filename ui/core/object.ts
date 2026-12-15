@@ -5,3 +5,10 @@ export function ownValue<Value>(
 ): Value | undefined {
     return Object.hasOwn(values, name) ? values[name] : undefined
 }
+
+/** A field's validation messages, from one message, a list, or none. */
+export function validationMessages(
+    error: string | string[] | undefined,
+): string[] {
+    return error === undefined ? [] : [error].flat()
+}

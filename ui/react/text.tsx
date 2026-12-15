@@ -1,7 +1,10 @@
 import type { TextProps, TextSize } from '../core/contract'
 import { semanticColors, type ColorMap } from '../core/colors'
 import { Badge } from './badge'
+import { useClipboard } from './clipboard'
 import { useComponentColor } from './colors'
+import { Icon } from './icon'
+import { EntryValue } from './infolists/entry'
 import { withInputAttributes } from './input-attributes'
 
 const knownSizes: string[] = ['xs', 'sm', 'md', 'lg', 'xl']
@@ -16,6 +19,7 @@ const knownWeights: string[] = [
     'extrabold',
     'black',
 ]
+const knownFontFamilies: string[] = ['sans', 'serif', 'mono']
 
 export function textSizeClass(size: TextSize | null) {
     return size !== null && knownSizes.includes(size) ? ` fi-size-${size}` : ''
@@ -49,6 +53,14 @@ export function Text({
     size,
     weight,
     badge,
+    fontFamily,
+    icon,
+    iconPosition,
+    iconSize,
+    tooltip,
+    copyable,
+    copyMessage,
+    copyMessageDuration,
     extraAttributes,
 }: TextProps) {
     // A browser expression can restore the default after the initial render.
@@ -57,17 +69,68 @@ export function Text({
     const reference = useComponentColor(badge ? null : color, textColors, {
         themeDefault: semantic,
     })
+    const { copy, feedback } = useClipboard({
+        disabled: !copyable,
+        copyMessage: copyMessage ?? undefined,
+        copyMessageDuration,
+    })
     const semanticColor = semantic ? color : 'gray'
     weight = weight !== null && knownWeights.includes(weight) ? weight : null
+    const iconNode = icon && <Icon name={icon} size={iconSize ?? 'sm'} />
+    const displayed = badge ? (
+        <Badge color={color}>
+            {iconPosition !== 'after' && iconNode}
+            {content}
+            {iconPosition === 'after' && iconNode}
+        </Badge>
+    ) : (
+        content
+    )
 
     return (
         <p
             {...withInputAttributes(extraAttributes, {
                 ref: badge ? undefined : reference,
-                className: `fi-sc-text fi-color-${semanticColor}${textSizeClass(size)}${weight === null ? '' : ` fi-font-${weight}`}`,
+                className: [
+                    `fi-sc-text fi-color-${semanticColor}${textSizeClass(size)}`,
+                    weight && `fi-font-${weight}`,
+                    fontFamily &&
+                        knownFontFamilies.includes(fontFamily) &&
+                        `fi-font-${fontFamily}`,
+                ]
+                    .filter(Boolean)
+                    .join(' '),
             })}
         >
-            {badge ? <Badge color={color}>{content}</Badge> : content}
+            {copyable ? (
+                <span className="fi-sc-text-copyable">
+                    <EntryValue
+                        content={displayed}
+                        url={null}
+                        openUrlInNewTab={false}
+                        tooltip={tooltip ?? null}
+                        onCopy={() => void copy(content)}
+                        copyLabel={`Copy ${content}`}
+                    />
+                    <span
+                        role="status"
+                        aria-atomic="true"
+                        dir="auto"
+                        className="fi-clipboard-feedback"
+                    >
+                        {feedback}
+                    </span>
+                </span>
+            ) : tooltip ? (
+                <EntryValue
+                    content={displayed}
+                    url={null}
+                    openUrlInNewTab={false}
+                    tooltip={tooltip}
+                />
+            ) : (
+                displayed
+            )}
         </p>
     )
 }

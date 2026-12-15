@@ -110,6 +110,23 @@
     &:has(.fi-modal-close) {
         padding-inline-end: var(--fi-control-min-height);
     }
+
+    &:has(> .fi-modal-header-after-ctn) {
+        @apply gap-x-fi-action;
+
+        grid-template-columns: minmax(0, 1fr) auto;
+
+        & > :not(.fi-modal-header-after-ctn) {
+            grid-column: 1;
+        }
+    }
+}
+
+.fi-modal-header-after-ctn {
+    @apply self-baseline;
+
+    grid-row: 1;
+    grid-column: 2;
 }
 
 .fi-modal-close {

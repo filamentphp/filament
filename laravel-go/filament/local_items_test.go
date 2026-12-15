@@ -125,7 +125,7 @@ func TestLocalItemsKeepPositionsAndPreviewBindingsWithoutRenderingUnrelatedCompo
 			return "Owner", nil
 		}),
 		newRating("rating"),
-		schemas.NewUnorderedList().Schema([]filament.Component{schemas.NewText("Instructions")}),
+		schemas.NewUnorderedList([]string{"Instructions"}),
 		schemas.NewSection("Details").Key("details").StatePath("account").Heading(func(*filament.Context) (string, error) {
 			headings++
 

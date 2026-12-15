@@ -172,6 +172,12 @@ abstract class Field extends Component
     /** @var string | Closure(mixed ...): string | null */
     protected string | Closure | null $validationAttribute = null;
 
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $shouldShowAllValidationMessages = false;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $shouldAllowHtmlValidationMessages = false;
+
     public function __construct(protected string $name)
     {
         $this->key = $name;
@@ -199,14 +205,14 @@ abstract class Field extends Component
         return $this->evaluate($this->label, $context) ?? static::generateDefaultLabel($this->getName());
     }
 
-    protected static function formatLabelForSentence(string $label): string
+    protected static function lcfirstPreservingAcronyms(string $value): string
     {
-        return preg_match('/^\p{Uppercase}/u', mb_substr($label, 1, 1)) ? $label : Str::lcfirst($label);
+        return preg_match('/^\p{Uppercase}/u', mb_substr($value, 1, 1)) ? $value : Str::lcfirst($value);
     }
 
     public function getValidationAttribute(Context $context): string
     {
-        return $this->evaluate($this->validationAttribute, $context) ?? static::formatLabelForSentence($this->getLabel($context));
+        return $this->evaluate($this->validationAttribute, $context) ?? static::lcfirstPreservingAcronyms($this->getLabel($context));
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
@@ -478,6 +484,32 @@ abstract class Field extends Component
         return $this;
     }
 
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function showAllValidationMessages(bool | Expression | Closure $condition = true): static
+    {
+        $this->shouldShowAllValidationMessages = $condition;
+
+        return $this;
+    }
+
+    public function shouldShowAllValidationMessages(Context $context): bool
+    {
+        return $this->evaluateBoolean($this->shouldShowAllValidationMessages, $context);
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function allowHtmlValidationMessages(bool | Expression | Closure $condition = true): static
+    {
+        $this->shouldAllowHtmlValidationMessages = $condition;
+
+        return $this;
+    }
+
+    public function shouldAllowHtmlValidationMessages(Context $context): bool
+    {
+        return $this->evaluateBoolean($this->shouldAllowHtmlValidationMessages, $context);
+    }
+
     /** @return list<mixed> */
     public function getRules(Context $context): array
     {
@@ -609,6 +641,10 @@ abstract class Field extends Component
 
         if ($this->isAutofocused($context)) {
             $props['autofocus'] = true;
+        }
+
+        if ($this->shouldAllowHtmlValidationMessages($context)) {
+            $props['allowHtmlValidationMessages'] = true;
         }
 
         return [...$props, ...$this->getHintProps($context)];

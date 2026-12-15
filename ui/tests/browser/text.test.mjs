@@ -380,3 +380,36 @@ test('passive badges preserve typography, wrap long text and leave select chips 
         page.getByRole('button', { name: 'Remove Grace', exact: true }),
     ).toBeVisible()
 })
+
+test('`Text` shows badge icons, font families, tooltips and copy controls', async (context) => {
+    const page = await renderText(context)
+    const badge = page.getByText('Needs review', { exact: true })
+    const icon = badge.locator('svg')
+    await expect(icon).toHaveCount(1)
+    assert.equal(
+        await badge.evaluate((node) => node.lastElementChild?.tagName),
+        'svg',
+    )
+    await expect(icon).toHaveCSS('width', '20px')
+    await expect(
+        page.getByText('Ordinary with icon', { exact: true }).locator('svg'),
+    ).toHaveCount(0)
+
+    const code = page.locator('.fi-sc-text', { hasText: 'Recovery code' })
+    await expect(code).toHaveClass(/(^| )fi-font-mono( |$)/)
+    assert.match(
+        await code.evaluate((node) => getComputedStyle(node).fontFamily),
+        /mono/i,
+    )
+    await page
+        .getByRole('textbox', { name: 'Status', exact: true })
+        .fill('invalid')
+    await expect(code).not.toHaveClass(/fi-font-mono|fi-injected-family/)
+
+    const copy = page.getByRole('button', { name: 'Copy Recovery code' })
+    await copy.hover()
+    await expect(page.getByRole('tooltip')).toHaveText(
+        'Your secret recovery code',
+    )
+    await expect(code.getByRole('status')).toBeAttached()
+})

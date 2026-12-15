@@ -536,6 +536,31 @@ macro_rules! field_builders {
                 self
             }
 
+            /// Sets whether the field shows the message of each of its [`rules()`](Self::rules)
+            /// that fails, instead of only the first, as [`submitted()`](Self::submitted) takes
+            /// it. Its built-in validation, such as [`required()`](Self::required), runs first,
+            /// and when it fails, its message is the only one.
+            #[must_use]
+            pub fn show_all_validation_messages(
+                mut self,
+                condition: impl Into<$crate::props::Prop<bool>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).show_all_validation_messages = condition.into();
+                self
+            }
+
+            /// Sets whether the field's validation messages render as HTML, as
+            /// [`submitted()`](Self::submitted) takes it. The browser sanitizes the HTML, but
+            /// never put the user's input in a message that renders as HTML.
+            #[must_use]
+            pub fn allow_html_validation_messages(
+                mut self,
+                condition: impl Into<$crate::props::Prop<bool>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).allow_html_validation_messages = condition.into();
+                self
+            }
+
             /// Sets whether the field submits while it's hidden, by itself or with a component
             /// around it, which leaves it out otherwise, as [`submitted()`](Self::submitted)
             /// takes it. While an [`Expression`]($crate::expression::Expression) hides it, it submits the

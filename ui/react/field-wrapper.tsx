@@ -5,6 +5,7 @@ import {
     FieldLabel,
 } from '@ui-sdk/react/field'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
+import DOMPurify from 'dompurify'
 import {
     type HTMLAttributes,
     type ReactNode,
@@ -15,6 +16,7 @@ import {
 
 import { semanticColors } from '../core/colors'
 import type { FieldProps } from '../core/contract'
+import { validationMessages } from '../core/object'
 import { useComponentColor } from './colors'
 import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
@@ -33,6 +35,7 @@ export type FieldWrapperSettings = Partial<
         | 'hintIconTooltip'
         | 'hintColor'
         | 'extraFieldWrapperAttributes'
+        | 'allowHtmlValidationMessages'
     >
 > & {
     /** The field's rendered slots, such as `aboveLabel` and `hintActions`, from its renderer. */
@@ -52,6 +55,7 @@ export function fieldWrapperSettings(
         hint: props.hint,
         hintIcon: props.hintIcon,
         hintIconTooltip: props.hintIconTooltip,
+        allowHtmlValidationMessages: props.allowHtmlValidationMessages,
         hintColor: props.hintColor,
         extraFieldWrapperAttributes: props.extraFieldWrapperAttributes,
         slots,
@@ -67,7 +71,8 @@ export interface FieldWrapperProps
         id?: string
         descriptionId?: string
         errorId?: string
-        error?: string
+        /** One message, or a list from a field that shows every failing rule's. */
+        error?: string | string[]
     }
     /**
      * Labels a group of controls, such as radios, instead of one control: the
@@ -108,6 +113,7 @@ export function FieldWrapper({
     hintIconTooltip,
     hintColor,
     extraFieldWrapperAttributes,
+    allowHtmlValidationMessages,
     field,
     slots = {},
     group = false,
@@ -164,6 +170,23 @@ export function FieldWrapper({
         </>
     )
     const hasHint = !!(hint || hintIcon || slots.hintActions)
+    const errors = validationMessages(field.error)
+    // The server only allows HTML in messages it wrote, and the browser still sanitizes them.
+    const errorMessage = (message: string) =>
+        allowHtmlValidationMessages ? (
+            <span
+                dangerouslySetInnerHTML={{
+                    __html: DOMPurify.sanitize(message),
+                }}
+            />
+        ) : (
+            message
+        )
+    const errorItems = errors.map((message, index) => (
+        <li key={index} className="fi-fo-field-wrp-error-message">
+            {errorMessage(message)}
+        </li>
+    ))
     const labelColumn = (labelElement: ReactNode) =>
         (!hiddenLabel ||
             inlineLabel ||
@@ -228,14 +251,32 @@ export function FieldWrapper({
                         {helperText}
                     </FieldDescription>
                 ))}
-            {field.error && slots.aboveErrorMessage}
-            {field.error &&
+            {errors.length > 0 && slots.aboveErrorMessage}
+            {errors.length > 1 &&
+                (group ? (
+                    <ul
+                        id={field.errorId}
+                        className="fi-fo-field-wrp-error-list"
+                    >
+                        {errorItems}
+                    </ul>
+                ) : (
+                    <FieldError
+                        id={field.errorId}
+                        match
+                        className="fi-fo-field-wrp-error-list"
+                        render={<ul />}
+                    >
+                        {errorItems}
+                    </FieldError>
+                ))}
+            {errors.length === 1 &&
                 (group ? (
                     <p
                         id={field.errorId}
                         className="fi-fo-field-wrp-error-message"
                     >
-                        {field.error}
+                        {errorMessage(errors[0])}
                     </p>
                 ) : (
                     <FieldError
@@ -243,10 +284,10 @@ export function FieldWrapper({
                         match
                         className="fi-fo-field-wrp-error-message"
                     >
-                        {field.error}
+                        {errorMessage(errors[0])}
                     </FieldError>
                 ))}
-            {field.error && slots.belowErrorMessage}
+            {errors.length > 0 && slots.belowErrorMessage}
         </div>
     )
 
@@ -278,7 +319,7 @@ export function FieldWrapper({
             ref={rootProps?.ref as Ref<HTMLDivElement> | undefined}
             name={name}
             disabled={disabled}
-            invalid={field.error ? true : undefined}
+            invalid={errors.length > 0 ? true : undefined}
         >
             {labelColumn(
                 <FieldLabel className={labelClass}>{labelContent}</FieldLabel>,

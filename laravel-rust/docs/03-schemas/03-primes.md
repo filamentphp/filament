@@ -126,6 +126,20 @@ Sizes are `TextSize::ExtraSmall`, `Small`, `Medium`, `Large`, and `ExtraLarge`. 
 
 <DynamicSetting language="rust" methods="size() weight()" expressions="browser" />
 
+## Changing the font family
+
+Text uses the panel's font by default. You may change it to `FontFamily::Sans`, `FontFamily::Serif` or `FontFamily::Mono`:
+
+```rust
+use filament::FontFamily;
+use filament::schemas::Text;
+
+Text::new("28o.-AK%D~xh*.:[4\"3)zPiC")
+    .font_family(FontFamily::Mono)
+```
+
+<DynamicSetting language="rust" methods="font_family()" expressions="browser" />
+
 ## Showing text as a badge
 
 You may present text as a noninteractive badge:
@@ -145,33 +159,95 @@ The `badge()` setting defaults to `false`. Pass `false` to return to ordinary te
 
 <DynamicSetting language="rust" methods="badge()" expressions="browser" />
 
+### Adding an icon to the badge
+
+You may add an [icon](../../../ui/docs/10-icons.md) to the badge. It appears before the text by default, and you may move it after the text using `icon_position()`:
+
+```rust
+use filament::schemas::Text;
+use filament::{Color, Heroicon, IconPosition};
+
+Text::new("Warning")
+    .color(Color::Warning)
+    .badge(true)
+    .icon(Heroicon::ExclamationTriangle)
+    .icon_position(IconPosition::After)
+```
+
+The icon uses the badge's color. Its size defaults to `IconSize::Small`, and you may change it to `IconSize::Medium` or `IconSize::Large` using `icon_size()`. Text that isn't a badge doesn't show the icon.
+
+<DynamicSetting language="rust" methods="icon() icon_position() icon_size()" expressions="browser" />
+
+## Adding a tooltip to the text
+
+You may add a tooltip to the text using `tooltip()`:
+
+```rust
+use filament::schemas::Text;
+
+Text::new("28o.-AK%D~xh*.:[4\"3)zPiC")
+    .tooltip("Your secret recovery code")
+```
+
+The tooltip appears when the user hovers over or focuses the text. Don't put information only in a tooltip that the user needs to complete a task.
+
+<DynamicSetting language="rust" methods="tooltip()" expressions="browser" />
+
+## Allowing the text to be copied to the clipboard
+
+You may make the text copyable, so clicking it copies the text to the clipboard. Optionally specify a confirmation message and its duration in milliseconds:
+
+```rust
+use filament::FontFamily;
+use filament::schemas::Text;
+
+Text::new("28o.-AK%D~xh*.:[4\"3)zPiC")
+    .font_family(FontFamily::Mono)
+    .copyable(true)
+    .copy_message("Code copied")
+    .copy_message_duration(1500)
+```
+
+The message defaults to “Copied” and shows for 2000 milliseconds, and is announced to assistive technology. Copying needs a secure (HTTPS) connection.
+
+<DynamicSetting language="rust" methods="copyable() copy_message()" expressions="browser" />
+
+<DynamicSetting language="rust" methods="copy_message_duration()" expressions="none" />
+
 ## Showing an unordered list
 
-Use `UnorderedList` to show one bullet for each visible component in its `schema()`. Use `Text` for plain, escaped strings. A section or a custom component with its own children still counts as one item:
+Use `UnorderedList::new()` to show one bullet for each visible item you pass it. Each string becomes a [`Text`](#introduction) component:
+
+```rust
+use filament::schemas::UnorderedList;
+
+UnorderedList::new(["Tables", "Schemas", "Actions", "Notifications"])
+```
+
+Use `Text` components as items to format each one, in a tuple when the items have different types. A section or a custom component with its own children still counts as one item:
 
 ```rust
 use filament::TextSize;
 use filament::schemas::{Text, UnorderedList};
 
-UnorderedList::new()
-    .size(TextSize::Medium)
-    .schema([
-        Text::new("Daily backups"),
-        Text::new("Priority support")
-            .size(TextSize::Large),
-    ])
+UnorderedList::new([
+    Text::new("Daily backups"),
+    Text::new("Priority support")
+        .size(TextSize::Large),
+])
+    .size(TextSize::Large)
 ```
 
 The list's `size()` controls the bullets independently of each item's [text size](#sizing-and-weighting-text). It accepts the same sizes and defaults to the theme's body size.
 
 <DynamicSetting language="rust" methods="size()" expressions="browser" />
 
-To change the items with the request, pass an [async closure to `schema()`](overview#working-out-components-from-the-forms-state). Give each item a stable [key](overview#setting-component-keys), such as `key("backups")`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
+To change the items with the request, pass an [async closure](overview#working-out-components-from-the-forms-state) instead. Give each item a stable [key](overview#setting-component-keys), such as `key("backups")`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
 
-Put fields in `schema()`. The built-in list renderer doesn't display named slots, but the form can still validate and submit fields in them.
+Fields can be items too. The built-in list renderer doesn't display named slots, but the form can still validate and submit fields in them.
 
-Filament omits the list if its schema is empty or you hide every item. To avoid empty list items, use [`hidden()`](overview#hiding-components) on custom components instead of hiding their content in React.
+Filament omits the list if it has no items or you hide every item. To avoid empty list items, use [`hidden()`](overview#hiding-components) on custom components instead of hiding their content in React.
 
 Only include data the user may see. Give custom content meaningful text and accessible names for any controls.
 
-<DynamicSetting language="rust" methods="schema()" expressions="none" />
+<DynamicSetting language="rust" methods="new()" expressions="none" />

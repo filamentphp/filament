@@ -167,8 +167,8 @@ func (e *EntryLabelBase[Self]) MergeExtraEntryWrapperAttributes[V map[string]str
 	return e.self
 }
 
-// EmptyTooltip sets the tooltip that replaces Tooltip while the entry shows
-// its placeholder, as Tooltip takes it.
+// EmptyTooltip sets the tooltip shown while the entry shows its placeholder,
+// as Tooltip takes it. Tooltip shows only on a value.
 func (e *EntryBase[Self]) EmptyTooltip[V string | func(ctx *Context) (string, error) | Expression[string]](tooltip V) Self {
 	e.emptyTooltip = NewProp[string](tooltip)
 

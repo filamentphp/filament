@@ -4,14 +4,7 @@ import {
     CollapsiblePanel,
     CollapsibleTrigger,
 } from '@ui-sdk/react/collapsible'
-import {
-    Dialog,
-    DialogBackdrop,
-    DialogClose,
-    DialogContent,
-    DialogDescription,
-    DialogTitle,
-} from '@ui-sdk/react/dialog'
+import { DialogClose } from '@ui-sdk/react/dialog'
 import { Field } from '@ui-sdk/react/field'
 import {
     createImageCropperController,
@@ -52,6 +45,7 @@ import { Button } from './button'
 import { FieldWrapper } from './field-wrapper'
 import { type IconAlias } from '../core/icon-aliases'
 import { Icon } from './icon'
+import { Modal } from './modal'
 
 const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const
 const maxZoom = 10
@@ -481,16 +475,35 @@ export function UploadImageEditor({
     }
 
     return (
-        <Dialog
+        <Modal
             open
             onOpenChange={(open) => {
                 if (open) return
                 current.current?.abort()
                 onCancel()
             }}
+            heading={cropOnly ? 'Crop image' : 'Edit image'}
+            afterHeader={
+                output && (
+                    <span
+                        className="fi-fo-file-upload-editor-output-size"
+                        dir="ltr"
+                    >
+                        {output.width} × {output.height} px
+                    </span>
+                )
+            }
+            description={
+                (file.type === 'image/svg+xml'
+                    ? 'Applying this edit converts the SVG to a PNG. '
+                    : '') +
+                (mode === 'frame'
+                    ? 'Drag the image or use the arrow keys to position it in the frame.'
+                    : 'Drag the box or its handles, or use the arrow keys to adjust them.')
+            }
+            width="2xl"
         >
-            <DialogBackdrop className="fi-fo-file-upload-editor-overlay" />
-            <DialogContent
+            <div
                 className={[
                     'fi-fo-file-upload-editor',
                     cropOnly && 'fi-fo-file-upload-editor-crop-only',
@@ -499,27 +512,7 @@ export function UploadImageEditor({
                 ]
                     .filter(Boolean)
                     .join(' ')}
-                initialFocus="content"
             >
-                <div>
-                    <div className="fi-fo-file-upload-editor-header">
-                        <DialogTitle className="fi-fo-file-upload-editor-heading">
-                            {cropOnly ? 'Crop image' : 'Edit image'}
-                        </DialogTitle>
-                        {output && (
-                            <span dir="ltr">
-                                {output.width} × {output.height} px
-                            </span>
-                        )}
-                    </div>
-                    <DialogDescription className="fi-fo-file-upload-editor-description">
-                        {file.type === 'image/svg+xml' &&
-                            'Applying this edit converts the SVG to a PNG. '}
-                        {mode === 'frame'
-                            ? 'Drag the image or use the arrow keys to position it in the frame.'
-                            : 'Drag the box or its handles, or use the arrow keys to adjust them.'}
-                    </DialogDescription>
-                </div>
                 {preview && (
                     <ImageCropper
                         key={rotated?.source.src ?? revision}
@@ -716,7 +709,7 @@ export function UploadImageEditor({
                         {error}
                     </p>
                 )}
-                <div className="fi-fo-file-upload-editor-control-panel-footer">
+                <div className="fi-modal-footer fi-fo-file-upload-editor-control-panel-footer">
                     <ToolButton
                         className="fi-fo-file-upload-editor-tool"
                         disabled={disabled}
@@ -736,7 +729,7 @@ export function UploadImageEditor({
                         Apply
                     </Button>
                 </div>
-            </DialogContent>
-        </Dialog>
+            </div>
+        </Modal>
     )
 }

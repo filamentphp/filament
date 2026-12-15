@@ -56,6 +56,7 @@ export function Modal({
     onOpenChange,
     heading,
     description,
+    afterHeader,
     icon,
     eyebrow,
     width,
@@ -81,6 +82,8 @@ export function Modal({
     open?: boolean
     onOpenChange?: (open: boolean) => boolean | void
     description?: string | null
+    /** Content beside the heading, such as a status or count. */
+    afterHeader?: ReactNode
     children: ReactNode
     finalFocus?: 'none' | (() => HTMLElement | null)
     onOpenChangeComplete?: (open: boolean) => void
@@ -175,6 +178,11 @@ export function Modal({
                                         <Description className="fi-modal-description">
                                             {description}
                                         </Description>
+                                    )}
+                                    {afterHeader && (
+                                        <div className="fi-modal-header-after-ctn">
+                                            {afterHeader}
+                                        </div>
                                     )}
                                 </div>
                             </div>

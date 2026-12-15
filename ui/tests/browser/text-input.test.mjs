@@ -514,7 +514,7 @@ test('copying a corrected number keeps the edit until a live field blurs, even w
     )
     const input = page.getByLabel('Amount', { exact: true })
     await input.fill('0012')
-    await page.getByRole('button', { name: 'Copy Amount' }).click()
+    await page.getByRole('button', { name: 'Copy amount' }).click()
     await expect(page.getByRole('status')).toContainText(['copy it manually'])
     await expect(input).toBeFocused()
     await expect(input).toHaveValue('0012')

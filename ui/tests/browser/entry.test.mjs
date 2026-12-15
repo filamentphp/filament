@@ -140,7 +140,7 @@ test('entries keep all eight slots in reading order and an accessible placeholde
                 inlineLabel: true,
                 url: '/assign',
                 alignment: 'end',
-                tooltip: 'Choose a manager',
+                emptyTooltip: 'Choose a manager',
             }),
             schema: [
                 text('Details'),
@@ -744,6 +744,10 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
             tooltip: 'Not shown',
             emptyTooltip: 'No nickname yet',
         }),
+        entry('Middle name', null, {
+            placeholder: 'None',
+            tooltip: 'Not shown',
+        }),
     ])
     const customer = page.getByRole('group', { name: 'Customer' })
     await expect(customer).toHaveAttribute('data-entry', 'customer')
@@ -775,4 +779,11 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
         .getByText('None')
     await nickname.hover()
     await expect(page.getByRole('tooltip')).toHaveText('No nickname yet')
+
+    // As in Classic, an empty entry shows only its empty tooltip, never its `tooltip()`.
+    const middleName = page
+        .getByRole('group', { name: 'Middle name' })
+        .getByText('None')
+    await middleName.hover()
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
 })

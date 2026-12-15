@@ -9,10 +9,29 @@ type UnorderedList struct {
 	size *filament.Prop[filament.TextSize]
 }
 
-// NewUnorderedList returns an empty list. Set its items with Schema.
-func NewUnorderedList() *UnorderedList {
+// NewUnorderedList returns a list of these items: strings, which each become
+// a [Text], components, or a callback that works the components out from ctx,
+// as [filament.ComponentBase.Schema] takes.
+func NewUnorderedList[V []string | []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](items V) *UnorderedList {
 	list := &UnorderedList{}
 	list.ComponentBase = filament.NewComponentBase(list)
+
+	switch items := any(items).(type) {
+	case []string:
+		components := make([]filament.Component, len(items))
+		for index, item := range items {
+			components[index] = NewText(item)
+		}
+		list.Schema(components)
+	case []filament.Component:
+		list.Schema(items)
+	case *filament.Schema:
+		list.Schema(items)
+	case func(ctx *filament.Context) ([]filament.Component, error):
+		list.Schema(items)
+	case func(ctx *filament.Context) (*filament.Schema, error):
+		list.Schema(items)
+	}
 
 	return list
 }

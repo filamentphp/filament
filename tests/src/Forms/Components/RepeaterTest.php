@@ -62,6 +62,14 @@ beforeEach(function (): void {
 });
 
 describe('properties', function (): void {
+    it('preserves leading acronyms in the default add action label', function (): void {
+        $repeater = Repeater::make('keys')
+            ->label('API keys')
+            ->validationAttribute('credentials');
+
+        expect($repeater->getAddActionLabel())->toBe('Add to API keys');
+    });
+
     it('can set `addActionLabel()` with a string or `Closure`', function (): void {
         $repeater = Repeater::make('items')
             ->addActionLabel('Add new item');

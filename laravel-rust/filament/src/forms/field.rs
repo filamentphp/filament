@@ -401,6 +401,10 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub validation_messages: Prop<BTreeMap<String, String>>,
     #[doc(hidden)]
+    pub show_all_validation_messages: Prop<bool>,
+    #[doc(hidden)]
+    pub allow_html_validation_messages: Prop<bool>,
+    #[doc(hidden)]
     pub validated: Prop<bool>,
 }
 
@@ -637,6 +641,8 @@ impl FieldBase {
             database_rules: None,
             validation_attribute: Prop::fixed(String::new()),
             validation_messages: Prop::fixed(BTreeMap::new()),
+            show_all_validation_messages: Prop::fixed(false),
+            allow_html_validation_messages: Prop::fixed(false),
             validated: Prop::fixed(true),
         }
     }
@@ -822,18 +828,18 @@ impl ResolvedField {
             return attribute.clone();
         }
 
-        Self::label_for_validation(&self.label)
+        Self::lcfirst_preserving_acronyms(&self.label)
     }
 
-    pub(super) fn label_for_validation(label: &str) -> String {
-        let mut characters = label.chars();
+    pub(super) fn lcfirst_preserving_acronyms(value: &str) -> String {
+        let mut characters = value.chars();
 
         match (characters.next(), characters.next()) {
             (Some(first), second) if !second.is_some_and(char::is_uppercase) => first
                 .to_lowercase()
-                .chain(label[first.len_utf8()..].chars())
+                .chain(value[first.len_utf8()..].chars())
                 .collect(),
-            _ => label.to_owned(),
+            _ => value.to_owned(),
         }
     }
 
@@ -1204,6 +1210,11 @@ impl dyn Field {
         }
 
         shared = base.wrapper_props(shared, context, state).await?;
+
+        let allow_html = &base.allow_html_validation_messages;
+        if allow_html.resolve_in(context, state).await? {
+            shared = shared.insert("allowHtmlValidationMessages", true);
+        }
 
         // A field is disabled while any component around it is, so its expression is any of
         // theirs.

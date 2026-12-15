@@ -291,7 +291,7 @@ class ConformanceFixture
             Page::make('fill-callback-errors')->content([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
-            static::subjectPage(), static::persistencePage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(),
+            static::subjectPage(), static::persistencePage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(), static::textPresentationPage(),
             Page::make('lock-resolution')->content([$lockResolution]),
             Page::make('protected-defaults')->content([static::recordingForm('form', [
                 Repeater::make('items')->schema([
@@ -812,6 +812,8 @@ class ConformanceFixture
             TextInput::make('token')->submitted(false)->validated(false)->rules(['min:10']),
             TextInput::make('pin')->submitted(false)->rules(['min:4']),
             TextInput::make('lead')->rules(['same:members.k1.email'])->validationMessages(['same' => 'The lead must match the first member.']),
+            TextInput::make('slug')->rules(['alpha_dash', 'min:5'])->showAllValidationMessages()->allowHtmlValidationMessages()
+                ->validationMessages(['alpha_dash' => 'Use <em>letters</em>, numbers, dashes or underscores.', 'min' => 'Use at least 5 characters.']),
         ])]);
     }
 
@@ -1312,6 +1314,18 @@ class ConformanceFixture
                     ->headingLevel(static fn (Context $context): HeadingLevel => $context->getString('layout') === 'aside' ? HeadingLevel::H5 : HeadingLevel::H2)
                     ->aside(static fn (Context $context): bool => $context->getString('layout') === 'aside'),
             ]),
+        ]);
+    }
+
+    protected static function textPresentationPage(): Page
+    {
+        return Page::make('text-presentation')->content([
+            Text::make('28o.-AK%D')->fontFamily(FontFamily::Mono)->tooltip('Your secret recovery code')
+                ->copyable()->copyMessage('Code copied')->copyMessageDuration(1500),
+            Text::make('Warning')->color('warning')->badge()
+                ->icon(Heroicon::ExclamationTriangle)->iconPosition(IconPosition::After)->iconSize(IconSize::Medium),
+            Text::make('Plain')->tooltip(static fn (): string => 'Draft')->copyable(static fn (): bool => false),
+            UnorderedList::make(['Tables', Text::make('Schemas')->fontFamily('mono')]),
         ]);
     }
 

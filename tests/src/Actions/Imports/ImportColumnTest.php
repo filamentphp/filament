@@ -724,6 +724,12 @@ class ImportColumnTeamImporter extends Importer
     }
 }
 
+it('preserves leading acronyms in the default validation attribute', function (): void {
+    $column = ImportColumn::make('sku')->label('SKU');
+
+    expect($column->getValidationAttribute())->toBe('SKU');
+});
+
 it('fails the row when a numeric value is too large for a float', function (string $state): void {
     expect(fn () => ImportColumn::make('price')->numeric()->castState($state))->toThrow(RowImportFailedException::class)
         ->and(fn () => ImportColumn::make('price')->integer()->castState($state))->toThrow(RowImportFailedException::class);

@@ -326,7 +326,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		return nil, err
 	}
 
-	invalid := map[string]string{}
+	invalid := map[string]any{}
 	persisted := map[int]bool{}
 	paths := submittedLists{}
 
@@ -529,20 +529,22 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	}
 
 	// Rules run once every field's value is in place, so they can read the
-	// fields after them. A path keeps its first message.
+	// fields after them. A path keeps its first message, or its list of them.
 	for _, check := range checks {
 		entry := &resolved.entries[check.index]
 		if _, failed := invalid[entry.path]; failed {
 			continue
 		}
 
-		message, err := entry.field.checkRules(check.here, state, validating, entry.container, check.resolved)
+		messages, err := entry.field.checkRules(check.here, state, validating, entry.container, check.resolved)
 		if err != nil {
 			return nil, err
 		}
 
-		if message != "" {
-			invalid[entry.path] = message
+		if check.resolved.showAll && len(messages) > 0 {
+			invalid[entry.path] = messages
+		} else if len(messages) > 0 {
+			invalid[entry.path] = messages[0]
 		}
 	}
 
@@ -783,7 +785,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 
 	response.setResult(applied.result, request.Method)
 	if request.parentValidated {
-		response.submissionErrors = &submissionErrors{Errors: map[string]string{}}
+		response.submissionErrors = &submissionErrors{Errors: map[string]any{}}
 	}
 	submitting := request.Component == key && request.Method == submit
 

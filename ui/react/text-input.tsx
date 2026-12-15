@@ -26,6 +26,7 @@ import type {
     FormValue,
     TextInputFieldProps,
 } from '../core/contract'
+import { lcfirstPreservingAcronyms } from '../core/string'
 import { useClipboard } from './clipboard'
 import { useField } from './component-methods'
 import {
@@ -60,8 +61,8 @@ export interface TextInputProps extends Partial<AffixProps> {
     type?: 'email' | 'password' | 'tel' | 'text' | 'url'
     placeholder?: string
     helperText?: string
-    /** The validation message from the server, such as Inertia's `errors.name`. */
-    error?: string
+    /** The validation message from the server, such as Inertia's `errors.name`, or a list of them. */
+    error?: string | string[]
     required?: boolean
     disabled?: boolean
     readOnly?: boolean
@@ -111,7 +112,7 @@ function useInputClipboard({
                 <button
                     type="button"
                     className="fi-input-wrp-copy-btn"
-                    aria-label={`Copy ${label}`}
+                    aria-label={`Copy ${lcfirstPreservingAcronyms(label)}`}
                     disabled={disabled}
                     aria-disabled={pending || undefined}
                     onPointerDown={(event) => {
@@ -420,13 +421,13 @@ function NumberInputField({
                         <>
                             <NumberInputDecrement
                                 className="fi-input-wrp-step-btn"
-                                aria-label={`Decrease ${label.toLowerCase()}`}
+                                aria-label={`Decrease ${lcfirstPreservingAcronyms(label)}`}
                             >
                                 <span aria-hidden="true">−</span>
                             </NumberInputDecrement>
                             <NumberInputIncrement
                                 className="fi-input-wrp-step-btn"
-                                aria-label={`Increase ${label.toLowerCase()}`}
+                                aria-label={`Increase ${lcfirstPreservingAcronyms(label)}`}
                             >
                                 <span aria-hidden="true">+</span>
                             </NumberInputIncrement>

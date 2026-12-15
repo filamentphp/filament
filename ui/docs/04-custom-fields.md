@@ -72,7 +72,7 @@ const components = {
 `useField()` returns:
 
 - `value`, the field's value at its state path, or `null`.
-- `error`, its validation message, if any.
+- `error`, its validation message, if any, or a list of messages for a field that shows every failing rule's message. `FieldWrapper` renders either.
 - `id`, `descriptionId` and `errorId`, unique IDs for the control, its helper text and its error.
 - `setValue()`, `commit()` and `blurred()`, which [send changes to the server](#sending-changes-to-the-server).
 

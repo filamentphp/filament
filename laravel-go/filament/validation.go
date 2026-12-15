@@ -619,6 +619,10 @@ func (f *fieldSettings) resolveValidation(ctx context.Context, state *FormState,
 		return err
 	}
 
+	if resolved.showAll, err = f.showAllMessages.resolve(ctx, state); err != nil {
+		return err
+	}
+
 	in, err := f.in.resolve(ctx, state)
 	if err != nil {
 		return err
@@ -644,15 +648,15 @@ func (f *fieldSettings) resolveValidation(ctx context.Context, state *FormState,
 	return nil
 }
 
-// checkRules returns the message of the field's first failing Rule, or ""
-// when they pass. values holds the form's values as rules see them, and
+// checkRules returns the message of the field's first failing Rule, or of
+// each one that fails when the field shows them all, or none when they pass. values holds the form's values as rules see them, and
 // container the levels of the state path of the object around the field,
 // which the rules check the field within, keyed by its name, so
 // [validation.Field.Other] reads its siblings as [Context.Get] does.
-func (f *formField) checkRules(ctx *Context, state, values *FormState, container []string, resolved ResolvedField) (message string, err error) {
+func (f *formField) checkRules(ctx *Context, state, values *FormState, container []string, resolved ResolvedField) (messages []string, err error) {
 	rules := resolved.rules
 	if len(rules) == 0 {
-		return "", nil
+		return nil, nil
 	}
 
 	data := values.values()
@@ -675,13 +679,13 @@ func (f *formField) checkRules(ctx *Context, state, values *FormState, container
 
 	target, pointer, others, err := ruleTarget(f.name, len(paths))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	numeric := false
 	if len(paths) > 0 {
 		if numeric, err = f.IsNumeric(newContext(ctx, state)); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 
@@ -689,7 +693,9 @@ func (f *formField) checkRules(ctx *Context, state, values *FormState, container
 	// rules only read within the field's container.
 	fields := make([]validation.FieldRules, 0, len(others)+1)
 	bound := make([]validation.Rule, 0, len(rules)+1)
-	bound = append(bound, rule.Bail)
+	if !resolved.showAll {
+		bound = append(bound, rule.Bail)
+	}
 	next := 0
 
 	for _, fieldRule := range rules {
@@ -734,16 +740,17 @@ func (f *formField) checkRules(ctx *Context, state, values *FormState, container
 		Fields: fields,
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	for _, field := range failed {
-		if len(field.Messages) > 0 {
-			return field.Messages[0], nil
+		if len(field.Messages) > 0 && !resolved.showAll {
+			return field.Messages[:1], nil
 		}
+		messages = append(messages, field.Messages...)
 	}
 
-	return "", nil
+	return messages, nil
 }
 
 // ruleTarget returns a pointer to a struct, built for the field name, whose

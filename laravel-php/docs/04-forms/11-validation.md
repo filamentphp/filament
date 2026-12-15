@@ -845,6 +845,40 @@ TextInput::make('email')
 
 The keys also replace the messages of a field's own checks, such as `max` for a text input's `maxLength()`. Calling `validationMessages()` again replaces the previous messages.
 
+### Showing every validation message
+
+By default, a field shows the message of the first rule that fails. To show the message of every rule that fails, use the `showAllValidationMessages()` method:
+
+<DynamicSetting language="php" methods="showAllValidationMessages()" expressions="server" />
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('slug')
+    ->rules(['alpha_dash', 'min:5'])
+    ->showAllValidationMessages();
+```
+
+### Allowing HTML in validation messages
+
+By default, validation messages are rendered as plain text. To render them as HTML, such as to include a link, use the `allowHtmlValidationMessages()` method:
+
+<DynamicSetting language="php" methods="allowHtmlValidationMessages()" expressions="server" />
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('slug')
+    ->alphaDash()
+    ->validationMessages([
+        'alpha_dash' => 'Use <a href="/help/slugs">letters, numbers, dashes or underscores</a>.',
+    ])
+    ->allowHtmlValidationMessages();
+```
+
+> [!CAUTION]
+> The browser sanitizes the HTML, but never put the user's input in a message that renders as HTML.
+
 ## Disabling validation when fields are not saved
 
 A field that is [not submitted](01-overview.md#leaving-a-field-out-of-the-submission) is still validated. To disable validation for it, pass `false` to the `validated()` method:

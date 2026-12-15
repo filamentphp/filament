@@ -33,6 +33,7 @@ use function Filament\Forms\array_move_after;
 use function Filament\Forms\array_move_before;
 use function Filament\Support\generate_icon_html;
 use function Filament\Support\generate_loading_indicator_html;
+use function Filament\Support\lcfirst_preserving_acronyms;
 
 class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
 {
@@ -1024,7 +1025,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
     public function getAddActionLabel(): string
     {
         return $this->evaluate($this->addActionLabel) ?? __('filament-forms::components.builder.actions.add.label', [
-            'label' => Str::lcfirst($this->getLabel()),
+            'label' => lcfirst_preserving_acronyms((string) $this->getLabel()),
         ]);
     }
 

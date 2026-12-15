@@ -42,6 +42,20 @@ describe('properties', function (): void {
         expect($label)->not->toBeEmpty();
     });
 
+    it('preserves leading acronyms when casting an `Htmlable` label for the add action', function (): void {
+        $label = new class('<strong>URL blocks</strong>') extends HtmlString
+        {
+            public function __toString(): string
+            {
+                return 'URL blocks';
+            }
+        };
+
+        $builder = Builder::make('blocks')->label($label);
+
+        expect($builder->getAddActionLabel())->toBe('Add to URL blocks');
+    });
+
     it('can set `addActionLabel()` and get with `getAddActionLabel()`', function (): void {
         $builder = Builder::make('content')
             ->addActionLabel('Add content block');

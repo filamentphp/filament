@@ -233,7 +233,7 @@ Only the value or placeholder becomes a link. The UI limits links to relative an
 
 <DynamicSetting language="rust" methods="label() hidden_label() inline_label() alignment() tooltip() url() open_url_in_new_tab()" expressions="browser" />
 
-Use `empty_tooltip()` to show a different tooltip while the entry shows its placeholder. Without one, the entry keeps its `tooltip()`:
+Use `empty_tooltip()` to show a tooltip while the entry shows its placeholder. The `tooltip()` shows only on a value:
 
 ```rust
 use filament::infolists::TextEntry;

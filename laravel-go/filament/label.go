@@ -37,16 +37,14 @@ func defaultLabel(name string) string {
 	return changeFirst(label, unicode.ToUpper)
 }
 
-// validationLabel returns how validation messages name a field labelled label: the
-// label with its first letter lowercased, unless the second is uppercase too, so an
-// acronym such as "URL" or "VAT number" keeps its case.
-func validationLabel(label string) string {
-	_, size := utf8.DecodeRuneInString(label)
-	if second, _ := utf8.DecodeRuneInString(label[size:]); unicode.IsUpper(second) || unicode.Is(unicode.Other_Uppercase, second) {
-		return label
+// Keep leading acronyms like "URL" and "VAT number" intact.
+func lcfirstPreservingAcronyms(value string) string {
+	_, size := utf8.DecodeRuneInString(value)
+	if second, _ := utf8.DecodeRuneInString(value[size:]); unicode.IsUpper(second) || unicode.Is(unicode.Other_Uppercase, second) {
+		return value
 	}
 
-	return changeFirst(label, unicode.ToLower)
+	return changeFirst(value, unicode.ToLower)
 }
 
 func changeFirst(text string, change func(rune) rune) string {

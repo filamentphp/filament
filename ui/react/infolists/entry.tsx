@@ -107,7 +107,7 @@ export function Entry({
                         placeholder={placeholder}
                         url={url}
                         openUrlInNewTab={openUrlInNewTab}
-                        tooltip={emptyTooltip ?? tooltip}
+                        tooltip={emptyTooltip}
                     />
                 ) : (
                     <EntryValue
