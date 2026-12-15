@@ -1,0 +1,528 @@
+{
+    "description": "A repeater sends its `minItems` and `maxItems`, and the server counts the submitted items against them whatever the browser sends. Overridden `min` and `max` messages replace `:min` and `:max`, a callback or expression limit follows the submitted state, and an empty required repeater fails as required. Disabled and hidden repeaters aren't submitted, so they aren't counted, and a nested repeater counts the items of each outer item. Adding or duplicating at the maximum changes nothing, while deleting below the minimum is allowed. More items than `max_items_for_processing()` fail with a 422 before the maximum is checked.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/repeater-counts",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "counts",
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "counts.members",
+                                            "props": {
+                                                "$etc": true,
+                                                "minItems": 1,
+                                                "maxItems": 3
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "counts.worded",
+                                            "props": {
+                                                "$etc": true,
+                                                "minItems": 2,
+                                                "maxItems": 2
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "counts.following",
+                                            "expressions": {
+                                                "maxItems": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "strict"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": 1
+                                                        },
+                                                        {
+                                                            "value": 3
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            "props": {
+                                                "$etc": true,
+                                                "minItems": null,
+                                                "maxItems": 3
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "counts.needed",
+                                            "props": {
+                                                "$etc": true,
+                                                "required": true,
+                                                "minItems": 2,
+                                                "maxItems": null
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "counts.locked",
+                                            "props": {
+                                                "$etc": true,
+                                                "disabled": true,
+                                                "minItems": 2,
+                                                "maxItems": null
+                                            }
+                                        },
+                                        {
+                                            "type": "repeater",
+                                            "key": "counts.concealed",
+                                            "hidden": true,
+                                            "props": {}
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "counts.teams",
+                                            "props": {
+                                                "$etc": true,
+                                                "minItems": null,
+                                                "maxItems": null
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "counts.capped",
+                                            "props": {
+                                                "$etc": true,
+                                                "minItems": null,
+                                                "maxItems": 1
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-counts",
+                "json": {
+                    "component": "counts",
+                    "method": "submit",
+                    "state": {
+                        "mode": "",
+                        "members": [],
+                        "worded": ["a"],
+                        "worded.a.name": "A",
+                        "following": ["a", "b", "c", "d"],
+                        "following.a.name": "A",
+                        "following.b.name": "B",
+                        "following.c.name": "C",
+                        "following.d.name": "D",
+                        "needed": [],
+                        "locked": ["a"],
+                        "locked.a.name": "A",
+                        "concealed": [],
+                        "teams": ["t", "u"],
+                        "teams.t.members": ["m"],
+                        "teams.t.members.m.name": "Ada",
+                        "teams.u.members": [],
+                        "capped": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "members": "The members field must have at least 1 items.",
+                        "worded": "Add at least 2.",
+                        "following": "The following field must not have more than 3 items.",
+                        "needed": "The needed field is required.",
+                        "teams.u.members": "The members field must have at least 1 items."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-counts",
+                "json": {
+                    "component": "counts",
+                    "method": "submit",
+                    "state": {
+                        "mode": "strict",
+                        "members": ["a", "b", "c", "d"],
+                        "members.a.name": "A",
+                        "worded": ["a", "b", "c"],
+                        "worded.a.name": "A",
+                        "worded.b.name": "B",
+                        "following": [],
+                        "following.a.name": "A",
+                        "following.b.name": "B",
+                        "following.c.name": "C",
+                        "needed": ["a"],
+                        "needed.a.name": "A",
+                        "needed.b.name": "B",
+                        "teams": ["t"],
+                        "teams.t.members": ["m"],
+                        "teams.t.members.m.name": "Ada",
+                        "locked": [],
+                        "concealed": [],
+                        "capped": ["a", "b"],
+                        "members.b.name": "B",
+                        "members.c.name": "C",
+                        "members.d.name": "D",
+                        "worded.c.name": "C",
+                        "capped.a.name": "A",
+                        "capped.b.name": "B"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "members": "The members field must not have more than 3 items.",
+                        "worded": "Keep at most 2.",
+                        "following": "The following field must have at least 1 items.",
+                        "needed": "The needed field must have at least 2 items.",
+                        "capped": "The capped field must not have more than 1 items."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-counts",
+                "json": {
+                    "component": "counts",
+                    "method": "submit",
+                    "state": {
+                        "mode": "strict",
+                        "members": ["a"],
+                        "members.a.name": "A",
+                        "worded": ["a", "b"],
+                        "worded.a.name": "A",
+                        "worded.b.name": "B",
+                        "following": ["a", "b"],
+                        "following.a.name": "A",
+                        "following.b.name": "B",
+                        "following.c.name": "C",
+                        "needed": ["a", "b"],
+                        "needed.a.name": "A",
+                        "needed.b.name": "B",
+                        "teams": ["t"],
+                        "teams.t.members": ["m"],
+                        "teams.t.members.m.name": "Ada",
+                        "locked": [],
+                        "concealed": [],
+                        "capped": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "following": "The following field must not have more than 1 items."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-counts",
+                "json": {
+                    "component": "counts",
+                    "method": "submit",
+                    "state": {
+                        "mode": "",
+                        "members": ["a"],
+                        "members.a.name": "A",
+                        "worded": ["a", "b"],
+                        "worded.a.name": "A",
+                        "worded.b.name": "B",
+                        "following": ["a", "b", "c"],
+                        "following.a.name": "A",
+                        "following.b.name": "B",
+                        "following.c.name": "C",
+                        "needed": ["a", "b"],
+                        "needed.a.name": "A",
+                        "needed.b.name": "B",
+                        "teams": ["t"],
+                        "teams.t.members": ["m"],
+                        "teams.t.members.m.name": "Ada",
+                        "locked": [],
+                        "concealed": [],
+                        "capped": ["a", "b", "c"],
+                        "capped.a.name": "A",
+                        "capped.b.name": "B",
+                        "capped.c.name": "C"
+                    }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "capped": ["$any"]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-counts",
+                "json": {
+                    "component": "counts.members",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "mode": "",
+                        "members": ["a", "b", "c"],
+                        "members.a.name": "A",
+                        "worded": ["a", "b"],
+                        "worded.a.name": "A",
+                        "worded.b.name": "B",
+                        "following": ["a", "b", "c"],
+                        "following.a.name": "A",
+                        "following.b.name": "B",
+                        "following.c.name": "C",
+                        "needed": ["a", "b"],
+                        "needed.a.name": "A",
+                        "needed.b.name": "B",
+                        "teams": ["t"],
+                        "teams.t.members": ["m"],
+                        "teams.t.members.m.name": "Ada",
+                        "locked": [],
+                        "concealed": [],
+                        "capped": [],
+                        "members.b.name": "B",
+                        "members.c.name": "C"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "counts.members": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-counts",
+                "json": {
+                    "component": "counts.members",
+                    "method": "clone",
+                    "arguments": {
+                        "item": "a"
+                    },
+                    "state": {
+                        "mode": "",
+                        "members": ["a", "b", "c"],
+                        "members.a.name": "A",
+                        "worded": ["a", "b"],
+                        "worded.a.name": "A",
+                        "worded.b.name": "B",
+                        "following": ["a", "b", "c"],
+                        "following.a.name": "A",
+                        "following.b.name": "B",
+                        "following.c.name": "C",
+                        "needed": ["a", "b"],
+                        "needed.a.name": "A",
+                        "needed.b.name": "B",
+                        "teams": ["t"],
+                        "teams.t.members": ["m"],
+                        "teams.t.members.m.name": "Ada",
+                        "locked": [],
+                        "concealed": [],
+                        "capped": [],
+                        "members.b.name": "B",
+                        "members.c.name": "C"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "counts.members": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-counts",
+                "json": {
+                    "component": "counts.members",
+                    "method": "clone",
+                    "arguments": {
+                        "item": "a"
+                    },
+                    "state": {
+                        "mode": "",
+                        "members": ["a", "b"],
+                        "members.a.name": "A",
+                        "worded": ["a", "b"],
+                        "worded.a.name": "A",
+                        "worded.b.name": "B",
+                        "following": ["a", "b", "c"],
+                        "following.a.name": "A",
+                        "following.b.name": "B",
+                        "following.c.name": "C",
+                        "needed": ["a", "b"],
+                        "needed.a.name": "A",
+                        "needed.b.name": "B",
+                        "teams": ["t"],
+                        "teams.t.members": ["m"],
+                        "teams.t.members.m.name": "Ada",
+                        "locked": [],
+                        "concealed": [],
+                        "capped": [],
+                        "members.b.name": "B"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "members": ["a", "$any", "b"]
+                    },
+                    "nodes": {
+                        "counts.members": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-counts",
+                "json": {
+                    "component": "counts.members",
+                    "method": "delete",
+                    "arguments": {
+                        "item": "a"
+                    },
+                    "state": {
+                        "mode": "",
+                        "members": ["a"],
+                        "members.a.name": "A",
+                        "worded": ["a", "b"],
+                        "worded.a.name": "A",
+                        "worded.b.name": "B",
+                        "following": ["a", "b", "c"],
+                        "following.a.name": "A",
+                        "following.b.name": "B",
+                        "following.c.name": "C",
+                        "needed": ["a", "b"],
+                        "needed.a.name": "A",
+                        "needed.b.name": "B",
+                        "teams": ["t"],
+                        "teams.t.members": ["m"],
+                        "teams.t.members.m.name": "Ada",
+                        "locked": [],
+                        "concealed": [],
+                        "capped": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "members": []
+                    },
+                    "nodes": {
+                        "counts.members": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-counts",
+                "json": {
+                    "component": "counts",
+                    "method": "submit",
+                    "state": {
+                        "mode": "",
+                        "members": ["a"],
+                        "members.a.name": "A",
+                        "worded": ["a", "b"],
+                        "worded.a.name": "A",
+                        "worded.b.name": "B",
+                        "following": ["a", "b", "c"],
+                        "following.a.name": "A",
+                        "following.b.name": "B",
+                        "following.c.name": "C",
+                        "needed": ["a", "b"],
+                        "needed.a.name": "A",
+                        "needed.b.name": "B",
+                        "teams": ["t"],
+                        "teams.t.members": ["m"],
+                        "teams.t.members.m.name": "Ada",
+                        "locked": [],
+                        "concealed": [],
+                        "capped": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": "$any"
+                }
+            }
+        }
+    ]
+}
