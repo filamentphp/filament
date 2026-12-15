@@ -5,7 +5,8 @@ namespace Filament\Tables\Columns\Concerns;
 use Closure;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Str;
+
+use function Filament\Support\format_label_for_sentence;
 
 trait CanBeValidated
 {
@@ -90,7 +91,7 @@ trait CanBeValidated
 
         $label = $this->getLabel();
 
-        return Str::lcfirst($label instanceof Htmlable ? $label->toHtml() : $label);
+        return format_label_for_sentence($label instanceof Htmlable ? $label->toHtml() : $label);
     }
 
     /**

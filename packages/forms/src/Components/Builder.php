@@ -31,6 +31,7 @@ use Illuminate\Support\Str;
 
 use function Filament\Forms\array_move_after;
 use function Filament\Forms\array_move_before;
+use function Filament\Support\format_label_for_sentence;
 use function Filament\Support\generate_icon_html;
 use function Filament\Support\generate_loading_indicator_html;
 
@@ -1110,7 +1111,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
     public function getAddActionLabel(): string
     {
         return $this->evaluate($this->addActionLabel) ?? __('filament-forms::components.builder.actions.add.label', [
-            'label' => Str::lcfirst($this->getLabel()),
+            'label' => format_label_for_sentence((string) $this->getLabel()),
         ]);
     }
 

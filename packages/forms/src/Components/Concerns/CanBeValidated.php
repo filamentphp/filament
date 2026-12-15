@@ -14,12 +14,13 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Enum;
 use Illuminate\Validation\Rules\In;
 use Illuminate\Validation\Rules\Unique;
 use Stringable;
+
+use function Filament\Support\format_label_for_sentence;
 
 trait CanBeValidated
 {
@@ -810,7 +811,7 @@ trait CanBeValidated
             $label = $this->getDefaultLabel();
         }
 
-        return Str::lcfirst($label);
+        return format_label_for_sentence((string) $label);
     }
 
     /**

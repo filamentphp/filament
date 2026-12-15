@@ -30,11 +30,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasOneOrMany;
 use Illuminate\Support\Js;
-use Illuminate\Support\Str;
 use LogicException;
 
 use function Filament\Forms\array_move_after;
 use function Filament\Forms\array_move_before;
+use function Filament\Support\format_label_for_sentence;
 
 class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
 {
@@ -971,7 +971,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     public function getAddActionLabel(): string
     {
         return $this->evaluate($this->addActionLabel) ?? __('filament-forms::components.repeater.actions.add.label', [
-            'label' => Str::lcfirst($this->getLabel()),
+            'label' => format_label_for_sentence((string) $this->getLabel()),
         ]);
     }
 

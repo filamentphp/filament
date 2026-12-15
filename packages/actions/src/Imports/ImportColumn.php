@@ -21,6 +21,8 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 
+use function Filament\Support\format_label_for_sentence;
+
 class ImportColumn extends Component
 {
     use HasEnum;
@@ -824,7 +826,7 @@ class ImportColumn extends Component
 
     public function getValidationAttribute(): ?string
     {
-        return $this->evaluate($this->validationAttribute) ?? (filled($label = $this->getLabel()) ? Str::lcfirst($label) : null);
+        return $this->evaluate($this->validationAttribute) ?? (filled($label = $this->getLabel()) ? format_label_for_sentence($label) : null);
     }
 
     public function getLabel(): ?string
