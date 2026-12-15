@@ -54,12 +54,13 @@ composer require filament/laravel:dev-main
 
 ## Installing the frontend
 
-Install Filament's Vite plugin from the same checkout, with the Tailwind CSS and UI SDK versions Filament needs:
+Install Filament's Vite plugin from the same checkout, with the Tailwind CSS, UI SDK and Markdown packages Filament needs:
 
 ```bash
 npm install --save-dev file:../filament/ui/vite-plugin
 npm install --save-dev @tailwindcss/node@^4.1.0 tailwindcss@^4.1.0
 npm install --save-exact @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
+npm install dompurify@^3.5.1 marked@^18.4.2
 ```
 
 Add the plugin's `filament-ui` command to the `postinstall` script in `package.json`. It copies Filament's React components into `node_modules/@filament-hq/ui` after each installation:
