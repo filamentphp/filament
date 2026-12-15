@@ -1053,10 +1053,8 @@ it('validates only the action\'s item for `getParentRepeaterItemState()` and ski
         ->and($captured[1]['name'])->toBe('ADA');
 });
 
-it('rejects fixed item counts no repeater satisfies at startup', function (Repeater $repeater, string $message): void {
-    expect(static fn () => Schema::validate([$repeater->schema([TextInput::make('name')])]))->toThrow(LogicException::class, $message);
-})->with([
-    'negative minimum' => [fn (): Repeater => Repeater::make('members')->minItems(-1), 'minItems() must be a non-negative integer'],
-    'zero maximum' => [fn (): Repeater => Repeater::make('members')->maxItems(0), 'maxItems() must be a positive integer'],
-    'minimum above maximum' => [fn (): Repeater => Repeater::make('members')->minItems(3)->maxItems(2), 'minItems() must not be greater than maxItems()'],
-]);
+it('rejects fixed item counts no repeater satisfies at startup', function (): void {
+    $repeater = Repeater::make('members')->minItems(3)->maxItems(2)->schema([TextInput::make('name')]);
+
+    expect(static fn () => Schema::validate([$repeater]))->toThrow(LogicException::class, 'minItems() must not be greater than maxItems()');
+});

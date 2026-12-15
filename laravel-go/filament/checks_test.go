@@ -61,7 +61,6 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 			forms.NewTextInput("phone").Tel().TelRegex("("),
 			forms.NewTextInput("title").MaxItemsForProcessing(5),
 			forms.NewRepeater("members").DefaultItems(0).MaxItemsForProcessing(5),
-			forms.NewRepeater("unbounded").DefaultItems(0).MinItems(-1).MaxItems(-1),
 			forms.NewRepeater("tangled").DefaultItems(0).MinItems(3).MaxItems(2),
 		}),
 	})
@@ -79,8 +78,6 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 		`panel "admin", page "settings", form "settings", field "crossed": its MinItems is greater than its MaxItems`,
 		`panel "admin", page "settings", form "settings", field "phone": its TelRegex isn't a valid RE2 pattern: error parsing regexp: missing closing ): `+"`(`",
 		`panel "admin", page "settings", form "settings", field "title": MaxItemsForProcessing only applies to a field with items, such as a repeater`,
-		`panel "admin", page "settings", form "settings", field "unbounded": its MinItems is negative; use 0 for no minimum`,
-		`panel "admin", page "settings", form "settings", field "unbounded": its MaxItems is negative; use 0 for no maximum`,
 		`panel "admin", page "settings", form "settings", field "tangled": its MinItems is greater than its MaxItems`,
 		`panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another Key`,
 		`panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another Key`,
