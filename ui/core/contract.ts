@@ -309,13 +309,7 @@ export type Color = string
 
 /** Position along the line in the current reading direction. */
 export type Alignment =
-    | 'start'
-    | 'left'
-    | 'center'
-    | 'end'
-    | 'right'
-    | 'justify'
-    | 'between'
+    'start' | 'left' | 'center' | 'end' | 'right' | 'justify' | 'between'
 
 /** A text's font size. */
 export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'

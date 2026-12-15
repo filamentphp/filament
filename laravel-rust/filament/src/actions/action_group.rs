@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use super::{Action, ParentForm};
-use crate::schemas::{Component, CustomComponent, NodeProps, Responsive, Span};
 use crate::props::{Prop, Props, default_label};
+use crate::schemas::{Component, CustomComponent, NodeProps, Responsive, Span};
 use crate::{Color, Context};
 
 /// An action or group in an action group or the default modal footer.

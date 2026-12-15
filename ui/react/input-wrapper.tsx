@@ -45,14 +45,18 @@ export interface InputWrapperProps extends Partial<AffixProps> {
  * The class names of an input inside an `InputWrapper`, which lose their
  * padding beside an inline affix.
  */
-export function inputClassName({
-    prefix,
-    suffix,
-    prefixIcon,
-    suffixIcon,
-    inlinePrefix,
-    inlineSuffix,
-}: Partial<AffixProps>, hasPrefixActions = false, hasSuffixActions = false) {
+export function inputClassName(
+    {
+        prefix,
+        suffix,
+        prefixIcon,
+        suffixIcon,
+        inlinePrefix,
+        inlineSuffix,
+    }: Partial<AffixProps>,
+    hasPrefixActions = false,
+    hasSuffixActions = false,
+) {
     const classes = ['fi-input']
 
     if (inlinePrefix && (prefix || hasIcon(prefixIcon) || hasPrefixActions)) {
@@ -68,13 +72,13 @@ export function inputClassName({
 
 function AffixIcon({ name, color }: { name: string; color: string }) {
     // Gray icons keep the input's own muted color.
-    const reference = useComponentColor(color === 'gray' ? null : color, iconColors)
+    const reference = useComponentColor(
+        color === 'gray' ? null : color,
+        iconColors,
+    )
 
     return (
-        <span
-            ref={reference}
-            className="fi-input-wrp-icon"
-        >
+        <span ref={reference} className="fi-input-wrp-icon">
             <Icon name={name} />
         </span>
     )
@@ -117,7 +121,7 @@ export function InputWrapper({
             <>
                 {hasPrefix && (
                     <div
-                        className={`fi-input-wrp-prefix fi-input-wrp-prefix-has-content${inlinePrefix ? ' fi-inline' : ''}${prefix ? ' fi-input-wrp-prefix-has-label' : ''}`}
+                        className={`fi-input-wrp-prefix fi-input-wrp-prefix-has-content${inlinePrefix ? 'fi-inline' : ''}${prefix ? 'fi-input-wrp-prefix-has-label' : ''}`}
                         onClick={focusInput}
                     >
                         {prefixActions && (
@@ -139,7 +143,7 @@ export function InputWrapper({
                 <div className="fi-input-wrp-content-ctn">{children}</div>
                 {hasSuffix && (
                     <div
-                        className={`fi-input-wrp-suffix${inlineSuffix ? ' fi-inline' : ''}${suffix ? ' fi-input-wrp-suffix-has-label' : ''}`}
+                        className={`fi-input-wrp-suffix${inlineSuffix ? 'fi-inline' : ''}${suffix ? 'fi-input-wrp-suffix-has-label' : ''}`}
                         onClick={focusInput}
                     >
                         {suffix && (

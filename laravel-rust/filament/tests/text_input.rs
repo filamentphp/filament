@@ -2,9 +2,9 @@
 
 mod common;
 
-use filament::{Color, Context, Heroicon};
 use filament::forms::{Form, InputType, TextInput};
 use filament::schemas::Component;
+use filament::{Color, Context, Heroicon};
 use laravel::testing::prelude::*;
 
 use common::{METHODS, PAGE, Submission, Submitted};

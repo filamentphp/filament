@@ -676,7 +676,10 @@ impl CustomComponent {
     pub(crate) fn nested_state_path(&self) -> Option<&str> {
         #[cfg(feature = "database")]
         if self.state_path.is_none() {
-            return self.relationship.as_ref().map(|relationship| relationship.name);
+            return self
+                .relationship
+                .as_ref()
+                .map(|relationship| relationship.name);
         }
         self.state_path.as_deref()
     }

@@ -1366,10 +1366,9 @@ async fn components_inside_items_read_their_nearest_parent_repeater_and_item() {
                 Component::from(Repeater::new("teams").schema([
                     TextInput::new("title").helper_text(describe).into(),
                     Component::from(Repeater::new("members").helper_text(describe).schema([
-                        Component::from(
-                            Section::new("Member")
-                                .schema([Component::from(TextInput::new("name").helper_text(describe))]),
-                        ),
+                        Component::from(Section::new("Member").schema([Component::from(
+                            TextInput::new("name").helper_text(describe),
+                        )])),
                     ])),
                 ])),
             ]),

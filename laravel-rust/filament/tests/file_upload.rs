@@ -6,12 +6,12 @@ use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use filament::actions::Action;
 use filament::expression::state;
 use filament::forms::{
     Dimensions, FileUpload, FileUploadPanelLayout, FileUploadResizeMode, Form, TextInput,
 };
 use filament::schemas::{Component, Method, Section};
-use filament::actions::Action;
 use filament::{Context, Page, Panel, Schema, Upload};
 use image::{DynamicImage, ImageFormat};
 use laravel::auth::Authenticatable;

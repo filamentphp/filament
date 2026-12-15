@@ -97,14 +97,20 @@ macro_rules! affix_builders {
 
             /// Shows the prefix inside the input, without a divider.
             #[must_use]
-            pub fn inline_prefix(mut self, is_inline: impl Into<$crate::props::Prop<bool>>) -> Self {
+            pub fn inline_prefix(
+                mut self,
+                is_inline: impl Into<$crate::props::Prop<bool>>,
+            ) -> Self {
                 self.$affixes.inline_prefix = is_inline.into();
                 self
             }
 
             /// Shows the suffix inside the input, without a divider.
             #[must_use]
-            pub fn inline_suffix(mut self, is_inline: impl Into<$crate::props::Prop<bool>>) -> Self {
+            pub fn inline_suffix(
+                mut self,
+                is_inline: impl Into<$crate::props::Prop<bool>>,
+            ) -> Self {
                 self.$affixes.inline_suffix = is_inline.into();
                 self
             }
@@ -126,14 +132,20 @@ macro_rules! affix_builders {
 
             /// Sets the prefix icon's color, [`Color::Gray`]($crate::Color::Gray) by default.
             #[must_use]
-            pub fn prefix_icon_color(mut self, color: impl Into<$crate::props::Prop<$crate::Color>>) -> Self {
+            pub fn prefix_icon_color(
+                mut self,
+                color: impl Into<$crate::props::Prop<$crate::Color>>,
+            ) -> Self {
                 self.$affixes.prefix_icon_color = color.into();
                 self
             }
 
             /// Sets the suffix icon's color, [`Color::Gray`]($crate::Color::Gray) by default.
             #[must_use]
-            pub fn suffix_icon_color(mut self, color: impl Into<$crate::props::Prop<$crate::Color>>) -> Self {
+            pub fn suffix_icon_color(
+                mut self,
+                color: impl Into<$crate::props::Prop<$crate::Color>>,
+            ) -> Self {
                 self.$affixes.suffix_icon_color = color.into();
                 self
             }
