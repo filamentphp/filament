@@ -104,7 +104,7 @@ Form::make('settings')
 
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler. The form then shows the values that `fillUsing()` loads.
 
-An empty text input or single select submits `null`, and an empty [multiple select](select#choosing-several-options) submits an empty array. Map `$data` to your application's types yourself.
+An empty text input or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty array. Map `$data` to your application's types yourself.
 
 You may request `array $arguments` to read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser.
 

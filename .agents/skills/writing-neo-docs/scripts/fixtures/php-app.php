@@ -26,6 +26,15 @@ namespace App\Models {
     class Comment extends Model {}
 }
 
+namespace App\Enums {
+    enum Status: string
+    {
+        case Draft = 'draft';
+        case Reviewing = 'reviewing';
+        case Published = 'published';
+    }
+}
+
 namespace App\Data {
     class ContactData
     {

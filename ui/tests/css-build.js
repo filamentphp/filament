@@ -217,7 +217,7 @@ test('density varies control and layout roles independently without scaling typo
         <button class="fi-input-wrp-reveal-btn"><svg class="fi-icon fi-size-md"></svg></button></div></div>
         <button class="fi-btn">Save</button><button class="fi-select-input-btn">Published</button>
         <div class="fi-input-wrp fi-select-input-value-badges-ctn"><span class="fi-badge">Draft<button class="fi-badge-delete-btn">×</button></span><input class="fi-input" /></div>
-        <div class="fi-select-input-ctn" style="width: 160px"><button class="fi-select-input-btn"><span class="fi-select-input-value-ctn">A deliberately long selected country name</span></button><button class="fi-select-input-clear-btn"><span class="fi-select-input-clear-btn-icon"></span></button></div>
+        <div class="fi-select-input fi-select-input-ctn fi-select-input-ctn-clearable" style="width: 160px"><button class="fi-select-input-btn"><span class="fi-select-input-value-ctn">A deliberately long selected country name</span></button><button class="fi-select-input-value-remove-btn"><svg class="fi-icon fi-size-sm"></svg></button></div>
         </div></div></section>
         <div class="fi-dropdown-panel" style="--anchor-width: 200px; --available-height: 400px"><div class="fi-select-input-options-ctn"><div class="fi-select-input-option">Published</div></div></div>`)
     const measure = () =>
@@ -303,7 +303,7 @@ test('density varies control and layout roles independently without scaling typo
                 .querySelector('.fi-select-input-value-ctn')
                 .getBoundingClientRect()
             const clear = document
-                .querySelector('.fi-select-input-clear-btn')
+                .querySelector('.fi-select-input-value-remove-btn')
                 .getBoundingClientRect()
             return document.documentElement.dir === 'rtl'
                 ? value.left - clear.right

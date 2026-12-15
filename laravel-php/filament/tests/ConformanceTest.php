@@ -202,12 +202,12 @@ class ConformanceFixture
                     SelectOption::make('fr', 'France'), SelectOption::make('us', 'United States'), SelectOption::make('de', 'Germany')->disabled(),
                 ]),
                 Select::make('tags')->multiple()->options(['a' => 'A', 'b' => 'B']),
-                Select::make('owner')->searchOptionsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . ($context->get('country') ?? '-')])
-                    ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
-                Select::make('reviewers')->multiple()->searchOptionsUsing(static fn (): array => [])
-                    ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
-                Select::make('secret')->hidden()->searchOptionsUsing(static fn (): array => ['1' => 'One'])
-                    ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, $value), $values)),
+                Select::make('owner')->getSearchResultsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . ($context->get('country') ?? '-')])
+                    ->getOptionLabelsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
+                Select::make('reviewers')->multiple()->getSearchResultsUsing(static fn (): array => [])
+                    ->getOptionLabelsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
+                Select::make('secret')->hidden()->getSearchResultsUsing(static fn (): array => ['1' => 'One'])
+                    ->getOptionLabelsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, $value), $values)),
                 TextInput::make('city')->live()->afterStateUpdated(static fn (Context $context) => $context->set('summary', 'Lives in ' . $context->getString('city'))),
                 TextInput::make('summary'),
                 Repeater::make('members')->schema([TextInput::make('name')->required()]),
@@ -265,7 +265,7 @@ class ConformanceFixture
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
                 TextInput::make('weight')->numeric(),
             ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
-            static::selectsPage(), static::selectCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            static::selectsPage(), static::selectGroupsPage(), static::selectCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
                 FileUpload::make('photos')->upload($documents)->multiple()->withFileNames()->reorderable()->panelLayout('grid')
@@ -802,7 +802,7 @@ class ConformanceFixture
             Select::make('single')->options($options)->default(['b', 'a']),
             Select::make('derived')->multiple()->default(['b'])
                 ->default(static fn (Context $context): array => ['a', $context->getString('single')])
-                ->searchOptionsUsing(static fn (): array => [])->resolveOptionsUsing(static fn (): array => $options),
+                ->getSearchResultsUsing(static fn (): array => [])->getOptionLabelsUsing(static fn (): array => $options),
         ]);
 
         $fillEmptyList = static fn (mixed $state): mixed => $state === [] ? ['b'] : $state;
@@ -840,7 +840,7 @@ class ConformanceFixture
             Form::make('invalid')->schema([
                 Select::make('disabled')->multiple()->default(['blocked'])->options([SelectOption::make('blocked', 'Blocked')->disabled()]),
                 Select::make('unknown')->multiple()->default(static fn (): array => ['missing'])->options($options),
-                Select::make('remote')->multiple()->default(['missing'])->searchOptionsUsing(static fn (): array => [])->resolveOptionsUsing(static fn (): array => []),
+                Select::make('remote')->multiple()->default(['missing'])->getSearchResultsUsing(static fn (): array => [])->getOptionLabelsUsing(static fn (): array => []),
             ]),
         ]);
     }
@@ -899,8 +899,8 @@ class ConformanceFixture
             static::recordingForm('identities', [
                 Select::make('single')->options($options)->live(),
                 Select::make('multiple')->multiple()->options($options),
-                Select::make('remote')->searchOptionsUsing(static fn (): array => $options)->resolveOptionsUsing($resolve),
-                Select::make('remotes')->multiple()->searchOptionsUsing(static fn (): array => $options)->resolveOptionsUsing($resolve),
+                Select::make('remote')->getSearchResultsUsing(static fn (): array => $options)->getOptionLabelsUsing($resolve),
+                Select::make('remotes')->multiple()->getSearchResultsUsing(static fn (): array => $options)->getOptionLabelsUsing($resolve),
             ])->fillUsing(static fn (): array => ['single' => '0', 'multiple' => ['0', '00', '01', '1'], 'remote' => '00', 'remotes' => ['0', '00', '01', '1']]),
             $submissionOwners('excluded', ['omitted', 'kept']),
             $submissionOwners('excluded_reversed', ['kept', 'omitted']),
@@ -1083,33 +1083,19 @@ class ConformanceFixture
         return Page::make('selects')->content([Form::make('messages')->schema([
             TextInput::make('mode'),
             Select::make('plain')->options(['a' => 'A']),
-            Select::make('worded')->clearable(false)
+            Select::make('worded')->selectablePlaceholder(false)
                 ->noOptionsMessage('No statuses yet.')
                 ->noSearchResultsMessage('No matching statuses.')
                 ->searchPrompt('Type a status.')
-                ->searchingMessage('Looking for statuses…')
-                ->searchFailedMessage("The statuses didn't load.")
-                ->searchResultsMessage(['locale' => 'en', 'one' => ':count status', 'other' => ':count statuses'])
-                ->searchPlaceholder('Find a status')
-                ->searchInputLabel('Find :label')
-                ->removeOptionActionLabel('Drop :label')
-                ->clearActionLabel('Empty :label'),
+                ->searchingMessage('Looking for statuses…'),
             Select::make('computed')
-                ->clearable(static fn (Context $context): bool => $context->getString('mode') !== 'pt')
-                ->noOptionsMessage(static fn (Context $context): string => $context->getString('mode') === 'pt' ? 'Sem opções.' : 'No options.')
-                ->searchResultsMessage(static fn (Context $context): array => $context->getString('mode') === 'pt'
-                    ? ['locale' => 'pt', 'one' => ':count resultado', 'other' => ':count resultados']
-                    : ['locale' => 'en', 'one' => ':count result', 'other' => ':count results']),
-            Select::make('following')->clearable($portuguese)
-                ->noSearchResultsMessage(Expression::when($portuguese, then: 'Nenhuma opção.', otherwise: ''))
-                ->searchResultsMessage(Expression::when(
-                    $portuguese,
-                    then: ['locale' => 'pt', 'one' => ':count resultado', 'other' => ':count resultados'],
-                    otherwise: (object) [],
-                )),
+                ->selectablePlaceholder(static fn (Context $context): bool => $context->getString('mode') !== 'pt')
+                ->noOptionsMessage(static fn (Context $context): string => $context->getString('mode') === 'pt' ? 'Sem opções.' : 'No options.'),
+            Select::make('following')->selectablePlaceholder($portuguese)
+                ->noSearchResultsMessage(Expression::when($portuguese, then: 'Nenhuma opção.', otherwise: '')),
         ]), Form::make('tuning')->fillUsing(static fn (): array => ['initial' => '7', 'limited' => 'b'])->schema([
             Select::make('initial')
-                ->optionsLimit(Expression::when(Expression::state('limited')->is('b'), then: 0, otherwise: 2))
+                ->optionsLimit(Expression::when(Expression::state('limited')->is('b'), then: 5, otherwise: 2))
                 ->searchDebounce(static function (Context $context): int {
                     $context->set('limited', 'debounce');
 
@@ -1120,10 +1106,24 @@ class ConformanceFixture
 
                     return ['1' => 'Ada', '2' => 'Grace'];
                 })
-                ->clearable(static fn (Context $context): bool => $context->getString('limited') === 'b')
-                ->searchOptionsUsing(static fn (string $search): array => ['3' => 'Match ' . $search])
-                ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
-            Select::make('limited')->searchable()->optionsLimit(1)->caseSensitiveSearch(Expression::state('initial')->is('7'))->options(['a' => 'Alpha', 'b' => 'Beta']),
+                ->selectablePlaceholder(static fn (Context $context): bool => $context->getString('limited') === 'b')
+                ->getSearchResultsUsing(static fn (string $search): array => ['3' => 'Match ' . $search])
+                ->getOptionLabelsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
+            Select::make('limited')->searchable()->optionsLimit(1)->searchValues(Expression::state('initial')->is('7'))->options(['a' => 'Alpha', 'b' => 'Beta']),
+        ])]);
+    }
+
+    protected static function selectGroupsPage(): Page
+    {
+        return Page::make('select-groups')->content([Form::make('groups')->submitUsing(static fn (): null => null)->schema([
+            Select::make('nested')
+                ->options(['top' => 'Top', 'In process' => ['draft' => 'Draft', 'review' => 'Review']])
+                ->disableOptionWhen(static fn (string $value): bool => $value === 'review'),
+            Select::make('grouped')->multiple()
+                ->options([SelectOption::group('Reviewed', [SelectOption::make('published', 'Published'), SelectOption::make('rejected', 'Rejected')->disabled()])]),
+            Select::make('remote')
+                ->getSearchResultsUsing(static fn (string $search): array => [SelectOption::group('People', [SelectOption::make('1', 'Ada ' . $search)])])
+                ->getOptionLabelsUsing(static fn (array $values): array => [SelectOption::group('People', [SelectOption::make('1', 'Ada')])]),
         ])]);
     }
 
@@ -1148,8 +1148,8 @@ class ConformanceFixture
             Select::make('remote')->multiple()
                 ->maxItems(200)
                 ->validationMessages(['max' => 'Remote allows :max.'])
-                ->searchOptionsUsing(static fn (): array => [])
-                ->resolveOptionsUsing(static fn (array $values): array => array_combine($values, $values)),
+                ->getSearchResultsUsing(static fn (): array => [])
+                ->getOptionLabelsUsing(static fn (array $values): array => array_combine($values, $values)),
         ])]);
     }
 
@@ -1171,8 +1171,8 @@ class ConformanceFixture
             return $options;
         };
         $remote = static fn (string $name): Select => Select::make($name)
-            ->searchOptionsUsing($source)
-            ->resolveOptionsUsing(static function (Context $context) use ($options): array {
+            ->getSearchResultsUsing($source)
+            ->getOptionLabelsUsing(static function (Context $context) use ($options): array {
                 $mode = $context->getString('mode');
                 $context->set('mode', 'mutated');
 
@@ -1367,8 +1367,8 @@ class ConformanceFixture
                     Section::make('Meta')->statePath('meta')->schema([TextInput::make('b')->live()->partiallyRenderComponentsAfterStateUpdated(['note'])]),
                 ]),
                 Select::make('owner')->key('finder')->live()->partiallyRenderAfterStateUpdated()
-                    ->searchOptionsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' for ' . $context->getString('title')])
-                    ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Owner ' . $value), $values)),
+                    ->getSearchResultsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' for ' . $context->getString('title')])
+                    ->getOptionLabelsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Owner ' . $value), $values)),
                 Section::make('Twins')->schema(static fn (Context $context): array => $context->getString('dup') === 'yes'
                     ? [TextInput::make('twin'), TextInput::make('twin')] : [TextInput::make('twin')]),
             ]),
@@ -1452,10 +1452,10 @@ class ConformanceFixture
                     Select::make('city')->options(static fn (Context $context): array => match ($context->getString('country')) {
                         'fr' => ['paris' => 'Paris'], 'gb' => ['london' => 'London'], default => [],
                     }),
-                    Select::make('owner')->searchOptionsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . ($context->getString('country') ?: '-')])
-                        ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Owner ' . $value), $values)),
+                    Select::make('owner')->getSearchResultsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . ($context->getString('country') ?: '-')])
+                        ->getOptionLabelsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Owner ' . $value), $values)),
                 ]),
-                Select::make('people')->multiple()->searchOptionsUsing(static fn (): array => [])->resolveOptionsUsing(static function (array $values) use (&$labels): array {
+                Select::make('people')->multiple()->getSearchResultsUsing(static fn (): array => [])->getOptionLabelsUsing(static function (array $values) use (&$labels): array {
                     $call = ++$labels;
 
                     return array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Person ' . $value . ', call ' . $call), $values);
@@ -1633,8 +1633,8 @@ class ConformanceFixture
             Form::make('data')->schema([$snapshot()]),
             Form::make('methods')->subject($existing)->schema([
                 TextInput::make('headline'), $probe(), Text::make(static fn (Context $context): string => $description($context) . '|' . $context->getString('headline')),
-                Select::make('lookup')->searchOptionsUsing(static fn (Context $context): array => ['0' => $description($context)])
-                    ->resolveOptionsUsing(static fn (Context $context): array => ['0' => $description($context)])
+                Select::make('lookup')->getSearchResultsUsing(static fn (Context $context): array => ['0' => $description($context)])
+                    ->getOptionLabelsUsing(static fn (Context $context): array => ['0' => $description($context)])
                     ->disableOptionWhen(static fn (Context $context, string $value, string $label): bool => $value !== '0' || $label !== $description($context)),
                 Section::make('Selected')->key('selected')->subject(static fn (Context $context): ConformancePost => new ConformancePost($context->getString('headline'), 'Selected'))->schema([$snapshot()]),
             ]),

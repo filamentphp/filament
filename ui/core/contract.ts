@@ -847,6 +847,12 @@ export interface SelectOption {
     disabled?: boolean
 }
 
+/** Options shown together under a label. Groups don't nest. */
+export interface SelectOptionGroup {
+    label: string
+    options: SelectOption[]
+}
+
 /** The `props` of a `select` component. */
 export interface SelectFieldProps extends FieldProps {
     placeholder: string | null
@@ -856,18 +862,22 @@ export interface SelectFieldProps extends FieldProps {
     /** Whether typing searches the server instead of filtering `options`. */
     searchesServer: boolean
     /** The full local list, or the initial options shown while a server search is empty. */
-    options: SelectOption[]
+    options: (SelectOption | SelectOptionGroup)[]
     /** Labels of chosen values, using the ID itself for unresolved remote choices. */
     optionLabels: Record<string, string>
     /** How long typing must pause before a server search runs. */
     searchDebounce: SelectSearchDebounce
     /**
      * The most matching options the list shows while the user can filter
-     * it, or `null` for every match. Chosen values keep their labels.
+     * it. Chosen values keep their labels.
      */
-    optionsLimit: SelectOptionsLimit | null
-    /** Whether filtering `options` matches letter case instead of using the default language-aware search. */
-    caseSensitiveSearch: boolean
+    optionsLimit: SelectOptionsLimit
+    /** Whether filtering `options` matches their labels, ignoring case and accents. */
+    searchLabels: boolean
+    /** Whether filtering `options` matches their values, ignoring case and accents. */
+    searchValues: boolean
+    /** Whether long option labels wrap onto more lines instead of being truncated. */
+    wrapOptionLabels: boolean
     /**
      * The fewest values a multiple select accepts, or `null` for no minimum.
      * The server checks the count on submit; a single select ignores it.
@@ -885,7 +895,7 @@ export interface SelectFieldProps extends FieldProps {
      * Whether a single select has a button that returns it to nothing
      * chosen. Clearing a required select still fails on submit.
      */
-    clearable: boolean
+    selectablePlaceholder: boolean
     /** Shown when the select has no options. `null` keeps the English text, as for each message and label below. */
     noOptionsMessage: string | null
     /** Shown when no option matches the search. */
@@ -894,23 +904,6 @@ export interface SelectFieldProps extends FieldProps {
     searchPrompt: string | null
     /** Shown while a server search loads. */
     searchingMessage: string | null
-    /** Shown when a server search fails. */
-    searchFailedMessage: string | null
-    /**
-     * The number of a server search's results, by plural category, such as
-     * `{ locale: 'en', one: ':count result', other: ':count results' }`.
-     * The browser selects a cardinal form and formats `:count` in the message's
-     * `locale`, or the page's language when omitted, then falls back to `other`.
-     */
-    searchResultsMessage: SelectPluralMessage | null
-    /** A single select's search field placeholder. */
-    searchPlaceholder: string | null
-    /** A single select's search field accessible label, in which `:label` is the field's label. */
-    searchInputLabel: string | null
-    /** The accessible label of a multiple select's button that removes a chosen option, in which `:label` is the option's label. */
-    removeOptionActionLabel: string | null
-    /** The accessible label of a single select's clear button, in which `:label` is the field's label. */
-    clearActionLabel: string | null
 }
 
 /**
@@ -931,11 +924,6 @@ export type SelectOptionsLimit = number
  * @asType integer
  */
 export type SelectItemCount = number
-
-/** Translated cardinal forms with `:count`. `locale` names the text's language, including after a translation fallback. */
-export type SelectPluralMessage = Partial<
-    Record<'zero' | 'one' | 'two' | 'few' | 'many' | 'other', string>
-> & { locale?: string }
 
 /**
  * The `props` of a `repeater` component. Its value is its item keys in order,

@@ -257,22 +257,12 @@ async function search(query: string, signal: AbortSignal) {
     return response.json()
 }
 
-// Polish, whose result counts use the `one`, `few` and `many` forms.
+// The select's own messages, in Polish.
 const translated = {
     noOptionsMessage: 'Brak opcji.',
     noSearchResultsMessage: 'Nic nie pasuje.',
     searchPrompt: 'Zacznij pisać.',
     searchingMessage: 'Szukam…',
-    searchFailedMessage: 'Wyszukiwanie nie powiodło się.',
-    searchResultsMessage: {
-        one: ':count wynik',
-        few: ':count wyniki',
-        other: ':count wyników',
-    },
-    searchPlaceholder: 'Szukaj…',
-    searchInputLabel: 'Szukaj: :label',
-    removeOptionActionLabel: 'Usuń :label',
-    clearActionLabel: 'Wyczyść: :label',
 }
 
 function MessagesExample() {
@@ -302,7 +292,7 @@ function MessagesExample() {
                 label="Kept"
                 options={options}
                 defaultValue="draft"
-                clearable={false}
+                selectablePlaceholder={false}
             />
             <Select
                 name="translatedStatus"
@@ -336,22 +326,6 @@ function MessagesExample() {
 function RemoteExample() {
     const [owner, setOwner] = useState<string | string[] | null>(null)
     const [reviewers, setReviewers] = useState<string | string[] | null>(null)
-    const locale = new URLSearchParams(location.search).get('locale') ?? ''
-    const localized =
-        location.pathname === '/localized'
-            ? {
-                  searchResultsMessage: {
-                      locale,
-                      one: ':count result',
-                      other:
-                          locale === 'de_DE'
-                              ? ':count Treffer'
-                              : locale === 'ar_EG'
-                                ? ':count نتيجة'
-                                : ':count results',
-                  },
-              }
-            : {}
 
     return (
         <main>
@@ -369,7 +343,6 @@ function RemoteExample() {
                 optionLabels={{ existing: 'Existing owner' }}
                 onValueChange={setOwner}
                 {...(location.pathname === '/translated' && translated)}
-                {...localized}
             />
             <Select
                 name="reviewers"
@@ -378,7 +351,6 @@ function RemoteExample() {
                 search={search}
                 onValueChange={setReviewers}
                 {...(location.pathname === '/translated' && translated)}
-                {...localized}
             />
             <output aria-label="Owner change">{JSON.stringify(owner)}</output>
             <output aria-label="Reviewers change">
@@ -421,10 +393,13 @@ function TuningExample() {
                 name="code"
                 label="Code"
                 searchable
-                caseSensitiveSearch
+                searchValues
                 options={[
-                    { value: 'upper', label: 'ABC' },
                     { value: 'lower', label: 'abc' },
+                    {
+                        label: 'Capitals',
+                        options: [{ value: 'upper', label: 'ABC' }],
+                    },
                 ]}
             />
             <Select
@@ -486,7 +461,7 @@ function MaxItemsExample() {
 
 if (location.pathname === '/translated') {
     document.documentElement.lang = 'pl'
-} else if (['/fallback', '/localized'].includes(location.pathname)) {
+} else if (location.pathname === '/fallback') {
     document.documentElement.lang = 'ru'
 }
 

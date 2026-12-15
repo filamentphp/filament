@@ -3419,7 +3419,14 @@
                 "options": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/SelectOption"
+                        "anyOf": [
+                            {
+                                "$ref": "#/definitions/SelectOption"
+                            },
+                            {
+                                "$ref": "#/definitions/SelectOptionGroup"
+                            }
+                        ]
                     },
                     "description": "The full local list, or the initial options shown while a server search is empty."
                 },
@@ -3435,19 +3442,20 @@
                     "description": "How long typing must pause before a server search runs."
                 },
                 "optionsLimit": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/SelectOptionsLimit"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "description": "The most matching options the list shows while the user can filter it, or `null` for every match. Chosen values keep their labels."
+                    "$ref": "#/definitions/SelectOptionsLimit",
+                    "description": "The most matching options the list shows while the user can filter it. Chosen values keep their labels."
                 },
-                "caseSensitiveSearch": {
+                "searchLabels": {
                     "type": "boolean",
-                    "description": "Whether filtering `options` matches letter case instead of using the default language-aware search."
+                    "description": "Whether filtering `options` matches their labels, ignoring case and accents."
+                },
+                "searchValues": {
+                    "type": "boolean",
+                    "description": "Whether filtering `options` matches their values, ignoring case and accents."
+                },
+                "wrapOptionLabels": {
+                    "type": "boolean",
+                    "description": "Whether long option labels wrap onto more lines instead of being truncated."
                 },
                 "minItems": {
                     "anyOf": [
@@ -3478,7 +3486,7 @@
                     ],
                     "description": "Shown in the list at `maxItems`, in which `:count` is the maximum."
                 },
-                "clearable": {
+                "selectablePlaceholder": {
                     "type": "boolean",
                     "description": "Whether a single select has a button that returns it to nothing chosen. Clearing a required select still fails on submit."
                 },
@@ -3509,58 +3517,9 @@
                         "null"
                     ],
                     "description": "Shown while a server search loads."
-                },
-                "searchFailedMessage": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "Shown when a server search fails."
-                },
-                "searchResultsMessage": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/SelectPluralMessage"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "description": "The number of a server search's results, by plural category, such as `{ locale: 'en', one: ':count result', other: ':count results' }`. The browser selects a cardinal form and formats `:count` in the message's `locale`, or the page's language when omitted, then falls back to `other`."
-                },
-                "searchPlaceholder": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "A single select's search field placeholder."
-                },
-                "searchInputLabel": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "A single select's search field accessible label, in which `:label` is the field's label."
-                },
-                "removeOptionActionLabel": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "The accessible label of a multiple select's button that removes a chosen option, in which `:label` is the option's label."
-                },
-                "clearActionLabel": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "The accessible label of a single select's clear button, in which `:label` is the field's label."
                 }
             },
             "required": [
-                "caseSensitiveSearch",
-                "clearActionLabel",
-                "clearable",
                 "disabled",
                 "helperText",
                 "label",
@@ -3576,17 +3535,16 @@
                 "options",
                 "optionsLimit",
                 "placeholder",
-                "removeOptionActionLabel",
                 "required",
                 "searchDebounce",
-                "searchFailedMessage",
-                "searchInputLabel",
-                "searchPlaceholder",
+                "searchLabels",
                 "searchPrompt",
-                "searchResultsMessage",
+                "searchValues",
                 "searchable",
                 "searchesServer",
-                "searchingMessage"
+                "searchingMessage",
+                "selectablePlaceholder",
+                "wrapOptionLabels"
             ],
             "additionalProperties": false,
             "description": "The `props` of a `select` component."
@@ -3611,6 +3569,26 @@
             "additionalProperties": false,
             "description": "One option of a select."
         },
+        "SelectOptionGroup": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SelectOption"
+                    }
+                }
+            },
+            "required": [
+                "label",
+                "options"
+            ],
+            "additionalProperties": false,
+            "description": "Options shown together under a label. Groups don't nest."
+        },
         "SelectSearchDebounce": {
             "type": "integer",
             "description": "Milliseconds.",
@@ -3623,34 +3601,6 @@
         "SelectItemCount": {
             "type": "integer",
             "minimum": 1
-        },
-        "SelectPluralMessage": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-                "locale": {
-                    "type": "string"
-                },
-                "zero": {
-                    "type": "string"
-                },
-                "one": {
-                    "type": "string"
-                },
-                "two": {
-                    "type": "string"
-                },
-                "few": {
-                    "type": "string"
-                },
-                "many": {
-                    "type": "string"
-                },
-                "other": {
-                    "type": "string"
-                }
-            },
-            "description": "Translated cardinal forms with `:count`. `locale` names the text's language, including after a translation fallback."
         },
         "CollectionItemProps": {
             "type": "object",

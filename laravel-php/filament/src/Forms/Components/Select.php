@@ -4,15 +4,23 @@ namespace Filament\Forms\Components;
 
 use Closure;
 use Filament\Context;
+use Filament\Contracts\HasLabel;
 use Filament\Expression;
 use Filament\Forms\Concerns\CanLimitItemCount;
 use Filament\Forms\Rules\SelectValue;
 use Filament\Forms\SelectOption;
 use Filament\Schemas\Method;
+use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use BackedEnum;
 use stdClass;
+use UnitEnum;
 
+/**
+ * @phpstan-type SelectOptionData array{value: string, label: string, disabled?: bool}
+ * @phpstan-type SelectOptionGroupData array{label: string, options: list<SelectOptionData>}
+ */
 class Select extends Field
 {
     use CanLimitItemCount;
@@ -21,8 +29,11 @@ class Select extends Field
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
-    /** @var array<array-key, string | SelectOption> | Expression<mixed> | Closure */
-    protected array | Expression | Closure $options = [];
+    /** @var array<array-key, mixed> | class-string<UnitEnum> | Expression<mixed> | Closure | null */
+    protected array | string | Expression | Closure | null $options = null;
+
+    /** @var class-string<UnitEnum> | Closure | null */
+    protected string | Closure | null $enum = null;
 
     /** @var bool | Expression<bool> | Closure */
     protected bool | Expression | Closure $isMultiple = false;
@@ -31,7 +42,16 @@ class Select extends Field
     protected bool | Expression | Closure $isSearchable = false;
 
     /** @var bool | Expression<bool> | Closure */
-    protected bool | Expression | Closure $isClearable = true;
+    protected bool | Expression | Closure $canSelectPlaceholder = true;
+
+    /** @var bool | Expression<bool> | Closure */
+    protected bool | Expression | Closure $shouldSearchLabels = true;
+
+    /** @var bool | Expression<bool> | Closure */
+    protected bool | Expression | Closure $shouldSearchValues = false;
+
+    /** @var bool | Expression<bool> | Closure */
+    protected bool | Expression | Closure $canOptionLabelsWrap = true;
 
     /** @var string | Expression<string> | Closure | null */
     protected string | Expression | Closure | null $noOptionsMessage = null;
@@ -46,40 +66,19 @@ class Select extends Field
     protected string | Expression | Closure | null $searchingMessage = null;
 
     /** @var string | Expression<string> | Closure | null */
-    protected string | Expression | Closure | null $searchFailedMessage = null;
-
-    /** @var array<string, string> | Expression<mixed> | Closure | null */
-    protected array | Expression | Closure | null $searchResultsMessage = null;
-
-    /** @var string | Expression<string> | Closure | null */
-    protected string | Expression | Closure | null $searchPlaceholder = null;
-
-    /** @var string | Expression<string> | Closure | null */
-    protected string | Expression | Closure | null $searchInputLabel = null;
-
-    /** @var string | Expression<string> | Closure | null */
-    protected string | Expression | Closure | null $removeOptionActionLabel = null;
-
-    /** @var string | Expression<string> | Closure | null */
-    protected string | Expression | Closure | null $clearActionLabel = null;
-
-    /** @var string | Expression<string> | Closure | null */
     protected string | Expression | Closure | null $maxItemsMessage = null;
 
     /** @var string | Expression<string> | Closure | null */
     protected string | Expression | Closure | null $placeholder = null;
 
-    protected int | Closure $searchDebounce = 300;
+    protected int | Closure $searchDebounce = 1000;
 
-    /** @var int | Expression<int> | Closure | null */
-    protected int | Expression | Closure | null $optionsLimit = null;
+    /** @var int | Expression<int> | Closure */
+    protected int | Expression | Closure $optionsLimit = 50;
 
-    /** @var bool | Expression<bool> | Closure */
-    protected bool | Expression | Closure $isSearchCaseSensitive = false;
+    protected ?Closure $getSearchResultsUsing = null;
 
-    protected ?Closure $searchOptionsUsing = null;
-
-    protected ?Closure $resolveOptionsUsing = null;
+    protected ?Closure $getOptionLabelsUsing = null;
 
     protected ?Closure $disableOptionWhen = null;
 
@@ -92,7 +91,7 @@ class Select extends Field
 
     public function supportsLocalItems(bool $fromState): bool
     {
-        return static::class === self::class && $this->hasFixedItemSettings() && ($this->options instanceof Expression
+        return static::class === self::class && $this->hasFixedItemSettings() && ($this->options instanceof Expression || is_string($this->options) || $this->options === null
             || (is_array($this->options) && array_all($this->options, static fn (mixed $option): bool => ! $option instanceof SelectOption || $option::class === SelectOption::class)));
     }
 
@@ -106,12 +105,36 @@ class Select extends Field
             || (is_array($this->default) && array_is_list($this->default) && array_all($this->default, static fn (mixed $value): bool => is_scalar($value)));
     }
 
-    /** @param array<array-key, string | SelectOption> | Expression<mixed> | Closure $options */
-    public function options(array | Expression | Closure $options): static
+    /** @param array<array-key, string | array<array-key, string> | SelectOption> | Arrayable<array-key, mixed> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
+    public function options(array | Arrayable | string | Expression | Closure | null $options): static
     {
-        $this->options = $options;
+        $this->options = $options instanceof Arrayable ? $options->toArray() : $options;
+
+        if (is_string($options)) {
+            $this->enum($options);
+        }
 
         return $this;
+    }
+
+    /** @param class-string<UnitEnum> | Closure | null $enum */
+    public function enum(string | Closure | null $enum): static
+    {
+        $this->enum = $enum;
+
+        return $this;
+    }
+
+    /** @return class-string<UnitEnum> | null */
+    public function getEnum(Context $context): ?string
+    {
+        $enum = $this->evaluate($this->enum, $context);
+
+        if ($enum !== null && ! (is_string($enum) && enum_exists($enum))) {
+            throw new LogicException('enum() must be an enum class name.');
+        }
+
+        return $enum;
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
@@ -127,11 +150,11 @@ class Select extends Field
         return $this->evaluateBoolean($this->isMultiple, $context);
     }
 
-    public function default(mixed $value): static
+    public function default(mixed $state): static
     {
         $this->hasDefault = true;
 
-        return parent::default($value);
+        return parent::default($state);
     }
 
     public function getDefault(Context $context): mixed
@@ -167,8 +190,8 @@ class Select extends Field
         return $milliseconds;
     }
 
-    /** @param int | Expression<int> | Closure | null $limit */
-    public function optionsLimit(int | Expression | Closure | null $limit): static
+    /** @param int | Expression<int> | Closure $limit */
+    public function optionsLimit(int | Expression | Closure $limit): static
     {
         $this->optionsLimit = $limit;
 
@@ -176,17 +199,33 @@ class Select extends Field
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
-    public function caseSensitiveSearch(bool | Expression | Closure $condition = true): static
+    public function searchLabels(bool | Expression | Closure $condition = true): static
     {
-        $this->isSearchCaseSensitive = $condition;
+        $this->shouldSearchLabels = $condition;
 
         return $this;
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
-    public function clearable(bool | Expression | Closure $condition = true): static
+    public function searchValues(bool | Expression | Closure $condition = true): static
     {
-        $this->isClearable = $condition;
+        $this->shouldSearchValues = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function selectablePlaceholder(bool | Expression | Closure $condition = true): static
+    {
+        $this->canSelectPlaceholder = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function wrapOptionLabels(bool | Expression | Closure $condition = true): static
+    {
+        $this->canOptionLabelsWrap = $condition;
 
         return $this;
     }
@@ -224,54 +263,6 @@ class Select extends Field
     }
 
     /** @param string | Expression<string> | Closure | null $message */
-    public function searchFailedMessage(string | Expression | Closure | null $message): static
-    {
-        $this->searchFailedMessage = $message;
-
-        return $this;
-    }
-
-    /** @param array<string, string> | Expression<mixed> | Closure | null $message */
-    public function searchResultsMessage(array | Expression | Closure | null $message): static
-    {
-        $this->searchResultsMessage = $message;
-
-        return $this;
-    }
-
-    /** @param string | Expression<string> | Closure | null $placeholder */
-    public function searchPlaceholder(string | Expression | Closure | null $placeholder): static
-    {
-        $this->searchPlaceholder = $placeholder;
-
-        return $this;
-    }
-
-    /** @param string | Expression<string> | Closure | null $label */
-    public function searchInputLabel(string | Expression | Closure | null $label): static
-    {
-        $this->searchInputLabel = $label;
-
-        return $this;
-    }
-
-    /** @param string | Expression<string> | Closure | null $label */
-    public function removeOptionActionLabel(string | Expression | Closure | null $label): static
-    {
-        $this->removeOptionActionLabel = $label;
-
-        return $this;
-    }
-
-    /** @param string | Expression<string> | Closure | null $label */
-    public function clearActionLabel(string | Expression | Closure | null $label): static
-    {
-        $this->clearActionLabel = $label;
-
-        return $this;
-    }
-
-    /** @param string | Expression<string> | Closure | null $message */
     public function maxItemsMessage(string | Expression | Closure | null $message): static
     {
         $this->maxItemsMessage = $message;
@@ -287,16 +278,16 @@ class Select extends Field
         return $this;
     }
 
-    public function searchOptionsUsing(Closure $callback): static
+    public function getSearchResultsUsing(?Closure $callback): static
     {
-        $this->searchOptionsUsing = $callback;
+        $this->getSearchResultsUsing = $callback;
 
         return $this;
     }
 
-    public function resolveOptionsUsing(Closure $callback): static
+    public function getOptionLabelsUsing(?Closure $callback): static
     {
-        $this->resolveOptionsUsing = $callback;
+        $this->getOptionLabelsUsing = $callback;
 
         return $this;
     }
@@ -310,13 +301,17 @@ class Select extends Field
 
     public function searchesServer(): bool
     {
-        return $this->searchOptionsUsing !== null;
+        return $this->getSearchResultsUsing !== null;
     }
 
     public function validate(): void
     {
-        if (($this->searchOptionsUsing === null) !== ($this->resolveOptionsUsing === null)) {
-            throw new LogicException('A select must configure searchOptionsUsing() and resolveOptionsUsing() together; the resolver validates chosen values.');
+        if (($this->getSearchResultsUsing === null) !== ($this->getOptionLabelsUsing === null)) {
+            throw new LogicException('A select must configure getSearchResultsUsing() and getOptionLabelsUsing() together; the label callback validates chosen values.');
+        }
+
+        if (is_string($this->enum) && ! enum_exists($this->enum)) {
+            throw new LogicException('enum() must be an enum class name.');
         }
 
         if (is_int($this->searchDebounce) && $this->searchDebounce < 0) {
@@ -326,37 +321,28 @@ class Select extends Field
         $this->validateItemCountConfiguration();
 
         if (is_int($this->optionsLimit) && $this->optionsLimit < 1) {
-            throw new LogicException('optionsLimit() must be a positive integer, or null for every match.');
-        }
-
-        if (is_array($this->searchResultsMessage) && $this->searchResultsMessage !== []) {
-            if (array_diff(array_keys($this->searchResultsMessage), ['zero', 'one', 'two', 'few', 'many', 'other', 'locale']) !== []) {
-                throw new LogicException('searchResultsMessage() only supports the plural categories zero, one, two, few, many and other, and optional locale metadata.');
-            }
-
-            if (! array_key_exists('other', $this->searchResultsMessage)) {
-                throw new LogicException('searchResultsMessage() requires an "other" form.');
-            }
+            throw new LogicException('optionsLimit() must be a positive integer.');
         }
     }
 
-    /** @return list<array{value: string, label: string, disabled?: bool}> */
+    /** @return list<SelectOptionData | SelectOptionGroupData> */
     public function getOptions(Context $context): array
     {
         $isolated = clone $context;
         $isolated->state = clone $context->state;
+        $options = $this->evaluate($this->options, $isolated) ?? $this->getEnum($context);
 
-        return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->options, $isolated)));
+        return $this->applyOptionDisabling($context, $this->normalizeOptions($options));
     }
 
     /**
      * @param  list<string>  $values
-     * @return list<array{value: string, label: string, disabled?: bool}>
+     * @return list<SelectOptionData>
      */
     public function resolveOptions(Context $context, array $values): array
     {
         if (! $this->searchesServer()) {
-            return $this->getOptions($context);
+            return static::flattenOptions($this->getOptions($context));
         }
 
         if ($values === []) {
@@ -365,7 +351,7 @@ class Select extends Field
 
         $isolated = clone $context;
         $isolated->state = clone $context->state;
-        $options = $this->normalizeOptions($this->evaluate($this->resolveOptionsUsing, $isolated, ['values' => $values]));
+        $options = static::flattenOptions($this->normalizeOptions($this->evaluate($this->getOptionLabelsUsing, $isolated, ['values' => $values])));
         $requested = array_fill_keys($values, true);
         $matched = [];
 
@@ -377,7 +363,7 @@ class Select extends Field
             }
 
             if (isset($matched[$value]) && $matched[$value] !== $option) {
-                throw new LogicException('The select resolver returned conflicting options for the same value.');
+                throw new LogicException('The select label callback returned conflicting options for the same value.');
             }
             $matched[$value] = $option;
         }
@@ -390,14 +376,42 @@ class Select extends Field
             }
         }
 
-        return $this->applyOptionDisabling($context, $ordered);
+        return $this->disableOptions($context, $ordered);
     }
 
     /**
-     * @param  list<array{value: string, label: string, disabled?: bool}>  $options
-     * @return list<array{value: string, label: string, disabled?: bool}>
+     * The values of the enum's cases, or `null` without `enum()`.
+     *
+     * @return list<string> | null
+     */
+    public function getEnumValues(Context $context): ?array
+    {
+        $enum = $this->getEnum($context);
+
+        return $enum === null ? null : array_map(static fn (UnitEnum $case): string => static::getEnumCaseValue($case), $enum::cases());
+    }
+
+    protected static function getEnumCaseValue(UnitEnum $case): string
+    {
+        return $case instanceof BackedEnum ? (string) $case->value : $case->name;
+    }
+
+    /**
+     * @param  list<SelectOptionData | SelectOptionGroupData>  $options
+     * @return list<SelectOptionData | SelectOptionGroupData>
      */
     protected function applyOptionDisabling(Context $context, array $options): array
+    {
+        return array_map(fn (array $option): array => array_key_exists('options', $option)
+            ? ['label' => $option['label'], 'options' => $this->disableOptions($context, $option['options'])]
+            : $this->disableOptions($context, [$option])[0], $options);
+    }
+
+    /**
+     * @param  list<SelectOptionData>  $options
+     * @return list<SelectOptionData>
+     */
+    protected function disableOptions(Context $context, array $options): array
     {
         if ($this->disableOptionWhen === null) {
             return $options;
@@ -420,7 +434,26 @@ class Select extends Field
     }
 
     /**
-     * @param  list<array{value: string, label: string, disabled?: bool}>  $options
+     * @param  list<SelectOptionData | SelectOptionGroupData>  $options
+     * @return list<SelectOptionData>
+     */
+    public static function flattenOptions(array $options): array
+    {
+        $flat = [];
+
+        foreach ($options as $option) {
+            if (array_key_exists('options', $option)) {
+                array_push($flat, ...$option['options']);
+            } else {
+                $flat[] = $option;
+            }
+        }
+
+        return $flat;
+    }
+
+    /**
+     * @param  list<SelectOptionData>  $options
      * @return array<string, string>
      */
     public function getEnabledLabels(array $options): array
@@ -502,7 +535,7 @@ class Select extends Field
             $isolated = clone $context;
             $isolated->state = clone $context->state;
 
-            return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->searchOptionsUsing, $isolated, ['search' => $arguments['search']])));
+            return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->getSearchResultsUsing, $isolated, ['search' => $arguments['search']])));
         })];
     }
 
@@ -512,7 +545,7 @@ class Select extends Field
         $value = $context->get($this->getName());
         $values = is_array($value) && array_is_list($value) ? array_filter($value, is_string(...)) : (is_string($value) && $value !== '' ? [$value] : []);
         $values = array_slice(array_values(array_unique($values)), 0, static::MAX_LABELS);
-        $selectedOptions = $this->searchesServer() ? $this->resolveOptions($context, $values) : $options;
+        $selectedOptions = $this->searchesServer() ? $this->resolveOptions($context, $values) : static::flattenOptions($options);
         $labels = $this->getEnabledLabels($selectedOptions);
 
         foreach ($selectedOptions as $option) {
@@ -531,25 +564,12 @@ class Select extends Field
 
         $optionsLimit = $context->prop('optionsLimit', $this->optionsLimit, $this);
 
-        if ($optionsLimit !== null && ! is_int($optionsLimit)) {
-            throw new LogicException('optionsLimit() must be a positive integer, or null for every match.');
+        if (! is_int($optionsLimit) || $optionsLimit < 1) {
+            throw new LogicException('optionsLimit() must be a positive integer.');
         }
-
-        // A callback or expression without a positive limit shows every match, as `null` does.
-        $optionsLimit = $optionsLimit !== null && $optionsLimit > 0 ? $optionsLimit : null;
 
         if ($this->disableOptionWhen === null && $this->options instanceof Expression) {
             $context->prop('options', $this->options, $this);
-        }
-
-        $searchResultsMessage = $context->prop('searchResultsMessage', $this->searchResultsMessage, $this);
-
-        if ($searchResultsMessage instanceof stdClass) {
-            $searchResultsMessage = (array) $searchResultsMessage;
-        }
-
-        if ($searchResultsMessage !== null && (! is_array($searchResultsMessage) || array_any($searchResultsMessage, static fn (mixed $form): bool => ! is_string($form)))) {
-            throw new LogicException('searchResultsMessage() must return a map of plural categories to strings.');
         }
 
         return [
@@ -562,28 +582,44 @@ class Select extends Field
             'optionLabels' => (object) $optionLabels,
             'searchDebounce' => $this->getSearchDebounce($context),
             'optionsLimit' => $optionsLimit,
-            'caseSensitiveSearch' => $this->evaluateBoolean($this->isSearchCaseSensitive, $context, 'caseSensitiveSearch'),
+            'searchLabels' => $this->evaluateBoolean($this->shouldSearchLabels, $context, 'searchLabels'),
+            'searchValues' => $this->evaluateBoolean($this->shouldSearchValues, $context, 'searchValues'),
+            'wrapOptionLabels' => $this->evaluateBoolean($this->canOptionLabelsWrap, $context, 'wrapOptionLabels'),
             ...$this->getItemCountProps($context),
             'maxItemsMessage' => $this->evaluateText($this->maxItemsMessage, $context, 'maxItemsMessage'),
-            'clearable' => $this->evaluateBoolean($this->isClearable, $context, 'clearable'),
+            'selectablePlaceholder' => $this->evaluateBoolean($this->canSelectPlaceholder, $context, 'selectablePlaceholder'),
             'noOptionsMessage' => $this->evaluateText($this->noOptionsMessage, $context, 'noOptionsMessage'),
             'noSearchResultsMessage' => $this->evaluateText($this->noSearchResultsMessage, $context, 'noSearchResultsMessage'),
             'searchPrompt' => $this->evaluateText($this->searchPrompt, $context, 'searchPrompt'),
             'searchingMessage' => $this->evaluateText($this->searchingMessage, $context, 'searchingMessage'),
-            'searchFailedMessage' => $this->evaluateText($this->searchFailedMessage, $context, 'searchFailedMessage'),
-            'searchResultsMessage' => $searchResultsMessage === null || $searchResultsMessage === [] ? null : (object) $searchResultsMessage,
-            'searchPlaceholder' => $this->evaluateText($this->searchPlaceholder, $context, 'searchPlaceholder'),
-            'searchInputLabel' => $this->evaluateText($this->searchInputLabel, $context, 'searchInputLabel'),
-            'removeOptionActionLabel' => $this->evaluateText($this->removeOptionActionLabel, $context, 'removeOptionActionLabel'),
-            'clearActionLabel' => $this->evaluateText($this->clearActionLabel, $context, 'clearActionLabel'),
         ];
     }
 
-    /** @return list<array{value: string, label: string, disabled?: bool}> */
+    /**
+     * Options as the wire sends them: value-to-label arrays, `SelectOption` instances, option records,
+     * an enum class, or groups of any of these under a label.
+     *
+     * @return list<SelectOptionData | SelectOptionGroupData>
+     */
     protected function normalizeOptions(mixed $options): array
     {
+        if ($options === null) {
+            return [];
+        }
+
+        if (is_string($options) && enum_exists($options)) {
+            return array_map(static fn (UnitEnum $case): array => [
+                'value' => static::getEnumCaseValue($case),
+                'label' => ($case instanceof HasLabel ? $case->getLabel() : null) ?? $case->name,
+            ], $options::cases());
+        }
+
+        if ($options instanceof Arrayable) {
+            $options = $options->toArray();
+        }
+
         if (! is_array($options)) {
-            throw new LogicException('Select options must be a value-to-label array or a list of SelectOption instances. Expressions must return a list of options.');
+            throw new LogicException('Select options must be a value-to-label array, a list of SelectOption instances or an enum class. Expressions must return a list of options.');
         }
 
         $result = [];
@@ -593,17 +629,48 @@ class Select extends Field
                 $option = $option->jsonSerialize();
             } elseif ($option instanceof stdClass) {
                 $option = (array) $option;
-            } elseif (is_string($option)) {
-                $option = ['value' => (string) $value, 'label' => $option];
+            } elseif (is_array($option) && ! array_key_exists('label', $option)) {
+                // A nested value-to-label array is a group, keyed by its label, as in Classic.
+                $option = ['label' => (string) $value, 'options' => $option];
             }
 
-            if (! is_array($option) || ! is_string($option['value'] ?? null) || ! is_string($option['label'] ?? null) || (isset($option['disabled']) && ! is_bool($option['disabled']))) {
-                throw new LogicException('Each select option must have a string value and label, and an optional boolean disabled flag.');
+            if (! (is_array($option) && array_key_exists('options', $option))) {
+                $result[] = $this->normalizeOption($value, $option);
+
+                continue;
             }
 
-            $result[] = ['value' => $option['value'], 'label' => $option['label'], ...(($option['disabled'] ?? false) ? ['disabled' => true] : [])];
+            if (! is_string($option['label'] ?? null) || ! is_array($option['options'])) {
+                throw new LogicException('A select option group must have a string label and a list of options.');
+            }
+
+            $groupOptions = [];
+
+            foreach ($option['options'] as $groupValue => $groupOption) {
+                $groupOptions[] = $this->normalizeOption($groupValue, $groupOption);
+            }
+
+            $result[] = ['label' => $option['label'], 'options' => $groupOptions];
         }
 
         return $result;
+    }
+
+    /** @return SelectOptionData */
+    protected function normalizeOption(int | string $value, mixed $option): array
+    {
+        if ($option instanceof SelectOption) {
+            $option = $option->jsonSerialize();
+        } elseif ($option instanceof stdClass) {
+            $option = (array) $option;
+        } elseif (is_string($option)) {
+            $option = ['value' => (string) $value, 'label' => $option];
+        }
+
+        if (! is_array($option) || ! is_string($option['value'] ?? null) || ! is_string($option['label'] ?? null) || (isset($option['disabled']) && ! is_bool($option['disabled']))) {
+            throw new LogicException('Each select option must have a string value and label, and an optional boolean disabled flag. Groups cannot contain groups.');
+        }
+
+        return ['value' => $option['value'], 'label' => $option['label'], ...(($option['disabled'] ?? false) ? ['disabled' => true] : [])];
     }
 }

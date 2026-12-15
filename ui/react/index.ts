@@ -42,6 +42,7 @@ export type {
     SectionProps,
     SelectFieldProps,
     SelectOption,
+    SelectOptionGroup,
     TableColumn,
     TextInputFieldProps,
     TextProps,

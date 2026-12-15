@@ -62,8 +62,8 @@ class Publishing extends Page
                                 ->disableOptionWhen(static fn (Get $get, string $value): bool => $value === 'releases' && $get('country') === 'fr'),
                             Select::make('reviewer')
                                 ->placeholder('Search for a reviewer')
-                                ->searchOptionsUsing(static fn (string $search): array => array_filter($people, static fn (string $name): bool => str_contains(strtolower($name), strtolower($search))))
-                                ->resolveOptionsUsing(static fn (array $values): array => array_filter(
+                                ->getSearchResultsUsing(static fn (string $search): array => array_filter($people, static fn (string $name): bool => str_contains(strtolower($name), strtolower($search))))
+                                ->getOptionLabelsUsing(static fn (array $values): array => array_filter(
                                     $people,
                                     static fn (int | string $id): bool => in_array((string) $id, $values, true),
                                     ARRAY_FILTER_USE_KEY,

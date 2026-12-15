@@ -1,11 +1,13 @@
 {
-    "description": "A select is clearable and sends `null` for each of its messages and labels until they're set, which keeps the browser's English text. Each message, label and `clearable()` takes a fixed value, a callback that the server works out again as the state changes, or an expression the browser follows. An empty text sends `null`, and the plural forms of the result count go by category.",
+    "description": "A select allows clearing and sends `null` for each of its messages until they're set, which keeps the browser's English text. Each message and `selectablePlaceholder()` takes a fixed value, a callback that the server works out again as the state changes, or an expression the browser follows. An empty text sends `null`.",
     "steps": [
         {
             "request": {
                 "method": "GET",
                 "path": "/admin/selects",
-                "headers": { "X-Inertia": "true" }
+                "headers": {
+                    "X-Inertia": "true"
+                }
             },
             "response": {
                 "status": 200,
@@ -35,9 +37,11 @@
                                                 "multiple": false,
                                                 "searchable": false,
                                                 "searchesServer": false,
-                                                "searchDebounce": 300,
-                                                "optionsLimit": null,
-                                                "caseSensitiveSearch": false,
+                                                "searchDebounce": 1000,
+                                                "optionsLimit": 50,
+                                                "searchLabels": true,
+                                                "searchValues": false,
+                                                "wrapOptionLabels": true,
                                                 "minItems": null,
                                                 "maxItems": null,
                                                 "maxItemsMessage": null,
@@ -48,17 +52,11 @@
                                                     }
                                                 ],
                                                 "optionLabels": {},
-                                                "clearable": true,
+                                                "selectablePlaceholder": true,
                                                 "noOptionsMessage": null,
                                                 "noSearchResultsMessage": null,
                                                 "searchPrompt": null,
-                                                "searchingMessage": null,
-                                                "searchFailedMessage": null,
-                                                "searchResultsMessage": null,
-                                                "searchPlaceholder": null,
-                                                "searchInputLabel": null,
-                                                "removeOptionActionLabel": null,
-                                                "clearActionLabel": null
+                                                "searchingMessage": null
                                             }
                                         },
                                         {
@@ -66,21 +64,11 @@
                                             "key": "messages.worded",
                                             "props": {
                                                 "$etc": true,
-                                                "clearable": false,
+                                                "selectablePlaceholder": false,
                                                 "noOptionsMessage": "No statuses yet.",
                                                 "noSearchResultsMessage": "No matching statuses.",
                                                 "searchPrompt": "Type a status.",
-                                                "searchingMessage": "Looking for statuses…",
-                                                "searchFailedMessage": "The statuses didn't load.",
-                                                "searchResultsMessage": {
-                                                    "locale": "en",
-                                                    "one": ":count status",
-                                                    "other": ":count statuses"
-                                                },
-                                                "searchPlaceholder": "Find a status",
-                                                "searchInputLabel": "Find :label",
-                                                "removeOptionActionLabel": "Drop :label",
-                                                "clearActionLabel": "Empty :label"
+                                                "searchingMessage": "Looking for statuses…"
                                             }
                                         },
                                         {
@@ -88,23 +76,22 @@
                                             "key": "messages.computed",
                                             "props": {
                                                 "$etc": true,
-                                                "clearable": true,
-                                                "noOptionsMessage": "No options.",
-                                                "searchResultsMessage": {
-                                                    "locale": "en",
-                                                    "one": ":count result",
-                                                    "other": ":count results"
-                                                }
+                                                "selectablePlaceholder": true,
+                                                "noOptionsMessage": "No options."
                                             }
                                         },
                                         {
                                             "$etc": true,
                                             "key": "messages.following",
                                             "expressions": {
-                                                "clearable": {
+                                                "selectablePlaceholder": {
                                                     "eq": [
-                                                        { "state": "mode" },
-                                                        { "value": "pt" }
+                                                        {
+                                                            "state": "mode"
+                                                        },
+                                                        {
+                                                            "value": "pt"
+                                                        }
                                                     ]
                                                 },
                                                 "noSearchResultsMessage": {
@@ -122,37 +109,16 @@
                                                         {
                                                             "value": "Nenhuma opção."
                                                         },
-                                                        { "value": "" }
-                                                    ]
-                                                },
-                                                "searchResultsMessage": {
-                                                    "if": [
                                                         {
-                                                            "eq": [
-                                                                {
-                                                                    "state": "mode"
-                                                                },
-                                                                {
-                                                                    "value": "pt"
-                                                                }
-                                                            ]
-                                                        },
-                                                        {
-                                                            "value": {
-                                                                "locale": "pt",
-                                                                "one": ":count resultado",
-                                                                "other": ":count resultados"
-                                                            }
-                                                        },
-                                                        { "value": {} }
+                                                            "value": ""
+                                                        }
                                                     ]
                                                 }
                                             },
                                             "props": {
                                                 "$etc": true,
-                                                "clearable": false,
-                                                "noSearchResultsMessage": null,
-                                                "searchResultsMessage": null
+                                                "selectablePlaceholder": false,
+                                                "noSearchResultsMessage": null
                                             }
                                         }
                                     ]
@@ -194,13 +160,8 @@
                             "key": "messages.computed",
                             "props": {
                                 "$etc": true,
-                                "clearable": false,
-                                "noOptionsMessage": "Sem opções.",
-                                "searchResultsMessage": {
-                                    "locale": "pt",
-                                    "one": ":count resultado",
-                                    "other": ":count resultados"
-                                }
+                                "selectablePlaceholder": false,
+                                "noOptionsMessage": "Sem opções."
                             }
                         },
                         {
@@ -208,13 +169,8 @@
                             "key": "messages.following",
                             "props": {
                                 "$etc": true,
-                                "clearable": true,
-                                "noSearchResultsMessage": "Nenhuma opção.",
-                                "searchResultsMessage": {
-                                    "locale": "pt",
-                                    "one": ":count resultado",
-                                    "other": ":count resultados"
-                                }
+                                "selectablePlaceholder": true,
+                                "noSearchResultsMessage": "Nenhuma opção."
                             }
                         }
                     ]

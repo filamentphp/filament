@@ -146,8 +146,14 @@ test('a `Select` limits distinct choices, keeps the first enabled label and rest
     await page.keyboard.press('Escape')
 
     await page.getByRole('combobox', { name: 'Code', exact: true }).click()
-    await page.getByLabel('Search code', { exact: true }).fill('abc')
-    await expect(page.getByRole('option')).toHaveText(['abc'])
+    const codeSearch = page.getByLabel('Search code', { exact: true })
+    await expect(
+        page.getByRole('group', { name: 'Capitals' }).getByRole('option'),
+    ).toHaveText(['ABC'])
+    await codeSearch.fill('upper')
+    await expect(page.getByRole('option')).toHaveText(['ABC'])
+    await codeSearch.fill('ABC')
+    await expect(page.getByRole('option')).toHaveText(['abc', 'ABC'])
     await page.keyboard.press('Escape')
 
     const owner = page.getByRole('combobox', { name: 'Owner', exact: true })
@@ -673,7 +679,7 @@ test('a single `Select` clears back to its placeholder, focuses its button, and 
     ).toHaveCount(0)
 })
 
-test('a `Select` without options says so instead of reporting no search matches, and uses its own messages and labels', async (context) => {
+test('a `Select` without options says so instead of reporting no search matches, and uses its own messages', async (context) => {
     const page = await renderSelect(context, undefined, '/messages')
 
     await page.getByRole('combobox', { name: 'Empty', exact: true }).click()
@@ -689,22 +695,22 @@ test('a `Select` without options says so instead of reporting no search matches,
     await page
         .getByRole('combobox', { name: 'Translated status', exact: true })
         .click()
-    const input = page.getByLabel('Szukaj: Translated status', { exact: true })
-    await expect(input).toHaveAttribute('placeholder', 'Szukaj…')
+    const input = page.getByLabel('Search translated status', { exact: true })
+    await expect(input).toHaveAttribute('placeholder', 'Search…')
     await input.fill('nothing matches')
     await expect(page.getByText('Nic nie pasuje.')).toBeVisible()
     await page.keyboard.press('Escape')
 
     await expect(
-        page.getByRole('button', { name: 'Wyczyść: Translated status' }),
+        page.getByRole('button', { name: 'Clear translated status' }),
     ).toBeVisible()
     await expect(
         page
             .getByRole('toolbar', { name: 'Translated topics', exact: true })
-            .getByRole('button', { name: 'Usuń Draft' }),
+            .getByRole('button', { name: 'Remove Draft' }),
     ).toBeVisible()
     await expect(
-        page.getByRole('button', { name: 'Usuń Premium ($$)', exact: true }),
+        page.getByRole('button', { name: 'Remove Premium ($$)', exact: true }),
     ).toBeVisible()
 })
 
@@ -820,35 +826,6 @@ test('a `Select` keeps English plural rules for its English fallback on a non-En
         page.getByRole('status').filter({ hasText: /^21 results?$/ }),
     ).toHaveText('21 results')
 })
-
-for (const [locale, expected] of [
-    ['en', '21 results'],
-    ['de_DE', '1.234 Treffer'],
-    ['ar_EG', '١٬٢٣٤ نتيجة'],
-    ['invalid_!', '1234 results'],
-    ['zz', '1234 results'],
-]) {
-    test(`a \`Select\` formats a result message in its own locale \`${locale}\``, async (context) => {
-        const count = locale === 'en' ? 21 : 1234
-        const page = await renderSelect(
-            context,
-            (route) =>
-                route.fulfill({
-                    json: Array.from({ length: count }, (_, index) => ({
-                        value: String(index),
-                        label: `Person ${index}`,
-                    })),
-                }),
-            `/localized?locale=${encodeURIComponent(locale)}`,
-        )
-        await page.getByRole('combobox', { name: 'Owner', exact: true }).click()
-        await page.getByLabel('Search owner', { exact: true }).fill('person')
-        await page.clock.runFor(350)
-        await expect(
-            page.getByRole('status').filter({ hasText: expected }),
-        ).toHaveText(expected)
-    })
-}
 
 for (const multiple of [false, true]) {
     test(`a remote ${multiple ? 'multiple' : 'single'} \`Select\` remembers chosen labels across searches`, async (context) => {
@@ -996,7 +973,7 @@ for (const multiple of [false, true]) {
     )
 
     test(
-        `a remote ${multiple ? 'multiple' : 'single'} \`Select\` shows its own messages and counts results in the page's language`,
+        `a remote ${multiple ? 'multiple' : 'single'} \`Select\` shows its own messages and counts results in English`,
         { timeout: 15_000 },
         async (context) => {
             const release = Promise.withResolvers()
@@ -1032,14 +1009,14 @@ for (const multiple of [false, true]) {
             await control.click()
             const input = multiple
                 ? control
-                : page.getByLabel('Szukaj: Owner', { exact: true })
+                : page.getByLabel('Search owner', { exact: true })
             const status = page.getByRole('status')
 
             await expect(page.getByText('Zacznij pisać.')).toBeVisible()
             for (const [query, text] of [
-                ['one', '1 wynik'],
-                ['two', '2 wyniki'],
-                ['five', '5 wyników'],
+                ['one', '1 result'],
+                ['two', '2 results'],
+                ['five', '5 results'],
             ]) {
                 await input.fill(query)
                 await page.clock.runFor(350)
@@ -1057,7 +1034,7 @@ for (const multiple of [false, true]) {
             await input.fill('fail')
             await page.clock.runFor(350)
             await expect(
-                status.filter({ hasText: 'Wyszukiwanie nie powiodło się.' }),
+                status.filter({ hasText: 'The search failed. Try again.' }),
             ).toBeVisible()
         },
     )

@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Context;
+use Filament\Contracts\HasLabel;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
@@ -12,6 +13,17 @@ use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+
+enum SelectTestStatus: string implements HasLabel
+{
+    case Draft = 'draft';
+    case Published = 'published';
+
+    public function getLabel(): ?string
+    {
+        return $this === self::Draft ? 'Draft post' : null;
+    }
+}
 
 it('fills selects in browser representation and labels the first enabled option for each value', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
@@ -194,14 +206,14 @@ it('searches with injected search text and scoped protected state without runnin
 
                         return ['2' => 'Recent in ' . $get('country')];
                     })
-                    ->searchOptionsUsing(static function (Get $get, Context $context, string $search) use (&$searches): array {
+                    ->getSearchResultsUsing(static function (Get $get, Context $context, string $search) use (&$searches): array {
                         $searches[] = $search;
                         $country = $get('country');
                         $context->set('country', 'changed');
 
                         return ['1' => $search . ' in ' . $country];
                     })
-                    ->resolveOptionsUsing(function (Get $get, array $values) use (&$labels): array {
+                    ->getOptionLabelsUsing(function (Get $get, array $values) use (&$labels): array {
                         $labels++;
 
                         return in_array('1', $values, true) ? ['1' => 'Ada in ' . $get('country')] : [];
@@ -236,8 +248,8 @@ it('uses the remote resolver for labels and eligibility even for initial options
         Form::make('form')->schema([
             Select::make('owner')->default('1')
                 ->options(Expression::when(Expression::state('owner')->isFilled(), then: $initial, otherwise: []))
-                ->searchOptionsUsing(static fn (): array => [])
-                ->resolveOptionsUsing(static fn (): array => ['1' => 'Ada Lovelace']),
+                ->getSearchResultsUsing(static fn (): array => [])
+                ->getOptionLabelsUsing(static fn (): array => ['1' => 'Ada Lovelace']),
         ]),
     ])])->register();
 
@@ -256,8 +268,8 @@ it('bounds label queries and rejects oversized or duplicate submissions before l
             TextInput::make('country')->default('fr'),
             Section::make('Address')->key('address')->statePath('address')->schema([
                 TextInput::make('country')->default('gb'),
-                Select::make('owners')->multiple()->searchOptionsUsing(static fn (): array => [])
-                    ->resolveOptionsUsing(function (Context $context, Get $get, array $values) use (&$lookups): array {
+                Select::make('owners')->multiple()->getSearchResultsUsing(static fn (): array => [])
+                    ->getOptionLabelsUsing(function (Context $context, Get $get, array $values) use (&$lookups): array {
                         $lookups[] = [$values, $get('country')];
                         $context->set('country', 'mutated');
 
@@ -308,35 +320,11 @@ it('registers `Select` expressions and checks the selected branch on submission'
         ->assertOk()->assertJsonMissingPath('errors');
 });
 
-it('keeps the language of native translation fallbacks in `Select` result messages', function (): void {
-    $english = ['locale' => 'en', 'one' => ':count result', 'other' => ':count results'];
-    $this->app['translator']->addLines(['select.results' => $english], 'en');
-    $this->app['translator']->addLines(['select.empty' => 'Brak opcji.'], 'pl');
-    $this->app['translator']->setFallback('en');
-    $this->app->setLocale('pl');
-
-    Panel::make('admin')->pages([Page::make('settings')->content([
-        Form::make('form')->schema([
-            Select::make('fixed')->searchResultsMessage(trans('select.results')),
-            Select::make('translated')
-                ->noOptionsMessage(static fn () => __('select.empty'))
-                ->searchResultsMessage(static fn () => trans('select.results')),
-        ]),
-    ])])->register();
-
-    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.schema.0.props.searchResultsMessage', $english)
-        ->assertJsonPath('props.page.schema.0.schema.1.props.searchResultsMessage', $english)
-        ->assertJsonPath('props.page.schema.0.schema.1.props.noOptionsMessage', 'Brak opcji.');
-});
-
 it('checks invalid fixed `Select` configuration without evaluating callbacks', function (Closure $configure): void {
     Panel::make('admin')->pages([Page::make('settings')->content([Form::make('form')->schema([$configure(Select::make('choice'))])])])->register();
 })->with([
-    'missing resolver callback' => [static fn (Select $select): Select => $select->searchOptionsUsing(static fn (): array => [])],
-    'missing search callback' => [static fn (Select $select): Select => $select->resolveOptionsUsing(static fn (): array => [])],
-    'unknown plural category' => [static fn (Select $select): Select => $select->searchResultsMessage(['plenty' => ':count results', 'other' => ':count results'])],
-    'missing other plural form' => [static fn (Select $select): Select => $select->searchResultsMessage(['one' => ':count result'])],
+    'missing resolver callback' => [static fn (Select $select): Select => $select->getSearchResultsUsing(static fn (): array => [])],
+    'missing search callback' => [static fn (Select $select): Select => $select->getOptionLabelsUsing(static fn (): array => [])],
 ])->throws(LogicException::class);
 
 it('leaves callback settings unevaluated at startup and checks dynamically introduced selects', function (): void {
@@ -345,15 +333,14 @@ it('leaves callback settings unevaluated at startup and checks dynamically intro
             Select::make('choice')->options(static fn (): never => throw new RuntimeException('Startup options ran'))
                 ->multiple(static fn (): never => throw new RuntimeException('Startup multiple ran'))
                 ->default(static fn (): never => throw new RuntimeException('Startup default ran'))
-                ->clearable(static fn (): never => throw new RuntimeException('Startup clearable ran'))
-                ->noOptionsMessage(static fn (): never => throw new RuntimeException('Startup message ran'))
-                ->searchResultsMessage(static fn (): never => throw new RuntimeException('Startup plural message ran')),
+                ->selectablePlaceholder(static fn (): never => throw new RuntimeException('Startup clearable ran'))
+                ->noOptionsMessage(static fn (): never => throw new RuntimeException('Startup message ran')),
         ]),
-        Section::make('Dynamic')->schema(static fn (): array => [Select::make('invalid')->searchOptionsUsing(static fn (): array => [])]),
+        Section::make('Dynamic')->schema(static fn (): array => [Select::make('invalid')->getSearchResultsUsing(static fn (): array => [])]),
     ])])->register();
 
     $this->withoutExceptionHandling()->get('/admin/settings');
-})->throws(LogicException::class, 'A select must configure searchOptionsUsing() and resolveOptionsUsing() together');
+})->throws(LogicException::class, 'A select must configure getSearchResultsUsing() and getOptionLabelsUsing() together');
 
 it('rejects a fixed `optionsLimit()` below 1 at startup', function (): void {
     $select = Select::make('owner')->optionsLimit(0);
@@ -371,7 +358,7 @@ it('rejects fixed item counts no selection satisfies at startup', function (Sele
 ]);
 
 it('protects search methods with field and ancestor visibility and disabling', function (bool $hidden, bool $disabled, bool $ancestor, int $status): void {
-    $select = Select::make('owner')->searchOptionsUsing(static fn (): array => ['1' => 'Ada'])->resolveOptionsUsing(static fn (): array => ['1' => 'Ada']);
+    $select = Select::make('owner')->getSearchResultsUsing(static fn (): array => ['1' => 'Ada'])->getOptionLabelsUsing(static fn (): array => ['1' => 'Ada']);
     $component = $ancestor ? Section::make('Container')->key('container')->schema([$select]) : $select;
     $component->hidden($hidden)->disabled($disabled);
     Panel::make('admin')->pages([Page::make('settings')->content([Form::make('form')->schema([$component])])])->register();
@@ -385,3 +372,56 @@ it('protects search methods with field and ancestor visibility and disabling', f
     'hidden ancestor' => [true, false, true, 404],
     'disabled ancestor read' => [false, true, true, 200],
 ]);
+
+it('sends option groups and validates their options like any other', function (): void {
+    $submitted = null;
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->submitUsing(function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        })->schema([
+            Select::make('nested')->options(['top' => 'Top', 'In process' => ['draft' => 'Draft', 'review' => 'Review']])
+                ->disableOptionWhen(static fn (string $value): bool => $value === 'review'),
+            Select::make('grouped')->options([SelectOption::group('Reviewed', ['published' => 'Published', SelectOption::make('rejected', 'Rejected')->disabled()])]),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.options', [
+            ['value' => 'top', 'label' => 'Top'],
+            ['label' => 'In process', 'options' => [['value' => 'draft', 'label' => 'Draft'], ['value' => 'review', 'label' => 'Review', 'disabled' => true]]],
+        ])
+        ->assertJsonPath('props.page.schema.0.schema.1.props.options.0.label', 'Reviewed')
+        ->assertJsonPath('props.page.schema.0.schema.1.props.options.0.options.1', ['value' => 'rejected', 'label' => 'Rejected', 'disabled' => true]);
+
+    foreach (['review', 'In process'] as $invalid) {
+        $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['nested' => $invalid, 'grouped' => 'published']])
+            ->assertOk()->assertJsonPath('errors.nested', 'The selected nested is invalid.');
+    }
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['nested' => 'draft', 'grouped' => 'rejected']])
+        ->assertOk()->assertJsonPath('errors.grouped', 'The selected grouped is invalid.');
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['nested' => 'draft', 'grouped' => 'published']])
+        ->assertOk()->assertJsonMissingPath('errors');
+    expect($submitted)->toBe(['nested' => 'draft', 'grouped' => 'published']);
+});
+
+it('labels enum options and accepts only enum cases', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->submitUsing(static fn (): null => null)->schema([
+            Select::make('status')->options(SelectTestStatus::class),
+            Select::make('subset')->enum(SelectTestStatus::class)->options(['draft' => 'Draft', 'archived' => 'Archived']),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.options', [['value' => 'draft', 'label' => 'Draft post'], ['value' => 'published', 'label' => 'Published']]);
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['status' => 'Draft', 'subset' => 'archived']])
+        ->assertOk()
+        ->assertJsonPath('errors.status', 'The selected status is invalid.')
+        ->assertJsonPath('errors.subset', 'The selected subset is invalid.');
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['status' => 'published', 'subset' => 'draft']])
+        ->assertOk()->assertJsonMissingPath('errors');
+});

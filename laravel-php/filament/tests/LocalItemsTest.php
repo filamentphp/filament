@@ -216,7 +216,7 @@ it('keeps independent branches editable without probing unsupported rows or thei
         Repeater::make('members')->recordIdentity(),
         Repeater::make('teams')->deletable($unused),
         Repeater::make('offices')->reorderable(static fn (): bool => true),
-        Repeater::make('reviews')->schema([Select::make('user')->searchOptionsUsing($unused)->resolveOptionsUsing($unused)]),
+        Repeater::make('reviews')->schema([Select::make('user')->getSearchResultsUsing($unused)->getOptionLabelsUsing($unused)]),
         Repeater::make('roles')->schema([new class('name') extends TextInput {}]),
         Repeater::make('cities')->schema([TextInput::make('name')->label($unused), Select::make('country')->options($unused)]),
         Repeater::make('groups')->schema([Repeater::make('tags')->table([TableColumn::make($unused)])->schema([TextInput::make('name')])]),

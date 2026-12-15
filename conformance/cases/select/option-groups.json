@@ -1,0 +1,126 @@
+{
+    "description": "Options may sit in groups under a label, which arrive as `{ label, options }`. A group's options are disabled, searched, resolved and validated like any other, and a group's label is never a value.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/select-groups",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "groups",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "groups.nested",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    { "value": "top", "label": "Top" },
+                                                    {
+                                                        "label": "In process",
+                                                        "options": [
+                                                            { "value": "draft", "label": "Draft" },
+                                                            { "value": "review", "label": "Review", "disabled": true }
+                                                        ]
+                                                    }
+                                                ]
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "groups.grouped",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "label": "Reviewed",
+                                                        "options": [
+                                                            { "value": "published", "label": "Published" },
+                                                            { "value": "rejected", "label": "Rejected", "disabled": true }
+                                                        ]
+                                                    }
+                                                ]
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "groups.remote",
+                                            "props": { "$etc": true, "options": [], "searchesServer": true }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-groups",
+                "json": { "component": "groups.remote", "method": "search", "arguments": { "search": "L" } }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": [{ "label": "People", "options": [{ "value": "1", "label": "Ada L" }] }] }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-groups",
+                "json": {
+                    "component": "groups",
+                    "method": "submit",
+                    "state": { "nested": "In process", "grouped": ["published", "rejected"], "remote": "2" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "errors": { "nested": "$any", "grouped": "$any", "remote": "$any" } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-groups",
+                "json": {
+                    "component": "groups",
+                    "method": "submit",
+                    "state": { "nested": "review", "grouped": ["published"], "remote": "1" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "errors": { "nested": "$any" } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-groups",
+                "json": {
+                    "component": "groups",
+                    "method": "submit",
+                    "state": { "nested": "draft", "grouped": ["published"], "remote": "1" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "result": null, "submitted": "$any" }
+            }
+        }
+    ]
+}
