@@ -27,7 +27,7 @@ skipped_types |= {
 }
 # Rust names a setting differently because its PHP name is a reserved word (V12): Rust name -> PHP name.
 renamed = {
-    "rust": {"one_of": "in", "not_one_of": "not_in"},
+    "rust": {"one_of": "in", "not_one_of": "not_in", "input_type": "type"},
 }
 # Settings only some languages have, because of an approved difference: (type or "*", setting) -> (languages, why).
 # Rust and Go's `without_` methods (R8), and their setters named with another setting's name as a prefix for
@@ -39,6 +39,23 @@ language_only_settings = {
     ("Select", "enum"): (("php",), "V11: Rust and Go pass an enum's values to `one_of()` and `In()`"),
     ("NavigationGroup", "label"): (("php",), "D12: Rust and Go name a navigation group when they make it"),
     ("Schema", "components"): (("php", "go"), "R7: a Rust schema is made from its components"),
+    **{
+        ("*", f"merge_{name}"): (("rust", "go"), "PHP and Classic pass `merge: true`; a per-call argument is its own method")
+        for name in ("extra_attributes", "extra_input_attributes", "extra_field_wrapper_attributes", "extra_entry_wrapper_attributes")
+    },
+    **{
+        ("TextInput", name): (("rust", "go"), "Classic's names from `TextEntry` and `Text`, where PHP passes them to `copyable()`")
+        for name in ("copy_message", "copy_message_duration")
+    },
+    # Rust and Go declare these on custom components and the `Field` trait, and their fields have no child layout.
+    **{
+        ("*", name): (("php",), "PHP's component base gives every component these")
+        for name in ("methods", "upload", "slot", "state_path", "schema", "columns", "gap", "dense")
+    },
+    **{
+        ("*", name): (("php",), "Laravel Rust and Laravel Go have no model global scopes")
+        for name in ("scoped_exists", "scoped_unique")
+    },
     **{
         ("TextEntry", name): (("php",), "Carbon's `isoFormat()` is PHP's")
         for name in ("iso_date", "iso_date_time", "iso_time", "iso_date_tooltip", "iso_date_time_tooltip", "iso_time_tooltip")
