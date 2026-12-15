@@ -346,15 +346,15 @@ func (f *FieldBase[Self]) Key(key string) Self {
 	return f.self
 }
 
-// ColumnSpan replaces the field's span in its parent schema, as
+// ColumnSpan updates the field's span in its parent schema, as
 // [ComponentBase.ColumnSpan] does for other components.
 func (f *FieldBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
-	f.columnSpan = columnSpan(span)
+	f.columnSpan = columnSpan(f.columnSpan, span)
 
 	return f.self
 }
 
-// ColumnSpanFull spans every column in the parent schema at all widths.
+// ColumnSpanFull spans every column by default, retaining larger breakpoints.
 func (f *FieldBase[Self]) ColumnSpanFull() Self {
 	return f.ColumnSpan(ColumnSpans{"default": {Full: true}})
 }

@@ -352,7 +352,7 @@ it('snapshots schema configuration without changing component keys', function ()
 it('replaces schema values and callbacks without running replaced callbacks', function (): void {
     Panel::make('admin')->pages([Page::make('layout')->content([
         Section::make('Fixed')->schema(static fn (): never => throw new RuntimeException('Replaced callback'))
-            ->schema(Schema::make()->columns(2)->components([Text::make('Fixed')])),
+            ->schema(Schema::make()->columns()->components([Text::make('Fixed')])),
         Section::make('Dynamic')->schema(Schema::make()->columns(4))
             ->schema(static fn (): Schema => Schema::make()->columns(3)->components([Text::make('Dynamic')])),
     ])])->register();
@@ -362,7 +362,7 @@ it('replaces schema values and callbacks without running replaced callbacks', fu
         ->assertJsonPath('props.page.schema.1.schemaLayout', ['columns' => ['lg' => 3]]);
 });
 
-it('replaces columns, gaps and spans independently and preserves explicit breakpoint values', function (): void {
+it('merges column and span breakpoints independently of gaps', function (): void {
     $columns = ['default' => 1, 'sm' => 2, '2xl' => 4];
     $span = ['sm' => 'full', 'lg' => 1];
     $schema = Schema::make()->columns(3)->gap(false)->columns($columns)->gap();
@@ -376,11 +376,11 @@ it('replaces columns, gaps and spans independently and preserves explicit breakp
     ]))])->register();
 
     $this->get('/admin/layout', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schemaLayout', ['columns' => $columns])
-        ->assertJsonPath('props.page.schema.0.columnSpan', $span)
-        ->assertJsonPath('props.page.schema.0.schemaLayout', ['gap' => 'compact'])
-        ->assertJsonPath('props.page.schema.1.columnSpan', ['default' => 'full'])
-        ->assertJsonMissingPath('props.page.schema.2.columnSpan')
+        ->assertJsonPath('props.page.schemaLayout', ['columns' => ['lg' => 3, ...$columns]])
+        ->assertJsonPath('props.page.schema.0.columnSpan', ['default' => 'full', ...$span])
+        ->assertJsonPath('props.page.schema.0.schemaLayout', ['columns' => ['md' => 2, 'lg' => 1], 'gap' => 'compact'])
+        ->assertJsonPath('props.page.schema.1.columnSpan', ['default' => 'full', 'lg' => 2])
+        ->assertJsonPath('props.page.schema.2.columnSpan', ['default' => 1, 'lg' => 1])
         ->assertJsonMissingPath('props.page.schema.2.schemaLayout');
 });
 
@@ -388,16 +388,16 @@ it('overrides only the configured child layout settings regardless of `schema()`
     $shared = Schema::make()->columns(3)->dense()->components([Text::make('Shared')]);
 
     Panel::make('admin')->pages([Page::make('layout')->content([
-        Section::make('Contact')->columns(4)->columns(['md' => 2])->schema($shared),
+        Section::make('Contact')->columns()->columns(['md' => 2])->schema($shared),
         app(StatusCard::class)->schema(static fn (): Schema => $shared)->gap(false),
         Form::make('reset')->gap(false)->gap()->dense(false)->schema($shared)->columns(2)->columns(1),
         Section::make('Original')->schema(static fn (): Schema => $shared),
     ])])->register();
 
     $this->get('/admin/layout', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.schemaLayout', ['columns' => ['md' => 2], 'gap' => 'compact'])
+        ->assertJsonPath('props.page.schema.0.schemaLayout', ['columns' => ['lg' => 2, 'md' => 2], 'gap' => 'compact'])
         ->assertJsonPath('props.page.schema.1.schemaLayout', ['columns' => ['lg' => 3], 'gap' => 'none'])
-        ->assertJsonMissingPath('props.page.schema.2.schemaLayout')
+        ->assertJsonPath('props.page.schema.2.schemaLayout', ['columns' => ['lg' => 1]])
         ->assertJsonPath('props.page.schema.3.schemaLayout', ['columns' => ['lg' => 3], 'gap' => 'compact']);
 });
 

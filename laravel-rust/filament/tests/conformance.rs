@@ -720,6 +720,7 @@ fn schema_layout() -> Page {
                 .hidden(true)
                 .schema(Schema::new([Text::new("Never sent")]).columns(4)),
             Form::new("layout")
+                .column_span(2)
                 .column_span_full()
                 .fill_using(|_| async { Ok(json!({ "contacts": { "i1": {} } })) })
                 .columns([(Breakpoint::Md, 2)])

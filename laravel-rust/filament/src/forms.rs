@@ -71,7 +71,7 @@ macro_rules! field_builders {
                 self
             }
 
-            /// Replaces the field's span in its parent schema with a number for `Lg`
+            /// Updates the field's span in its parent schema with a number for `Lg`
             /// or an array of `(Breakpoint, Span)` pairs.
             ///
             /// # Panics
@@ -82,11 +82,11 @@ macro_rules! field_builders {
                 mut self,
                 span: impl Into<$crate::schemas::Responsive<$crate::schemas::Span>>,
             ) -> Self {
-                $crate::forms::Field::base_mut(&mut self).column_span = span.into();
+                $crate::forms::Field::base_mut(&mut self).column_span.merge(span.into());
                 self
             }
 
-            /// Spans the whole row at every width.
+            /// Spans the whole row by default, retaining larger breakpoints.
             #[must_use]
             pub fn column_span_full(self) -> Self {
                 self.column_span([($crate::schemas::Breakpoint::Default, $crate::schemas::Span::Full)])

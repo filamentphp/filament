@@ -73,7 +73,7 @@ func NewCollectionBase[Self any](self Self, kind, name string) CollectionBase[Se
 // Columns overrides [Schema.Columns] inside each item, even when Schema is
 // set later or returns a schema from a callback.
 func (r *CollectionBase[Self]) Columns[V int | Columns](columns V) Self {
-	r.itemLayout.columns = new(NewColumns(columns))
+	r.itemLayout.columns = new(mergeColumns(r.itemLayout.columns, columns))
 
 	return r.self
 }

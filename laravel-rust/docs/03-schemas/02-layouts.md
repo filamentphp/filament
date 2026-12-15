@@ -54,11 +54,13 @@ Form::new("contact")
     ])
 ```
 
-`column_span_full()` spans every column at every width. You may also call these methods on the form itself to set its width in the schema around it.
+`column_span_full()` spans every column by default. You may also call these methods on the form itself to set its width in the schema around it.
 
 The breakpoints are `Breakpoint::Default` for all widths, `Sm` for 40rem, `Md` for 48rem, `Lg` for 64rem, `Xl` for 80rem and `TwoXl` for 96rem, and each value applies until a larger breakpoint overrides it. A single number, such as `column_span(2)`, applies from `Lg`, with one column below it.
 
-Each call replaces the previous setting, including all its breakpoints.
+Repeated calls on the same component or schema update only the breakpoints you set. `columns(2)` sets `Lg`, while `column_span(2)` sets `Default` to one and `Lg` to two.
+
+`column_span_full()` only changes `Default`. For example, `.column_span(2).column_span_full()` spans the whole row below `Lg` and two columns from `Lg`.
 
 ## Controlling spacing between components
 

@@ -140,7 +140,7 @@ impl Schema {
         }
     }
 
-    /// Replaces the column counts with a number for [`Breakpoint::Lg`] or an array of
+    /// Updates column counts with a number for [`Breakpoint::Lg`] or an array of
     /// `(Breakpoint, usize)` pairs. Before the first breakpoint the schema has one column.
     ///
     /// # Panics
@@ -148,7 +148,7 @@ impl Schema {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.layout.columns = columns.into().checked();
+        self.layout.columns.merge_columns(columns.into());
         self
     }
 
@@ -454,7 +454,7 @@ macro_rules! component_builders {
                 self
             }
 
-            /// Replaces the span in the parent schema, as
+            /// Updates the span in the parent schema, as
             /// [`CustomComponent::column_span`]($crate::schemas::CustomComponent::column_span) does.
             #[must_use]
             pub fn column_span(
@@ -465,7 +465,7 @@ macro_rules! component_builders {
                 self
             }
 
-            /// Spans the whole row at every width.
+            /// Spans the whole row by default, retaining larger breakpoints.
             #[must_use]
             pub fn column_span_full(mut self) -> Self {
                 self.component = self.component.column_span_full();
@@ -1067,7 +1067,7 @@ impl CustomComponent {
         self
     }
 
-    /// Replaces the span in the parent schema with a number for [`Breakpoint::Lg`]
+    /// Updates the span in the parent schema with a number for [`Breakpoint::Lg`]
     /// or an array of `(Breakpoint, Span)` pairs.
     ///
     /// # Panics
@@ -1075,11 +1075,11 @@ impl CustomComponent {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
-        self.column_span = span.into();
+        self.column_span.merge(span.into());
         self
     }
 
-    /// Spans the whole row at every width.
+    /// Spans the whole row by default, retaining larger breakpoints.
     #[must_use]
     pub fn column_span_full(self) -> Self {
         self.column_span([(Breakpoint::Default, Span::Full)])
@@ -1222,7 +1222,9 @@ impl CustomComponent {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.columns = Some(columns.into().checked());
+        self.columns
+            .get_or_insert_default()
+            .merge_columns(columns.into());
         self
     }
 

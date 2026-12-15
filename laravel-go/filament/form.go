@@ -176,22 +176,22 @@ func (f *formSettings) bound(ctx context.Context, key string) (*Context, error) 
 	return f.subject.context(here, key)
 }
 
-// ColumnSpan replaces the form's span in its parent schema, as
+// ColumnSpan updates the form's span in its parent schema, as
 // [ComponentBase.ColumnSpan] does for other components.
 func (f *FormBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
-	f.columnSpan = columnSpan(span)
+	f.columnSpan = columnSpan(f.columnSpan, span)
 
 	return f.self
 }
 
-// ColumnSpanFull spans every column in the parent schema at all widths.
+// ColumnSpanFull spans every column by default, retaining larger breakpoints.
 func (f *FormBase[Self]) ColumnSpanFull() Self {
 	return f.ColumnSpan(ColumnSpans{"default": {Full: true}})
 }
 
 // Columns overrides [Schema.Columns] inside the form, even when Schema is set later.
 func (f *FormBase[Self]) Columns[V int | Columns](columns V) Self {
-	f.childLayout.columns = new(NewColumns(columns))
+	f.childLayout.columns = new(mergeColumns(f.childLayout.columns, columns))
 
 	return f.self
 }

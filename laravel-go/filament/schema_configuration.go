@@ -98,11 +98,10 @@ func (s *Schema) Components(components []Component) *Schema {
 	return s
 }
 
-// Columns replaces the column counts. An int applies from 64rem, with one
-// restoring the default. [Columns] sets individual breakpoints instead.
+// Columns updates individual breakpoints. An int sets the count from 64rem.
 // Empty maps, unknown breakpoints and non-positive counts panic.
 func (s *Schema) Columns[V int | Columns](columns V) *Schema {
-	s.layout.Columns = NewColumns(columns)
+	s.layout.Columns = mergeColumns(&s.layout.Columns, columns)
 
 	return s
 }
@@ -237,18 +236,34 @@ func (s *Schema) children() []Component {
 	return s.components
 }
 
-func columnSpan[V int | ColumnSpans](span V) wireColumnSpan {
+func mergeColumns[V int | Columns](previous *Columns, columns V) Columns {
+	next := NewColumns(columns)
+	if next == nil {
+		next = Columns{"lg": 1}
+	}
+	if previous != nil {
+		for breakpoint, count := range *previous {
+			if _, set := next[breakpoint]; !set {
+				next[breakpoint] = count
+			}
+		}
+	}
+
+	return next
+}
+
+func columnSpan[V int | ColumnSpans](previous wireColumnSpan, span V) wireColumnSpan {
+	resolved := make(wireColumnSpan, len(previous))
+	maps.Copy(resolved, previous)
 	switch span := any(span).(type) {
 	case int:
 		checkCount(span)
-		if span == 1 {
-			return nil
-		}
+		resolved["default"] = 1
+		resolved["lg"] = span
 
-		return wireColumnSpan{"lg": span}
+		return resolved
 	case ColumnSpans:
 		checkBreakpoints(span)
-		resolved := make(wireColumnSpan, len(span))
 		for breakpoint, value := range span {
 			if value.Full {
 				if value.Count != 0 {

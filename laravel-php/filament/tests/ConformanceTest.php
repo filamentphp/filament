@@ -1917,7 +1917,7 @@ class ConformanceFixture
         return Page::make('schema-layout')->content(Schema::make()->columns(['md' => 2, 'xl' => 3])->dense()->components([
             Section::make('Empty')->key('empty')->columns(4),
             Section::make('Hidden')->key('hidden')->hidden()->columnSpanFull()->schema(Schema::make()->columns(4)->components([Text::make('Never sent')])),
-            Form::make('layout')->columnSpanFull()->fillUsing(static fn (): array => ['contacts' => ['i1' => []]])
+            Form::make('layout')->columnSpan(2)->columnSpanFull()->fillUsing(static fn (): array => ['contacts' => ['i1' => []]])
                 ->columns(['md' => 2])->gap(false)->schema([
                     TextInput::make('mode')->default('wide')->live()->partiallyRenderComponentsAfterStateUpdated(['details']),
                     Section::make('Details')->key('details')->columnSpan(['md' => 2, 'xl' => 'full'])

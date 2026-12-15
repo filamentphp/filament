@@ -254,7 +254,9 @@ impl Form {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.columns = Some(columns.into().checked());
+        self.columns
+            .get_or_insert_default()
+            .merge_columns(columns.into());
         self
     }
 
@@ -273,7 +275,7 @@ impl Form {
         self
     }
 
-    /// Replaces the form's span in its parent schema with a number for [`Breakpoint::Lg`]
+    /// Updates the form's span in its parent schema with a number for [`Breakpoint::Lg`]
     /// or an array of `(Breakpoint, Span)` pairs.
     ///
     /// # Panics
@@ -281,11 +283,11 @@ impl Form {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
-        self.column_span = span.into();
+        self.column_span.merge(span.into());
         self
     }
 
-    /// Spans the whole row at every width.
+    /// Spans the whole row by default, retaining larger breakpoints.
     #[must_use]
     pub fn column_span_full(self) -> Self {
         self.column_span([(Breakpoint::Default, Span::Full)])

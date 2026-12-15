@@ -23,6 +23,8 @@ Section::make('Address')
     ]);
 ```
 
+Calling `columns()` without an argument is the same as calling `columns(2)`.
+
 Nested schemas and named slots have their own layouts. On a repeater, `columns()` arranges the fields inside each item, not the items.
 
 To set a page's layout, or reuse one, set `columns()` and `gap()` on a `Filament\Schema`, such as `Schema::make()->columns(2)->components([...])`, and pass it to `content()` or `schema()`. A schema doesn't add a key or state path, and it inherits its [subject](../forms/subjects) unless you set `subject()` on it.
@@ -51,11 +53,13 @@ Form::make('contact')
     ]);
 ```
 
-`columnSpanFull()` spans every column at every width. You may also call these methods on the form itself to set its width in the schema around it.
+`columnSpanFull()` spans every column by default. You may also call these methods on the form itself to set its width in the schema around it.
 
 The breakpoints are `default` for all widths, `sm` for 40rem, `md` for 48rem, `lg` for 64rem, `xl` for 80rem and `2xl` for 96rem, and each value applies until a larger breakpoint overrides it. A single number, such as `columnSpan(2)`, applies from `lg`, with one column below it.
 
-Each call replaces the previous setting, including all its breakpoints.
+Repeated calls on the same component or schema update only the breakpoints you set. `columns(2)` sets `lg`, while `columnSpan(2)` sets `default` to one and `lg` to two.
+
+`columnSpanFull()` only changes `default`. For example, `->columnSpan(2)->columnSpanFull()` spans the whole row below `lg` and two columns from `lg`.
 
 ## Controlling spacing between components
 

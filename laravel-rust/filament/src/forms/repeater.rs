@@ -382,7 +382,10 @@ impl Repeater {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.field.item_columns = Some(columns.into().checked());
+        self.field
+            .item_columns
+            .get_or_insert_default()
+            .merge_columns(columns.into());
         self
     }
 

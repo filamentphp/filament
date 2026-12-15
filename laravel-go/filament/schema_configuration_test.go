@@ -211,7 +211,7 @@ func TestSchemaAssignmentsSnapshotConfigurationWithoutCloningComponents(t *testi
 		AssertProp("page.schema.2.schema.0.schema.0.schema.0.props.content", "Shared component")
 }
 
-func TestLayoutSettersReplaceOnlyTheirOwnSetting(t *testing.T) {
+func TestLayoutSettersMergeBreakpointsIndependentlyOfSpacing(t *testing.T) {
 	spans := filament.ColumnSpans{"default": {Full: true}, "md": {Count: 1}, "2xl": {Count: 2}}
 	card := newCard().ColumnSpan(3).ColumnSpan(spans).
 		Schema(filament.NewSchema().Columns(3).Dense(true).Columns(1))
@@ -228,15 +228,15 @@ func TestLayoutSettersReplaceOnlyTheirOwnSetting(t *testing.T) {
 	)
 	client.Get(editPage).AssertOK().
 		AssertPropMissing("page.schemaLayout").
-		AssertProp("page.schema.0.columnSpan", map[string]any{"default": "full", "md": 1, "2xl": 2}).
-		AssertProp("page.schema.0.schemaLayout", map[string]string{"gap": "compact"}).
-		AssertProp("page.schema.1.columnSpan", map[string]int{"lg": 2}).
-		AssertProp("page.schema.1.schemaLayout", map[string]any{"columns": map[string]int{"xl": 1}}).
-		AssertProp("page.schema.1.schema.0.columnSpan", map[string]string{"default": "full"}).
-		AssertPropMissing("page.schema.1.schema.1.columnSpan").
+		AssertProp("page.schema.0.columnSpan", map[string]any{"default": "full", "md": 1, "lg": 3, "2xl": 2}).
+		AssertProp("page.schema.0.schemaLayout", map[string]any{"columns": map[string]int{"lg": 1}, "gap": "compact"}).
+		AssertProp("page.schema.1.columnSpan", map[string]int{"default": 1, "lg": 2}).
+		AssertProp("page.schema.1.schemaLayout", map[string]any{"columns": map[string]int{"lg": 3, "xl": 1}}).
+		AssertProp("page.schema.1.schema.0.columnSpan", map[string]any{"default": "full", "lg": 2}).
+		AssertProp("page.schema.1.schema.1.columnSpan", map[string]int{"default": 1, "lg": 1}).
 		AssertPropMissing("page.schema.1.schema.2.columnSpan").
-		AssertPropMissing("page.schema.2.columnSpan").
-		AssertPropMissing("page.schema.2.schemaLayout")
+		AssertProp("page.schema.2.columnSpan", map[string]int{"default": 1, "lg": 1}).
+		AssertProp("page.schema.2.schemaLayout.columns", map[string]int{"sm": 2, "lg": 1})
 }
 
 func TestDirectLayoutOverridesOnlyTheCorrespondingSchemaSettingsInEitherOrder(t *testing.T) {
@@ -251,9 +251,9 @@ func TestDirectLayoutOverridesOnlyTheCorrespondingSchemaSettingsInEitherOrder(t 
 		schemas.NewSection("Original").Schema(schema),
 	)
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schemaLayout", map[string]any{"columns": map[string]int{"md": 2}, "gap": "compact"}).
+		AssertProp("page.schema.0.schemaLayout", map[string]any{"columns": map[string]int{"md": 2, "lg": 4}, "gap": "compact"}).
 		AssertProp("page.schema.1.schemaLayout", map[string]any{"columns": map[string]int{"lg": 3}, "gap": "none"}).
-		AssertPropMissing("page.schema.2.schemaLayout").
+		AssertProp("page.schema.2.schemaLayout.columns", map[string]int{"lg": 1}).
 		AssertProp("page.schema.3.schemaLayout", map[string]any{"columns": map[string]int{"lg": 3}, "gap": "compact"})
 }
 

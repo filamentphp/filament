@@ -329,7 +329,7 @@ abstract class Component
     /** @param array<string, int | 'full'> | int $span */
     public function columnSpan(array | int $span): static
     {
-        $this->columnSpan = Columns::normalize($span, allowFull: true);
+        $this->columnSpan = Columns::merge($this->columnSpan, $span, allowFull: true);
 
         return $this;
     }
@@ -395,10 +395,10 @@ abstract class Component
     }
 
     /** @param array<string, int> | int $columns */
-    public function columns(array | int $columns): static
+    public function columns(array | int $columns = 2): static
     {
         $this->assertCanContainChildren();
-        $this->columns = Columns::normalize($columns);
+        $this->columns = Columns::merge($this->columns ?? [], $columns);
 
         return $this;
     }

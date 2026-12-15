@@ -174,16 +174,16 @@ func (c *ComponentBase[Self]) StatePath(path string) Self {
 	return c.self
 }
 
-// ColumnSpan replaces the component's span in its parent schema. An int
-// applies from 64rem, with one restoring the default. [ColumnSpans] sets
+// ColumnSpan updates the component's span in its parent schema. An int
+// sets a default of one and the given span from 64rem. [ColumnSpans] sets
 // individual breakpoints. Invalid spans and empty maps panic.
 func (c *ComponentBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
-	c.columnSpan = columnSpan(span)
+	c.columnSpan = columnSpan(c.columnSpan, span)
 
 	return c.self
 }
 
-// ColumnSpanFull spans every column in the parent schema at all widths.
+// ColumnSpanFull spans every column by default, retaining larger breakpoints.
 func (c *ComponentBase[Self]) ColumnSpanFull() Self {
 	return c.ColumnSpan(ColumnSpans{"default": {Full: true}})
 }
@@ -191,7 +191,7 @@ func (c *ComponentBase[Self]) ColumnSpanFull() Self {
 // Columns overrides [Schema.Columns] for the immediate children, even when
 // Schema is set later or returns a schema from a callback. Slots are independent.
 func (c *ComponentBase[Self]) Columns[V int | Columns](columns V) Self {
-	c.childLayout.columns = new(NewColumns(columns))
+	c.childLayout.columns = new(mergeColumns(c.childLayout.columns, columns))
 
 	return c.self
 }

@@ -59,11 +59,15 @@ forms.NewForm("contact").
 	})
 ```
 
-`ColumnSpanFull()` spans every column at every width. You may also call these methods on the form itself to set its width in the schema around it.
+`ColumnSpanFull()` spans every column by default. You may also call these methods on the form itself to set its width in the schema around it.
 
 The breakpoints are `default` for all widths, `sm` for 40rem, `md` for 48rem, `lg` for 64rem, `xl` for 80rem and `2xl` for 96rem, and each value applies until a larger breakpoint overrides it. A single number, such as `ColumnSpan(2)`, applies from `lg`, with one column below it.
 
-Each call replaces the previous setting, including all its breakpoints. Each `filament.ColumnSpans` entry sets either `Count` or `Full`, not both.
+Each `filament.ColumnSpans` entry sets either `Count` or `Full`, not both.
+
+Repeated calls on the same component or schema update only the breakpoints you set. `Columns(2)` sets `lg`, while `ColumnSpan(2)` sets `default` to one and `lg` to two.
+
+`ColumnSpanFull()` only changes `default`. For example, `.ColumnSpan(2).ColumnSpanFull()` spans the whole row below `lg` and two columns from `lg`.
 
 ## Controlling spacing between components
 

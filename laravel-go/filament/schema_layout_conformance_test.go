@@ -11,7 +11,7 @@ func schemaLayoutConformancePage() *filament.Page {
 		schemas.NewSection("Empty").Key("empty").Columns(4),
 		schemas.NewSection("Hidden").Key("hidden").Hidden(true).ColumnSpanFull().
 			Columns(4).Schema([]filament.Component{schemas.NewText("Never sent")}),
-		forms.NewForm("layout").ColumnSpanFull().
+		forms.NewForm("layout").ColumnSpan(2).ColumnSpanFull().
 			FillUsing(func(*filament.Context) (any, error) {
 				return map[string]any{"contacts": map[string]any{"i1": map[string]any{}}}, nil
 			}).

@@ -97,6 +97,18 @@ impl<T> Responsive<T> {
     pub(crate) fn is_default(&self) -> bool {
         self.0.is_none()
     }
+
+    #[doc(hidden)]
+    pub fn merge(&mut self, values: Self)
+    where
+        T: Copy,
+    {
+        if let (Some(current), Some(next)) = (&mut self.0, &values.0) {
+            Arc::make_mut(current).extend(next.iter());
+        } else {
+            *self = values;
+        }
+    }
 }
 
 impl<T> Default for Responsive<T> {
@@ -112,6 +124,15 @@ impl<T: Serialize> Serialize for Responsive<T> {
 }
 
 impl Responsive<usize> {
+    pub(crate) fn merge_columns(&mut self, columns: Self) {
+        // A standalone grid omits a count of one, but it still overrides `Lg` here.
+        self.merge(if columns.is_default() {
+            [(Breakpoint::Lg, 1)].into()
+        } else {
+            columns.checked()
+        });
+    }
+
     /// Whether there's a breakpoint and every column count is positive.
     pub(crate) fn is_valid(&self) -> bool {
         self.0
@@ -165,10 +186,11 @@ impl<const N: usize> From<[(Breakpoint, usize); N]> for Prop<Responsive<usize>> 
 
 impl From<usize> for Responsive<Span> {
     fn from(count: usize) -> Self {
-        if count == 1 {
-            return Self::default();
-        }
-        [(Breakpoint::Lg, Span::Count(count))].into()
+        [
+            (Breakpoint::Default, Span::Count(1)),
+            (Breakpoint::Lg, Span::Count(count)),
+        ]
+        .into()
     }
 }
 

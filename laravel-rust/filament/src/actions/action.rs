@@ -367,7 +367,7 @@ impl Action {
         self
     }
 
-    /// Spans the whole row at every width.
+    /// Spans the whole row by default, retaining larger breakpoints.
     #[must_use]
     pub fn column_span_full(mut self) -> Self {
         self.component = self.component.column_span_full();
