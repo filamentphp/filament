@@ -111,9 +111,12 @@ func NewUpload(name string) *Upload {
 
 // ScopeUsing checks access on every operation. Return an owner-specific scope,
 // including any tenant, record and row, or an empty string to deny access.
-// By default, or with nil, the scope is "user:" followed by the signed-in
-// user's ID, and guests are denied.
+// By default, the scope is "user:" followed by the signed-in user's ID, and
+// guests are denied.
 func (u *Upload) ScopeUsing(authorize func(ctx *Context) (string, error)) *Upload {
+	if authorize == nil {
+		panic("filament: ScopeUsing takes a callback, not nil")
+	}
 	u.authorize = authorize
 
 	return u
@@ -148,14 +151,20 @@ func (u *Upload) ChunkSize(kilobytes int64) *Upload {
 // AcceptedFileTypes replaces the exact MIME types allowed for the file bytes,
 // by default image/jpeg and image/png.
 func (u *Upload) AcceptedFileTypes(types ...string) *Upload {
+	if len(types) == 0 {
+		panic("filament: AcceptedFileTypes takes at least one MIME type")
+	}
 	u.accepted = slices.Clone(types)
 
 	return u
 }
 
 // AcceptUsing adds a check after the size and MIME checks, on upload and on
-// every read. Return false to reject the file, or pass nil to remove the check.
+// every read. Return false to reject the file.
 func (u *Upload) AcceptUsing(accept func(ctx *Context, contents []byte, mimeType string) (bool, error)) *Upload {
+	if accept == nil {
+		panic("filament: AcceptUsing takes a callback, not nil")
+	}
 	u.accept = accept
 
 	return u
@@ -219,9 +228,12 @@ func (u *Upload) Directory[V string | func(ctx *Context) (string, error)](direct
 
 // GetUploadedFileNameForStorageUsing supplies a unique name for each new
 // permanent copy: 1 to 128 ASCII letters, digits, `-` and `_`. Filament
-// appends the extension of the detected MIME type. Pass nil to restore random
-// names. The destination check and write aren't atomic.
+// appends the extension of the detected MIME type. By default, names are
+// random. The destination check and write aren't atomic.
 func (u *Upload) GetUploadedFileNameForStorageUsing(name func(ctx *Context, file UploadFile) (string, error)) *Upload {
+	if name == nil {
+		panic("filament: GetUploadedFileNameForStorageUsing takes a callback, not nil")
+	}
 	u.fileName = name
 
 	return u
@@ -231,6 +243,9 @@ func (u *Upload) GetUploadedFileNameForStorageUsing(name func(ctx *Context, file
 // returns its trusted path on the permanent disk, or "" to deny access. The
 // callback can read the scope with [Context.UploadScope].
 func (u *Upload) ResolveExistingUsing(resolve func(ctx *Context, reference string) (string, error)) *Upload {
+	if resolve == nil {
+		panic("filament: ResolveExistingUsing takes a callback, not nil")
+	}
 	u.resolveExisting = resolve
 
 	return u
@@ -238,6 +253,9 @@ func (u *Upload) ResolveExistingUsing(resolve func(ctx *Context, reference strin
 
 // PreviewURLUsing supplies a full-size link to preview or edit an authorized file.
 func (u *Upload) PreviewURLUsing(link func(ctx *Context, file UploadFile) (string, error)) *Upload {
+	if link == nil {
+		panic("filament: PreviewURLUsing takes a callback, not nil")
+	}
 	u.previewURL = link
 
 	return u
@@ -246,6 +264,9 @@ func (u *Upload) PreviewURLUsing(link func(ctx *Context, file UploadFile) (strin
 // GetOpenableFileURLUsing supplies a link to open an authorized file
 // separately from its preview.
 func (u *Upload) GetOpenableFileURLUsing(link func(ctx *Context, file UploadFile) (string, error)) *Upload {
+	if link == nil {
+		panic("filament: GetOpenableFileURLUsing takes a callback, not nil")
+	}
 	u.openURL = link
 
 	return u
@@ -254,6 +275,9 @@ func (u *Upload) GetOpenableFileURLUsing(link func(ctx *Context, file UploadFile
 // ThumbnailURLUsing supplies a display-only image for an authorized file.
 // Without it the field displays the full-size preview.
 func (u *Upload) ThumbnailURLUsing(link func(ctx *Context, file UploadFile) (string, error)) *Upload {
+	if link == nil {
+		panic("filament: ThumbnailURLUsing takes a callback, not nil")
+	}
 	u.thumbnailURL = link
 
 	return u
@@ -261,6 +285,9 @@ func (u *Upload) ThumbnailURLUsing(link func(ctx *Context, file UploadFile) (str
 
 // GetDownloadableFileURLUsing supplies a download link only for authorized files.
 func (u *Upload) GetDownloadableFileURLUsing(link func(ctx *Context, file UploadFile) (string, error)) *Upload {
+	if link == nil {
+		panic("filament: GetDownloadableFileURLUsing takes a callback, not nil")
+	}
 	u.downloadURL = link
 
 	return u

@@ -140,12 +140,20 @@ impl Upload {
     }
 
     /// Replaces the exact MIME types to accept, detected from file signatures.
+    ///
+    /// # Panics
+    ///
+    /// Panics for an empty list.
     #[must_use]
     pub fn accepted_file_types(
         mut self,
         types: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
         self.accepted_file_types = types.into_iter().map(Into::into).collect();
+        assert!(
+            !self.accepted_file_types.is_empty(),
+            "accepted_file_types() needs at least one MIME type"
+        );
         self
     }
 

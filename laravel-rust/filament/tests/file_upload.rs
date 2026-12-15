@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -11,6 +12,7 @@ use filament::expression::state;
 use filament::forms::{
     Dimensions, FileUpload, FileUploadPanelLayout, FileUploadResizeMode, Form, Repeater, TextInput,
 };
+use filament::props::Prop;
 use filament::schemas::{Component, Method, Section};
 use filament::{Context, Page, Panel, Schema, Upload};
 use image::{DynamicImage, ImageFormat};
@@ -356,16 +358,16 @@ async fn the_current_schema_sets_type_size_count_and_ratio_limits_for_intake_and
         } else {
             documents().accepted_file_types(["image/png", "application/pdf"])
         };
-        Ok(Schema::new([FileUpload::new("files")
+        let files = FileUpload::new("files")
             .upload(policy)
             .store_files(false)
             .multiple(true)
-            .max_files(if badge { 1 } else { 2 })
-            .image_aspect_ratio(if badge {
-                vec!["1:1"]
-            } else {
-                Vec::new()
-            })]))
+            .max_files(if badge { 1 } else { 2 });
+        Ok(Schema::new([if badge {
+            files.image_aspect_ratio("1:1")
+        } else {
+            files
+        }]))
     });
     let app = common::form_app(
         submitted
@@ -620,6 +622,53 @@ async fn a_closure_setting_is_checked_when_it_is_evaluated() {
     let app = common::form_app(form);
     app.boot().await.expect("closures are checked later");
     app.get(PAGE).await.assert_status(500);
+}
+
+#[laravel::test]
+async fn a_fill_color_closure_must_return_a_color() {
+    let form = Form::new("settings").schema([FileUpload::new("cover")
+        .upload(documents())
+        .image_editor(true)
+        .image_editor_empty_fill_color(|_| async { Ok(String::new()) })]);
+    let app = common::form_app(form);
+    app.boot().await.expect("closures are checked later");
+    app.get(PAGE).await.assert_status(500);
+}
+
+#[test]
+#[should_panic(expected = "accepted_file_types() needs at least one MIME type")]
+fn a_policy_needs_accepted_file_types() {
+    let _ = Upload::new("documents").accepted_file_types(Vec::<String>::new());
+}
+
+#[test]
+#[should_panic(expected = "accepted_file_types() needs at least one MIME type")]
+fn a_field_needs_accepted_file_types() {
+    let _ = FileUpload::new("cover").accepted_file_types(Vec::<String>::new());
+}
+
+#[test]
+#[should_panic(expected = "mime_type_map() needs at least one extension")]
+fn extension_hints_cannot_be_empty() {
+    let _ = FileUpload::new("cover").mime_type_map(Prop::fixed(BTreeMap::new()));
+}
+
+#[test]
+#[should_panic(expected = "image_aspect_ratio() needs at least one ratio")]
+fn image_aspect_ratios_cannot_be_empty() {
+    let _ = FileUpload::new("cover").image_aspect_ratio(Vec::<String>::new());
+}
+
+#[test]
+#[should_panic(expected = "image_editor_aspect_ratio_options() needs at least one ratio")]
+fn editor_aspect_ratio_options_cannot_hold_an_empty_ratio() {
+    let _ = FileUpload::new("cover").image_editor_aspect_ratio_options(["16:9", ""]);
+}
+
+#[test]
+#[should_panic(expected = "image_editor_empty_fill_color() needs a color")]
+fn the_fill_color_cannot_be_empty() {
+    let _ = FileUpload::new("cover").image_editor_empty_fill_color("");
 }
 
 #[laravel::test]

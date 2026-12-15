@@ -1935,13 +1935,9 @@ async fn direct_uploads_require_a_private_s3_disk_and_public_s3_disks_cannot_hol
 }
 
 #[laravel::test]
-async fn empty_types_and_inconsistent_byte_or_part_limits_stop_the_panel_at_startup() {
+async fn inconsistent_byte_or_part_limits_stop_the_panel_at_startup() {
     let documents = || upload("documents");
     for (invalid, setting) in [
-        (
-            documents().accepted_file_types(Vec::<String>::new()),
-            "accepted_file_types()",
-        ),
         (documents().min_size(0), "min_size()"),
         (documents().min_size(2), "min_size()"),
         (

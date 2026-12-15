@@ -209,7 +209,6 @@ func TestUploadsRejectInvalidConfigurationAtStartup(t *testing.T) {
 		{multipartDocuments().ChunkSize((5 << 20) + 1).MaxSize(6 << 20), "ChunkSize"},
 		{multipartDocuments().ChunkSize(8 << 10), "ChunkSize"},
 		{multipartDocuments().MaxSize(1000*(5<<10) + 1), "ChunkSize"},
-		{documents().AcceptedFileTypes(), "AcceptedFileTypes"},
 		{documents().AcceptedFileTypes("image/*"), "AcceptedFileTypes"},
 		{documents().TemporaryDisk("public"), "TemporaryDisk"},
 		{documents().Direct(true), "Direct"},

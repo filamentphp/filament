@@ -81,7 +81,7 @@ func TestFileUploadsSendAvatarPropsAndReplaceItsSettingsAndExtensionHintsIndepen
 			MIMETypeMap(map[string]string{"jpg": "image/jpeg"}).MIMETypeMap(hints),
 		forms.NewFileUpload("portrait").Upload(upload).Avatar().CircleCropper(true).
 			AutomaticallyResizeImagesToWidth(300).AutomaticallyResizeImagesToHeight(200).
-			MIMETypeMap(hints).MIMETypeMap(map[string]string{}),
+			MIMETypeMap(hints).MIMETypeMap(map[string]string{"jfif": "image/jpeg"}),
 	})
 	hints["png8"] = "application/pdf"
 	client := newClient(t, fileUploadPanel(form))
@@ -104,7 +104,7 @@ func TestFileUploadsSendAvatarPropsAndReplaceItsSettingsAndExtensionHintsIndepen
 		AssertProp("page.schema.0.schema.1.props.image.circleCropper", true).
 		AssertProp("page.schema.0.schema.1.props.image.automaticallyResizeImagesToWidth", 300).
 		AssertProp("page.schema.0.schema.1.props.image.automaticallyResizeImagesToHeight", 200).
-		AssertProp("page.schema.0.schema.1.props.mimeTypeMap", map[string]string{})
+		AssertProp("page.schema.0.schema.1.props.mimeTypeMap", map[string]string{"jfif": "image/jpeg"})
 	uploadFile(client, methodsURL, "form.avatar", webtest.File{Field: "file", Name: "photo.png8", Content: []byte("text")}).AssertUnprocessable()
 }
 
@@ -123,14 +123,44 @@ func TestFileUploadsCanRemoveThePolicyMinimumSizeForOneField(t *testing.T) {
 	uploadFile(client, methodsURL, "form.document", file).AssertUnprocessable()
 }
 
+func TestFileUploadsRejectNilCallbacksAndEmptySettingsWhenConfigured(t *testing.T) {
+	field := func() *forms.FileUpload { return forms.NewFileUpload("cover") }
+	for name, configure := range map[string]func(){
+		"Upload":                        func() { field().Upload(nil) },
+		"ScopeUsing":                    func() { documents().ScopeUsing(nil) },
+		"AcceptUsing":                   func() { documents().AcceptUsing(nil) },
+		"ResolveExistingUsing":          func() { documents().ResolveExistingUsing(nil) },
+		"ThumbnailURLUsing":             func() { documents().ThumbnailURLUsing(nil) },
+		"SaveUploadedFileUsing":         func() { field().SaveUploadedFileUsing(nil) },
+		"GetDownloadableFileURLUsing":   func() { field().GetDownloadableFileURLUsing(nil) },
+		"MIMETypeMap":                   func() { field().MIMETypeMap(map[string]string{}) },
+		"AcceptedFileTypes":             func() { field().AcceptedFileTypes() },
+		"AcceptedFileTypes policy":      func() { documents().AcceptedFileTypes() },
+		"ImageAspectRatio":              func() { field().ImageAspectRatio("") },
+		"ImageAspectRatio list":         func() { field().ImageAspectRatio([]string{}) },
+		"ImageEditorAspectRatioOptions": func() { field().ImageEditorAspectRatioOptions([]string{}) },
+		"ImageEditorEmptyFillColor":     func() { field().ImageEditorEmptyFillColor("") },
+	} {
+		func() {
+			defer func() {
+				if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), strings.Fields(name)[0]) {
+					t.Errorf("%s: got %v, want a panic naming it", name, recovered)
+				}
+			}()
+			configure()
+		}()
+	}
+}
+
 func TestFileUploadsEvaluateSettingCallbacksAndRejectInvalidResults(t *testing.T) {
-	parallel, layout, width := 3, "grid", 64
+	parallel, layout, width, fill := 3, "grid", 64, "#fff"
 	form := forms.NewForm("form").Schema([]filament.Component{
 		forms.NewFileUpload("photos").Upload(documents()).
 			Multiple(func(*filament.Context) (bool, error) { return true, nil }).
 			MaxParallelUploads(func(*filament.Context) (int, error) { return parallel, nil }).
 			PanelLayout(func(*filament.Context) (string, error) { return layout, nil }).
-			AutomaticallyResizeImagesToWidth(func(*filament.Context) (int, error) { return width, nil }),
+			AutomaticallyResizeImagesToWidth(func(*filament.Context) (int, error) { return width, nil }).
+			ImageEditorEmptyFillColor(func(*filament.Context) (string, error) { return fill, nil }),
 	})
 	client := newClient(t, fileUploadPanel(form))
 	client.Get(editPage).AssertOK().
@@ -144,6 +174,8 @@ func TestFileUploadsEvaluateSettingCallbacksAndRejectInvalidResults(t *testing.T
 	parallel, layout = 3, ""
 	client.Get(editPage).AssertServerError()
 	layout, width = "grid", 0
+	client.Get(editPage).AssertServerError()
+	width, fill = 64, ""
 	client.Get(editPage).AssertServerError()
 }
 
@@ -350,7 +382,7 @@ func TestFileUploadsStorePathsOrIDsInOrderOnlyWhenSavingTheForm(t *testing.T) {
 			return paths[file.Reference], nil
 		})
 		form := recordingForm(&submitted).Schema([]filament.Component{
-			forms.NewFileUpload("cover").Upload(policy).WithFileNames(named).SaveUploadedFileUsing(store).SaveUploadedFileUsing(nil),
+			forms.NewFileUpload("cover").Upload(policy).WithFileNames(named),
 			forms.NewFileUpload("gallery").Upload(policy).Multiple(true).WithFileNames(named).StoreFiles(false).StoreFiles(true),
 			forms.NewFileUpload("photos").Upload(policy).Multiple(true).WithFileNames(named).SaveUploadedFileUsing(store),
 			forms.NewFileUpload("other").Upload(policy).StoreFiles(false),

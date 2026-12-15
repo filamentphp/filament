@@ -52,7 +52,7 @@ macro_rules! settings {
                 upscale: $read!($upload.automatically_upscale_images_when_resizing),
                 viewport_width: $read!($upload.image_editor_viewport_width),
                 viewport_height: $read!($upload.image_editor_viewport_height),
-                fill_color: $read!($upload.image_editor_empty_fill_color).and_then(non_empty),
+                fill_color: $read!($upload.image_editor_empty_fill_color),
             },
         }
     };
@@ -360,12 +360,21 @@ impl FileUpload {
     }
 
     /// Replaces the exact MIME types this field accepts, instead of the policy's.
+    ///
+    /// # Panics
+    ///
+    /// Panics for an empty list.
     #[must_use]
     pub fn accepted_file_types(
         mut self,
         types: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
-        self.overrides.accepted_file_types = Some(types.into_iter().map(Into::into).collect());
+        let types: Vec<String> = types.into_iter().map(Into::into).collect();
+        assert!(
+            !types.is_empty(),
+            "accepted_file_types() needs at least one MIME type"
+        );
+        self.overrides.accepted_file_types = Some(types);
         self.with_policy()
     }
 
@@ -461,9 +470,17 @@ impl FileUpload {
 
     /// Replaces the browser's extension hints. Map lowercase ASCII letters and digits without
     /// a leading dot to MIME types already accepted by the upload.
+    ///
+    /// # Panics
+    ///
+    /// Panics for an empty map.
     #[must_use]
     pub fn mime_type_map(mut self, map: impl Into<Prop<BTreeMap<String, String>>>) -> Self {
         self.mime_type_map = map.into();
+        assert!(
+            self.mime_type_map.value().is_none_or(|map| !map.is_empty()),
+            "mime_type_map() needs at least one extension"
+        );
         self
     }
 
@@ -633,11 +650,20 @@ impl FileUpload {
     }
 
     /// Requires every file to be an image with one of these `"W:H"` ratios, such as `"16:9"`
-    /// or `["16:9", "4:3"]`, checked on submission within half a pixel. An empty list allows any
-    /// ratio.
+    /// or `["16:9", "4:3"]`, checked on submission within half a pixel.
+    ///
+    /// # Panics
+    ///
+    /// Panics for an empty list or ratio.
     #[must_use]
     pub fn image_aspect_ratio(mut self, ratios: impl Into<Prop<Vec<String>>>) -> Self {
         self.image_aspect_ratio = ratios.into();
+        assert!(
+            self.image_aspect_ratio
+                .value()
+                .is_none_or(|ratios| has_ratios(ratios)),
+            "image_aspect_ratio() needs at least one ratio, and no empty ones"
+        );
         self
     }
 
@@ -663,12 +689,22 @@ impl FileUpload {
     }
 
     /// Replaces the `"W:H"` ratios the editor offers, such as `["16:9", "4:3"]`.
+    ///
+    /// # Panics
+    ///
+    /// Panics for an empty list or ratio.
     #[must_use]
     pub fn image_editor_aspect_ratio_options(
         mut self,
         ratios: impl Into<Prop<Vec<String>>>,
     ) -> Self {
         self.image_editor_aspect_ratio_options = ratios.into();
+        assert!(
+            self.image_editor_aspect_ratio_options
+                .value()
+                .is_none_or(|ratios| has_ratios(ratios)),
+            "image_editor_aspect_ratio_options() needs at least one ratio, and no empty ones"
+        );
         self
     }
 
@@ -728,10 +764,19 @@ impl FileUpload {
         self
     }
 
-    /// Sets the color filling the editor's empty space. Empty text clears it.
+    /// Sets the color filling the editor's empty space, transparent by default.
+    ///
+    /// # Panics
+    ///
+    /// Panics for empty text.
     #[must_use]
     pub fn image_editor_empty_fill_color(mut self, color: impl Into<Prop<String>>) -> Self {
-        self.image_editor_empty_fill_color = color.into().optional();
+        let color = color.into();
+        assert!(
+            color.value().is_none_or(|color| !color.is_empty()),
+            "image_editor_empty_fill_color() needs a color"
+        );
+        self.image_editor_empty_fill_color = color.optional();
         self
     }
 
@@ -1135,6 +1180,9 @@ impl Settings {
                 "browser image processing requires accepting only JPEG, PNG and WebP".to_owned(),
             );
         }
+        if image.fill_color.as_deref() == Some("") {
+            problems.push("image_editor_empty_fill_color() must not return empty text".to_owned());
+        }
         if image.resize_width == Some(0)
             || image.resize_height == Some(0)
             || image.viewport_width == 0
@@ -1330,6 +1378,11 @@ fn check_image(
         );
     }
     None
+}
+
+/// Whether `ratios` holds at least one ratio and no empty ones.
+fn has_ratios(ratios: &[String]) -> bool {
+    !ratios.is_empty() && ratios.iter().all(|ratio| !ratio.is_empty())
 }
 
 /// The width divided by the height of a `"W:H"` ratio of unsigned decimal numbers, such as

@@ -40,6 +40,10 @@ type FileUpload struct {
 	multiple              filament.Prop[bool]
 	minFiles              filament.Prop[int]
 	maxFiles              filament.Prop[int]
+	hasMIMETypeMap        bool
+	hasEmptyFillColor     bool
+	hasImageAspectRatio   bool
+	hasEditorRatioOptions bool
 	hasMaxFiles           bool
 	maxParallelUploads    filament.Prop[int]
 	withFileNames         bool
@@ -114,9 +118,12 @@ func NewFileUpload(name string) *FileUpload {
 	return field
 }
 
-// Upload selects the policy that accepts and authorizes files. Pass nil to
-// restore the default policy.
+// Upload selects the policy that accepts and authorizes files instead of the
+// default one.
 func (f *FileUpload) Upload(upload *filament.Upload) *FileUpload {
+	if upload == nil {
+		panic("filament: Upload takes a policy, not nil")
+	}
 	f.policy = upload
 
 	return f
@@ -158,6 +165,9 @@ func (f *FileUpload) Directory[V string | func(ctx *filament.Context) (string, e
 
 // AcceptedFileTypes replaces the exact MIME types this field accepts instead of the policy's.
 func (f *FileUpload) AcceptedFileTypes(types ...string) *FileUpload {
+	if len(types) == 0 {
+		panic("filament: AcceptedFileTypes takes at least one MIME type")
+	}
 	types = slices.Clone(types)
 	f.overrides["acceptedFileTypes"] = func(upload *filament.Upload) { upload.AcceptedFileTypes(types...) }
 
@@ -194,8 +204,11 @@ func (f *FileUpload) WithoutMinSize() *FileUpload {
 
 // GetUploadedFileNameForStorageUsing names this field's stored files instead
 // of the policy's callback, as [filament.Upload.GetUploadedFileNameForStorageUsing]
-// describes. Pass nil for random names.
+// describes.
 func (f *FileUpload) GetUploadedFileNameForStorageUsing(name func(ctx *filament.Context, file filament.UploadFile) (string, error)) *FileUpload {
+	if name == nil {
+		panic("filament: GetUploadedFileNameForStorageUsing takes a callback, not nil")
+	}
 	f.overrides["fileName"] = func(upload *filament.Upload) { upload.GetUploadedFileNameForStorageUsing(name) }
 
 	return f
@@ -203,6 +216,9 @@ func (f *FileUpload) GetUploadedFileNameForStorageUsing(name func(ctx *filament.
 
 // GetOpenableFileURLUsing supplies this field's open links instead of the policy's.
 func (f *FileUpload) GetOpenableFileURLUsing(link func(ctx *filament.Context, file filament.UploadFile) (string, error)) *FileUpload {
+	if link == nil {
+		panic("filament: GetOpenableFileURLUsing takes a callback, not nil")
+	}
 	f.overrides["openableFileURL"] = func(upload *filament.Upload) { upload.GetOpenableFileURLUsing(link) }
 
 	return f
@@ -210,6 +226,9 @@ func (f *FileUpload) GetOpenableFileURLUsing(link func(ctx *filament.Context, fi
 
 // GetDownloadableFileURLUsing supplies this field's download links instead of the policy's.
 func (f *FileUpload) GetDownloadableFileURLUsing(link func(ctx *filament.Context, file filament.UploadFile) (string, error)) *FileUpload {
+	if link == nil {
+		panic("filament: GetDownloadableFileURLUsing takes a callback, not nil")
+	}
 	f.overrides["downloadableFileURL"] = func(upload *filament.Upload) { upload.GetDownloadableFileURLUsing(link) }
 
 	return f
@@ -234,8 +253,12 @@ func (f *FileUpload) MoveFiles[V bool | func(ctx *filament.Context) (bool, error
 
 // SaveUploadedFileUsing stores each new temporary file itself while
 // [FileUpload.StoreFiles] is on, and submits the durable ID it returns.
-// Authorized existing IDs pass through. Pass nil to store files on the disk.
+// Authorized existing IDs pass through. By default, files are stored on the
+// policy's disk.
 func (f *FileUpload) SaveUploadedFileUsing(save func(ctx *filament.Context, reference string) (string, error)) *FileUpload {
+	if save == nil {
+		panic("filament: SaveUploadedFileUsing takes a callback, not nil")
+	}
 	f.saveUploadedFileUsing = save
 
 	return f
@@ -304,10 +327,14 @@ func (f *FileUpload) FetchFileInformation[V bool | func(ctx *filament.Context) (
 }
 
 // MIMETypeMap replaces the browser's extension hints. Use lowercase extensions
-// without dots and only types the field accepts. An empty map clears them.
+// without dots and only types the field accepts.
 func (f *FileUpload) MIMETypeMap[V map[string]string | func(ctx *filament.Context) (map[string]string, error)](hints V) *FileUpload {
 	f.mimeTypeMap = filament.NewProp[map[string]string](hints)
+	f.hasMIMETypeMap = true
 	if fixedHints, ok := any(hints).(map[string]string); ok {
+		if len(fixedHints) == 0 {
+			panic("filament: MIMETypeMap takes at least one extension, not an empty map")
+		}
 		f.mimeTypeMap = filament.NewProp[map[string]string](maps.Clone(fixedHints))
 	}
 
@@ -422,12 +449,19 @@ func (f *FileUpload) CircleCropper[V bool | func(ctx *filament.Context) (bool, e
 // server when the form submits. It takes a ratio, a list, or a callback that
 // returns the list. The first ratio is the one the browser crops to with
 // [FileUpload.AutomaticallyCropImagesToAspectRatio] and the editor starts
-// with. An empty list removes the requirement.
+// with.
 func (f *FileUpload) ImageAspectRatio[V string | []string | func(ctx *filament.Context) ([]string, error)](ratios V) *FileUpload {
+	f.hasImageAspectRatio = true
 	switch ratios := any(ratios).(type) {
 	case string:
+		if ratios == "" {
+			panic(`filament: ImageAspectRatio takes a "W:H" ratio, not an empty string`)
+		}
 		f.imageAspectRatios = filament.NewProp[[]string]([]string{ratios})
 	case []string:
+		if len(ratios) == 0 {
+			panic("filament: ImageAspectRatio takes at least one ratio, not an empty list")
+		}
 		f.imageAspectRatios = filament.NewProp[[]string](slices.Clone(ratios))
 	default:
 		f.imageAspectRatios = filament.NewProp[[]string](ratios)
@@ -457,7 +491,11 @@ func (f *FileUpload) AutomaticallyOpenImageEditorForAspectRatio[V bool | func(ct
 // Use [FileUpload.ImageEditorFreeAspectRatio] to also offer a free crop.
 func (f *FileUpload) ImageEditorAspectRatioOptions[V []string | func(ctx *filament.Context) ([]string, error)](ratios V) *FileUpload {
 	f.editorAspectRatioOptions = filament.NewProp[[]string](ratios)
+	f.hasEditorRatioOptions = true
 	if fixedRatios, ok := any(ratios).([]string); ok {
+		if len(fixedRatios) == 0 {
+			panic("filament: ImageEditorAspectRatioOptions takes at least one ratio, not an empty list")
+		}
 		f.editorAspectRatioOptions = filament.NewProp[[]string](slices.Clone(fixedRatios))
 	}
 
@@ -522,9 +560,13 @@ func (f *FileUpload) ImageEditorViewportHeight[V int | func(ctx *filament.Contex
 }
 
 // ImageEditorEmptyFillColor fills the area the editor's crop leaves empty,
-// such as "#000000". Empty, the default, leaves it transparent.
+// such as "#000000". By default, it's transparent.
 func (f *FileUpload) ImageEditorEmptyFillColor[V string | func(ctx *filament.Context) (string, error)](color V) *FileUpload {
+	if fixedColor, ok := any(color).(string); ok && fixedColor == "" {
+		panic("filament: ImageEditorEmptyFillColor takes a color, not an empty string")
+	}
 	f.emptyFillColor = filament.NewProp[string](color)
+	f.hasEmptyFillColor = true
 
 	return f
 }
@@ -860,6 +902,12 @@ func (f *FileUpload) problems(settings fileUploadSettings, accepted []string, kn
 	add(known("MIMETypeMap") && slices.ContainsFunc(slices.Collect(maps.Keys(settings.mimeTypeMap)), func(extension string) bool {
 		return !fileExtension.MatchString(extension) || !slices.Contains(accepted, settings.mimeTypeMap[extension])
 	}), "MIMETypeMap must map lowercase ASCII letters and digits without a dot to accepted file types")
+
+	add(known("MIMETypeMap") && f.hasMIMETypeMap && len(settings.mimeTypeMap) == 0, "MIMETypeMap must not be empty")
+	add(known("ImageAspectRatio") && f.hasImageAspectRatio && len(settings.imageAspectRatios) == 0, "ImageAspectRatio must not be empty")
+	add(known("ImageEditorAspectRatioOptions") && f.hasEditorRatioOptions && len(settings.editorAspectRatioOptions) == 0,
+		"ImageEditorAspectRatioOptions must not be empty")
+	add(known("ImageEditorEmptyFillColor") && f.hasEmptyFillColor && settings.emptyFillColor == "", "ImageEditorEmptyFillColor must not be empty")
 
 	invalidRatio := func(ratio string) bool {
 		_, ok := parseRatio(ratio)
