@@ -2130,64 +2130,61 @@ fn text_presentation() -> Page {
         Text::new("Plain")
             .tooltip(|_: Context| async { Ok("Draft".to_owned()) })
             .copyable(|_: Context| async { Ok(false) }),
-        UnorderedList::new().schema([
+        UnorderedList::new((
             Text::new("Tables"),
             Text::new("Schemas").font_family(FontFamily::Mono),
-        ]),
+        )),
     ))
 }
 
 fn unordered_list() -> Page {
     Page::new("unordered-list").content((
-        UnorderedList::new(),
-        UnorderedList::new()
+        UnorderedList::new(Vec::<Component>::new()),
+        UnorderedList::new(["Terms"])
             .size(TextSize::Medium)
-            .columns(2)
-            .schema([Text::new("Terms")]),
+            .columns(2),
         recording(
             "plan",
             vec![
-                UnorderedList::new()
-                    .size(|context: Context| async move {
-                        Ok(if context.get("tier") == "plus" {
-                            TextSize::Large
-                        } else {
-                            TextSize::ExtraSmall
-                        })
+                UnorderedList::new([TextInput::new("tier")
+                    .default("basic")
+                    .required(true)
+                    .live(true)])
+                .size(|context: Context| async move {
+                    Ok(if context.get("tier") == "plus" {
+                        TextSize::Large
+                    } else {
+                        TextSize::ExtraSmall
                     })
-                    .schema([TextInput::new("tier")
-                        .default("basic")
-                        .required(true)
-                        .live(true)])
-                    .into(),
-                UnorderedList::new()
-                    .key("benefits")
-                    .size(when(
-                        state("tier").is("plus"),
-                        TextSize::ExtraLarge,
-                        TextSize::Small,
-                    ))
-                    .schema(|context: Context| async move {
-                        let reports = Text::new("Reports <CSV>")
-                            .key("reports")
-                            .size(TextSize::Large)
-                            .hidden(state("tier").is("trial"));
-                        let access =
-                            CustomComponent::new("wrap", ())
-                                .key("access")
-                                .schema([Text::new(|context: Context| async move {
-                                    let tier = context.get_string("tier").unwrap_or_default();
-                                    Ok(format!("Access: {tier}"))
-                                })
-                                .key("label")]);
+                })
+                .into(),
+                UnorderedList::new(|context: Context| async move {
+                    let reports = Text::new("Reports <CSV>")
+                        .key("reports")
+                        .size(TextSize::Large)
+                        .hidden(state("tier").is("trial"));
+                    let access =
+                        CustomComponent::new("wrap", ())
+                            .key("access")
+                            .schema([Text::new(|context: Context| async move {
+                                let tier = context.get_string("tier").unwrap_or_default();
+                                Ok(format!("Access: {tier}"))
+                            })
+                            .key("label")]);
 
-                        Ok(match context.get_string("tier").as_deref() {
-                            Some("none") => vec![],
-                            Some("plus") => vec![access.into(), reports.into()],
-                            _ => vec![reports.into(), access.into()],
-                        })
+                    Ok(match context.get_string("tier").as_deref() {
+                        Some("none") => vec![],
+                        Some("plus") => vec![access.into(), reports.into()],
+                        _ => vec![reports.into(), access.into()],
                     })
-                    .into(),
+                })
+                .key("benefits")
+                .size(when(
+                    state("tier").is("plus"),
+                    TextSize::ExtraLarge,
+                    TextSize::Small,
+                ))
+                .into(),
             ],
         ),
     ))
@@ -2337,9 +2334,8 @@ fn field_wrapper() -> Page {
             .extra_attributes([("data-section", "details")])
             .schema([
                 Component::from(Text::new("Note").extra_attributes([("data-text", "note")])),
-                UnorderedList::new()
+                UnorderedList::new(["Terms"])
                     .extra_attributes([("data-list", "terms")])
-                    .schema([Text::new("Terms")])
                     .into(),
             ])
             .into(),

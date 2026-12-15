@@ -184,7 +184,7 @@ The message defaults to “Copied” and shows for 2000 milliseconds, and is ann
 
 ## Showing an unordered list
 
-Use `UnorderedList` to show one bullet for each visible component in its `schema()`. You may pass the items to `make()`, where each string becomes a [`Text`](#introduction) component:
+Use `UnorderedList::make()` to show one bullet for each visible item you pass it. Each string becomes a [`Text`](#introduction) component:
 
 ```php
 use Filament\Schemas\Components\UnorderedList;
@@ -216,12 +216,12 @@ The list's `size()` controls the bullets independently of each item's [text size
 
 <DynamicSetting language="php" methods="size()" expressions="browser" />
 
-To change the items with the request, pass a [callback to `make()` or `schema()`](01-overview.md#working-out-components-from-the-forms-state). Give each item a stable [key](01-overview.md#setting-component-keys), such as `key('backups')`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
+To change the items with the request, pass a [callback](01-overview.md#working-out-components-from-the-forms-state) instead. Give each item a stable [key](01-overview.md#setting-component-keys), such as `key('backups')`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
 
-Put fields in `schema()`. The built-in list renderer doesn't display named slots, but the form can still validate and submit fields in them.
+Fields can be items too. The built-in list renderer doesn't display named slots, but the form can still validate and submit fields in them.
 
-Filament omits the list if its schema is empty or you hide every item. To avoid empty list items, use [`hidden()`](01-overview.md#hiding-components) on custom components instead of hiding their content in React.
+Filament omits the list if it has no items or you hide every item. To avoid empty list items, use [`hidden()`](01-overview.md#hiding-components) on custom components instead of hiding their content in React.
 
 Only include data the user may see. Give custom content meaningful text and accessible names for any controls.
 
-<DynamicSetting language="php" methods="schema()" expressions="none" />
+<DynamicSetting language="php" methods="make()" expressions="none" />

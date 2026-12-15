@@ -1868,7 +1868,7 @@ func conformanceTextPresentation() *filament.Page {
 		schemas.NewText("Plain").
 			Tooltip(func(*filament.Context) (string, error) { return "Draft", nil }).
 			Copyable(func(*filament.Context) (bool, error) { return false, nil }),
-		schemas.NewUnorderedList().Schema([]filament.Component{
+		schemas.NewUnorderedList([]filament.Component{
 			schemas.NewText("Tables"),
 			schemas.NewText("Schemas").FontFamily(filament.FontFamilyMono),
 		}),
@@ -1877,35 +1877,34 @@ func conformanceTextPresentation() *filament.Page {
 
 func conformanceUnorderedList() *filament.Page {
 	return filament.NewPage("unordered-list").Content([]filament.Component{
-		schemas.NewUnorderedList(),
-		schemas.NewUnorderedList().Size(filament.TextSizeMedium).Columns(2).Schema([]filament.Component{schemas.NewText("Terms")}),
+		schemas.NewUnorderedList([]filament.Component{}),
+		schemas.NewUnorderedList([]string{"Terms"}).Size(filament.TextSizeMedium).Columns(2),
 		recordingConformanceForm("plan",
-			schemas.NewUnorderedList().Size(func(ctx *filament.Context) (filament.TextSize, error) {
+			schemas.NewUnorderedList([]filament.Component{forms.NewTextInput("tier").Default("basic").Required(true).Live(true)}).Size(func(ctx *filament.Context) (filament.TextSize, error) {
 				if ctx.String("tier") == "plus" {
 					return filament.TextSizeLarge, nil
 				}
 
 				return filament.TextSizeExtraSmall, nil
-			}).Schema([]filament.Component{forms.NewTextInput("tier").Default("basic").Required(true).Live(true)}),
-			schemas.NewUnorderedList().Key("benefits").
-				Size(filament.When(filament.State("tier").Is("plus"), filament.TextSizeExtraLarge, filament.TextSizeSmall)).
-				Schema(func(ctx *filament.Context) ([]filament.Component, error) {
-					reports := schemas.NewText("Reports <CSV>").Key("reports").Size(filament.TextSizeLarge).Hidden(filament.State("tier").Is("trial"))
-					access := newConformanceNode("wrap", "access", nil).Schema([]filament.Component{
-						schemas.NewText(func(ctx *filament.Context) (string, error) {
-							return "Access: " + ctx.String("tier"), nil
-						}).Key("label"),
-					})
+			}),
+			schemas.NewUnorderedList(func(ctx *filament.Context) ([]filament.Component, error) {
+				reports := schemas.NewText("Reports <CSV>").Key("reports").Size(filament.TextSizeLarge).Hidden(filament.State("tier").Is("trial"))
+				access := newConformanceNode("wrap", "access", nil).Schema([]filament.Component{
+					schemas.NewText(func(ctx *filament.Context) (string, error) {
+						return "Access: " + ctx.String("tier"), nil
+					}).Key("label"),
+				})
 
-					switch ctx.String("tier") {
-					case "none":
-						return nil, nil
-					case "plus":
-						return []filament.Component{access, reports}, nil
-					default:
-						return []filament.Component{reports, access}, nil
-					}
-				}),
+				switch ctx.String("tier") {
+				case "none":
+					return nil, nil
+				case "plus":
+					return []filament.Component{access, reports}, nil
+				default:
+					return []filament.Component{reports, access}, nil
+				}
+			}).Key("benefits").
+				Size(filament.When(filament.State("tier").Is("plus"), filament.TextSizeExtraLarge, filament.TextSizeSmall)),
 		),
 	})
 }
@@ -3091,7 +3090,7 @@ func fieldWrapperConformancePage() *filament.Page {
 		}).InlineLabel(true)),
 		schemas.NewSection("Details").ExtraAttributes(map[string]string{"data-section": "details"}).Schema([]filament.Component{
 			schemas.NewText("Note").ExtraAttributes(map[string]string{"data-text": "note"}),
-			schemas.NewUnorderedList().ExtraAttributes(map[string]string{"data-list": "terms"}).Schema([]filament.Component{schemas.NewText("Terms")}),
+			schemas.NewUnorderedList([]string{"Terms"}).ExtraAttributes(map[string]string{"data-list": "terms"}),
 		}),
 	})
 }

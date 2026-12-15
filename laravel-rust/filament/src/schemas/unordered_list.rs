@@ -14,11 +14,13 @@ pub struct UnorderedList {
 crate::component_builders!(UnorderedList);
 
 impl UnorderedList {
-    /// Creates an empty list. Set its items with [`Self::schema`].
+    /// Creates a list of these items: a tuple, an array or a vector of components, where text
+    /// such as `"Tables"` becomes a [`Text`](super::Text), or a closure that works them out from
+    /// the [`Context`], as [`Self::schema`] takes.
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new<Kind>(items: impl Into<super::ComponentSchema<Kind>>) -> Self {
         Self {
-            component: CustomComponent::new("unordered-list", ()),
+            component: CustomComponent::new("unordered-list", ()).schema(items),
             size: None,
         }
     }
@@ -28,12 +30,6 @@ impl UnorderedList {
     pub fn size(mut self, size: impl Into<Prop<TextSize>>) -> Self {
         self.size = Some(size.into());
         self
-    }
-}
-
-impl Default for UnorderedList {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

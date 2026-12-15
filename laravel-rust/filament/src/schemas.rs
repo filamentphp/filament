@@ -236,6 +236,25 @@ impl<Components: Into<Schema>> From<Components> for ComponentSchema<()> {
     }
 }
 
+/// Text items, such as an [`UnorderedList`]'s, each become a [`Text`].
+impl<Item: Into<String>, const N: usize> From<[Item; N]> for ComponentSchema<String> {
+    fn from(items: [Item; N]) -> Self {
+        Vec::from(items).into()
+    }
+}
+
+/// Text items, such as an [`UnorderedList`]'s, each become a [`Text`].
+impl<Item: Into<String>> From<Vec<Item>> for ComponentSchema<String> {
+    fn from(items: Vec<Item>) -> Self {
+        let items: Vec<Text> = items
+            .into_iter()
+            .map(|item| Text::new(item.into()))
+            .collect();
+
+        Self(Prop::fixed(items.into()), PhantomData)
+    }
+}
+
 impl<Callback, CallbackFuture> From<Callback> for ComponentSchema<(CallbackFuture, Vec<Component>)>
 where
     Callback: Fn(Context) -> CallbackFuture + Send + Sync + 'static,
