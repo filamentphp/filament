@@ -161,8 +161,8 @@ class Repeater extends Field
                 $scope = $context->forComponent($this);
                 $label = match ($operation) {
                     'add' => $this->addActionLabel instanceof Expression
-                        ? $this->addActionLabel->scopedTo($scope->getContainer())->orIfBlank('Add to ' . $this->getValidationAttribute($scope))
-                        : $this->getLabelProp($scope, 'label', $this->addActionLabel, 'Add to ' . $this->getValidationAttribute($scope)),
+                        ? $this->addActionLabel->scopedTo($scope->getContainer())->orIfBlank('Add to ' . static::formatLabelForSentence($this->getLabel($scope)))
+                        : $this->getLabelProp($scope, 'label', $this->addActionLabel, 'Add to ' . static::formatLabelForSentence($this->getLabel($scope))),
                     'addBetween' => $this->addBetweenActionLabel instanceof Expression
                         ? $this->addBetweenActionLabel->scopedTo($scope->getContainer())->orIfBlank('Insert between')
                         : $this->getLabelProp($scope, 'label', $this->addBetweenActionLabel, 'Insert between'),

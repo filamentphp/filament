@@ -237,12 +237,14 @@ it('restores protected collection subtrees before descendants without exposing h
 it('uses the repeater label for the add action and `validationAttribute()` for errors', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->schema([
-            Repeater::make('keys')->label('API keys')->validationAttribute('credentials')->required(),
+            Repeater::make('keys')->label('API keys')->validationAttribute('credentials')->required()
+                ->modifyAddActionUsing(static fn (Action $action): Action => $action->requiresConfirmation()),
         ]),
     ])])->register();
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.schema.0.props.addActionLabel', 'Add to API keys');
+        ->assertJsonPath('props.page.schema.0.schema.0.props.addActionLabel', 'Add to API keys')
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.label', 'Add to API keys');
 
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['keys' => []]])
         ->assertOk()->assertJsonPath('errors.keys', 'The credentials field is required.');
@@ -865,7 +867,7 @@ it('preserves inherited repeater label expressions when customizing its buttons'
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('form')->fillUsing(static fn (): array => ['mode' => 'short', 'members' => ['ada' => ['name' => 'Ada'], 'grace' => ['name' => 'Grace']]])->schema([
             TextInput::make('mode'),
-            Repeater::make('members')->addBetween()->addActionLabel($label)->addBetweenActionLabel($label)
+            Repeater::make('members')->validationAttribute('participants')->addBetween()->addActionLabel($label)->addBetweenActionLabel($label)
                 ->modifyAddActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
                 ->modifyAddBetweenActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
                 ->schema([TextInput::make('name')]),
