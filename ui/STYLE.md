@@ -7,7 +7,7 @@ How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `r
 - Spell names out in full: `methodArguments`, not `args` (`arguments` is reserved); no `e`, `el` or `cb`.
 - Filament's own fields bind to their form with `useField()`, exactly as custom fields do.
 - Built-in icons render `<Icon alias=…>`, and the UI's alias table holds each alias's default icon. Backends send only icons the developer set. When only the server knows which built-in default applies, it sends the alias, never an icon name.
-- Built-in text, such as button labels, messages and the required mark, comes from the UI's English text table, keyed by Classic's translation keys. Backends send only text the developer set.
+- Built-in text, such as button labels, messages and the required mark, comes from the UI's English text table in `core/lang/en.ts`, keyed by Classic's translation keys, through `__()` and `transChoice()` from `core/translations.ts`. Backends send only text the developer set.
 - Declare types before their first use. Use `type` for unions, mapped and derived types (`Pick<…>`), and `interface` otherwise. Use named exports, except where a tool needs a default export.
 - Imports: package imports, a blank line, then relative imports.
 
