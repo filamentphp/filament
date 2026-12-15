@@ -179,26 +179,22 @@
                         "mode": "strict",
                         "members": ["a", "b", "c", "d"],
                         "members.a.name": "A",
+                        "members.b.name": "B",
+                        "members.c.name": "C",
+                        "members.d.name": "D",
                         "worded": ["a", "b", "c"],
                         "worded.a.name": "A",
                         "worded.b.name": "B",
+                        "worded.c.name": "C",
                         "following": [],
-                        "following.a.name": "A",
-                        "following.b.name": "B",
-                        "following.c.name": "C",
                         "needed": ["a"],
                         "needed.a.name": "A",
-                        "needed.b.name": "B",
                         "teams": ["t"],
                         "teams.t.members": ["m"],
                         "teams.t.members.m.name": "Ada",
                         "locked": [],
                         "concealed": [],
                         "capped": ["a", "b"],
-                        "members.b.name": "B",
-                        "members.c.name": "C",
-                        "members.d.name": "D",
-                        "worded.c.name": "C",
                         "capped.a.name": "A",
                         "capped.b.name": "B"
                     }
@@ -236,7 +232,6 @@
                         "following": ["a", "b"],
                         "following.a.name": "A",
                         "following.b.name": "B",
-                        "following.c.name": "C",
                         "needed": ["a", "b"],
                         "needed.a.name": "A",
                         "needed.b.name": "B",
@@ -315,6 +310,8 @@
                         "mode": "",
                         "members": ["a", "b", "c"],
                         "members.a.name": "A",
+                        "members.b.name": "B",
+                        "members.c.name": "C",
                         "worded": ["a", "b"],
                         "worded.a.name": "A",
                         "worded.b.name": "B",
@@ -330,9 +327,7 @@
                         "teams.t.members.m.name": "Ada",
                         "locked": [],
                         "concealed": [],
-                        "capped": [],
-                        "members.b.name": "B",
-                        "members.c.name": "C"
+                        "capped": []
                     }
                 }
             },
@@ -360,6 +355,8 @@
                         "mode": "",
                         "members": ["a", "b", "c"],
                         "members.a.name": "A",
+                        "members.b.name": "B",
+                        "members.c.name": "C",
                         "worded": ["a", "b"],
                         "worded.a.name": "A",
                         "worded.b.name": "B",
@@ -375,9 +372,7 @@
                         "teams.t.members.m.name": "Ada",
                         "locked": [],
                         "concealed": [],
-                        "capped": [],
-                        "members.b.name": "B",
-                        "members.c.name": "C"
+                        "capped": []
                     }
                 }
             },
@@ -405,6 +400,7 @@
                         "mode": "",
                         "members": ["a", "b"],
                         "members.a.name": "A",
+                        "members.b.name": "B",
                         "worded": ["a", "b"],
                         "worded.a.name": "A",
                         "worded.b.name": "B",
@@ -420,8 +416,7 @@
                         "teams.t.members.m.name": "Ada",
                         "locked": [],
                         "concealed": [],
-                        "capped": [],
-                        "members.b.name": "B"
+                        "capped": []
                     }
                 }
             },
