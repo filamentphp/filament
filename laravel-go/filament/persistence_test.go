@@ -1286,6 +1286,22 @@ func TestAPersistentFormTakesItsRootRecordFromItsSubjectAndAuthorizesReadingIt(t
 	client.AssertDatabaseCount("persisted_articles", 2).AssertDatabaseHas("persisted_articles", db.Values{"title": "Created", "owner": "server"})
 }
 
+func TestAPersistentFormsSubjectMustResolveASavedRecord(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").
+		Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {
+			return &persistedArticle{Title: "Unsaved", Owner: "server"}, nil
+		})).
+		Persistence(filament.NewModelPersistence[persistedArticle]().
+			AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
+		Schema([]filament.Component{forms.NewTextInput("title")}))
+
+	// An unsaved record isn't shown as one to edit.
+	client.Get(editPage).AssertStatus(http.StatusInternalServerError)
+	client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": map[string]any{"title": "Created"}}).
+		AssertStatus(http.StatusInternalServerError)
+	client.AssertDatabaseCount("persisted_articles", 0)
+}
+
 func TestAPersistentFormsSubjectMustHaveItsModelsType(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("posts").Schema([]filament.Component{
 		forms.NewForm("post").

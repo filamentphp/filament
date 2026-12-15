@@ -303,7 +303,18 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 	p = &configuration
 	p.root = true
 	authorizeRead := func(ctx *Context, record any) error {
-		return p.authorizeRecord(recordContext(rootPersistenceContext(ctx), record.(*T)), PersistenceOperationRead)
+		saved := record.(*T)
+		// A saved record has a primary key, as model.Save requires. Records don't
+		// carry a connection: every query runs on the request's.
+		key, err := model.KeyField(reflect.TypeFor[T]())
+		if err != nil {
+			return err
+		}
+		if reflect.ValueOf(saved).Elem().FieldByIndex(key.Index).IsZero() {
+			return errors.New("filament: persistence requires a saved record of the mapped model")
+		}
+
+		return p.authorizeRecord(recordContext(rootPersistenceContext(ctx), saved), PersistenceOperationRead)
 	}
 
 	return &persistentForm{

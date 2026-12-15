@@ -228,11 +228,11 @@ class FileUpload extends Field
         return (bool) $this->evaluate($this->isMultiple, $context);
     }
 
-    public function default(mixed $value): static
+    public function default(mixed $state): static
     {
         $this->hasDefault = true;
 
-        return parent::default($value);
+        return parent::default($state);
     }
 
     public function getDefault(Context $context): mixed
