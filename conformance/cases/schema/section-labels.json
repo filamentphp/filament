@@ -28,7 +28,10 @@
                                         }
                                     },
                                     "schema": [
-                                        "$any", "$any", "$any", "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
                                         {
                                             "$etc": true,
                                             "key": "labels.expression",
@@ -39,9 +42,22 @@
                                                         "not": {
                                                             "filled": {
                                                                 "if": [
-                                                                    { "eq": [{ "state": "mode" }, { "value": "show" }] },
-                                                                    { "value": "Address" },
-                                                                    { "value": " " }
+                                                                    {
+                                                                        "eq": [
+                                                                            {
+                                                                                "state": "mode"
+                                                                            },
+                                                                            {
+                                                                                "value": "show"
+                                                                            }
+                                                                        ]
+                                                                    },
+                                                                    {
+                                                                        "value": "Address"
+                                                                    },
+                                                                    {
+                                                                        "value": " "
+                                                                    }
                                                                 ]
                                                             }
                                                         }
@@ -49,7 +65,8 @@
                                                 }
                                             ]
                                         },
-                                        "$any", "$any"
+                                        "$any",
+                                        "$any"
                                     ]
                                 }
                             ]
@@ -62,13 +79,20 @@
             "request": {
                 "method": "POST",
                 "path": "/admin/section-labels",
-                "json": { "component": "labels", "method": "submit", "state": { "mode": "hide" } }
+                "json": {
+                    "component": "labels",
+                    "method": "submit",
+                    "state": { "mode": "hide" }
+                }
             },
             "response": {
                 "status": 200,
                 "json": {
                     "$etc": true,
-                    "errors": { "aboveContent.other": "$any", "afterLabel.code": "$any" }
+                    "errors": {
+                        "aboveContent.other": "$any",
+                        "afterLabel.code": "$any"
+                    }
                 }
             }
         },
@@ -76,13 +100,24 @@
             "request": {
                 "method": "POST",
                 "path": "/admin/section-labels",
-                "json": { "component": "labels", "method": "submit", "state": { "mode": "show", "aboveContent.other": "Set", "afterLabel.code": "A" } }
+                "json": {
+                    "component": "labels",
+                    "method": "submit",
+                    "state": {
+                        "mode": "show",
+                        "aboveContent.other": "Set",
+                        "afterLabel.code": "A"
+                    }
+                }
             },
             "response": {
                 "status": 200,
                 "json": {
                     "$etc": true,
-                    "errors": { "details.beforeLabel.name": "$any", "shipping.afterLabel.street": "$any" }
+                    "errors": {
+                        "details.beforeLabel.name": "$any",
+                        "shipping.afterLabel.street": "$any"
+                    }
                 }
             }
         },
@@ -111,7 +146,12 @@
                     "submitted": {
                         "$etc": true,
                         "schema": [
-                            "$any", "$any", "$any", "$any", "$any", "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
                             {
                                 "$etc": true,
                                 "key": "labels.received",
