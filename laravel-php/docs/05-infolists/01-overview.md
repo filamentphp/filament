@@ -184,6 +184,64 @@ Only the value or placeholder becomes a link. The UI limits links to relative an
 
 <DynamicSetting language="php" methods="label() hiddenLabel() inlineLabel() alignment() tooltip() url() openUrlInNewTab()" expressions="browser" />
 
+Use `emptyTooltip()` to show a different tooltip while the entry shows its placeholder. Without one, the entry keeps its `tooltip()`:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('nickname')
+    ->placeholder('None')
+    ->emptyTooltip('Customers can add a nickname from their profile.');
+```
+
+<DynamicSetting language="php" methods="emptyTooltip()" expressions="browser" />
+
+### Running an action when an entry is clicked
+
+Pass an [action](../actions/overview) to `action()` to run it when the value is clicked. The value becomes the action's button, and a `url()` takes precedence:
+
+```php
+use Filament\Actions\Action;
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('status')
+    ->action(Action::make('changeStatus')
+        ->action(static fn (): string => 'Changed'));
+```
+
+An entry without a `key()` keys its actions by its name, so two entries with the same name need different keys to both have actions.
+
+## Adding a hint to an entry
+
+You may show a hint beside an entry's label using the `hint()` method. Add an icon with `hintIcon()`, whose second argument is its tooltip, change the color of the hint and its icon with `hintColor()`, and add actions with `hintAction()`. Each `hintAction()` call adds another action:
+
+```php
+use Filament\Actions\Action;
+use Filament\Heroicon;
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('email')
+    ->hint('Verified')
+    ->hintIcon(Heroicon::CheckBadge, 'Verified on sign up')
+    ->hintColor('success')
+    ->hintAction(Action::make('resend'));
+```
+
+<DynamicSetting language="php" methods="hint() hintIcon() hintIconTooltip() hintColor()" expressions="browser" />
+
+## Adding helper text to an entry
+
+You may set the text shown under an entry's value using the `helperText()` method. Pass `null` to show none:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('plan')
+    ->helperText('Renews every month.');
+```
+
+<DynamicSetting language="php" methods="helperText()" expressions="browser" />
+
 ## Showing entries alongside fields
 
 An entry does not create form state, validate, submit or save a value. Use `fromState()` on a schema to preview edits without a server request. Here the first entry keeps showing “Bath” while the preview follows the field:
@@ -284,3 +342,31 @@ TextEntry::make('contact')
 Use `aboveLabel()`, `beforeLabel()`, `afterLabel()` and `belowLabel()` around the label, or `aboveContent()`, `beforeContent()`, `afterContent()` and `belowContent()` around the value. Components passed to `schema()` follow the `belowContent()` slot. The usual [slot and key rules](../schemas/sections#adding-a-label-above-the-section) apply. Fields you place in a slot still belong to the surrounding form.
 
 <DynamicSetting language="php" methods="aboveLabel() belowLabel() beforeLabel() afterLabel() aboveContent() belowContent() beforeContent() afterContent()" expressions="none" />
+
+## Adding extra HTML attributes to an entry
+
+You may pass extra HTML attributes to the element around an entry's value using the `extraAttributes()` method. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('slug')
+    ->extraAttributes(['title' => 'URL slug']);
+```
+
+Calling `extraAttributes()` again replaces the previous attributes. Pass `merge: true` to add to them instead.
+
+<DynamicSetting language="php" methods="extraAttributes()" expressions="none" />
+
+### Adding extra HTML attributes to the entry wrapper
+
+You may pass extra HTML attributes to the wrapper around the entry's label and content using the `extraEntryWrapperAttributes()` method, which also takes `merge: true`:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('slug')
+    ->extraEntryWrapperAttributes(['class' => 'components-locked']);
+```
+
+<DynamicSetting language="php" methods="extraEntryWrapperAttributes()" expressions="none" />

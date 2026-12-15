@@ -1,0 +1,115 @@
+{
+    "description": "Entries send hints, helper text, extra attributes for the value and the wrapper, and an empty tooltip, as fields do. Hint actions and the entry's `action()` render in `hintActions` and `action` slots, keyed by the entry's name when it has no key, and run like other actions. Helper text callbacks receive the entry's state.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/entry-wrapper",
+                "headers": { "X-Inertia": "true", "X-Inertia-Version": "" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": "Ada",
+                                        "helperText": "Length: 3",
+                                        "hint": "Public",
+                                        "hintIcon": "heroicon-o-information-circle",
+                                        "hintIconTooltip": "Shown to customers",
+                                        "hintColor": "success",
+                                        "extraAttributes": {
+                                            "data-value": "name"
+                                        },
+                                        "extraEntryWrapperAttributes": {
+                                            "data-entry": "name",
+                                            "class": "one two"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "slot",
+                                            "key": "name.@hintActions",
+                                            "props": { "slot": "hintActions" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "name.@hintActions.copy",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "label": "Copy"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "slot",
+                                            "key": "name.@action",
+                                            "props": { "slot": "action" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "name.@action.edit",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "label": "Edit"
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "placeholder": "None",
+                                        "tooltip": "Hidden",
+                                        "emptyTooltip": "No nickname yet"
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "type": "repeatable-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "hint": "Teams",
+                                        "helperText": "Every team"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/entry-wrapper",
+                "json": { "component": "name.@action.edit", "method": "action" }
+            },
+            "response": { "status": 200, "json": { "result": "Edited" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/entry-wrapper",
+                "json": {
+                    "component": "name.@hintActions.copy",
+                    "method": "action"
+                }
+            },
+            "response": { "status": 200, "json": { "result": "Copied" } }
+        }
+    ]
+}

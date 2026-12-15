@@ -29,6 +29,7 @@ pub struct RepeatableEntry {
 }
 
 crate::component_builders!(@display RepeatableEntry);
+super::presentation_builders!(RepeatableEntry, presentation);
 
 impl RepeatableEntry {
     /// Selects a JSON list or keyed object, or a visible repeater in a form preview.
@@ -141,6 +142,13 @@ impl From<RepeatableEntry> for Component {
             && entry.contained.is_local()
             && entry.grid.is_local()
             && entry.table.has_fixed_headers();
+
+        let hint = entry.presentation.hint.actions_slot(
+            entry
+                .presentation
+                .slot_key(component.key.as_deref(), "hintActions"),
+        );
+        component.slots.extend(hint);
 
         let source = Arc::new(entry.source);
         let presentation = Arc::new(entry.presentation);

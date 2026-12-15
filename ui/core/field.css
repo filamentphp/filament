@@ -56,15 +56,18 @@
     @apply flex flex-wrap items-center gap-x-3 gap-y-1;
 }
 
-.fi-fo-field-wrp-hint {
+.fi-fo-field-wrp-hint,
+.fi-in-entry-wrp-hint {
     @apply flex flex-wrap items-center gap-x-3 gap-y-1;
 }
 
-.fi-fo-field-wrp-hint-content {
+.fi-fo-field-wrp-hint-content,
+.fi-in-entry-wrp-hint-content {
     @apply text-fi-tight inline-flex items-center gap-x-1;
 }
 
-.fi-fo-field-wrp-hint-icon {
+.fi-fo-field-wrp-hint-icon,
+.fi-in-entry-wrp-hint-icon {
     @apply inline-flex;
 
     &[tabindex]:focus-visible {
@@ -94,7 +97,8 @@
     }
 }
 
-.fi-fo-field-wrp-helper-text {
+.fi-fo-field-wrp-helper-text,
+.fi-in-entry-wrp-helper-text {
     @apply text-fi-tight text-fi-muted m-0;
 }
 

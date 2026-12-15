@@ -596,7 +596,7 @@ Fields have slots where you may add text, [schema components](../schemas/overvie
 - `AboveErrorMessage()`
 - `BelowErrorMessage()`
 
-Pass a string, a slice of components or a schema. Pass a nil slice, such as `[]filament.Component(nil)`, to empty the slot:
+Pass a string, a slice of components or a schema:
 
 ```go
 import (

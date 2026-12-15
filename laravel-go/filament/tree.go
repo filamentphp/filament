@@ -538,7 +538,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			here.path = strings.Join(fieldState, ".")
 			index := t.push(here)
 			// Content slots read the field's siblings, as the field's own callbacks do.
-			if slots := component.base().slots(); len(slots) > 0 {
+			if slots := slices.Concat(component.base().contentSlots, component.base().hints.hintSlots("")); len(slots) > 0 {
 				if err := t.walk(nil, fieldKeys, statePath, index, mode, slots...); err != nil {
 					return err
 				}
@@ -694,7 +694,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					}
 				}
 				mode.entryScope = mode.entryScope.nested(settings)
-				if err := t.walk(nil, innerKeys, innerState, index, mode, settings.slots...); err != nil {
+				if err := t.walk(nil, innerKeys, innerState, index, mode, slotsOf(component, settings)...); err != nil {
 					return err
 				}
 
@@ -740,7 +740,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				}
 			}
 			childMode.entryScope = mode.entryScope.nested(settings)
-			if err := t.walk(children, innerKeys, innerState, index, childMode, settings.slots...); err != nil {
+			if err := t.walk(children, innerKeys, innerState, index, childMode, slotsOf(component, settings)...); err != nil {
 				return err
 			}
 		}

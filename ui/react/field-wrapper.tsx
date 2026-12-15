@@ -280,18 +280,22 @@ export function FieldWrapper({
     )
 }
 
-function Hint({
+/** A field's or entry's hint, hint icon and hint actions, beside its label. */
+export function Hint({
     hint,
     icon,
     tooltip,
     color,
     actions,
+    classPrefix = 'fi-fo-field-wrp',
 }: {
     hint?: string | null
     icon?: string | null
     tooltip?: string | null
     color?: string
     actions?: ReactNode
+    /** The hook class prefix, such as `fi-in-entry-wrp` for an entry's `fi-in-entry-wrp-hint`. */
+    classPrefix?: string
 }) {
     // A browser expression can restore the default after the initial render.
     color ??= 'gray'
@@ -302,11 +306,11 @@ function Hint({
     const graphic = icon && <Icon name={icon} size="sm" />
 
     return (
-        <div className="fi-fo-field-wrp-hint">
+        <div className={`${classPrefix}-hint`}>
             {(hint || graphic) && (
                 <span
                     ref={reference}
-                    className={`fi-sc-text fi-fo-field-wrp-hint-content fi-color-${semantic ? color : 'gray'}`}
+                    className={`fi-sc-text ${classPrefix}-hint-content fi-color-${semantic ? color : 'gray'}`}
                 >
                     {hint && <span>{hint}</span>}
                     {graphic &&
@@ -315,7 +319,7 @@ function Hint({
                                 <TooltipTrigger
                                     render={
                                         <span
-                                            className="fi-fo-field-wrp-hint-icon"
+                                            className={`${classPrefix}-hint-icon`}
                                             tabIndex={0}
                                         >
                                             {graphic}
@@ -327,7 +331,7 @@ function Hint({
                                 </TooltipContent>
                             </Tooltip>
                         ) : (
-                            <span className="fi-fo-field-wrp-hint-icon">
+                            <span className={`${classPrefix}-hint-icon`}>
                                 {graphic}
                             </span>
                         ))}

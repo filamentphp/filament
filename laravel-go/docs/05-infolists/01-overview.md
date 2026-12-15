@@ -230,6 +230,72 @@ Only the value or placeholder becomes a link. The UI limits links to relative an
 
 <DynamicSetting language="go" methods="Label() HiddenLabel() InlineLabel() Alignment() Tooltip() URL() OpenURLInNewTab()" expressions="browser" />
 
+Use `EmptyTooltip()` to show a different tooltip while the entry shows its placeholder. Without one, the entry keeps its `Tooltip()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/infolists"
+
+infolists.NewTextEntry("nickname").
+	Placeholder("None").
+	EmptyTooltip("Customers can add a nickname from their profile.")
+```
+
+<DynamicSetting language="go" methods="EmptyTooltip()" expressions="browser" />
+
+### Running an action when an entry is clicked
+
+Pass an [action](../actions/overview) to `Action()` to run it when the value is clicked. The value becomes the action's button, and a `URL()` takes precedence. Pass `nil` to remove it:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+infolists.NewTextEntry("status").
+	Action(actions.NewAction("changeStatus").
+		Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) {
+			return "Changed", nil
+		})))
+```
+
+An entry without a `Key()` keys its actions by its name, so two entries with the same name need different keys to both have actions.
+
+## Adding a hint to an entry
+
+You may show a hint beside an entry's label using the `Hint()` method. Add an icon with `HintIcon()`, give it a tooltip with `HintIconTooltip()`, change the color of the hint and its icon with `HintColor()`, and add actions with `HintAction()`. Each `HintAction()` call adds another action:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+infolists.NewTextEntry("email").
+	Hint("Verified").
+	HintIcon(filament.HeroiconCheckBadge).
+	HintIconTooltip("Verified on sign up").
+	HintColor(filament.ColorSuccess).
+	HintAction(actions.NewAction("resend"))
+```
+
+<DynamicSetting language="go" methods="Hint() HintIcon() HintIconTooltip() HintColor()" expressions="browser" />
+
+## Adding helper text to an entry
+
+You may set the text shown under an entry's value using the `HelperText()` method. Pass an empty string to show none:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/infolists"
+
+infolists.NewTextEntry("plan").
+	HelperText("Renews every month.")
+```
+
+<DynamicSetting language="go" methods="HelperText()" expressions="browser" />
+
 ## Showing entries alongside fields
 
 An entry does not create form state, validate, submit or save a value. Use `FromState(true)` on a schema to preview edits without a server request. Here the first entry keeps showing “Bath” while the preview follows the field:
@@ -326,6 +392,34 @@ infolists.NewTextEntry("contact").
 	AfterContent([]filament.Component{schemas.NewText("Available on weekdays")})
 ```
 
-Use `AboveLabel()`, `BeforeLabel()`, `AfterLabel()` and `BelowLabel()` around the label, or `AboveContent()`, `BeforeContent()`, `AfterContent()` and `BelowContent()` around the value. An empty list removes the slot's content. Components passed to `Schema()` follow the `BelowContent()` slot. The usual [slot and key rules](../schemas/sections#adding-a-label-above-the-section) apply. Fields you place in a slot still belong to the surrounding form.
+Use `AboveLabel()`, `BeforeLabel()`, `AfterLabel()` and `BelowLabel()` around the label, or `AboveContent()`, `BeforeContent()`, `AfterContent()` and `BelowContent()` around the value. Components passed to `Schema()` follow the `BelowContent()` slot. The usual [slot and key rules](../schemas/sections#adding-a-label-above-the-section) apply. Fields you place in a slot still belong to the surrounding form.
 
 <DynamicSetting language="go" methods="AboveLabel() BelowLabel() BeforeLabel() AfterLabel() AboveContent() BelowContent() BeforeContent() AfterContent()" expressions="none" />
+
+## Adding extra HTML attributes to an entry
+
+You may pass extra HTML attributes to the element around an entry's value using the `ExtraAttributes()` method. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored. An empty value adds an attribute without a value:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/infolists"
+
+infolists.NewTextEntry("slug").
+	ExtraAttributes(map[string]string{"title": "URL slug"})
+```
+
+Calling `ExtraAttributes()` again replaces the previous attributes. Use `MergeExtraAttributes()` to add to them instead.
+
+<DynamicSetting language="go" methods="ExtraAttributes()" expressions="none" />
+
+### Adding extra HTML attributes to the entry wrapper
+
+You may pass extra HTML attributes to the wrapper around the entry's label and content using the `ExtraEntryWrapperAttributes()` method. Use `MergeExtraEntryWrapperAttributes()` to add to earlier attributes:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/infolists"
+
+infolists.NewTextEntry("slug").
+	ExtraEntryWrapperAttributes(map[string]string{"class": "components-locked"})
+```
+
+<DynamicSetting language="go" methods="ExtraEntryWrapperAttributes()" expressions="none" />

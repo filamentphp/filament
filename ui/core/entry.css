@@ -78,6 +78,26 @@
         }
     }
 
+    & .fi-in-entry-action {
+        @apply cursor-pointer border-0 bg-transparent p-0 text-start;
+
+        color: inherit;
+        font: inherit;
+
+        &:hover {
+            @apply underline underline-offset-4;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+
+        &:disabled {
+            @apply cursor-default no-underline;
+        }
+    }
+
     & span[tabindex] {
         @apply cursor-help underline decoration-dotted underline-offset-4;
     }

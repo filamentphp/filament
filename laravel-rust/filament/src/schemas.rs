@@ -1,6 +1,7 @@
 //! Schemas: trees of components that make up a page's content.
 
 mod display_items;
+mod hint;
 mod layout;
 mod section;
 mod surface;
@@ -27,6 +28,9 @@ use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject, Upload};
 
 pub use display_items::{DisplayItem, DisplayItems};
+#[doc(hidden)]
+pub use hint::Hint;
+pub use hint::IntoHintAction;
 pub(crate) use layout::SchemaLayout;
 pub(crate) use layout::Spacing;
 pub use layout::{Breakpoint, Responsive, Span};
@@ -810,8 +814,9 @@ impl CustomComponent {
     }
 
     /// Sets HTML attributes for the component's outer element, such as
-    /// `[("data-kind", "summary")]`, replacing those set before: pairs or a map, or a closure
-    /// that works them out from the [`Context`]. A value is text, a number, `true`, which adds
+    /// `[("data-kind", "summary")]`, replacing those set before: pairs, a map, a `json!`
+    /// object, or a closure that works them out from the [`Context`]. A value that isn't a JSON
+    /// object panics. A value is text, a number, `true`, which adds
     /// the attribute without a value, or `false` or `null`, which leave it out. The element's own
     /// attributes win, except `class`, which joins them, and the browser ignores event handler
     /// attributes.

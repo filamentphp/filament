@@ -588,7 +588,17 @@ TextInput::new("name")
     .extra_attributes([("title", "Text input")])
 ```
 
-A value may be text, a number, `true` for an attribute without a value, or `false` or `null` to leave it out. Calling `extra_attributes()` again replaces the previous attributes. Use `merge_extra_attributes()` to add to them instead.
+A value may be text, a number, `true` for an attribute without a value, or `false` or `null` to leave it out. Pass a `json!` object when the values mix types:
+
+```rust
+use filament::forms::TextInput;
+use serde_json::json;
+
+TextInput::new("name")
+    .extra_attributes(json!({ "title": "Text input", "data-tracked": true }))
+```
+
+Calling `extra_attributes()` again replaces the previous attributes. Use `merge_extra_attributes()` to add to them instead.
 
 <DynamicSetting language="rust" methods="extra_attributes()" expressions="none" />
 

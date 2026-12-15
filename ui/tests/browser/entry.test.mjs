@@ -680,3 +680,71 @@ test('custom entries share slots and placeholders, follow form expressions and s
         status: 'approved',
     })
 })
+
+test('entries show hints, helper text and an empty tooltip, and an action runs from the value', async (context) => {
+    const button = (key, label) => ({
+        type: 'button',
+        key,
+        props: {
+            label,
+            disabled: false,
+            presentation: 'button',
+            url: null,
+            action: { method: 'action', writing: false },
+        },
+    })
+    const page = await renderEntries(context, [
+        {
+            ...entry('Customer', 'Ada', {
+                hint: 'Public',
+                hintIcon: 'heroicon-o-information-circle',
+                hintIconTooltip: 'Shown to customers',
+                hintColor: 'success',
+                helperText: 'Primary contact',
+                extraAttributes: { 'data-value': 'customer' },
+                extraEntryWrapperAttributes: { 'data-entry': 'customer' },
+            }),
+            schema: [
+                {
+                    type: 'slot',
+                    key: 'customer.@hintActions',
+                    props: { slot: 'hintActions' },
+                    schema: [button('customer.@hintActions.copy', 'Copy')],
+                },
+                {
+                    type: 'slot',
+                    key: 'customer.@action',
+                    props: { slot: 'action' },
+                    schema: [button('customer.@action.edit', 'Edit')],
+                },
+            ],
+        },
+        entry('Nickname', null, {
+            placeholder: 'None',
+            tooltip: 'Not shown',
+            emptyTooltip: 'No nickname yet',
+        }),
+    ])
+    const customer = page.getByRole('group', { name: 'Customer' })
+    await expect(customer).toHaveAttribute('data-entry', 'customer')
+    await expect(customer.getByText('Public')).toBeVisible()
+    await expect(customer.getByText('Primary contact')).toBeVisible()
+    await expect(customer.locator('[data-value="customer"]')).toHaveText('Ada')
+    await expect(customer.getByRole('button', { name: 'Copy' })).toBeVisible()
+
+    // The value is the action's button, named by the value it shows.
+    const value = customer.getByRole('button', { name: 'Ada' })
+    const run = page.waitForRequest((request) => request.method() === 'POST')
+    await value.click()
+    assert.deepEqual(
+        (await run).postDataJSON().component,
+        'customer.@action.edit',
+    )
+    await expect(customer.getByRole('button', { name: 'Edit' })).toHaveCount(0)
+
+    const nickname = page
+        .getByRole('group', { name: 'Nickname' })
+        .getByText('None')
+    await nickname.hover()
+    await expect(page.getByRole('tooltip')).toHaveText('No nickname yet')
+})

@@ -450,6 +450,9 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	if err != nil {
 		return wireNode{}, err
 	}
+	if err := f.hints.hintProps(ctx, wrapper); err != nil {
+		return wireNode{}, err
+	}
 	wrapperProps, wrapperExprs, err := resolveProps(ctx, wrapper)
 	if err != nil {
 		return wireNode{}, err

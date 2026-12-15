@@ -238,7 +238,7 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 		return true
 	}
 
-	if len(base.slots()) > 0 {
+	if len(base.contentSlots) > 0 || len(base.hints.hintSlots("")) > 0 {
 		return false
 	}
 
@@ -247,7 +247,7 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 	if len(base.buttons) > 0 || len(base.surfaces) > 0 || !localVisibility(base.hidden, base.disabled) {
 		branch.protected = true
 	}
-	if support.Component == nil || base.subject.set || base.relationship != nil || HasCallbacks(base.label, base.helperText, base.required, base.live, base.liveOnBlur, base.liveDebounce) || base.hasCallbacks() || slices.ContainsFunc(base.extraInput, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
+	if support.Component == nil || base.subject.set || base.relationship != nil || HasCallbacks(base.label, base.helperText, base.required, base.live, base.liveOnBlur, base.liveDebounce) || base.hasCallbacks() || base.hints.hasCallbacks() || slices.ContainsFunc(base.extraInput, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
 		branch.existingOnly = true
 	}
 	if setting == nil {
@@ -306,7 +306,7 @@ func (t *itemTemplate) content(branch *itemBranch, component Component, parent s
 	if settings == nil {
 		return true
 	}
-	if settings.schema.dynamic() || len(settings.slots) > 0 || hasTemplateItem(settings.key) || hasTemplateItem(settings.statePath) {
+	if settings.schema.dynamic() || len(slotsOf(component, settings)) > 0 || hasTemplateItem(settings.key) || hasTemplateItem(settings.statePath) {
 		return false
 	}
 	if settings.hidden.using != nil || settings.hidden.value {

@@ -194,8 +194,9 @@ macro_rules! field_builders {
             }
 
             /// Sets HTML attributes for the field's input element, such as
-            /// `[("data-kind", "title")]`, replacing those set before: pairs or a map, or a
-            /// closure that works them out from the [`Context`]($crate::Context). A value is
+            /// `[("data-kind", "title")]`, replacing those set before: pairs, a map, a
+            /// `json!` object, or a closure that works them out from the
+            /// [`Context`]($crate::Context). A value is
             /// text, a number, `true`, which adds the attribute without a value, or `false` or
             /// `null`, which leave it out. The element's own attributes win, except
             /// `class`, which joins them, and the browser ignores event handler attributes.
@@ -221,8 +222,9 @@ macro_rules! field_builders {
             }
 
             /// Sets HTML attributes for the field's outer element, such as a text input's wrapper around its input, such as
-            /// `[("data-kind", "title")]`, replacing those set before: pairs or a map, or a
-            /// closure that works them out from the [`Context`]($crate::Context). A value is
+            /// `[("data-kind", "title")]`, replacing those set before: pairs, a map, a
+            /// `json!` object, or a closure that works them out from the
+            /// [`Context`]($crate::Context). A value is
             /// text, a number, `true`, which adds the attribute without a value, or `false` or
             /// `null`, which leave it out. The element's own attributes win, except
             /// `class`, which joins them, and the browser ignores event handler attributes.
@@ -248,8 +250,9 @@ macro_rules! field_builders {
             }
 
             /// Sets HTML attributes for the wrapper around the field's label and content, such as
-            /// `[("data-kind", "title")]`, replacing those set before: pairs or a map, or a
-            /// closure that works them out from the [`Context`]($crate::Context). A value is
+            /// `[("data-kind", "title")]`, replacing those set before: pairs, a map, a
+            /// `json!` object, or a closure that works them out from the
+            /// [`Context`]($crate::Context). A value is
             /// text, a number, `true`, which adds the attribute without a value, or `false` or
             /// `null`, which leave it out.
             #[must_use]
@@ -358,7 +361,7 @@ macro_rules! field_builders {
             /// that the browser follows. An empty text shows none.
             #[must_use]
             pub fn hint(mut self, hint: impl Into<$crate::props::Prop<String>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).wrapper.hint = Some(hint.into());
+                $crate::forms::Field::base_mut(&mut self).wrapper.hint.text = Some(hint.into());
                 self
             }
 
@@ -366,29 +369,29 @@ macro_rules! field_builders {
             /// as [`hint()`](Self::hint) takes it. `None` shows none.
             #[must_use]
             pub fn hint_icon(mut self, icon: impl Into<$crate::props::Prop<Option<String>>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).wrapper.hint_icon = Some(icon.into());
+                $crate::forms::Field::base_mut(&mut self).wrapper.hint.icon = Some(icon.into());
                 self
             }
 
             /// Sets the tooltip of the hint's icon, as [`hint()`](Self::hint) takes it.
             #[must_use]
             pub fn hint_icon_tooltip(mut self, tooltip: impl Into<$crate::props::Prop<String>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).wrapper.hint_icon_tooltip = Some(tooltip.into());
+                $crate::forms::Field::base_mut(&mut self).wrapper.hint.icon_tooltip = Some(tooltip.into());
                 self
             }
 
             /// Sets the color of the hint and its icon, as [`hint()`](Self::hint) takes it.
             #[must_use]
             pub fn hint_color(mut self, color: impl Into<$crate::props::Prop<$crate::Color>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).wrapper.hint_color = Some(color.into());
+                $crate::forms::Field::base_mut(&mut self).wrapper.hint.color = Some(color.into());
                 self
             }
 
             /// Adds an action beside the hint, or a closure that works it out from the field's
             /// [`Context`]($crate::Context). Each call adds another.
             #[must_use]
-            pub fn hint_action<Kind>(mut self, action: impl $crate::forms::IntoHintAction<Kind>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).hint_action(action.into_hint_action());
+            pub fn hint_action<Kind>(mut self, action: impl $crate::schemas::IntoHintAction<Kind>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.hint.add_actions(action.into_hint_action());
                 self
             }
 
@@ -400,7 +403,7 @@ macro_rules! field_builders {
                 mut self,
                 actions: impl Into<$crate::schemas::ComponentSchema<Kind>>,
             ) -> Self {
-                $crate::forms::Field::base_mut(&mut self).hint_actions(actions.into());
+                $crate::forms::Field::base_mut(&mut self).wrapper.hint.add_schema(actions.into());
                 self
             }
 
@@ -674,7 +677,6 @@ mod field;
 mod field_name;
 mod file_upload;
 mod form;
-mod hint_action;
 mod item_count;
 mod limit;
 mod repeater;
@@ -704,7 +706,6 @@ pub(crate) use form::disabled_component;
 pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
-pub use hint_action::IntoHintAction;
 pub use limit::Limit;
 pub use repeater::{Repeater, RepeaterAction};
 pub use rule_shortcut::DateComparison;

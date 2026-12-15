@@ -185,7 +185,10 @@ func (e *RepeatableEntry) ItemType() string { return "repeatable-item" }
 
 // Render returns the entry's presentation without sending its records to the browser.
 func (e *RepeatableEntry) Render(ctx *filament.Context) (filament.Node, error) {
-	props := e.EntryLabelProps(ctx)
+	props, err := e.EntryLabelProps(ctx)
+	if err != nil {
+		return filament.Node{}, err
+	}
 	props["contained"] = e.contained
 	table, err := e.resolveTable(ctx)
 	if err != nil {

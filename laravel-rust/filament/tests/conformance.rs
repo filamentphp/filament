@@ -31,11 +31,12 @@ use filament::forms::{
     BoxFuture, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, InputType, Repeater,
     ResolvedField, Select, SelectOption, TextInput,
 };
-use filament::infolists::TextEntry;
+use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Component, CustomComponent, HeadingLevel, Section, Span, Text, UnorderedList,
+    Breakpoint, Component, CustomComponent, HeadingLevel, Method, Section, Span, Text,
+    UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontWeight, Heroicon, IconSize, Page, Panel, Schema, TextSize,
@@ -201,6 +202,7 @@ fn fixture() -> Panel {
         text_inputs(),
         field_bases(),
         field_wrapper(),
+        entry_wrapper(),
         Page::new("upload-access").content([
             Form::new("files").schema((
                 FileUpload::new("documents").upload(documents.clone()),
@@ -2229,6 +2231,45 @@ fn section_collapse() -> Page {
     )])
 }
 
+/// Entries with every wrapper setting, as `entryWrapperPage()` in Laravel PHP's fixture.
+fn entry_wrapper() -> Page {
+    Page::new("entry-wrapper").content(
+        Schema::new([
+            Component::from(
+                TextEntry::new("name")
+                    .hint("Public")
+                    .hint_icon(Heroicon::OutlinedInformationCircle)
+                    .hint_icon_tooltip("Shown to customers")
+                    .hint_color(Color::Success)
+                    .hint_action(Action::new("copy").action(Method::new(
+                        |_: Context, _: IgnoredAny| async { Ok("Copied") },
+                    )))
+                    .helper_text(|context: Context| async move {
+                        let length = context.entry_state().as_str().map_or(0, str::len);
+                        Ok(format!("Length: {length}"))
+                    })
+                    .action(Action::new("edit").action(Method::new(
+                        |_: Context, _: IgnoredAny| async { Ok("Edited") },
+                    )))
+                    .extra_attributes([("data-value", "name")])
+                    .extra_entry_wrapper_attributes([("data-entry", "name"), ("class", "one")])
+                    .merge_extra_entry_wrapper_attributes([("class", "two")]),
+            ),
+            TextEntry::new("nickname")
+                .placeholder("None")
+                .tooltip("Hidden")
+                .empty_tooltip("No nickname yet")
+                .into(),
+            RepeatableEntry::new("teams")
+                .hint("Teams")
+                .helper_text("Every team")
+                .schema([TextEntry::new("name")])
+                .into(),
+        ])
+        .subject(json!({ "name": "Ada", "teams": [{ "name": "Design" }] })),
+    )
+}
+
 /// Fields with every wrapper setting, as `fieldWrapperPage()` in Laravel PHP's fixture.
 fn field_wrapper() -> Page {
     Page::new("field-wrapper").content([
@@ -2248,10 +2289,7 @@ fn field_wrapper() -> Page {
                         .mark_as_required(false)
                         .extra_attributes([("data-replaced", "yes")])
                         .extra_attributes([("class", "one")])
-                        .merge_extra_attributes([
-                            ("class", Value::from("two")),
-                            ("data-on", Value::from(true)),
-                        ])
+                        .merge_extra_attributes(json!({ "class": "two", "data-on": true }))
                         .extra_field_wrapper_attributes([("data-wrapper", "name")])
                         .above_label("Above")
                         .below_content([Text::new("Below"), Text::new("More")])

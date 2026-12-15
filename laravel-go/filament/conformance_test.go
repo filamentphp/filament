@@ -849,6 +849,7 @@ func conformanceFixture() *filament.Panel {
 		textInputsConformancePage(),
 		fieldBasesConformancePage(),
 		fieldWrapperConformancePage(),
+		entryWrapperConformancePage(),
 		repeaterOperationsConformancePage(),
 		repeaterSimpleConformancePage(),
 		filament.NewPage("repeater-simple-invalid").Content([]filament.Component{
@@ -3020,6 +3021,26 @@ func navigationConformancePanel() *filament.Panel {
 		filament.NewPage("archive").NavigationGroup("Archive").NavigationSort(-5),
 		filament.NewPage("posts").NavigationGroup("Content"),
 	)
+}
+
+func entryWrapperConformancePage() *filament.Page {
+	return filament.NewPage("entry-wrapper").Content(filament.NewSchema([]filament.Component{
+		infolists.NewTextEntry("name").
+			Hint("Public").
+			HintIcon(filament.HeroiconOutlinedInformationCircle).
+			HintIconTooltip("Shown to customers").
+			HintColor(filament.ColorSuccess).
+			HintAction(actions.NewAction("copy").Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return "Copied", nil }))).
+			HelperText(func(ctx *filament.Context) (string, error) {
+				return fmt.Sprintf("Length: %d", len(fmt.Sprint(ctx.EntryState()))), nil
+			}).
+			Action(actions.NewAction("edit").Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return "Edited", nil }))).
+			ExtraAttributes(map[string]string{"data-value": "name"}).
+			ExtraEntryWrapperAttributes(map[string]string{"data-entry": "name", "class": "one"}).
+			MergeExtraEntryWrapperAttributes(map[string]string{"class": "two"}),
+		infolists.NewTextEntry("nickname").Placeholder("None").Tooltip("Hidden").EmptyTooltip("No nickname yet"),
+		infolists.NewRepeatableEntry("teams").Hint("Teams").HelperText("Every team").Schema([]filament.Component{infolists.NewTextEntry("name")}),
+	}).Subject(filament.NewMapSubject(map[string]any{"name": "Ada", "teams": []any{map[string]any{"name": "Design"}}})))
 }
 
 func fieldWrapperConformancePage() *filament.Page {

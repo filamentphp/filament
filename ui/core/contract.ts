@@ -484,11 +484,16 @@ export interface TextProps {
 }
 
 /** The label and empty state shared by scalar and collection entries. */
-export interface EntryLabelProps {
+export interface EntryLabelProps extends HintProps {
     label: string
     placeholder: string | null
     hiddenLabel: boolean
     inlineLabel: boolean
+    helperText?: string | null
+    /** HTML attributes for the entry's displayed value. */
+    extraAttributes?: ExtraAttributes
+    /** HTML attributes for the entry wrapper around the label and content. */
+    extraEntryWrapperAttributes?: ExtraAttributes
 }
 
 /** A labelled read-only value. Entries have no field name or form state. */
@@ -497,6 +502,8 @@ export interface EntryProps extends EntryLabelProps {
     state: string | number | boolean | null
     alignment: Alignment
     tooltip: string | null
+    /** Replaces `tooltip` while the entry displays its placeholder. */
+    emptyTooltip?: string | null
     url: string | null
     openUrlInNewTab: boolean
 }
@@ -633,7 +640,17 @@ export type FormValue =
     | { [key: string]: FormValue }
 
 /** The `props` that every field sends, whatever its type. */
-export interface FieldProps {
+/** A hint beside a field's or entry's label, sent only when set. Its actions render in the `hintActions` slot. */
+export interface HintProps {
+    hint?: string | null
+    /** A Heroicon name, or a custom icon's name. */
+    hintIcon?: string | null
+    hintIconTooltip?: string | null
+    /** The color of the hint and its icon. */
+    hintColor?: Color
+}
+
+export interface FieldProps extends HintProps {
     name: string
     /** An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item. */
     itemIdentity?: string
@@ -659,12 +676,6 @@ export interface FieldProps {
     extraAttributes?: ExtraAttributes
     /** HTML attributes for the field wrapper around the label and content. */
     extraFieldWrapperAttributes?: ExtraAttributes
-    hint?: string | null
-    /** A Heroicon name, or a custom icon's name. */
-    hintIcon?: string | null
-    hintIconTooltip?: string | null
-    /** The color of the hint and its icon. */
-    hintColor?: Color
     /** Whether the label shows the required mark; follows `required` when absent. */
     markedAsRequired?: boolean
     /** Hides the label visually, keeping it for screen readers. */

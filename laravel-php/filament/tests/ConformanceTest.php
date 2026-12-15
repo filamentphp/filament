@@ -520,7 +520,26 @@ class ConformanceFixture
             static::repeatableEntriesPage(),
             static::fieldBasesPage(),
             static::fieldWrapperPage(),
+            static::entryWrapperPage(),
         ]);
+    }
+
+    protected static function entryWrapperPage(): Page
+    {
+        return Page::make('entry-wrapper')->content(Schema::make()->subject(['name' => 'Ada', 'teams' => [['name' => 'Design']]])->components([
+            TextEntry::make('name')
+                ->hint('Public')
+                ->hintIcon(Heroicon::OutlinedInformationCircle, 'Shown to customers')
+                ->hintColor('success')
+                ->hintAction(Action::make('copy')->action(static fn (): string => 'Copied'))
+                ->helperText(static fn (string $state): string => 'Length: ' . strlen($state))
+                ->action(Action::make('edit')->action(static fn (): string => 'Edited'))
+                ->extraAttributes(['data-value' => 'name'])
+                ->extraEntryWrapperAttributes(['data-entry' => 'name', 'class' => 'one'])
+                ->extraEntryWrapperAttributes(['class' => 'two'], merge: true),
+            TextEntry::make('nickname')->placeholder('None')->tooltip('Hidden')->emptyTooltip('No nickname yet'),
+            RepeatableEntry::make('teams')->hint('Teams')->helperText('Every team')->schema([TextEntry::make('name')]),
+        ]));
     }
 
     protected static function fieldWrapperPage(): Page

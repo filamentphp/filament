@@ -4,6 +4,7 @@ use serde_json::{Number, Value, json};
 
 use super::text_entry::{DateFormat, TextSettings};
 use super::{Presentation, subject_value};
+use crate::actions::Action;
 use crate::expression::Node;
 use crate::props::{Prop, Props, non_empty};
 use crate::schemas::{Component, ComponentProps, ComponentSchema, CustomComponent, NodeProps};
@@ -20,6 +21,7 @@ pub struct Entry {
 }
 
 crate::component_builders!(Entry);
+super::presentation_builders!(Entry, settings.presentation);
 
 impl Entry {
     /// Adds the entry settings to a custom component, keeping its type, methods and children.
@@ -39,6 +41,8 @@ impl Entry {
                 default: Prop::fixed(Value::Null),
                 alignment: Alignment::Start.into(),
                 tooltip: Prop::fixed(String::new()),
+                empty_tooltip: None,
+                action: None,
                 url: Prop::fixed(String::new()),
                 open_url_in_new_tab: false.into(),
                 tooltip_date: None,
@@ -228,6 +232,22 @@ impl Entry {
         self
     }
 
+    /// Sets the tooltip shown instead of [`tooltip()`](Self::tooltip) while the entry shows its
+    /// placeholder, as `tooltip()` takes it.
+    #[must_use]
+    pub fn empty_tooltip(mut self, tooltip: impl Into<Prop<String>>) -> Self {
+        self.settings.empty_tooltip = Some(tooltip.into());
+        self
+    }
+
+    /// Runs `action` when the value is clicked, or `None` for none. A [`url()`](Self::url)
+    /// takes precedence. An entry without a [`key()`](Self::key) keys its actions by its name.
+    #[must_use]
+    pub fn action(mut self, action: impl Into<Option<Action>>) -> Self {
+        self.settings.action = action.into().map(Box::new);
+        self
+    }
+
     /// Links the value to a relative or HTTP(S) URL. Validate untrusted destinations first.
     #[must_use]
     pub fn url(mut self, url: impl Into<Prop<String>>) -> Self {
@@ -259,6 +279,7 @@ impl Entry {
             && settings.default.is_local()
             && settings.alignment.is_local()
             && settings.tooltip.is_local()
+            && settings.empty_tooltip.as_ref().is_none_or(Prop::is_local)
             && settings.url.is_local()
             && settings.open_url_in_new_tab.is_local()
             && settings.tooltip_date.is_none()
@@ -271,8 +292,20 @@ impl Entry {
 }
 
 impl From<Entry> for Component {
-    fn from(entry: Entry) -> Self {
+    fn from(mut entry: Entry) -> Self {
         let mut component = entry.component;
+        let presentation = &entry.settings.presentation;
+        let key = component.key.as_deref();
+        let hint = presentation
+            .hint
+            .actions_slot(presentation.slot_key(key, "hintActions"));
+        let action = entry.settings.action.take().map(|action| {
+            CustomComponent::new("slot", json!({ "slot": "action" }))
+                .key(presentation.slot_key(key, "action"))
+                .schema([*action])
+                .into()
+        });
+        component.slots.extend(hint.into_iter().chain(action));
         let settings = Arc::new(entry.settings);
         let extra = component.props;
         component.props = NodeProps::render(move |mut context| {
@@ -360,12 +393,83 @@ macro_rules! entry_builders {
             alignment: $crate::Alignment,
             /// Sets the tooltip shown on hover and focus.
             tooltip: ::std::string::String,
+            /// Sets the tooltip shown instead while the entry shows its placeholder.
+            empty_tooltip: ::std::string::String,
+            /// Sets the text shown under the value. Empty text shows none.
+            helper_text: ::std::string::String,
+            /// Sets the hint shown beside the label.
+            hint: ::std::string::String,
+            /// Sets the icon shown beside the hint. `None` shows none.
+            hint_icon: ::std::option::Option<::std::string::String>,
+            /// Sets the tooltip of the hint's icon.
+            hint_icon_tooltip: ::std::string::String,
+            /// Sets the color of the hint and its icon.
+            hint_color: $crate::Color,
             /// Links the value to a relative or HTTP(S) URL. Validate untrusted destinations first.
             url: ::std::string::String,
             /// Sets whether the link opens in a new tab.
             open_url_in_new_tab: bool,
         );
         impl $type {
+            /// Adds an action beside the hint, or a closure that works it out. Each call adds
+            /// another.
+            #[must_use]
+            pub fn hint_action<Kind>(mut self, action: impl $crate::schemas::IntoHintAction<Kind>) -> Self {
+                self.component = self.component.hint_action(action);
+                self
+            }
+
+            /// Adds actions beside the hint, as `hint_action()` adds one.
+            #[must_use]
+            pub fn hint_actions<Kind>(
+                mut self,
+                actions: impl Into<$crate::schemas::ComponentSchema<Kind>>,
+            ) -> Self {
+                self.component = self.component.hint_actions(actions);
+                self
+            }
+
+            /// Runs the action when the value is clicked, or `None` for none. A URL takes
+            /// precedence.
+            #[must_use]
+            pub fn action(
+                mut self,
+                action: impl Into<::std::option::Option<$crate::actions::Action>>,
+            ) -> Self {
+                self.component = self.component.action(action);
+                self
+            }
+
+            /// Sets HTML attributes for the wrapper around the label and content, replacing
+            /// those set before.
+            #[must_use]
+            pub fn extra_entry_wrapper_attributes(
+                mut self,
+                attributes: impl Into<
+                    $crate::props::Prop<
+                        ::std::collections::BTreeMap<String, $crate::__private::serde_json::Value>,
+                    >,
+                >,
+            ) -> Self {
+                self.component = self.component.extra_entry_wrapper_attributes(attributes);
+                self
+            }
+
+            /// Adds HTML attributes for the wrapper around the label and content to those set
+            /// before.
+            #[must_use]
+            pub fn merge_extra_entry_wrapper_attributes(
+                mut self,
+                attributes: impl Into<
+                    $crate::props::Prop<
+                        ::std::collections::BTreeMap<String, $crate::__private::serde_json::Value>,
+                    >,
+                >,
+            ) -> Self {
+                self.component = self.component.merge_extra_entry_wrapper_attributes(attributes);
+                self
+            }
+
             /// Calculates the entry's state in the caller's scope without rendering or checking visibility.
             ///
             /// # Errors
@@ -485,6 +589,9 @@ pub(super) struct Settings {
     pub(super) tooltip: Prop<String>,
     /// Replaces `tooltip` with the state formatted as a date.
     pub(super) tooltip_date: Option<DateFormat>,
+    empty_tooltip: Option<Prop<String>>,
+    /// Moved into an `action` slot when the entry becomes a component.
+    action: Option<Box<Action>>,
     pub(super) url: Prop<String>,
     pub(super) open_url_in_new_tab: Prop<bool>,
     text: Option<Arc<TextSettings>>,
@@ -604,12 +711,17 @@ impl Settings {
             );
         }
 
-        let props = self
+        let mut props = self
             .presentation
             .props(props, context)
             .await?
             .prop("alignment", &self.alignment, context)
             .await?;
+        if let Some(tooltip) = &self.empty_tooltip {
+            props = props
+                .prop_map("emptyTooltip", tooltip, context, non_empty)
+                .await?;
+        }
         if let Some(text) = &self.text {
             return text.props(props, context, &state, self).await;
         }

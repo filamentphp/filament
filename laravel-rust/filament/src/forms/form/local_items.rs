@@ -256,15 +256,9 @@ impl LocalItems {
                         .into_iter()
                         .flatten()
                         .any(|setting| !setting.is_local())
-                    || [&base.wrapper.hint, &base.wrapper.hint_icon_tooltip]
-                        .into_iter()
-                        .flatten()
-                        .any(|setting| !setting.is_local())
-                    || base.wrapper.hint_icon.as_ref().is_some_and(|icon| !icon.is_local())
-                    || base.wrapper.hint_color.as_ref().is_some_and(|color| !color.is_local())
+                    || !base.wrapper.hint.is_local()
                     // Slots are components the template can't render without the server.
                     || !base.wrapper.content_slots.is_empty()
-                    || !base.wrapper.hint_actions.is_empty()
                     || [
                         &base.extra_input_attributes,
                         &base.wrapper.extra_attributes,

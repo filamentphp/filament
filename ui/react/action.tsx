@@ -1,3 +1,4 @@
+import { Button as ButtonRoot } from '@ui-sdk/react/button'
 import { ToolbarButton, ToolbarLink } from '@ui-sdk/react/toolbar'
 import { useShortcut, useShortcutHint } from '@ui-sdk/react/shortcuts'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
@@ -24,7 +25,7 @@ import { sameValue } from '../core/expression'
 import { navigate, navigationUrl, NotificationsContext } from './action-effects'
 import { useActionGroup } from './action-group'
 import { Badge } from './badge'
-import { Button } from './button'
+import { Button, type ButtonProps } from './button'
 import { useComponentMethod } from './component-methods'
 import { FormContext } from './form'
 import { failureMessage, hasValidationErrors } from './form-updates'
@@ -55,6 +56,8 @@ interface ButtonScope {
         ref?: (element: HTMLElement | null) => void
     }
     componentKey?: string
+    /** Replaces the button's label and styling, such as with an entry's value that runs the action. */
+    content?: ReactNode
 }
 
 /** Lets a component arrange schema buttons without replacing their renderers or operations. */
@@ -667,7 +670,7 @@ export function Action({
             validating ||
             Boolean(operation.busy) ||
             Boolean(scope.toolbar),
-        'aria-label': name,
+        'aria-label': scope.content === undefined ? name : undefined,
         'aria-busy': pending || validating || undefined,
         'aria-haspopup': surface ? ('dialog' as const) : undefined,
         'data-fi-action': address || undefined,
@@ -705,8 +708,9 @@ export function Action({
         return wrap(scope.toolbar ? <ToolbarLink render={link} /> : link, true)
     }
 
+    const Control = scope.content === undefined ? Button : UnstyledButton
     const trigger = (
-        <Button
+        <Control
             {...attributes}
             type="button"
             onClick={(event) => {
@@ -717,8 +721,8 @@ export function Action({
                 open(group?.trigger() ?? event.currentTarget)
             }}
         >
-            {content}
-        </Button>
+            {scope.content ?? content}
+        </Control>
     )
 
     return (
@@ -738,4 +742,13 @@ export function Action({
             )}
         </>
     )
+}
+
+function UnstyledButton({
+    color: _color,
+    variant: _variant,
+    size: _size,
+    ...props
+}: ButtonProps) {
+    return <ButtonRoot {...props} />
 }

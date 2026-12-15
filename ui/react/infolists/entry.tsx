@@ -2,6 +2,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import type { ReactNode } from 'react'
 
 import type { EntryLabelProps, EntryProps } from '../../core/contract'
+import { ButtonScope } from '../action'
+import { Hint } from '../field-wrapper'
+import { withInputAttributes } from '../input-attributes'
 
 export interface EntryComponentProps extends EntryProps {
     children?: ReactNode
@@ -24,6 +27,7 @@ export function EntryValue({
     tooltip,
     onCopy,
     copyLabel,
+    action,
 }: {
     content: ReactNode
     url: string | null
@@ -32,6 +36,8 @@ export function EntryValue({
     /** Makes the value a button that copies it, unless it is a link. */
     onCopy?: () => void
     copyLabel?: string
+    /** The entry's `action` slot, which renders its own button around the value, unless it is a link. */
+    action?: ReactNode
 }) {
     const hasContent =
         typeof content === 'string' ? !!content.trim() : content != null
@@ -45,6 +51,14 @@ export function EntryValue({
             >
                 {content}
             </a>
+        ) : action && hasContent ? (
+            <span>
+                <ButtonScope
+                    value={{ content, className: 'fi-in-entry-action' }}
+                >
+                    {action}
+                </ButtonScope>
+            </span>
         ) : onCopy ? (
             <button
                 type="button"
@@ -75,6 +89,7 @@ export function Entry({
     state,
     placeholder,
     tooltip,
+    emptyTooltip,
     url,
     openUrlInNewTab,
     renderState,
@@ -92,7 +107,7 @@ export function Entry({
                         placeholder={placeholder}
                         url={url}
                         openUrlInNewTab={openUrlInNewTab}
-                        tooltip={tooltip}
+                        tooltip={emptyTooltip ?? tooltip}
                     />
                 ) : (
                     <EntryValue
@@ -100,6 +115,7 @@ export function Entry({
                         url={url}
                         openUrlInNewTab={openUrlInNewTab}
                         tooltip={tooltip}
+                        action={layout.slots?.action}
                     />
                 )
             }
@@ -134,6 +150,13 @@ export function EntryLayout({
     label,
     hiddenLabel,
     inlineLabel,
+    helperText,
+    hint,
+    hintIcon,
+    hintIconTooltip,
+    hintColor,
+    extraAttributes,
+    extraEntryWrapperAttributes,
     alignment,
     value,
     children,
@@ -144,17 +167,21 @@ export function EntryLayout({
     children?: ReactNode
     slots?: Record<string, ReactNode>
 }) {
-    const labelRow = !hiddenLabel || slots.beforeLabel || slots.afterLabel
+    const hasHint = !!(hint || hintIcon || slots.hintActions)
+    const labelRow =
+        !hiddenLabel || hasHint || slots.beforeLabel || slots.afterLabel
     const isInline = inlineLabel && !hiddenLabel
 
     return (
         <div
-            className={[
-                'fi-in-entry',
-                isInline && 'fi-in-entry-has-inline-label',
-            ]
-                .filter(Boolean)
-                .join(' ')}
+            {...withInputAttributes(extraEntryWrapperAttributes, {
+                className: [
+                    'fi-in-entry',
+                    isInline && 'fi-in-entry-has-inline-label',
+                ]
+                    .filter(Boolean)
+                    .join(' '),
+            })}
             role="group"
             aria-label={label}
         >
@@ -170,6 +197,16 @@ export function EntryLayout({
                                 </span>
                             )}
                             {slots.afterLabel}
+                            {hasHint && (
+                                <Hint
+                                    hint={hint}
+                                    icon={hintIcon}
+                                    tooltip={hintIconTooltip}
+                                    color={hintColor}
+                                    actions={slots.hintActions}
+                                    classPrefix="fi-in-entry-wrp"
+                                />
+                            )}
                         </div>
                     )}
                     {slots.belowLabel}
@@ -180,13 +217,18 @@ export function EntryLayout({
                 <div className="fi-in-entry-content-ctn">
                     {slots.beforeContent}
                     <div
-                        className={`fi-in-entry-content fi-align-${alignment ?? 'start'}`}
+                        {...withInputAttributes(extraAttributes, {
+                            className: `fi-in-entry-content fi-align-${alignment ?? 'start'}`,
+                        })}
                     >
                         {value}
                     </div>
                     {slots.afterContent}
                 </div>
                 {slots.belowContent}
+                {helperText && (
+                    <p className="fi-in-entry-wrp-helper-text">{helperText}</p>
+                )}
                 {children}
             </div>
         </div>

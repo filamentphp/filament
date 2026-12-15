@@ -1,22 +1,12 @@
 package filament
 
-import (
-	"slices"
+import "slices"
 
-	"github.com/filamentphp/filament-laravel-go/internal/wire"
-)
-
-// fieldWrapper is what the wrapper around every field's input shows: its
-// hint, label placement, required mark, attributes and content slots.
+// fieldWrapper is what the wrapper around every field's input shows besides
+// its hint: label placement, required mark, attributes and content slots.
 type fieldWrapper struct {
 	extraAttributes  []Prop[map[string]string]
 	extraWrapper     []Prop[map[string]string]
-	hint             Prop[string]
-	hintIcon         Prop[string]
-	hintIconTooltip  Prop[string]
-	hintColor        Prop[Color]
-	hintActions      []Prop[[]ActionGroupItem]
-	hintActionsSlot  *slot
 	hiddenLabel      Prop[bool]
 	inlineLabel      *Prop[bool]
 	autofocus        Prop[bool]
@@ -61,58 +51,6 @@ func (f *FieldBase[Self]) ExtraFieldWrapperAttributes[V map[string]string | func
 // [FieldBase.MergeExtraInputAttributes] does.
 func (f *FieldBase[Self]) MergeExtraFieldWrapperAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
 	f.extraWrapper = append(f.extraWrapper, attributeSetting(attributes))
-
-	return f.self
-}
-
-// Hint sets the text shown beside the field's label, as Label takes it. An
-// empty text shows none.
-func (f *FieldBase[Self]) Hint[V string | func(ctx *Context) (string, error) | Expression[string]](hint V) Self {
-	f.hint = NewProp[string](hint)
-
-	return f.self
-}
-
-// HintIcon sets the icon shown beside the hint, such as
-// [HeroiconOutlinedInformationCircle], as Label takes it. An empty name shows
-// none.
-func (f *FieldBase[Self]) HintIcon[V string | func(ctx *Context) (string, error) | Expression[string]](icon V) Self {
-	f.hintIcon = NewProp[string](icon)
-
-	return f.self
-}
-
-// HintIconTooltip sets the tooltip of the hint's icon, as Label takes it.
-func (f *FieldBase[Self]) HintIconTooltip[V string | func(ctx *Context) (string, error) | Expression[string]](tooltip V) Self {
-	f.hintIconTooltip = NewProp[string](tooltip)
-
-	return f.self
-}
-
-// HintColor sets the color of the hint and its icon, as Label takes it. The
-// hint is gray until it's set.
-func (f *FieldBase[Self]) HintColor[V Color | func(ctx *Context) (Color, error) | Expression[Color]](color V) Self {
-	f.hintColor = NewProp[Color](color)
-
-	return f.self
-}
-
-// HintAction adds an action, or an action group, beside the hint. Each call
-// adds another, after the earlier ones.
-func (f *FieldBase[Self]) HintAction(action ActionGroupItem) Self {
-	return f.HintActions([]ActionGroupItem{action})
-}
-
-// HintActions adds actions, or action groups, beside the hint, after the
-// earlier ones: a list, or a callback that works them out from ctx each time
-// the form renders, submits or runs a method.
-func (f *FieldBase[Self]) HintActions[V []ActionGroupItem | func(ctx *Context) ([]ActionGroupItem, error)](actions V) Self {
-	setting := NewProp[[]ActionGroupItem](actions)
-	if fixedActions, ok := any(actions).([]ActionGroupItem); ok {
-		setting = fixed(slices.Clone(fixedActions))
-	}
-	f.hintActions = append(f.hintActions, setting)
-	f.hintActionsSlot = hintActionsSlot(slices.Clone(f.hintActions))
 
 	return f.self
 }
@@ -216,9 +154,9 @@ func (f *FieldBase[Self]) contentSlot[V slotContent](name string, content V) Sel
 		f.contentSlots = slices.Delete(f.contentSlots, index, index+1)
 	case !ok:
 	case index >= 0:
-		f.contentSlots[index] = newFieldSlot(name, schema)
+		f.contentSlots[index] = newOwnedSlot(name, "", schema)
 	default:
-		f.contentSlots = append(f.contentSlots, newFieldSlot(name, schema))
+		f.contentSlots = append(f.contentSlots, newOwnedSlot(name, "", schema))
 	}
 
 	return f.self
@@ -248,57 +186,9 @@ func contentSchema[V slotContent](content V) (Prop[*Schema], bool) {
 	panic("filament: invalid slot content")
 }
 
-// newFieldSlot returns a slot keyed `@<name>` inside the field, without a
-// state path, so the components inside it read the field's siblings.
-func newFieldSlot(name string, schema Prop[*Schema]) *slot {
-	child := &slot{name: name}
-	child.ComponentBase = NewComponentBase(child)
-	child.key = "@" + name
-	child.schema = schema
-
-	return child
-}
-
-func hintActionsSlot(settings []Prop[[]ActionGroupItem]) *slot {
-	var components []Component
-	for _, setting := range settings {
-		actions, fixed := setting.Value()
-		if !fixed {
-			return newFieldSlot("hintActions", Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
-				var components []Component
-				for _, setting := range settings {
-					actions, err := setting.Resolve(ctx)
-					if err != nil {
-						return nil, err
-					}
-					for _, action := range actions {
-						components = append(components, action)
-					}
-				}
-
-				return NewSchema(components), nil
-			}})
-		}
-		for _, action := range actions {
-			components = append(components, action)
-		}
-	}
-
-	return newFieldSlot("hintActions", schemaSetting(components))
-}
-
-// slots returns the field's content slots, then its hint actions.
-func (f *fieldWrapper) slots() []*slot {
-	if f.hintActionsSlot == nil {
-		return f.contentSlots
-	}
-
-	return append(slices.Clone(f.contentSlots), f.hintActionsSlot)
-}
-
 // hasCallbacks reports whether a wrapper setting needs the server.
 func (f *fieldWrapper) hasCallbacks() bool {
-	if HasCallbacks(f.hint, f.hintIcon, f.hintIconTooltip, f.hintColor, f.hiddenLabel, f.autofocus) ||
+	if HasCallbacks(f.hiddenLabel, f.autofocus) ||
 		f.inlineLabel != nil && f.inlineLabel.hasCallback() || f.markedAsRequired != nil && f.markedAsRequired.hasCallback() {
 		return true
 	}
@@ -310,18 +200,6 @@ func (f *fieldWrapper) hasCallbacks() bool {
 // it's set.
 func (f *fieldWrapper) wrapperProps(ctx *Context) (map[string]any, error) {
 	props := map[string]any{}
-	for name, setting := range map[string]Prop[string]{"hint": f.hint, "hintIcon": f.hintIcon, "hintIconTooltip": f.hintIconTooltip} {
-		if setting.dynamic() || setting.value != "" {
-			props[name] = MapProp(setting, wire.TextOrNull)
-		}
-	}
-	if f.hintColor.dynamic() || f.hintColor.value != "" {
-		color, err := ColorProp(ctx, f.hintColor, "hint")
-		if err != nil {
-			return nil, err
-		}
-		props["hintColor"] = color
-	}
 
 	// A schema's InlineLabel applies to the fields inside it that don't set their own.
 	inlineLabel := fixed(ctx.where.entryScope.inlineLabel)

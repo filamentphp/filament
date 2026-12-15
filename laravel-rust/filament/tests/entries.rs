@@ -6,11 +6,12 @@ use std::panic::catch_unwind;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use filament::actions::Action;
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::{Entry, TextEntry};
 use filament::props::{Prop, Props};
-use filament::schemas::{Component, CustomComponent, Section, Text};
+use filament::schemas::{Component, CustomComponent, Method, Section, Text};
 use filament::{Alignment, Context, Page, Panel, Schema, Subject};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
@@ -1204,4 +1205,66 @@ async fn entries_reject_containers_and_custom_props_that_replace_the_entry_state
         let app = common::form_app(Form::new("settings").schema(schema));
         app.get(PAGE).await.assert_server_error();
     }
+}
+
+#[laravel::test]
+async fn a_keyed_entry_keys_its_action_slots_by_its_key_and_a_plain_entry_sends_no_wrapper_props() {
+    let schema =
+        Schema::new([
+            TextEntry::new("name")
+                .key("person")
+                .hint_action(Action::new("copy"))
+                .action(Action::new("edit").action(Method::new(
+                    |_: Context, _: IgnoredAny| async { Ok("Edited") },
+                ))),
+            TextEntry::new("nickname"),
+        ])
+        .subject(json!({ "name": "Ada" }));
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content(schema)])]);
+
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let entries = page.prop("page.schema").unwrap();
+    let keys: Vec<&Value> = entries[0]["schema"]
+        .as_array()
+        .expect("slots")
+        .iter()
+        .map(|slot| &slot["key"])
+        .collect();
+    assert_eq!(
+        keys,
+        [&json!("person.@hintActions"), &json!("person.@action")]
+    );
+    for prop in [
+        "helperText",
+        "hint",
+        "hintIcon",
+        "hintIconTooltip",
+        "hintColor",
+        "emptyTooltip",
+        "extraAttributes",
+        "extraEntryWrapperAttributes",
+    ] {
+        assert!(entries[1]["props"].get(prop).is_none(), "{prop} is sent");
+    }
+    assert!(entries[1].get("schema").is_none());
+
+    let result = app
+        .post(METHODS)
+        .json(json!({ "component": "person.@action.edit", "method": "action" }))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(result, json!({ "result": "Edited" }));
+}
+
+#[test]
+fn extra_attributes_reject_json_that_isnt_an_object() {
+    let error = catch_unwind(|| TextEntry::new("slug").extra_attributes(json!(["title"])))
+        .expect_err("a JSON list is rejected");
+
+    assert_eq!(
+        error.downcast_ref::<&str>(),
+        Some(&"HTML attributes must be a JSON object")
+    );
 }

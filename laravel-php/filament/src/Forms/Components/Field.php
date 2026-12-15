@@ -7,10 +7,10 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Concerns\CanBeValidated;
 use Filament\Forms\Concerns\HasContentSlots;
-use Filament\Forms\Concerns\HasHint;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
+use Filament\Schemas\Concerns\HasHint;
 use Filament\Schemas\Concerns\HasName;
 use Filament\Schemas\Slot;
 use Illuminate\Support\Arr;
@@ -619,10 +619,13 @@ abstract class Field extends Component
         return [...parent::getSlots(), ...(($slot = $this->getHintActionsSlot()) === null ? [] : [$slot])];
     }
 
-    /** @param string | Expression<string> | Closure(mixed ...): string | null $value */
-    protected function evaluateText(string | Expression | Closure | null $value, Context $context, string $name): ?string
+    /**
+     * @param  string | Expression<string> | Closure(mixed ...): string | null  $value
+     * @param  array<string, mixed>  $parameters
+     */
+    protected function evaluateText(string | Expression | Closure | null $value, Context $context, string $name, array $parameters = []): ?string
     {
-        $text = $context->prop($name, $value, $this);
+        $text = $context->prop($name, $value, $this, $parameters);
 
         return $text === '' ? null : $text;
     }

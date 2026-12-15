@@ -405,6 +405,20 @@ impl From<BTreeMap<String, Value>> for Prop<BTreeMap<String, Value>> {
     }
 }
 
+/// HTML attributes from a JSON object, such as `json!({ "class": "two", "data-on": true })`.
+///
+/// # Panics
+///
+/// Panics when the value isn't a JSON object.
+impl From<Value> for Prop<BTreeMap<String, Value>> {
+    fn from(attributes: Value) -> Self {
+        let Value::Object(attributes) = attributes else {
+            panic!("HTML attributes must be a JSON object");
+        };
+        Self::fixed(attributes.into_iter().collect())
+    }
+}
+
 impl<K: Into<String>, V: Into<Value>, const N: usize> From<[(K, V); N]>
     for Prop<BTreeMap<String, Value>>
 {

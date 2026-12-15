@@ -3,18 +3,22 @@
 namespace Filament\Infolists\Components;
 
 use Closure;
+use Filament\Actions\Action;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Infolists\Concerns\HasEntryName;
 use Filament\Infolists\Concerns\HasEntrySlots;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Slot;
 use LogicException;
 use ReflectionMethod;
 
 abstract class Entry extends Component
 {
-    use HasEntryName;
+    use HasEntryName {
+        getSlots as getEntrySlots;
+    }
     use HasEntrySlots;
 
     protected bool $hasState = false;
@@ -31,6 +35,11 @@ abstract class Entry extends Component
 
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $tooltip = null;
+
+    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
+    protected string | Expression | Closure | null $emptyTooltip = null;
+
+    protected ?Action $action = null;
 
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $url = null;
@@ -111,6 +120,34 @@ abstract class Entry extends Component
         $this->tooltip = $tooltip;
 
         return $this;
+    }
+
+    /** @param string | Expression<string | null> | Closure | null $tooltip */
+    public function emptyTooltip(string | Expression | Closure | null $tooltip): static
+    {
+        $this->emptyTooltip = $tooltip;
+
+        return $this;
+    }
+
+    /** Runs the action when the entry's value is clicked. A URL takes precedence. */
+    public function action(?Action $action): static
+    {
+        $this->action = $action;
+
+        return $this;
+    }
+
+    public function getSlots(): array
+    {
+        if ($this->action === null) {
+            return $this->getEntrySlots();
+        }
+
+        return [
+            ...$this->getEntrySlots(),
+            app(Slot::class, ['name' => 'action', 'owner' => $this])->key($this->getActionSlotKey('action'))->statePath('')->schema([$this->action]),
+        ];
     }
 
     /**
@@ -249,6 +286,7 @@ abstract class Entry extends Component
     {
         return [
             'tooltip' => $this->evaluateText($this->tooltip, $context, 'tooltip', $parameters),
+            ...($this->emptyTooltip === null ? [] : ['emptyTooltip' => $this->evaluateText($this->emptyTooltip, $context, 'emptyTooltip', $parameters)]),
             'url' => $this->evaluateText($this->url, $context, 'url', $parameters),
             'openUrlInNewTab' => $this->evaluateBoolean($this->shouldOpenUrlInNewTab, $context, 'openUrlInNewTab', $parameters),
         ];

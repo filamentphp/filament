@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Forms\Concerns;
+namespace Filament\Schemas\Concerns;
 
 use BackedEnum;
 use Closure;
@@ -81,6 +81,12 @@ trait HasHint
         return $this;
     }
 
+    /** An entry without a key has no key to prefix its action keys, so its name does instead. */
+    protected function getActionSlotKey(string $slot): string
+    {
+        return ($this->getKey() === null ? "{$this->getName()}." : '') . "@{$slot}";
+    }
+
     protected function getHintActionsSlot(): ?Slot
     {
         if ($this->hintActions === []) {
@@ -88,7 +94,7 @@ trait HasHint
         }
 
         return app(Slot::class, ['name' => 'hintActions', 'owner' => $this])
-            ->key('@hintActions')
+            ->key($this->getActionSlotKey('hintActions'))
             ->statePath('')
             ->schema(function (Context $context): array {
                 $actions = [];
@@ -105,17 +111,20 @@ trait HasHint
             });
     }
 
-    /** @return array{hint?: string | null, hintIcon?: string | null, hintIconTooltip?: string | null, hintColor?: string} */
-    protected function getHintProps(Context $context): array
+    /**
+     * @param  array<string, mixed>  $parameters
+     * @return array{hint?: string | null, hintIcon?: string | null, hintIconTooltip?: string | null, hintColor?: string}
+     */
+    protected function getHintProps(Context $context, array $parameters = []): array
     {
         $props = [];
 
         if ($this->hint !== null) {
-            $props['hint'] = $this->evaluateText($this->hint, $context, 'hint');
+            $props['hint'] = $this->evaluateText($this->hint, $context, 'hint', $parameters);
         }
 
         if ($this->hintIcon !== null) {
-            $icon = $context->prop('hintIcon', $this->hintIcon, $this);
+            $icon = $context->prop('hintIcon', $this->hintIcon, $this, $parameters);
             $icon = $icon instanceof BackedEnum ? $icon->value : $icon;
 
             if ($icon !== null && ! is_string($icon)) {
@@ -126,11 +135,11 @@ trait HasHint
         }
 
         if ($this->hintIconTooltip !== null) {
-            $props['hintIconTooltip'] = $this->evaluateText($this->hintIconTooltip, $context, 'hintIconTooltip');
+            $props['hintIconTooltip'] = $this->evaluateText($this->hintIconTooltip, $context, 'hintIconTooltip', $parameters);
         }
 
         if ($this->hintColor !== null) {
-            $props['hintColor'] = Color::resolveName($context->prop('hintColor', $this->hintColor, $this) ?? 'gray', 'text');
+            $props['hintColor'] = Color::resolveName($context->prop('hintColor', $this->hintColor, $this, $parameters) ?? 'gray', 'text');
         }
 
         return $props;

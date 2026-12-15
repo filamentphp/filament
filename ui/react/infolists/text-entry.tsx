@@ -23,6 +23,7 @@ export function TextEntry({
     state,
     placeholder,
     tooltip,
+    emptyTooltip,
     url,
     openUrlInNewTab,
     items,
@@ -49,6 +50,8 @@ export function TextEntry({
     ...layout
 }: TextEntryComponentProps) {
     const [isExpanded, setExpanded] = useState(false)
+    const { prefixActions, suffixActions, action, ...slots } =
+        layout.slots ?? {}
     const listId = useId()
     // A server-built single value leaves its color, icon, link and tooltip to
     // the entry's props, which follow their expressions in the browser.
@@ -88,6 +91,7 @@ export function TextEntry({
             copyable={copyable}
             copyMessage={copyMessage}
             copyMessageDuration={copyMessageDuration}
+            action={values.length === 1 ? action : undefined}
         />
     )
     const isList = listWithLineBreaks || badge
@@ -123,7 +127,7 @@ export function TextEntry({
                 placeholder={placeholder}
                 url={url}
                 openUrlInNewTab={openUrlInNewTab}
-                tooltip={tooltip}
+                tooltip={emptyTooltip ?? tooltip}
             />
         )
     } else if (values.length === 1 && !bulleted) {
@@ -176,8 +180,6 @@ export function TextEntry({
             </div>
         )
     }
-
-    const { prefixActions, suffixActions, ...slots } = layout.slots ?? {}
 
     return (
         <EntryLayout
@@ -236,8 +238,11 @@ function TextEntryValue({
     copyable,
     copyMessage,
     copyMessageDuration,
-}: TextEntryItem &
-    Pick<
+    action,
+}: TextEntryItem & {
+    /** The entry's `action` slot, which makes the value its button. */
+    action?: ReactNode
+} & Pick<
         TextEntryProps,
         | 'iconPosition'
         | 'badge'
@@ -307,6 +312,7 @@ function TextEntryValue({
                 url={url}
                 openUrlInNewTab={openUrlInNewTab}
                 tooltip={tooltip}
+                action={action}
                 onCopy={
                     copyable
                         ? () => void copy(copyableState ?? plain)

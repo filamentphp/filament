@@ -208,6 +208,7 @@ func (r ResolvedField) RequiredError(value any) string {
 // [FieldBase]'s setters set.
 type fieldSettings struct {
 	fieldWrapper
+	hints *hintSettings
 
 	surfaces                 surfaceSet
 	buttons                  collectionButtons
@@ -256,6 +257,7 @@ type fieldSettings struct {
 // It gives the field the defaults of [Field]'s methods.
 type FieldBase[Self any] struct {
 	fieldSettings
+	hintBase[Self]
 
 	self Self
 }
@@ -264,7 +266,9 @@ type FieldBase[Self any] struct {
 // type is kind, such as "rating", for the form value name. Until Label
 // sets one, its label comes from the name: `owner_id` is labelled "Owner id".
 func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
-	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), database: databaseRules{uniqueIgnoresDefault: fixed(true)}, maxItemsForProcessing: fixed(DefaultMaxItemsForProcessing)}}
+	hints := newHintBase(self)
+
+	return FieldBase[Self]{self: self, hintBase: hints, fieldSettings: fieldSettings{hints: hints.hintSettings, kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), database: databaseRules{uniqueIgnoresDefault: fixed(true)}, maxItemsForProcessing: fixed(DefaultMaxItemsForProcessing)}}
 }
 
 // Surface registers separately mounted content, or removes it with nil.

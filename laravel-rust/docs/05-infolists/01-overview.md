@@ -233,6 +233,69 @@ Only the value or placeholder becomes a link. The UI limits links to relative an
 
 <DynamicSetting language="rust" methods="label() hidden_label() inline_label() alignment() tooltip() url() open_url_in_new_tab()" expressions="browser" />
 
+Use `empty_tooltip()` to show a different tooltip while the entry shows its placeholder. Without one, the entry keeps its `tooltip()`:
+
+```rust
+use filament::infolists::TextEntry;
+
+TextEntry::new("nickname")
+    .placeholder("None")
+    .empty_tooltip("Customers can add a nickname from their profile.")
+```
+
+<DynamicSetting language="rust" methods="empty_tooltip()" expressions="browser" />
+
+### Running an action when an entry is clicked
+
+Pass an [action](../actions/overview) to `action()` to run it when the value is clicked. The value becomes the action's button, and a `url()` takes precedence:
+
+```rust
+use filament::Context;
+use filament::actions::Action;
+use filament::infolists::TextEntry;
+use filament::schemas::Method;
+use serde::de::IgnoredAny;
+
+TextEntry::new("status")
+    .action(Action::new("change_status").action(Method::write(
+        |_: Context, _: IgnoredAny| async { Ok("Changed") },
+    )))
+```
+
+An entry without a `key()` keys its actions by its name, so two entries with the same name need different keys to both have actions.
+
+## Adding a hint to an entry
+
+You may show a hint beside an entry's label using the `hint()` method. Add an icon with `hint_icon()` and its tooltip with `hint_icon_tooltip()`, change the color of the hint and its icon with `hint_color()`, and add actions with `hint_action()`. Each `hint_action()` call adds another action:
+
+```rust
+use filament::actions::Action;
+use filament::infolists::TextEntry;
+use filament::{Color, Heroicon};
+
+TextEntry::new("email")
+    .hint("Verified")
+    .hint_icon(Heroicon::CheckBadge)
+    .hint_icon_tooltip("Verified on sign up")
+    .hint_color(Color::Success)
+    .hint_action(Action::new("resend"))
+```
+
+<DynamicSetting language="rust" methods="hint() hint_icon() hint_icon_tooltip() hint_color()" expressions="browser" />
+
+## Adding helper text to an entry
+
+You may set the text shown under an entry's value using the `helper_text()` method. Pass empty text to show none:
+
+```rust
+use filament::infolists::TextEntry;
+
+TextEntry::new("plan")
+    .helper_text("Renews every month.")
+```
+
+<DynamicSetting language="rust" methods="helper_text()" expressions="browser" />
+
 ## Showing entries alongside fields
 
 An entry does not create form state, validate, submit or save a value. Use `from_state(true)` on a schema to preview edits without a server request. Here the first entry keeps showing “Bath” while the preview follows the field:
@@ -328,3 +391,31 @@ TextEntry::new("contact")
 Use `above_label()`, `before_label()`, `after_label()` and `below_label()` around the label, or `above_content()`, `before_content()`, `after_content()` and `below_content()` around the value. Components passed to `schema()` follow the `below_content()` slot. The usual [slot and key rules](../schemas/sections#adding-a-label-above-the-section) apply. Fields you place in a slot still belong to the surrounding form.
 
 <DynamicSetting language="rust" methods="above_label() below_label() before_label() after_label() above_content() below_content() before_content() after_content()" expressions="none" />
+
+## Adding extra HTML attributes to an entry
+
+You may pass extra HTML attributes to the element around an entry's value using the `extra_attributes()` method. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+
+```rust
+use filament::infolists::TextEntry;
+
+TextEntry::new("slug")
+    .extra_attributes([("title", "URL slug")])
+```
+
+Calling `extra_attributes()` again replaces the previous attributes. Use `merge_extra_attributes()` to add to them instead.
+
+<DynamicSetting language="rust" methods="extra_attributes()" expressions="none" />
+
+### Adding extra HTML attributes to the entry wrapper
+
+You may pass extra HTML attributes to the wrapper around the entry's label and content using the `extra_entry_wrapper_attributes()` method, which also has a merging variant, `merge_extra_entry_wrapper_attributes()`:
+
+```rust
+use filament::infolists::TextEntry;
+
+TextEntry::new("slug")
+    .extra_entry_wrapper_attributes([("class", "components-locked")])
+```
+
+<DynamicSetting language="rust" methods="extra_entry_wrapper_attributes()" expressions="none" />

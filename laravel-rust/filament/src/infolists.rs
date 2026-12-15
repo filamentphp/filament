@@ -14,11 +14,103 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::Context;
-use crate::props::{Prop, Props, default_label, non_empty};
+use crate::props::{Prop, Props, attributes, default_label, non_empty};
+use crate::schemas::Hint;
 
 pub use entry::Entry;
 pub use repeatable_entry::{RepeatableEntry, RepeatableState};
 pub use text_entry::TextEntry;
+
+/// Adds the label-wrapper setters entries share to `$owner`, which keeps them in the
+/// [`Presentation`] at `$field`.
+macro_rules! presentation_builders {
+    ($owner:ty, $($field:ident).+) => {
+        impl $owner {
+            /// Sets the text shown under the value: text, a closure that works it out from the
+            /// [`Context`](crate::Context), or an [`Expression`](crate::expression::Expression)
+            /// that the browser follows. Empty text shows none.
+            #[must_use]
+            pub fn helper_text(mut self, text: impl Into<crate::props::Prop<String>>) -> Self {
+                self.$($field).+.helper_text = Some(text.into());
+                self
+            }
+
+            /// Sets the hint shown beside the label, as [`helper_text()`](Self::helper_text)
+            /// takes it.
+            #[must_use]
+            pub fn hint(mut self, hint: impl Into<crate::props::Prop<String>>) -> Self {
+                self.$($field).+.hint.text = Some(hint.into());
+                self
+            }
+
+            /// Sets the icon shown beside the hint, such as `Heroicon::CheckBadge`. `None`
+            /// shows none.
+            #[must_use]
+            pub fn hint_icon(mut self, icon: impl Into<crate::props::Prop<Option<String>>>) -> Self {
+                self.$($field).+.hint.icon = Some(icon.into());
+                self
+            }
+
+            /// Sets the tooltip of the hint's icon, as [`hint()`](Self::hint) takes it.
+            #[must_use]
+            pub fn hint_icon_tooltip(mut self, tooltip: impl Into<crate::props::Prop<String>>) -> Self {
+                self.$($field).+.hint.icon_tooltip = Some(tooltip.into());
+                self
+            }
+
+            /// Sets the color of the hint and its icon, as [`hint()`](Self::hint) takes it.
+            #[must_use]
+            pub fn hint_color(mut self, color: impl Into<crate::props::Prop<crate::Color>>) -> Self {
+                self.$($field).+.hint.color = Some(color.into());
+                self
+            }
+
+            /// Adds an action beside the hint, or a closure that works it out from the
+            /// [`Context`](crate::Context). Each call adds another.
+            #[must_use]
+            pub fn hint_action<Kind>(mut self, action: impl crate::schemas::IntoHintAction<Kind>) -> Self {
+                self.$($field).+.hint.add_actions(action.into_hint_action());
+                self
+            }
+
+            /// Adds actions beside the hint: an array or a vector, or a closure that works
+            /// them out, as [`hint_action()`](Self::hint_action) adds one.
+            #[must_use]
+            pub fn hint_actions<Kind>(
+                mut self,
+                actions: impl Into<crate::schemas::ComponentSchema<Kind>>,
+            ) -> Self {
+                self.$($field).+.hint.add_schema(actions.into());
+                self
+            }
+
+            /// Sets HTML attributes for the wrapper around the label and content, replacing
+            /// those set before, as
+            /// [`CustomComponent::extra_attributes`](crate::schemas::CustomComponent::extra_attributes)
+            /// takes them.
+            #[must_use]
+            pub fn extra_entry_wrapper_attributes(
+                mut self,
+                attributes: impl Into<crate::props::Prop<std::collections::BTreeMap<String, serde_json::Value>>>,
+            ) -> Self {
+                self.$($field).+.extra_entry_wrapper_attributes = vec![attributes.into()];
+                self
+            }
+
+            /// Adds HTML attributes for the wrapper around the label and content to those set
+            /// before. A later `class` joins an earlier one, and `false` or `null` removes one.
+            #[must_use]
+            pub fn merge_extra_entry_wrapper_attributes(
+                mut self,
+                attributes: impl Into<crate::props::Prop<std::collections::BTreeMap<String, serde_json::Value>>>,
+            ) -> Self {
+                self.$($field).+.extra_entry_wrapper_attributes.push(attributes.into());
+                self
+            }
+        }
+    };
+}
+use presentation_builders;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EntryScope {
@@ -37,6 +129,10 @@ struct Presentation {
     placeholder: Prop<String>,
     hidden_label: Prop<bool>,
     inline_label: Option<Prop<bool>>,
+    helper_text: Option<Prop<String>>,
+    extra_entry_wrapper_attributes: Vec<Prop<BTreeMap<String, Value>>>,
+    /// Boxed, since few entries have a hint.
+    hint: Box<Hint>,
 }
 
 impl Presentation {
@@ -57,6 +153,9 @@ impl Presentation {
             placeholder: String::new().into(),
             hidden_label: false.into(),
             inline_label: None,
+            helper_text: None,
+            extra_entry_wrapper_attributes: Vec::new(),
+            hint: Box::default(),
         }
     }
 
@@ -69,6 +168,20 @@ impl Presentation {
             && self.placeholder.is_local()
             && self.hidden_label.is_local()
             && self.inline_label.as_ref().is_none_or(Prop::is_local)
+            && self.helper_text.as_ref().is_none_or(Prop::is_local)
+            && self
+                .extra_entry_wrapper_attributes
+                .iter()
+                .all(|attributes| attributes.value().is_some())
+            && self.hint.is_local()
+    }
+
+    /// The prefix of the entry's action slot keys: its name, when it has no key of its own.
+    fn slot_key(&self, key: Option<&str>, slot: &str) -> String {
+        match key {
+            Some(key) if !key.is_empty() => format!("@{slot}"),
+            _ => format!("{}.@{slot}", self.path),
+        }
     }
 
     async fn props(&self, props: Props, context: &Context) -> laravel::Result<Props> {
@@ -76,13 +189,28 @@ impl Presentation {
             Some(inline) => props.prop("inlineLabel", inline, context).await?,
             None => props.insert("inlineLabel", context.entry_scope.inline_label),
         };
-        props
+        let mut props = props
             .prop("label", &self.label, context)
             .await?
             .prop_map("placeholder", &self.placeholder, context, non_empty)
             .await?
             .prop("hiddenLabel", &self.hidden_label, context)
-            .await
+            .await?;
+        if let Some(helper_text) = &self.helper_text {
+            props = props
+                .prop_map("helperText", helper_text, context, non_empty)
+                .await?;
+        }
+        let attributes = attributes(
+            &self.extra_entry_wrapper_attributes,
+            context,
+            context.state(),
+        )
+        .await?;
+        if !attributes.is_empty() {
+            props = props.insert("extraEntryWrapperAttributes", attributes);
+        }
+        self.hint.props(props, context).await
     }
 }
 

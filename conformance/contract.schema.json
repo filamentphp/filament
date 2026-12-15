@@ -2230,6 +2230,29 @@
         "TextEntryProps": {
             "type": "object",
             "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "label": {
                     "type": "string"
                 },
@@ -2244,6 +2267,20 @@
                 },
                 "inlineLabel": {
                     "type": "boolean"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry's displayed value."
+                },
+                "extraEntryWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry wrapper around the label and content."
                 },
                 "state": {
                     "type": [
@@ -2262,6 +2299,13 @@
                         "string",
                         "null"
                     ]
+                },
+                "emptyTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Replaces `tooltip` while the entry displays its placeholder."
                 },
                 "url": {
                     "type": [
@@ -2457,6 +2501,29 @@
         "RepeatableEntryProps": {
             "type": "object",
             "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "label": {
                     "type": "string"
                 },
@@ -2471,6 +2538,20 @@
                 },
                 "inlineLabel": {
                     "type": "boolean"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry's displayed value."
+                },
+                "extraEntryWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry wrapper around the label and content."
                 },
                 "contained": {
                     "type": "boolean"
@@ -2690,6 +2771,29 @@
                     "type": "boolean",
                     "description": "Shows the suffix inside the input, without a divider."
                 },
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "name": {
                     "type": "string"
                 },
@@ -2754,29 +2858,6 @@
                 "extraFieldWrapperAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
                     "description": "HTML attributes for the field wrapper around the label and content."
-                },
-                "hint": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "hintIcon": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "A Heroicon name, or a custom icon's name."
-                },
-                "hintIconTooltip": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "hintColor": {
-                    "$ref": "#/definitions/Color",
-                    "description": "The color of the hint and its icon."
                 },
                 "markedAsRequired": {
                     "type": "boolean",
@@ -2957,6 +3038,29 @@
         "FileUploadFieldProps": {
             "type": "object",
             "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "name": {
                     "type": "string"
                 },
@@ -3021,29 +3125,6 @@
                 "extraFieldWrapperAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
                     "description": "HTML attributes for the field wrapper around the label and content."
-                },
-                "hint": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "hintIcon": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "A Heroicon name, or a custom icon's name."
-                },
-                "hintIconTooltip": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "hintColor": {
-                    "$ref": "#/definitions/Color",
-                    "description": "The color of the hint and its icon."
                 },
                 "markedAsRequired": {
                     "type": "boolean",
@@ -3371,6 +3452,29 @@
                     "type": "boolean",
                     "description": "Shows the suffix inside the input, without a divider."
                 },
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "name": {
                     "type": "string"
                 },
@@ -3435,29 +3539,6 @@
                 "extraFieldWrapperAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
                     "description": "HTML attributes for the field wrapper around the label and content."
-                },
-                "hint": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "hintIcon": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "A Heroicon name, or a custom icon's name."
-                },
-                "hintIconTooltip": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "hintColor": {
-                    "$ref": "#/definitions/Color",
-                    "description": "The color of the hint and its icon."
                 },
                 "markedAsRequired": {
                     "type": "boolean",
@@ -3702,6 +3783,29 @@
         "RepeaterFieldProps": {
             "type": "object",
             "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "name": {
                     "type": "string"
                 },
@@ -3766,29 +3870,6 @@
                 "extraFieldWrapperAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
                     "description": "HTML attributes for the field wrapper around the label and content."
-                },
-                "hint": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "hintIcon": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "A Heroicon name, or a custom icon's name."
-                },
-                "hintIconTooltip": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "hintColor": {
-                    "$ref": "#/definitions/Color",
-                    "description": "The color of the hint and its icon."
                 },
                 "markedAsRequired": {
                     "type": "boolean",
@@ -4230,6 +4311,29 @@
         "EntryLabelProps": {
             "type": "object",
             "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "label": {
                     "type": "string"
                 },
@@ -4244,6 +4348,20 @@
                 },
                 "inlineLabel": {
                     "type": "boolean"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry's displayed value."
+                },
+                "extraEntryWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry wrapper around the label and content."
                 }
             },
             "required": [
@@ -4258,6 +4376,29 @@
         "EntryProps": {
             "type": "object",
             "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "label": {
                     "type": "string"
                 },
@@ -4272,6 +4413,20 @@
                 },
                 "inlineLabel": {
                     "type": "boolean"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry's displayed value."
+                },
+                "extraEntryWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry wrapper around the label and content."
                 },
                 "state": {
                     "type": [
@@ -4290,6 +4445,13 @@
                         "string",
                         "null"
                     ]
+                },
+                "emptyTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Replaces `tooltip` while the entry displays its placeholder."
                 },
                 "url": {
                     "type": [
@@ -4315,9 +4477,62 @@
             "additionalProperties": false,
             "description": "A labelled read-only value. Entries have no field name or form state."
         },
+        "HintProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                }
+            },
+            "additionalProperties": false,
+            "description": "A hint beside a field's or entry's label, sent only when set. Its actions render in the `hintActions` slot."
+        },
         "FieldProps": {
             "type": "object",
             "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "name": {
                     "type": "string"
                 },
@@ -4383,29 +4598,6 @@
                     "$ref": "#/definitions/ExtraAttributes",
                     "description": "HTML attributes for the field wrapper around the label and content."
                 },
-                "hint": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "hintIcon": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "A Heroicon name, or a custom icon's name."
-                },
-                "hintIconTooltip": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "hintColor": {
-                    "$ref": "#/definitions/Color",
-                    "description": "The color of the hint and its icon."
-                },
                 "markedAsRequired": {
                     "type": "boolean",
                     "description": "Whether the label shows the required mark; follows `required` when absent."
@@ -4431,8 +4623,7 @@
                 "disabled",
                 "live"
             ],
-            "additionalProperties": false,
-            "description": "The `props` that every field sends, whatever its type."
+            "additionalProperties": false
         },
         "AffixProps": {
             "type": "object",

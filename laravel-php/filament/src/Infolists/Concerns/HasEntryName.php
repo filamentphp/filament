@@ -6,12 +6,15 @@ use ArrayAccess;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Schemas\Concerns\HasHint;
 use Filament\Schemas\Concerns\HasName;
+use Filament\Schemas\Slot;
 use Illuminate\Support\Arr;
 use LogicException;
 
 trait HasEntryName
 {
+    use HasHint;
     use HasName;
 
     protected string $defaultLabel;
@@ -21,6 +24,12 @@ trait HasEntryName
 
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $placeholder = null;
+
+    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
+    protected string | Expression | Closure | null $helperText = null;
+
+    /** @var list<array<string, scalar | null> | Closure(mixed ...): array<string, scalar | null>> */
+    protected array $extraEntryWrapperAttributes = [];
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isLabelHidden = false;
@@ -78,6 +87,32 @@ trait HasEntryName
         return $this;
     }
 
+    /** @param string | Expression<string | null> | Closure | null $text */
+    public function helperText(string | Expression | Closure | null $text): static
+    {
+        $this->helperText = $text;
+
+        return $this;
+    }
+
+    /** @param array<string, scalar | null> | Closure $attributes */
+    public function extraEntryWrapperAttributes(array | Closure $attributes, bool $merge = false): static
+    {
+        if (! $merge) {
+            $this->extraEntryWrapperAttributes = [];
+        }
+
+        $this->extraEntryWrapperAttributes[] = $attributes;
+
+        return $this;
+    }
+
+    /** @return array<string, string | true> */
+    public function getExtraEntryWrapperAttributes(Context $context): array
+    {
+        return $this->evaluateAttributes($this->extraEntryWrapperAttributes, $context);
+    }
+
     /** @param bool | Expression<bool> | Closure $condition */
     public function hiddenLabel(bool | Expression | Closure $condition = true): static
     {
@@ -109,20 +144,36 @@ trait HasEntryName
         $label = $this->label instanceof Expression ? $this->label->orIfBlank($this->defaultLabel) : $this->label;
         $label = $context->prop('label', $label, $this, $parameters);
 
-        return [
+        $props = [
             'label' => is_string($label) && ! static::isBlank($label) ? $label : $this->defaultLabel,
             ...$valueProps,
             'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder', $parameters),
             'hiddenLabel' => $this->evaluateBoolean($this->isLabelHidden, $context, 'hiddenLabel', $parameters),
             'inlineLabel' => $this->evaluateBoolean($this->isLabelInline ?? $context->getEntryScope()['inlineLabel'] ?? false, $context, 'inlineLabel', $parameters),
         ];
+
+        if ($this->helperText !== null) {
+            $props['helperText'] = $this->evaluateText($this->helperText, $context, 'helperText', $parameters);
+        }
+
+        if (($attributes = $this->getExtraEntryWrapperAttributes($context)) !== []) {
+            $props['extraEntryWrapperAttributes'] = $attributes;
+        }
+
+        return [...$props, ...$this->getHintProps($context, $parameters)];
+    }
+
+    /** @return list<Slot> */
+    public function getSlots(): array
+    {
+        return [...parent::getSlots(), ...(($slot = $this->getHintActionsSlot()) === null ? [] : [$slot])];
     }
 
     /**
      * @param  string | Expression<string | null> | Closure(mixed ...): (string | null) | null  $setting
      * @param  array<string, mixed>  $parameters
      */
-    protected function evaluateText(string | Expression | Closure | null $setting, Context $context, string $name, array $parameters): ?string
+    protected function evaluateText(string | Expression | Closure | null $setting, Context $context, string $name, array $parameters = []): ?string
     {
         $text = $context->prop($name, $setting, $this, $parameters);
 

@@ -8,17 +8,16 @@ use serde_json::{Map, Value, json};
 
 use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, ContentSlot, FieldName, FormState, Limit,
-    RuleShortcut,
-    item_keys, skeleton,
+    RuleShortcut, item_keys, skeleton,
 };
 use crate::actions::Modal;
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::{
-    Component, ComponentSchema, CustomComponent, Inner, Method, Node, Responsive, Schema,
-    SchemaLayout, Spacing, Span, Surfaces,
+    Component, CustomComponent, Hint, Inner, Method, Node, Responsive, Schema, SchemaLayout,
+    Spacing, Span, Surfaces,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};
-use crate::{Color, Context, Subject, Upload};
+use crate::{Context, Subject, Upload};
 
 pub(crate) type TransformFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
@@ -420,15 +419,7 @@ pub struct FieldWrapper {
     #[doc(hidden)]
     pub extra_field_wrapper_attributes: Vec<Prop<BTreeMap<String, Value>>>,
     #[doc(hidden)]
-    pub hint: Option<Prop<String>>,
-    #[doc(hidden)]
-    pub hint_icon: Option<Prop<Option<String>>>,
-    #[doc(hidden)]
-    pub hint_icon_tooltip: Option<Prop<String>>,
-    #[doc(hidden)]
-    pub hint_color: Option<Prop<Color>>,
-    /// The actions given to `hint_action()` and `hint_actions()`, in order.
-    pub(crate) hint_actions: Vec<Prop<Schema>>,
+    pub hint: Hint,
     #[doc(hidden)]
     pub hidden_label: Prop<bool>,
     /// The value given to `inline_label()`, or `None` to follow the schema's.
@@ -449,11 +440,7 @@ impl Default for FieldWrapper {
         Self {
             extra_attributes: Vec::new(),
             extra_field_wrapper_attributes: Vec::new(),
-            hint: None,
-            hint_icon: None,
-            hint_icon_tooltip: None,
-            hint_color: None,
-            hint_actions: Vec::new(),
+            hint: Hint::default(),
             hidden_label: Prop::fixed(false),
             inline_label: None,
             autofocus: Prop::fixed(false),
@@ -529,18 +516,6 @@ impl FieldBase {
         }
     }
 
-    /// Adds to the actions shown beside the hint.
-    #[doc(hidden)]
-    pub fn hint_actions<Kind>(&mut self, actions: ComponentSchema<Kind>) {
-        self.wrapper.hint_actions.push(actions.0);
-    }
-
-    /// Adds one action, or a callback returning one, beside the hint.
-    #[doc(hidden)]
-    pub fn hint_action(&mut self, action: Prop<Schema>) {
-        self.wrapper.hint_actions.push(action);
-    }
-
     /// `props` with the field's wrapper settings, each only when it's set: its attributes,
     /// required mark, label settings, autofocus and hint.
     async fn wrapper_props(
@@ -590,20 +565,7 @@ impl FieldBase {
         if self.wrapper.autofocus.resolve_in(context, state).await? {
             shared = shared.insert("autofocus", true);
         }
-        if let Some(hint) = &self.wrapper.hint {
-            shared = shared.prop_map("hint", hint, &at, non_empty).await?;
-        }
-        if let Some(icon) = &self.wrapper.hint_icon {
-            shared = shared.prop("hintIcon", icon, &at).await?;
-        }
-        if let Some(tooltip) = &self.wrapper.hint_icon_tooltip {
-            shared = shared
-                .prop_map("hintIconTooltip", tooltip, &at, non_empty)
-                .await?;
-        }
-        if let Some(color) = &self.wrapper.hint_color {
-            shared = shared.prop("hintColor", color, &at).await?;
-        }
+        shared = self.wrapper.hint.props(shared, &at).await?;
 
         Ok(shared)
     }
@@ -618,43 +580,7 @@ impl FieldBase {
             .map(|(_, slot)| slot.clone())
             .collect();
 
-        if self.wrapper.hint_actions.is_empty() {
-            return slots;
-        }
-
-        let fixed: Option<Vec<Component>> = self
-            .wrapper
-            .hint_actions
-            .iter()
-            .map(|actions| actions.value().map(|schema| schema.components.to_vec()))
-            .collect::<Option<Vec<_>>>()
-            .map(|actions| actions.concat());
-        let schema = if let Some(actions) = fixed {
-            Prop::fixed(Schema::new(actions))
-        } else {
-            let registrations = self.wrapper.hint_actions.clone();
-            Prop::from(move |context: Context| {
-                let registrations = registrations.clone();
-                async move {
-                    let mut actions = Vec::new();
-                    for registration in &registrations {
-                        actions.extend(
-                            registration
-                                .resolve(&context)
-                                .await?
-                                .components
-                                .iter()
-                                .cloned(),
-                        );
-                    }
-                    Ok(Schema::new(actions))
-                }
-            })
-        };
-        let mut slot =
-            CustomComponent::new("slot", json!({ "slot": "hintActions" })).key("@hintActions");
-        slot.schema = schema;
-        slots.push(slot.into());
+        slots.extend(self.wrapper.hint.actions_slot("@hintActions".to_owned()));
 
         slots
     }

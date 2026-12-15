@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
@@ -1195,4 +1196,21 @@ func TestTextEntriesRejectMapsAndNestedListsAndOmitOptionalPropsThatFollowAnExpr
 	if _, sent := page.Prop[map[string]any]("page.schema.0.props")["badge"]; sent {
 		t.Fatal("got a badge prop at its default, want it left out")
 	}
+}
+
+func TestAKeyedEntryKeysItsActionsByItsKeyAndAPlainEntrySendsNoWrapperSettings(t *testing.T) {
+	edit := actions.NewAction("edit").Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return "Edited", nil }))
+	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema([]filament.Component{
+		infolists.NewTextEntry("name").Key("profile").HintAction(actions.NewAction("copy")).Action(edit),
+		infolists.NewTextEntry("plain"),
+	}).Subject(filament.NewMapSubject(map[string]any{"name": "Ada"})))))
+
+	response := client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.schema.0.key", "profile.@hintActions.copy").
+		AssertProp("page.schema.0.schema.1.schema.0.key", "profile.@action.edit").
+		AssertPropMissing("page.schema.1.schema")
+	for _, prop := range []string{"hint", "hintIcon", "hintIconTooltip", "hintColor", "helperText", "emptyTooltip", "extraAttributes", "extraEntryWrapperAttributes"} {
+		response.AssertPropMissing("page.schema.1.props." + prop)
+	}
+	client.PostJSON(methodsURL, map[string]any{"component": "profile.@action.edit", "method": "action"}).AssertOK().AssertJSONPath("result", "Edited")
 }
