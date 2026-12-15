@@ -5,7 +5,6 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
-use Filament\Forms\Components\TextInput;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
@@ -19,8 +18,6 @@ use Illuminate\Http\Request;
  */
 const UNEXERCISED_BOOLEAN_SETTINGS = [
     Field::class . '::relationship' => 'A field rejects any relationship condition, so its condition never holds an expression.',
-    TextInput::class . '::autocomplete' => 'Its expression works out an attribute value such as `email`; `true` and `false` are fixed shortcuts for `on` and `off`.',
-    TextInput::class . '::autocapitalize' => 'Its expression works out an attribute value such as `words`; `true` and `false` are fixed shortcuts for `on` and `off`.',
 ];
 
 function isUnexercisedBooleanSetting(string $class, string $method): bool
@@ -79,7 +76,10 @@ function acceptsBooleanExpression(ReflectionParameter $parameter): bool
         ? array_map(static fn (ReflectionNamedType $type): string => $type->getName(), $type->getTypes())
         : [];
 
-    return in_array('bool', $names, true) && in_array(Expression::class, $names, true);
+    // Only boolean settings: `bool | string` ones, such as `autocomplete()`, take expressions that work out text.
+    sort($names);
+
+    return array_values(array_diff($names, ['null'])) === [Closure::class, Expression::class, 'bool'];
 }
 
 /** A placeholder for a required parameter that isn't the one being tested. */
@@ -208,5 +208,7 @@ it('finds the boolean settings it guards', function (): void {
     expect(booleanSettings())
         ->toHaveKey('Filament\Schemas\Components\Section::aside($condition)')
         ->toHaveKey('Filament\Actions\Modal::stickyHeader($condition)')
-        ->toHaveKey('Filament\Forms\Components\TextInput::required($condition)');
+        ->toHaveKey('Filament\Forms\Components\TextInput::required($condition)')
+        ->toHaveKey('Filament\Schemas\Components\Section::collapsible($condition)')
+        ->not->toHaveKey('Filament\Forms\Components\TextInput::autocomplete($autocomplete)');
 });
