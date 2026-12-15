@@ -513,6 +513,10 @@
         @apply grid divide-y divide-gray-200 overflow-hidden rounded-lg shadow-sm ring-1 ring-gray-950/10 dark:divide-white/10 dark:ring-white/20;
     }
 
+    & .tiptap.ProseMirror[contenteditable='true'] div[data-type='customBlock'] {
+        @apply cursor-move;
+    }
+
     & .fi-fo-rich-editor-custom-block-header {
         @apply flex items-start gap-3 bg-gray-50 px-4 py-3 dark:bg-gray-900/30;
     }

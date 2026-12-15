@@ -80,6 +80,10 @@
         @apply bg-gray-400 dark:bg-gray-500;
     }
 
+    & .filepond--item[data-drag-state] {
+        @apply cursor-move;
+    }
+
     & .filepond--root[data-style-panel-layout='grid'] .filepond--item {
         @apply inline;
         width: calc(50% - 0.5rem);
