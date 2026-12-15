@@ -113,11 +113,11 @@ impl Upload {
         self
     }
 
-    /// Sets the minimum size of uploaded and resolved files in kilobytes, or `None` for any
-    /// nonempty file, the default.
+    /// Sets the minimum size of uploaded and resolved files in kilobytes. Without one, any
+    /// nonempty file is accepted.
     #[must_use]
-    pub fn min_size(mut self, kilobytes: impl Into<Option<u64>>) -> Self {
-        self.min_size = kilobytes.into();
+    pub fn min_size(mut self, kilobytes: u64) -> Self {
+        self.min_size = Some(kilobytes);
         self
     }
 
@@ -132,11 +132,10 @@ impl Upload {
 
     /// Enables direct S3 multipart transfers above this size in kilobytes. Requires Filament's
     /// `s3` feature, `direct(true)` and a private S3 temporary disk. Choose 5,120 to 5,242,880
-    /// below `max_size()` and allow at most 1,000 parts. Pass `None` to disable multipart
-    /// transfers, the default.
+    /// below `max_size()` and allow at most 1,000 parts. Without one, files transfer whole.
     #[must_use]
-    pub fn chunk_size(mut self, kilobytes: impl Into<Option<u64>>) -> Self {
-        self.chunk_size = kilobytes.into();
+    pub fn chunk_size(mut self, kilobytes: u64) -> Self {
+        self.chunk_size = Some(kilobytes);
         self
     }
 

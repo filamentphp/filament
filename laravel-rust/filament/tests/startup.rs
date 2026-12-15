@@ -379,7 +379,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
             r#"panel "admin", page "settings", form "settings", field "city": partially_render_components_after_state_updated() names "region", which isn't a component in the form"#,
             r#"panel "admin", page "settings", form "settings", field "status": a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values"#,
             r#"panel "admin", page "settings", form "settings", field "narrow": options_limit() must be a positive integer"#,
-            r#"panel "admin", page "settings", form "settings", field "empty": its max_items() is 0; use None for no maximum"#,
+            r#"panel "admin", page "settings", form "settings", field "empty": its max_items() is 0; leave it unset for no maximum"#,
             r#"panel "admin", page "settings", form "settings", field "crossed": its min_items() is greater than its max_items()"#,
             r#"panel "admin", page "settings", form "settings", field "dynamic": search_debounce() takes a duration or a closure, not an expression"#,
             r#"panel "admin", page "settings", form "settings", field "phone": its tel_regex() isn't a valid pattern: unclosed group"#,

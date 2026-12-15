@@ -59,7 +59,7 @@ macro_rules! settings {
 }
 
 /// How a [`FileUpload`] arranges its files, in rows without one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum FileUploadPanelLayout {
@@ -67,14 +67,8 @@ pub enum FileUploadPanelLayout {
     Grid,
 }
 
-impl From<FileUploadPanelLayout> for Prop<Option<FileUploadPanelLayout>> {
+impl From<FileUploadPanelLayout> for Prop<FileUploadPanelLayout> {
     fn from(layout: FileUploadPanelLayout) -> Self {
-        Self::fixed(Some(layout))
-    }
-}
-
-impl From<Option<FileUploadPanelLayout>> for Prop<Option<FileUploadPanelLayout>> {
-    fn from(layout: Option<FileUploadPanelLayout>) -> Self {
         Self::fixed(layout)
     }
 }
@@ -388,11 +382,17 @@ impl FileUpload {
         self.with_policy()
     }
 
-    /// Sets this field's minimum size in kilobytes, or `None` for any nonempty file, instead of
-    /// the policy's.
+    /// Sets this field's minimum size in kilobytes, instead of the policy's.
     #[must_use]
-    pub fn min_size(mut self, kilobytes: impl Into<Option<u64>>) -> Self {
-        self.overrides.min_size = Some(kilobytes.into());
+    pub fn min_size(mut self, kilobytes: u64) -> Self {
+        self.overrides.min_size = Some(Some(kilobytes));
+        self.with_policy()
+    }
+
+    /// Accepts any nonempty file in this field, without the policy's minimum size.
+    #[must_use]
+    pub fn without_min_size(mut self) -> Self {
+        self.overrides.min_size = Some(None);
         self.with_policy()
     }
 
@@ -481,11 +481,10 @@ impl FileUpload {
         self
     }
 
-    /// Sets the most files allowed, one by default, or 30 for a multiple upload. `None`
-    /// restores the default.
+    /// Sets the most files allowed, one by default, or 30 for a multiple upload.
     #[must_use]
-    pub fn max_files(mut self, maximum: impl Into<Prop<Option<usize>>>) -> Self {
-        self.max_files = maximum.into();
+    pub fn max_files(mut self, maximum: impl Into<Prop<usize>>) -> Self {
+        self.max_files = maximum.into().optional();
         self
     }
 
@@ -556,8 +555,8 @@ impl FileUpload {
 
     /// Arranges the files, in rows by default.
     #[must_use]
-    pub fn panel_layout(mut self, layout: impl Into<Prop<Option<FileUploadPanelLayout>>>) -> Self {
-        self.panel_layout = layout.into();
+    pub fn panel_layout(mut self, layout: impl Into<Prop<FileUploadPanelLayout>>) -> Self {
+        self.panel_layout = layout.into().optional();
         self
     }
 
@@ -691,23 +690,17 @@ impl FileUpload {
         self
     }
 
-    /// Sets the browser's target width in pixels, or `None` for no target.
+    /// Sets the browser's target width in pixels. Without one, the width isn't resized.
     #[must_use]
-    pub fn automatically_resize_images_to_width(
-        mut self,
-        width: impl Into<Prop<Option<u32>>>,
-    ) -> Self {
-        self.automatically_resize_images_to_width = width.into();
+    pub fn automatically_resize_images_to_width(mut self, width: impl Into<Prop<u32>>) -> Self {
+        self.automatically_resize_images_to_width = width.into().optional();
         self
     }
 
-    /// Sets the browser's target height in pixels, or `None` for no target.
+    /// Sets the browser's target height in pixels. Without one, the height isn't resized.
     #[must_use]
-    pub fn automatically_resize_images_to_height(
-        mut self,
-        height: impl Into<Prop<Option<u32>>>,
-    ) -> Self {
-        self.automatically_resize_images_to_height = height.into();
+    pub fn automatically_resize_images_to_height(mut self, height: impl Into<Prop<u32>>) -> Self {
+        self.automatically_resize_images_to_height = height.into().optional();
         self
     }
 

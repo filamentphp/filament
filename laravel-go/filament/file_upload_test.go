@@ -32,7 +32,7 @@ func TestFileUploadsUseThePageURLAndReplaceSettingsIndependently(t *testing.T) {
 	options := []string{"4:3"}
 	form := forms.NewForm("form").Schema([]filament.Component{
 		forms.NewFileUpload("avatar").Upload(filament.NewUpload("old")).Upload(upload).
-			PanelLayout("grid").PanelLayout("").ImageEditor(true).ImageEditor(false),
+			ImageEditor(true).ImageEditor(false),
 		forms.NewFileUpload("photos").Upload(upload).Multiple(true).
 			ImageEditor(true).CircleCropper(true).ImageAspectRatio("2:1").ImageAspectRatio("1:1").
 			ImageEditorAspectRatioOptions(options).ImageEditorFreeAspectRatio(true).OrientImagesFromExif(false).
@@ -80,7 +80,7 @@ func TestFileUploadsSendAvatarPropsAndReplaceItsSettingsAndExtensionHintsIndepen
 			ImageEditor(true).AutomaticallyUpscaleImagesWhenResizing(true).Avatar().
 			MIMETypeMap(map[string]string{"jpg": "image/jpeg"}).MIMETypeMap(hints),
 		forms.NewFileUpload("portrait").Upload(upload).Avatar().CircleCropper(true).
-			AutomaticallyResizeImagesToWidth(0).AutomaticallyResizeImagesToHeight(0).
+			AutomaticallyResizeImagesToWidth(300).AutomaticallyResizeImagesToHeight(200).
 			MIMETypeMap(hints).MIMETypeMap(map[string]string{}),
 	})
 	hints["png8"] = "application/pdf"
@@ -102,29 +102,35 @@ func TestFileUploadsSendAvatarPropsAndReplaceItsSettingsAndExtensionHintsIndepen
 		}).
 		AssertProp("page.schema.0.schema.1.props.avatar", true).
 		AssertProp("page.schema.0.schema.1.props.image.circleCropper", true).
-		AssertProp("page.schema.0.schema.1.props.image.automaticallyResizeImagesToWidth", nil).
+		AssertProp("page.schema.0.schema.1.props.image.automaticallyResizeImagesToWidth", 300).
+		AssertProp("page.schema.0.schema.1.props.image.automaticallyResizeImagesToHeight", 200).
 		AssertProp("page.schema.0.schema.1.props.mimeTypeMap", map[string]string{})
 	uploadFile(client, methodsURL, "form.avatar", webtest.File{Field: "file", Name: "photo.png8", Content: []byte("text")}).AssertUnprocessable()
 }
 
-func TestFileUploadsRestoreTheDefaultFileLimitWithZeroMaxFiles(t *testing.T) {
+func TestFileUploadsCanRemoveThePolicyMinimumSizeForOneField(t *testing.T) {
+	policy := documents().AcceptedFileTypes("text/plain").MaxSize(2).MinSize(1)
 	form := forms.NewForm("form").Schema([]filament.Component{
-		forms.NewFileUpload("cover").Upload(documents()).MaxFiles(3).MaxFiles(0),
-		forms.NewFileUpload("photos").Upload(documents()).MaxFiles(3).Multiple(true).MaxFiles(0),
+		forms.NewFileUpload("notes").Upload(policy).MinSize(2).WithoutMinSize(),
+		forms.NewFileUpload("document").Upload(policy),
 	})
 	client := newClient(t, fileUploadPanel(form))
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schema.0.props.maxFiles", 1).
-		AssertProp("page.schema.0.schema.1.props.maxFiles", 30)
+		AssertProp("page.schema.0.schema.0.props.minSize", nil).
+		AssertProp("page.schema.0.schema.1.props.minSize", 1)
+	file := webtest.File{Field: "file", Name: "notes.txt", Content: []byte("t")}
+	uploadFile(client, methodsURL, "form.notes", file).AssertCreated()
+	uploadFile(client, methodsURL, "form.document", file).AssertUnprocessable()
 }
 
 func TestFileUploadsEvaluateSettingCallbacksAndRejectInvalidResults(t *testing.T) {
-	parallel := 3
+	parallel, layout, width := 3, "grid", 64
 	form := forms.NewForm("form").Schema([]filament.Component{
 		forms.NewFileUpload("photos").Upload(documents()).
 			Multiple(func(*filament.Context) (bool, error) { return true, nil }).
 			MaxParallelUploads(func(*filament.Context) (int, error) { return parallel, nil }).
-			PanelLayout(func(*filament.Context) (string, error) { return "grid", nil }),
+			PanelLayout(func(*filament.Context) (string, error) { return layout, nil }).
+			AutomaticallyResizeImagesToWidth(func(*filament.Context) (int, error) { return width, nil }),
 	})
 	client := newClient(t, fileUploadPanel(form))
 	client.Get(editPage).AssertOK().
@@ -134,6 +140,10 @@ func TestFileUploadsEvaluateSettingCallbacksAndRejectInvalidResults(t *testing.T
 		AssertProp("page.schema.0.schema.0.props.maxParallelUploads", 3).
 		AssertProp("page.schema.0.schema.0.props.panelLayout", "grid")
 	parallel = 0
+	client.Get(editPage).AssertServerError()
+	parallel, layout = 3, ""
+	client.Get(editPage).AssertServerError()
+	layout, width = "grid", 0
 	client.Get(editPage).AssertServerError()
 }
 
@@ -146,9 +156,12 @@ func TestFileUploadsRejectInvalidSettingsBeforeHandlingRequests(t *testing.T) {
 		{field().MinFiles(-1), "MinFiles"},
 		{field().MaxFiles(2).Multiple(true).MinFiles(3), "MinFiles"},
 		{field().Multiple(true).MaxFiles(-1), "MaxFiles"},
+		{field().MaxFiles(0), "MaxFiles"},
+		{field().Multiple(true).MaxFiles(0), "MaxFiles"},
 		{field().MaxFiles(2).Multiple(false), "MaxFiles"},
 		{field().MaxParallelUploads(0), "MaxParallelUploads"},
 		{field().PanelLayout("list"), "PanelLayout"},
+		{field().PanelLayout(""), "PanelLayout"},
 		{field().Avatar().Multiple(true).MaxFiles(2), "Avatar"},
 		{field().MIMETypeMap(map[string]string{".png": "image/png"}), "MIMETypeMap"},
 		{field().MIMETypeMap(map[string]string{"PNG": "image/png"}), "MIMETypeMap"},
@@ -175,6 +188,8 @@ func TestFileUploadsRejectInvalidSettingsBeforeHandlingRequests(t *testing.T) {
 		{field().EditableSVGs(true), "EditableSVGs requires ImageEditor"},
 		{field().AutomaticallyResizeImagesToWidth(-1), "AutomaticallyResizeImagesToWidth"},
 		{field().AutomaticallyResizeImagesToHeight(-1), "AutomaticallyResizeImagesToHeight"},
+		{field().AutomaticallyResizeImagesToWidth(0), "AutomaticallyResizeImagesToWidth"},
+		{field().AutomaticallyResizeImagesToHeight(0), "AutomaticallyResizeImagesToHeight"},
 		{field().ImageEditorViewportWidth(0), "ImageEditorViewportWidth"},
 		{field().ImageEditorViewportHeight(-1), "ImageEditorViewportHeight"},
 		{field().AutomaticallyResizeImagesMode("stretch"), "AutomaticallyResizeImagesMode"},
@@ -884,7 +899,7 @@ func TestFileUploadsOverridePolicySettingsForTheFieldInEitherOrder(t *testing.T)
 		MaxSize(2).MinSize(1).AcceptedFileTypes("text/plain").
 		GetUploadedFileNameForStorageUsing(func(*filament.Context, filament.UploadFile) (string, error) { return "minutes", nil }).
 		GetOpenableFileURLUsing(link("/open")).GetDownloadableFileURLUsing(link("/download"))
-	policy.Disk("public").Directory("later").MaxSize(1).MinSize(0).AcceptedFileTypes("image/png").
+	policy.Disk("public").Directory("later").MaxSize(1).AcceptedFileTypes("image/png").
 		GetUploadedFileNameForStorageUsing(func(*filament.Context, filament.UploadFile) (string, error) { return "photo", nil }).
 		GetOpenableFileURLUsing(link("/policy")).GetDownloadableFileURLUsing(link("/policy"))
 	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{

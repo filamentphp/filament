@@ -37,7 +37,7 @@ impl ItemCount {
         let mut problems = Vec::new();
 
         if max == Some(Some(0)) {
-            problems.push("its max_items() is 0; use None for no maximum".to_owned());
+            problems.push("its max_items() is 0; leave it unset for no maximum".to_owned());
         }
 
         if let (Some(Some(min)), Some(Some(max))) = (min, max)

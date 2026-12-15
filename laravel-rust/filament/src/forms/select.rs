@@ -164,12 +164,6 @@ impl From<u32> for Prop<Option<u32>> {
     }
 }
 
-impl From<Option<u32>> for Prop<Option<u32>> {
-    fn from(limit: Option<u32>) -> Self {
-        Self::fixed(limit)
-    }
-}
-
 impl From<Duration> for Prop<Duration> {
     fn from(debounce: Duration) -> Self {
         Self::fixed(debounce)

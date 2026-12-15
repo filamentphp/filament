@@ -40,6 +40,7 @@ type FileUpload struct {
 	multiple              filament.Prop[bool]
 	minFiles              filament.Prop[int]
 	maxFiles              filament.Prop[int]
+	hasMaxFiles           bool
 	maxParallelUploads    filament.Prop[int]
 	withFileNames         bool
 	fetchFileInformation  filament.Prop[bool]
@@ -51,6 +52,7 @@ type FileUpload struct {
 	openable              filament.Prop[bool]
 	downloadable          filament.Prop[bool]
 	panelLayout           filament.Prop[string]
+	hasPanelLayout        bool
 	avatar                bool
 	placeholder           filament.Prop[string]
 	uploadingMessage      filament.Prop[string]
@@ -66,6 +68,8 @@ type FileUpload struct {
 	resizeMode               filament.Prop[string]
 	resizeWidth              filament.Prop[int]
 	resizeHeight             filament.Prop[int]
+	hasResizeWidth           bool
+	hasResizeHeight          bool
 	upscale                  filament.Prop[bool]
 	viewportWidth            filament.Prop[int]
 	viewportHeight           filament.Prop[int]
@@ -173,9 +177,17 @@ func (f *FileUpload) MaxSize(kilobytes int64) *FileUpload {
 }
 
 // MinSize sets the minimum size of this field's files in kilobytes instead of
-// the policy's. Zero allows any nonempty file.
+// the policy's.
 func (f *FileUpload) MinSize(kilobytes int64) *FileUpload {
 	f.overrides["minSize"] = func(upload *filament.Upload) { upload.MinSize(kilobytes) }
+
+	return f
+}
+
+// WithoutMinSize allows any nonempty file in this field, even when the policy
+// sets a minimum size.
+func (f *FileUpload) WithoutMinSize() *FileUpload {
+	f.overrides["minSize"] = func(upload *filament.Upload) { uploads.WithoutMinSize(upload) }
 
 	return f
 }
@@ -260,10 +272,10 @@ func (f *FileUpload) MinFiles[V int | func(ctx *filament.Context) (int, error)](
 	return f
 }
 
-// MaxFiles limits the number of files, one by default or 30 for a list. Zero
-// restores the default.
+// MaxFiles limits the number of files, one by default or 30 for a list.
 func (f *FileUpload) MaxFiles[V int | func(ctx *filament.Context) (int, error)](maximum V) *FileUpload {
 	f.maxFiles = filament.NewProp[int](maximum)
+	f.hasMaxFiles = true
 
 	return f
 }
@@ -347,10 +359,11 @@ func (f *FileUpload) Downloadable[V bool | func(ctx *filament.Context) (bool, er
 	return f
 }
 
-// PanelLayout lists files in a "grid" instead of rows. An empty layout
-// restores the rows.
+// PanelLayout lists files in a "grid", the only layout, instead of rows,
+// the default.
 func (f *FileUpload) PanelLayout[V string | func(ctx *filament.Context) (string, error)](layout V) *FileUpload {
 	f.panelLayout = filament.NewProp[string](layout)
+	f.hasPanelLayout = true
 
 	return f
 }
@@ -469,17 +482,19 @@ func (f *FileUpload) AutomaticallyResizeImagesMode[V string | func(ctx *filament
 }
 
 // AutomaticallyResizeImagesToWidth resizes images in the browser to this many
-// pixels wide before they upload. Zero, the default, leaves the width.
+// pixels wide before they upload. By default, images keep their width.
 func (f *FileUpload) AutomaticallyResizeImagesToWidth[V int | func(ctx *filament.Context) (int, error)](width V) *FileUpload {
 	f.resizeWidth = filament.NewProp[int](width)
+	f.hasResizeWidth = true
 
 	return f
 }
 
 // AutomaticallyResizeImagesToHeight resizes images in the browser to this many
-// pixels high before they upload. Zero, the default, leaves the height.
+// pixels high before they upload. By default, images keep their height.
 func (f *FileUpload) AutomaticallyResizeImagesToHeight[V int | func(ctx *filament.Context) (int, error)](height V) *FileUpload {
 	f.resizeHeight = filament.NewProp[int](height)
+	f.hasResizeHeight = true
 
 	return f
 }
@@ -711,6 +726,7 @@ type fileUploadSettings struct {
 	multiple                 bool
 	minFiles                 int
 	maxFiles                 int
+	hasMaxFiles              bool
 	maxParallelUploads       int
 	fetchFileInformation     bool
 	mimeTypeMap              map[string]string
@@ -735,7 +751,7 @@ type fileUploadSettings struct {
 
 func (s fileUploadSettings) maximum() int {
 	switch {
-	case s.maxFiles != 0:
+	case s.hasMaxFiles:
 		return s.maxFiles
 	case s.multiple:
 		return 30
@@ -782,6 +798,7 @@ func (f *FileUpload) settings(ctx *filament.Context) (fileUploadSettings, func(n
 		multiple:                 read(reader, "Multiple", f.multiple),
 		minFiles:                 read(reader, "MinFiles", f.minFiles),
 		maxFiles:                 read(reader, "MaxFiles", f.maxFiles),
+		hasMaxFiles:              f.hasMaxFiles,
 		maxParallelUploads:       read(reader, "MaxParallelUploads", f.maxParallelUploads),
 		fetchFileInformation:     read(reader, "FetchFileInformation", f.fetchFileInformation),
 		mimeTypeMap:              read(reader, "MIMETypeMap", f.mimeTypeMap),
@@ -838,7 +855,7 @@ func (f *FileUpload) problems(settings fileUploadSettings, accepted []string, kn
 	add(counts && (maximum < 1 || !settings.multiple && maximum != 1), "MaxFiles must be positive and exactly one unless Multiple is enabled")
 	add(known("MinFiles") && (settings.minFiles < 0 || counts && settings.minFiles > maximum), "MinFiles must be between zero and MaxFiles")
 	add(known("MaxParallelUploads") && settings.maxParallelUploads < 1, "MaxParallelUploads must be positive")
-	add(known("PanelLayout") && settings.panelLayout != "" && settings.panelLayout != "grid", `PanelLayout must be empty or "grid"`)
+	add(known("PanelLayout") && f.hasPanelLayout && settings.panelLayout != "grid", `PanelLayout must be "grid"`)
 	add(f.avatar && counts && maximum > 1, "Avatar allows at most one file")
 	add(known("MIMETypeMap") && slices.ContainsFunc(slices.Collect(maps.Keys(settings.mimeTypeMap)), func(extension string) bool {
 		return !fileExtension.MatchString(extension) || !slices.Contains(accepted, settings.mimeTypeMap[extension])
@@ -862,8 +879,9 @@ func (f *FileUpload) problems(settings fileUploadSettings, accepted []string, kn
 		"AutomaticallyResizeImagesToWidth", "AutomaticallyResizeImagesToHeight") && settings.processesImages()
 	add(processing && slices.ContainsFunc(accepted, func(mimeType string) bool { return !slices.Contains(imageFileTypes, mimeType) }),
 		"browser image processing requires AcceptedFileTypes limited to image/jpeg, image/png and image/webp")
-	add(known("AutomaticallyResizeImagesToWidth", "AutomaticallyResizeImagesToHeight") && (settings.resizeWidth < 0 || settings.resizeHeight < 0),
-		"AutomaticallyResizeImagesToWidth and AutomaticallyResizeImagesToHeight must be positive, or zero to leave them unset")
+	add(known("AutomaticallyResizeImagesToWidth", "AutomaticallyResizeImagesToHeight") &&
+		(f.hasResizeWidth && settings.resizeWidth < 1 || f.hasResizeHeight && settings.resizeHeight < 1),
+		"AutomaticallyResizeImagesToWidth and AutomaticallyResizeImagesToHeight must be positive")
 	add(known("ImageEditorViewportWidth", "ImageEditorViewportHeight") && (settings.viewportWidth < 1 || settings.viewportHeight < 1),
 		"ImageEditorViewportWidth and ImageEditorViewportHeight must be positive")
 	add(known("AutomaticallyResizeImagesMode") && !slices.Contains(resizeModes, settings.resizeMode),

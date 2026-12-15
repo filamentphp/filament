@@ -81,8 +81,6 @@ async fn a_field_uses_the_page_url_and_its_own_policy_and_presentation_settings(
         FileUpload::new("portrait")
             .upload(Upload::new("unused"))
             .upload(upload.clone())
-            .panel_layout(FileUploadPanelLayout::Grid)
-            .panel_layout(None)
             .placeholder(|context: Context| async move {
                 Ok(context
                     .request()
@@ -96,9 +94,7 @@ async fn a_field_uses_the_page_url_and_its_own_policy_and_presentation_settings(
             .mime_type_map([("old", "image/png")])
             .mime_type_map([("jfif", "image/jpeg"), ("png8", "image/png")])
             .fetch_file_information(false)
-            .max_files(1)
             .multiple(true)
-            .max_files(None)
             .panel_layout(FileUploadPanelLayout::Grid)
             .image_editor(true)
             .orient_images_from_exif(false)
@@ -239,6 +235,7 @@ async fn field_storage_type_size_and_naming_settings_replace_the_policys_in_eith
     let submitted = Submitted::default();
     let policy = documents()
         .accepted_file_types(["image/jpeg"])
+        .min_size(1)
         .max_size(1)
         .get_uploaded_file_name_for_storage_using(|_, _| async { Ok("policy".to_owned()) });
     let form = submitted.form().schema([
@@ -249,7 +246,7 @@ async fn field_storage_type_size_and_naming_settings_replace_the_policys_in_eith
             .min_size(1)
             .upload(policy.clone())
             .get_uploaded_file_name_for_storage_using(|_, _| async { Ok("field".to_owned()) }),
-        FileUpload::new("photo").upload(policy),
+        FileUpload::new("photo").upload(policy).without_min_size(),
     ]);
     let app = common::form_app(form);
     app.get(PAGE)
@@ -528,7 +525,7 @@ async fn the_avatar_shortcut_sets_one_square_image_and_later_settings_replace_it
             .avatar()
             .image_editor(true)
             .circle_cropper(true)
-            .automatically_resize_images_to_width(None),
+            .automatically_resize_images_to_width(300),
     ]);
     let app = common::form_app(form);
     app.get(PAGE)
@@ -573,7 +570,7 @@ async fn the_avatar_shortcut_sets_one_square_image_and_later_settings_replace_it
         .equals("page.schema.0.schema.1.props.image.circleCropper", true)
         .equals(
             "page.schema.0.schema.1.props.image.automaticallyResizeImagesToWidth",
-            json!(null),
+            300,
         );
 }
 

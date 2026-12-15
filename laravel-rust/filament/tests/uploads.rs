@@ -514,11 +514,7 @@ async fn the_minimum_applies_to_intake_and_every_read_of_temporary_and_existing_
 
 #[laravel::test]
 async fn disabled_and_unknown_upload_operations_are_unavailable() {
-    let documents = upload("documents")
-        .temporary_disk("s3")
-        .direct(true)
-        .chunk_size(8)
-        .chunk_size(None);
+    let documents = upload("documents").temporary_disk("s3").direct(true);
     let app = s3_app([panel("admin", [documents])]);
     for operation in [
         "start",

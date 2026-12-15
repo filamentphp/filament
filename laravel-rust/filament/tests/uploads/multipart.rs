@@ -45,9 +45,9 @@ async fn the_panel_requires_direct_s3_and_at_most_one_thousand_valid_parts() {
         documents.clone().chunk_size(0),
         documents.clone().chunk_size(kilobytes(CHUNK) - 1),
         documents.clone().chunk_size(kilobytes(SIZE)),
-        documents
-            .clone()
-            .chunk_size(None)
+        upload("documents")
+            .temporary_disk("s3")
+            .direct(true)
             .max_size(kilobytes(MAXIMUM) + 1),
         documents
             .clone()

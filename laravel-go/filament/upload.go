@@ -50,8 +50,10 @@ type Upload struct {
 	name              string
 	authorize         func(*Context) (string, error)
 	minSize           int64
+	hasMinSize        bool
 	maxSize           int64
 	chunkSize         int64
+	hasChunkSize      bool
 	accepted          []string
 	accept            func(*Context, []byte, string) (bool, error)
 	temporaryDisk     string
@@ -117,10 +119,10 @@ func (u *Upload) ScopeUsing(authorize func(ctx *Context) (string, error)) *Uploa
 	return u
 }
 
-// MinSize sets the minimum size of a complete file in kilobytes. Zero, the
-// default, allows any nonempty file.
+// MinSize sets the minimum size of a complete file in kilobytes. By default,
+// any nonempty file is allowed.
 func (u *Upload) MinSize(kilobytes int64) *Upload {
-	u.minSize = kilobytes
+	u.minSize, u.hasMinSize = kilobytes, true
 
 	return u
 }
@@ -135,10 +137,10 @@ func (u *Upload) MaxSize(kilobytes int64) *Upload {
 
 // ChunkSize enables native multipart transfers for larger [Upload.Direct]
 // uploads, with parts of this many kilobytes. Choose 5120 (5 MB) to 5242880
-// (5 GB) below [Upload.MaxSize], for at most 1000 parts. Zero, the default,
-// transfers whole files.
+// (5 GB) below [Upload.MaxSize], for at most 1000 parts. By default, the
+// browser transfers whole files.
 func (u *Upload) ChunkSize(kilobytes int64) *Upload {
-	u.chunkSize = kilobytes
+	u.chunkSize, u.hasChunkSize = kilobytes, true
 
 	return u
 }
@@ -269,10 +271,10 @@ func (u *Upload) TransferSettings() UploadTransferSettings {
 	settings := UploadTransferSettings{
 		Direct: u.direct, AcceptedFileTypes: slices.Clone(u.accepted), MaxSize: u.maxSize,
 	}
-	if u.minSize != 0 {
+	if u.hasMinSize {
 		settings.MinSize = new(u.minSize)
 	}
-	if u.chunkSize != 0 {
+	if u.hasChunkSize {
 		settings.ChunkSize = new(u.chunkSize)
 	}
 
@@ -319,6 +321,10 @@ func init() {
 		}
 
 		return c.CurrentUpload().isFilled(reference)
+	}
+	uploads.WithoutMinSize = func(policy any) {
+		upload := policy.(*Upload)
+		upload.minSize, upload.hasMinSize = 0, false
 	}
 }
 
@@ -615,10 +621,10 @@ func (u *Upload) check(at location, filesystems config.Filesystems) []error {
 	if u.maxSize <= 0 || u.maxSize > (math.MaxInt64-uploadOverhead-maxMethodBody)>>10 {
 		problems = append(problems, at.problem("it needs a positive MaxSize with room for multipart framing"))
 	}
-	if u.minSize < 0 || u.minSize > u.maxSize {
-		problems = append(problems, at.problem("MinSize must be zero or positive and no greater than MaxSize"))
+	if u.hasMinSize && (u.minSize < 1 || u.minSize > u.maxSize) {
+		problems = append(problems, at.problem("MinSize must be positive and no greater than MaxSize"))
 	}
-	if size := u.chunkSize; size != 0 {
+	if size := u.chunkSize; u.hasChunkSize {
 		if !u.direct || size < 5<<10 || size > maxSinglePutBytes>>10 || size >= u.maxSize || u.maxSize > size*maxUploadParts {
 			problems = append(problems, at.problem("ChunkSize requires Direct, 5120 to 5242880 kilobytes below MaxSize and at most 1000 parts"))
 		}
@@ -882,7 +888,7 @@ func (b BoundUpload) handle(operation string) *web.Response {
 		handle, bucket = u.sign, "sign"
 	case operation == "finish":
 		handle = u.finish
-	case u.chunkSize == 0:
+	case !u.hasChunkSize:
 		return web.Abort(http.StatusNotFound)
 	case operation == "start":
 		handle, bucket = u.sign, "sign"

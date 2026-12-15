@@ -8,3 +8,7 @@ import "context"
 // existing reference itself, rather than the browser sending it alone. Package
 // filament sets it.
 var IsFilled func(ctx context.Context, reference string) (bool, error)
+
+// WithoutMinSize removes the minimum file size of policy, a *filament.Upload.
+// Package filament sets it.
+var WithoutMinSize func(policy any)
