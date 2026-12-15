@@ -380,6 +380,8 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
         TextInput::new("title").max_items_for_processing(5).into(),
         Repeater::new("members").max_items_for_processing(5).into(),
         Repeater::new("crew").delete_action(false).into(),
+        Repeater::new("unbounded").max_items(0).into(),
+        Repeater::new("tangled").min_items(3).max_items(2).into(),
     ]);
     let error =
         boot_error(Panel::new("admin").pages([Page::new("settings").content([settings])])).await;
@@ -399,6 +401,8 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
             r#"panel "admin", page "settings", form "settings", field "pulse": live(), live_on_blur() and live_debounce() take fixed values or closures, not expressions"#,
             r#"panel "admin", page "settings", form "settings", field "title": max_items_for_processing() only applies to a field with items, such as a repeater"#,
             r#"panel "admin", page "settings", form "settings", field "crew": its delete_action() is false, which can't remove the button; use deletable(false) to hide it, or true to restore the default"#,
+            r#"panel "admin", page "settings", form "settings", field "unbounded": its max_items() is 0; leave it unset for no maximum"#,
+            r#"panel "admin", page "settings", form "settings", field "tangled": its min_items() is greater than its max_items()"#,
             r#"panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another key()"#,
             r#"panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another key()"#,
         ]
