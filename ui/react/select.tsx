@@ -107,7 +107,7 @@ export interface SelectProps extends Partial<AffixProps> {
     placeholder?: string
     helperText?: string
     /** The validation message from the server. */
-    error?: string
+    error?: string | string[]
     required?: boolean
     disabled?: boolean
     /** Shows a button that returns a single select to nothing chosen. Defaults to `true`. */

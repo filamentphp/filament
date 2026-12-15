@@ -21,7 +21,8 @@
                         "code": "ok",
                         "token": "",
                         "pin": "",
-                        "lead": ""
+                        "lead": "",
+                        "slug": ""
                     }
                 }
             },
@@ -54,7 +55,8 @@
                         "code": "ok",
                         "token": "",
                         "pin": "",
-                        "lead": ""
+                        "lead": "",
+                        "slug": ""
                     }
                 }
             },
@@ -74,11 +76,12 @@
                             "$any",
                             "$any",
                             "$any",
+                            "$any",
                             {
                                 "type": "text",
                                 "key": "validation.received",
                                 "props": {
-                                    "content": "code: \"ok\", lead: null, members.0.confirm_email: \"a@example.com\", members.0.email: \"a@example.com\", nickname: \"n\", plan: \"free\", seats: null, username: \"ada\"",
+                                    "content": "code: \"ok\", lead: null, members.0.confirm_email: \"a@example.com\", members.0.email: \"a@example.com\", nickname: \"n\", plan: \"free\", seats: null, slug: null, username: \"ada\"",
                                     "color": "gray",
                                     "size": null,
                                     "weight": null,

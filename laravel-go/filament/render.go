@@ -462,6 +462,14 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		exprs = withExpr(exprs, name, expr)
 	}
 
+	allowHtml, err := f.allowHtmlMessages.resolve(ctx, ctx.State)
+	if err != nil {
+		return wireNode{}, err
+	}
+	if allowHtml {
+		props["allowHtmlValidationMessages"] = true
+	}
+
 	for name, setting := range map[string]Prop[string]{"label": f.label, "helperText": f.helperText} {
 		if expr := setting.exprAt(where.container); expr != nil {
 			exprs = withExpr(exprs, name, expr)

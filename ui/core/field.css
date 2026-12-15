@@ -105,3 +105,7 @@
 .fi-fo-field-wrp-error-message {
     @apply text-fi-tight text-fi-danger m-0;
 }
+
+.fi-fo-field-wrp-error-list {
+    @apply m-0 list-inside list-disc space-y-0.5 p-0;
+}

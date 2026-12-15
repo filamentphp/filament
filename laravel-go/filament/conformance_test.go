@@ -1234,6 +1234,13 @@ func conformanceValidation() *forms.Form {
 				return nil
 			}),
 		}),
+		forms.NewTextInput("slug").
+			Rules([]validation.Rule{
+				rule.Message(rule.AlphaDash, "Use <em>letters</em>, numbers, dashes or underscores."),
+				rule.Message(rule.Min(5), "Use at least 5 characters."),
+			}).
+			ShowAllValidationMessages(true).
+			AllowHtmlValidationMessages(true),
 	)
 }
 

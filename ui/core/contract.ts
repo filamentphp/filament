@@ -270,8 +270,11 @@ export interface MethodResponse<Result = unknown> {
     replacement?: ActionReplacement
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
-    /** Validation messages by state path, from a form's `submit` that didn't save. */
-    errors?: Record<string, string>
+    /**
+     * Validation messages by state path, from a form's `submit` that didn't
+     * save: a list for a field that shows every failing rule's message.
+     */
+    errors?: Record<string, string | string[]>
     /** Validation messages that cannot be assigned to a specific field. */
     formErrors?: string[]
     /** The write succeeded, but the form couldn't reload. Stop further writes. */
@@ -694,6 +697,8 @@ export interface FieldProps extends HintProps {
     inlineLabel?: boolean
     /** Focuses the field's control when the page loads. */
     autofocus?: boolean
+    /** Renders the field's validation messages as HTML, which the browser sanitizes. */
+    allowHtmlValidationMessages?: boolean
 }
 
 /**

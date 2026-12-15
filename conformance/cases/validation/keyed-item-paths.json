@@ -21,7 +21,8 @@
                         "code": "ok",
                         "token": "",
                         "pin": "",
-                        "lead": "b@example.com"
+                        "lead": "b@example.com",
+                        "slug": ""
                     }
                 }
             },
@@ -55,7 +56,8 @@
                         "code": "ok",
                         "token": "",
                         "pin": "",
-                        "lead": "a@example.com"
+                        "lead": "a@example.com",
+                        "slug": ""
                     }
                 }
             },
@@ -82,7 +84,8 @@
                         "code": "ok",
                         "token": "",
                         "pin": "",
-                        "lead": ""
+                        "lead": "",
+                        "slug": ""
                     }
                 }
             },

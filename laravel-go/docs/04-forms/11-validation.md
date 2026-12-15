@@ -893,6 +893,44 @@ forms.NewTextInput("title").
 
 The keys also replace the messages of a field's own checks, such as `max` for a text input's `MaxLength()`. They also replace the messages of rules you add with `Rules()`, unless a rule carries its own, such as `rule.Message(rule.AlphaDash, "...")`. Calling `ValidationMessages()` again replaces the previous messages.
 
+### Showing every validation message
+
+By default, a field shows the message of the first rule that fails. To show the message of every rule that fails, use the `ShowAllValidationMessages()` method:
+
+<DynamicSetting language="go" methods="ShowAllValidationMessages()" expressions="server" />
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+)
+
+forms.NewTextInput("slug").
+	Rules([]validation.Rule{rule.AlphaDash, rule.Min(5)}).
+	ShowAllValidationMessages(true)
+```
+
+### Allowing HTML in validation messages
+
+By default, validation messages are rendered as plain text. To render them as HTML, such as to include a link, use the `AllowHtmlValidationMessages()` method:
+
+<DynamicSetting language="go" methods="AllowHtmlValidationMessages()" expressions="server" />
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("slug").
+	AlphaDash().
+	ValidationMessages(map[string]string{
+		"alpha_dash": `Use <a href="/help/slugs">letters, numbers, dashes or underscores</a>.`,
+	}).
+	AllowHtmlValidationMessages(true)
+```
+
+> [!CAUTION]
+> The browser sanitizes the HTML, but never put the user's input in a message that renders as HTML.
+
 ## Disabling validation when fields are not saved
 
 A field that is [not submitted](overview#leaving-a-field-out-of-the-submission) is still validated. To disable validation for it, pass `false` to the `Validated()` method:

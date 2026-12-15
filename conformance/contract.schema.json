@@ -2936,6 +2936,10 @@
                     "type": "boolean",
                     "description": "Focuses the field's control when the page loads."
                 },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -3202,6 +3206,10 @@
                 "autofocus": {
                     "type": "boolean",
                     "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
                 },
                 "direct": {
                     "type": "boolean"
@@ -3617,6 +3625,10 @@
                     "type": "boolean",
                     "description": "Focuses the field's control when the page loads."
                 },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                },
                 "placeholder": {
                     "type": [
                         "string",
@@ -3947,6 +3959,10 @@
                 "autofocus": {
                     "type": "boolean",
                     "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
                 },
                 "addActionLabel": {
                     "type": "string",
@@ -4290,9 +4306,19 @@
                 "errors": {
                     "type": "object",
                     "additionalProperties": {
-                        "type": "string"
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                }
+                            }
+                        ]
                     },
-                    "description": "Validation messages by state path, from a form's `submit` that didn't save."
+                    "description": "Validation messages by state path, from a form's `submit` that didn't save: a list for a field that shows every failing rule's message."
                 },
                 "formErrors": {
                     "type": "array",
@@ -4674,6 +4700,10 @@
                 "autofocus": {
                     "type": "boolean",
                     "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
                 }
             },
             "required": [
@@ -4771,9 +4801,19 @@
                 "errors": {
                     "type": "object",
                     "additionalProperties": {
-                        "type": "string"
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                }
+                            }
+                        ]
                     },
-                    "description": "Validation messages by state path, from a form's `submit` that didn't save."
+                    "description": "Validation messages by state path, from a form's `submit` that didn't save: a list for a field that shows every failing rule's message."
                 },
                 "formErrors": {
                     "type": "array",

@@ -1,0 +1,117 @@
+{
+    "description": "A field with `showAllValidationMessages()` sends the message of each of its rules that fails, as a list, in the order of its rules. `allowHtmlValidationMessages()` sends `allowHtmlValidationMessages: true` so the browser renders them as sanitized HTML. When only one rule fails, the list has one message.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/validation",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "validation",
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "validation.slug",
+                                            "props": {
+                                                "$etc": true,
+                                                "label": "Slug",
+                                                "allowHtmlValidationMessages": true
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/validation",
+                "json": {
+                    "component": "validation",
+                    "method": "submit",
+                    "state": {
+                        "username": "ada",
+                        "nickname": "n",
+                        "plan": "",
+                        "seats": "",
+                        "members": [],
+                        "code": "ok",
+                        "token": "",
+                        "pin": "",
+                        "lead": "",
+                        "slug": "a!"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "slug": [
+                            "Use <em>letters</em>, numbers, dashes or underscores.",
+                            "Use at least 5 characters."
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/validation",
+                "json": {
+                    "component": "validation",
+                    "method": "submit",
+                    "state": {
+                        "username": "ada",
+                        "nickname": "n",
+                        "plan": "",
+                        "seats": "",
+                        "members": [],
+                        "code": "ok",
+                        "token": "",
+                        "pin": "",
+                        "lead": "",
+                        "slug": "ab"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "slug": ["Use at least 5 characters."]
+                    }
+                }
+            }
+        }
+    ]
+}

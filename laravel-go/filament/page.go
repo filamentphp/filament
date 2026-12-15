@@ -165,8 +165,8 @@ type methodResponse struct {
 }
 
 type submissionErrors struct {
-	Errors     map[string]string `json:"errors,omitzero"`
-	FormErrors []string          `json:"formErrors,omitempty"`
+	Errors     map[string]any `json:"errors,omitzero"`
+	FormErrors []string       `json:"formErrors,omitempty"`
 }
 
 func (r *methodResponse) setResult(result any, method string) {

@@ -812,6 +812,8 @@ class ConformanceFixture
             TextInput::make('token')->submitted(false)->validated(false)->rules(['min:10']),
             TextInput::make('pin')->submitted(false)->rules(['min:4']),
             TextInput::make('lead')->rules(['same:members.k1.email'])->validationMessages(['same' => 'The lead must match the first member.']),
+            TextInput::make('slug')->rules(['alpha_dash', 'min:5'])->showAllValidationMessages()->allowHtmlValidationMessages()
+                ->validationMessages(['alpha_dash' => 'Use <em>letters</em>, numbers, dashes or underscores.', 'min' => 'Use at least 5 characters.']),
         ])]);
     }
 

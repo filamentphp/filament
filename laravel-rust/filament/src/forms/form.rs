@@ -790,7 +790,8 @@ impl Form {
     }
 
     /// Validates `fields` against their `rules()`, adding the first message of each
-    /// that fails to `invalid` by its state path. Each field's rules run against its container,
+    /// that fails to `invalid` by its state path, or every message as a list for a field that
+    /// shows them all. Each field's rules run against its container,
     /// the object holding it, such as a repeater item or the form's root, keyed by its name
     /// within it, so a rule naming another field reads it as `Context::get` does. A shortcut may
     /// name a field outside the container with `../` or a leading `/`. The fields in
@@ -817,6 +818,8 @@ impl Form {
         // One validation for each container, whose fields' rules all run, with the values of
         // the fields that shortcuts name outside it.
         let mut containers: BTreeMap<String, (Rules, Map<String, Value>)> = BTreeMap::new();
+        // The paths of the fields that list every failing rule's message.
+        let mut listed = HashSet::new();
 
         for (index, field, path, resolved) in fields {
             let at = tree.at(&context.with_state(state.snapshot()), index);
@@ -866,12 +869,18 @@ impl Form {
                     .and_then(|name| name.strip_prefix('.'))
                     .unwrap_or(path)
             };
+            // A field that shows each failing rule's message runs all of them.
+            let shows_all = &field.base().show_all_validation_messages;
+            let bail = if shows_all.resolve_in(&at, state).await? {
+                listed.insert(path.to_owned());
+                None
+            } else {
+                Some(Rule::bail())
+            };
             *rules = mem::take(rules)
                 .field(
                     name,
-                    iter::once(Rule::bail())
-                        .chain(rules_of_field)
-                        .collect::<Vec<_>>(),
+                    bail.into_iter().chain(rules_of_field).collect::<Vec<_>>(),
                 )
                 .label(name, resolved.validation_label())
                 .nullable(name);
@@ -896,11 +905,15 @@ impl Form {
                 Ok(()) => {}
                 Err(ValidationError::Invalid(errors)) => {
                     for (name, messages) in errors.errors() {
-                        if let Some(message) = messages.first() {
-                            invalid
-                                .entry(join(&container, name))
-                                .or_insert_with(|| Value::String(message.clone()));
-                        }
+                        let path = join(&container, name);
+                        let message = if listed.contains(&path) {
+                            Value::from(messages.clone())
+                        } else if let Some(message) = messages.first() {
+                            Value::String(message.clone())
+                        } else {
+                            continue;
+                        };
+                        invalid.entry(path).or_insert(message);
                     }
                 }
                 Err(ValidationError::Failed(error)) => return Err(error),

@@ -8,6 +8,7 @@ import {
     useState,
 } from 'react'
 import { flushSync } from 'react-dom'
+import DOMPurify from 'dompurify'
 
 import type {
     FormProps,
@@ -20,6 +21,7 @@ import type {
 } from '../core/contract'
 import { Button } from './button'
 import { sameValue } from '../core/expression'
+import { validationMessages } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { FormFooter } from './footer-action'
 import {
@@ -29,7 +31,12 @@ import {
     type WriteOptions,
 } from './form-updates'
 import { Schema } from './schema'
-import { fieldNames, reconcileValues, shownValues } from './schema-values'
+import {
+    fieldNames,
+    htmlMessageNames,
+    reconcileValues,
+    shownValues,
+} from './schema-values'
 import { FormTargetsContext, submitters } from './form-targets'
 import { SurfaceOwner } from './use-surface'
 import {
@@ -73,7 +80,7 @@ interface FormContextValue {
     reportFailure: (message: string) => void
     /** Sets a field and returns the live update for this batch of changes. */
     setValue: (name: string, value: FormValue) => (() => void) | undefined
-    errors: Partial<Record<string, string>>
+    errors: Partial<Record<string, string | string[]>>
     /**
      * Runs the method `method` of the component at the absolute key `key`, with
      * the form's values, and resolves to its response. Methods only read, so
@@ -152,7 +159,9 @@ export function Form({
     )
     const element = useRef<HTMLFormElement>(null)
     const [values, setValuesState] = useState(state)
-    const [errors, setErrors] = useState<Partial<Record<string, string>>>({})
+    const [errors, setErrors] = useState<
+        Partial<Record<string, string | string[]>>
+    >({})
     const [formErrors, setFormErrors] = useState<string[]>([])
     const [status, setStatus] = useState<
         'idle' | 'saving' | 'saved' | 'savedWithoutReload'
@@ -183,8 +192,22 @@ export function Form({
     const latestSchema = useRef(initialSchema)
     const names = useMemo(() => fieldNames(schema), [schema])
     const shown = useMemo(() => shownValues(values, names), [values, names])
+    const htmlMessageFields = useMemo(() => htmlMessageNames(schema), [schema])
     // A custom layout can omit a field even when it's present in the schema.
-    const messages = [...new Set([...formErrors, ...Object.values(errors)])]
+    // Each message is `[text, isHtml]`, once per distinct pair.
+    const messages = [
+        ...new Map(
+            [
+                ...formErrors.map((message) => [message, false] as const),
+                ...Object.entries(errors).flatMap(([name, error]) =>
+                    validationMessages(error).map(
+                        (message) =>
+                            [message, htmlMessageFields.has(name)] as const,
+                    ),
+                ),
+            ].map((entry) => [`${entry[1]}:${entry[0]}`, entry]),
+        ).entries(),
+    ]
     const blocked = status === 'saving' || status === 'savedWithoutReload'
 
     useEffect(() => {
@@ -563,9 +586,20 @@ export function Form({
                             {status === 'savedWithoutReload'
                                 ? "Changes saved, but the form couldn't refresh. Reload the page before making more changes."
                                 : (failure ??
-                                  messages.map((message) => (
-                                      <div key={message}>{message}</div>
-                                  )))}
+                                  messages.map(([key, [message, html]]) =>
+                                      html ? (
+                                          <div
+                                              key={key}
+                                              dangerouslySetInnerHTML={{
+                                                  __html: DOMPurify.sanitize(
+                                                      message,
+                                                  ),
+                                              }}
+                                          />
+                                      ) : (
+                                          <div key={key}>{message}</div>
+                                      ),
+                                  ))}
                         </div>
                     </div>
                 </form>

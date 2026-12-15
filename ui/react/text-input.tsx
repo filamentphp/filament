@@ -60,8 +60,8 @@ export interface TextInputProps extends Partial<AffixProps> {
     type?: 'email' | 'password' | 'tel' | 'text' | 'url'
     placeholder?: string
     helperText?: string
-    /** The validation message from the server, such as Inertia's `errors.name`. */
-    error?: string
+    /** The validation message from the server, such as Inertia's `errors.name`, or a list of them. */
+    error?: string | string[]
     required?: boolean
     disabled?: boolean
     readOnly?: boolean

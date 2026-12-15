@@ -141,6 +141,7 @@ type ResolvedField struct {
 	hidden     bool
 	attribute  string
 	messages   map[string]string
+	showAll    bool
 	rules      []validation.Rule
 }
 
@@ -232,6 +233,8 @@ type fieldSettings struct {
 	extraInput               []Prop[map[string]string]
 	attributeName            Prop[string]
 	messages                 Prop[map[string]string]
+	showAllMessages          Prop[bool]
+	allowHtmlMessages        Prop[bool]
 	validated                Prop[bool]
 	fieldDefault             Prop[any]
 	hasDefault               bool
@@ -539,6 +542,25 @@ func (f *FieldBase[Self]) ValidationMessages[V map[string]string | func(ctx *Con
 	if fixedMessages, ok := any(messages).(map[string]string); ok {
 		f.messages = fixed(maps.Clone(fixedMessages))
 	}
+
+	return f.self
+}
+
+// ShowAllValidationMessages sets whether the field shows the message of each
+// of its [FieldBase.Rules] that fails, instead of only the first, as Required
+// takes it. Its built-in checks, such as Required, run first, and when one
+// fails, its message is the only one.
+func (f *FieldBase[Self]) ShowAllValidationMessages[V bool | func(ctx *Context) (bool, error) | Expression[bool]](show V) Self {
+	f.showAllMessages = NewProp[bool](show)
+
+	return f.self
+}
+
+// AllowHtmlValidationMessages sets whether the field's validation messages
+// render as HTML, as Required takes it. The browser sanitizes the HTML, but
+// never put the user's input in a message that renders as HTML.
+func (f *FieldBase[Self]) AllowHtmlValidationMessages[V bool | func(ctx *Context) (bool, error) | Expression[bool]](allow V) Self {
+	f.allowHtmlMessages = NewProp[bool](allow)
 
 	return f.self
 }

@@ -520,6 +520,62 @@ test('wrapped labels, a long select value and validation feedback fit a nested c
     await checkAccessibility(page)
 })
 
+test('a field lists every validation message, and renders them as sanitized HTML only when allowed', async (context) => {
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                columnSpan: { default: 'full' },
+                props: { submitActionLabel: 'Save', state: {} },
+                schema: [
+                    {
+                        ...field('slug', 'Slug'),
+                        props: {
+                            ...field('slug', 'Slug').props,
+                            allowHtmlValidationMessages: true,
+                        },
+                    },
+                    field('code', 'Code'),
+                ],
+            },
+        ],
+        () => ({
+            result: null,
+            errors: {
+                slug: [
+                    'Use <em>letters</em> only.<img src="x" alt="" onerror="window.injected = true">',
+                    'Use at least 5 characters.',
+                ],
+                code: 'Use <em>capitals</em>.',
+            },
+        }),
+    )
+    await page.getByRole('button', { name: 'Save' }).click()
+    const slug = page.getByRole('textbox', { name: 'Slug' })
+    const messages = page.locator('ul.fi-fo-field-wrp-error-list > li')
+    await expect(slug).toHaveAccessibleDescription(
+        'Use letters only. Use at least 5 characters.',
+    )
+    await expect(slug).toHaveAttribute('aria-invalid', 'true')
+    await expect(messages).toHaveText([
+        'Use letters only.',
+        'Use at least 5 characters.',
+    ])
+    await expect(messages.first().locator('em')).toHaveText('letters')
+    await expect(page.locator('[onerror]')).toHaveCount(0)
+    await expect(
+        page.getByRole('textbox', { name: 'Code' }),
+    ).toHaveAccessibleDescription('Use <em>capitals</em>.')
+    expect(await page.evaluate(() => window.injected)).toBeUndefined()
+    await page.screenshot({
+        path: '.amp/in/artifacts/validation-messages.png',
+        clip: { x: 0, y: 0, width: 1280, height: 320 },
+    })
+    await checkAccessibility(page)
+})
+
 test('`UnorderedList` lays out visible items and preserves their identity through reordering', async (context) => {
     const reports = {
         type: 'text',

@@ -452,7 +452,7 @@ abstract class Component
 
         if ($this instanceof Field) {
             unset(
-                $settings['default'], $settings['rules'], $settings['validationMessages'], $settings['validationAttribute'],
+                $settings['default'], $settings['rules'], $settings['validationMessages'], $settings['validationAttribute'], $settings['shouldShowAllValidationMessages'],
                 $settings['isValidated'], $settings['isSubmitted'], $settings['isSubmittedWhenHidden'], $settings['isSubmittedWhenDisabled'],
                 $settings['componentsToPartiallyRenderAfterStateUpdated'], $settings['isPartiallyRenderedAfterStateUpdated'],
                 $settings['regexPattern'], $settings['inValidationRuleValues'], $settings['shouldUniqueValidationIgnoreRecordByDefault'],
