@@ -15,18 +15,23 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
         .equals(
             "panel.navigation",
             json!([
-                { "label": "Dashboard", "url": "/admin/dashboard", "active": true },
-                { "label": "Sections", "url": "/admin/sections", "active": false },
-                { "label": "Site settings", "url": "/admin/site", "active": false },
-                { "label": "Contact", "url": "/admin/contact", "active": false },
-                { "label": "Publishing", "url": "/admin/publishing", "active": false },
-                { "label": "Billing", "url": "/admin/billing", "active": false },
-                { "label": "Teams", "url": "/admin/teams", "active": false },
-                { "label": "Projects", "url": "/admin/projects", "active": false },
-                { "label": "File uploads", "url": "/admin/file-uploads", "active": false },
-                { "label": "Settings", "url": "/admin/settings", "active": false },
+                { "items": [
+                    { "label": "Dashboard", "url": "/admin/dashboard", "icon": "heroicon-home", "active": true },
+                    { "label": "Sections", "url": "/admin/sections", "active": false },
+                    { "label": "Contact", "url": "/admin/contact", "active": false },
+                    { "label": "Publishing", "url": "/admin/publishing", "active": false },
+                    { "label": "Teams", "url": "/admin/teams", "active": false },
+                    { "label": "Projects", "url": "/admin/projects", "active": false },
+                    { "label": "File uploads", "url": "/admin/file-uploads", "active": false },
+                ] },
+                { "label": "Settings", "icon": "heroicon-o-cog-6-tooth", "items": [
+                    { "label": "Site settings", "url": "/admin/site", "active": false },
+                    { "label": "Billing", "url": "/admin/billing", "active": false },
+                    { "label": "Preferences", "url": "/admin/settings", "active": false },
+                ] },
             ]),
-        );
+        )
+        .equals("page.subheading", "Your workspace at a glance.");
 }
 
 #[laravel::test]

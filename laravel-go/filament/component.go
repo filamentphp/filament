@@ -1,6 +1,13 @@
 package filament
 
-import "slices"
+import (
+	"maps"
+	"slices"
+
+	"go.laravel.com/db"
+
+	"github.com/filamentphp/filament-laravel-go/internal/slots"
+)
 
 // componentSettings are what every component that isn't a field or a form
 // may have, which the page reads to walk, render and address it.
@@ -8,10 +15,12 @@ type componentSettings struct {
 	surfaces              surfaceSet
 	key                   string
 	statePath             string
+	statePathSet          bool
 	columnSpan            wireColumnSpan
 	schema                Prop[*Schema]
 	childLayout           schemaLayoutOverrides
 	slots                 []*slot
+	extraAttributes       []Prop[map[string]string]
 	afterUpdated          func(ctx *Context) error
 	hidden                Prop[bool]
 	disabled              Prop[bool]
@@ -52,18 +61,31 @@ func NewLeafComponentBase[Self any](self Self, kind string) ComponentBase[Self] 
 }
 
 // Subject replaces the inherited subject for this component and its children.
-// Entries read from the new root unless previewing form state. Pass nil to clear it.
+// Entries read from the new root unless previewing form state.
 func (c *ComponentBase[Self]) Subject(subject *Subject) Self {
-	c.subject = subjectSetting{set: true, value: subject}
+	c.subject = subjectSetting{set: true, value: requireSubject(subject)}
 
 	return c.self
 }
 
-// Relationship loads and saves an owned singular relationship at StatePath.
-// Parent is explicit because the native model APIs require its static type.
-// An optional policy adds checks or custom persistence within the form's authorization.
+// WithoutSubject clears the inherited subject for this component and its
+// children.
+func (c *ComponentBase[Self]) WithoutSubject() Self {
+	c.subject = subjectSetting{set: true}
+
+	return c.self
+}
+
+// Relationship loads and saves an owned singular relationship at StatePath,
+// which defaults to the relationship's column name, such as `metadata` for
+// "Metadata". Parent is explicit because the native model APIs require its
+// static type. An optional policy adds checks or custom persistence within
+// the form's authorization.
 func (c *ComponentBase[Self]) Relationship[Parent, Related any](name string, policies ...*ModelPersistence[Related]) Self {
 	c.relationship = newRelationship[Parent, Related](name, policies, false)
+	if !c.statePathSet {
+		c.statePath = db.ColumnName(name)
+	}
 
 	return c.self
 }
@@ -90,12 +112,41 @@ func (c *ComponentBase[Self]) Key(key string) Self {
 	return c.self
 }
 
+// GetKey returns the key given to [ComponentBase.Key], or "" without one, so
+// a component's Validate can check it, as Laravel PHP's getKey() does.
+func (c *ComponentBase[Self]) GetKey() string {
+	return c.key
+}
+
+// GetStatePath returns the state path given to [ComponentBase.StatePath], or
+// for a singular relationship without one, the relationship's name.
+func (c *ComponentBase[Self]) GetStatePath() string {
+	return c.statePath
+}
+
+// GetSchema returns the components given to [ComponentBase.Schema], or nil
+// when a callback works them out.
+func (c *ComponentBase[Self]) GetSchema() *Schema {
+	schema, _ := c.schema.Value()
+
+	return schema
+}
+
+// HasDynamicSchema reports whether [ComponentBase.Schema] takes the
+// components from a callback.
+func (c *ComponentBase[Self]) HasDynamicSchema() bool {
+	_, isFixed := c.schema.Value()
+
+	return !isFixed
+}
+
 // StatePath nests fields and entry lookups inside the component under path.
 // A `city` field or entry inside StatePath("address") uses `address.city`.
 // Fields and previews start again at each form. Lookups on a map subject
 // start again where the subject is bound.
 func (c *ComponentBase[Self]) StatePath(path string) Self {
 	c.statePath = path
+	c.statePathSet = true
 
 	return c.self
 }
@@ -123,8 +174,15 @@ func (c *ComponentBase[Self]) Columns[V int | Columns](columns V) Self {
 }
 
 // Gap overrides [Schema.Gap] for the immediate children, independently of Columns.
-func (c *ComponentBase[Self]) Gap(gap Gap) Self {
-	c.childLayout.gap = new(checkedGap(gap))
+func (c *ComponentBase[Self]) Gap(gap bool) Self {
+	c.childLayout.gap = &gap
+
+	return c.self
+}
+
+// Dense overrides [Schema.Dense] for the immediate children.
+func (c *ComponentBase[Self]) Dense(dense bool) Self {
+	c.childLayout.dense = &dense
 
 	return c.self
 }
@@ -172,6 +230,77 @@ func (c *ComponentBase[Self]) Slot[V []Component | *Schema | func(ctx *Context) 
 	return c.self
 }
 
+// withoutSlot removes the slot called name, if there is one.
+func (c *ComponentBase[Self]) withoutSlot(name string) {
+	c.slots = slices.DeleteFunc(c.slots, func(existing *slot) bool { return existing.name == name })
+}
+
+type slotRemover interface{ withoutSlot(name string) }
+
+func init() {
+	slots.Without = func(component any, name string) { component.(slotRemover).withoutSlot(name) }
+}
+
+// ExtraAttributes sets HTML attributes for the component's outer element,
+// such as {"data-section": "billing"}, replacing those set before: a map, or
+// a callback that works them out from ctx. The element's own attributes win,
+// except class, which joins them, and the browser ignores event handler
+// attributes. An empty value adds an attribute without a value.
+func (c *ComponentBase[Self]) ExtraAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	c.extraAttributes = []Prop[map[string]string]{attributeSetting(attributes)}
+
+	return c.self
+}
+
+// MergeExtraAttributes adds HTML attributes for the component's outer element
+// to those set before, as [ComponentBase.ExtraAttributes] takes them. A later
+// class joins an earlier one, and other names replace earlier values.
+func (c *ComponentBase[Self]) MergeExtraAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	c.extraAttributes = append(c.extraAttributes, attributeSetting(attributes))
+
+	return c.self
+}
+
+func attributeSetting[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Prop[map[string]string] {
+	if fixedAttributes, ok := any(attributes).(map[string]string); ok {
+		return fixed(maps.Clone(fixedAttributes))
+	}
+
+	return NewProp[map[string]string](attributes)
+}
+
+// resolveAttributes merges attribute settings in order. A later class joins
+// an earlier one, other names replace earlier values, and an empty value is
+// sent as true, an attribute without a value.
+func resolveAttributes(ctx *Context, settings []Prop[map[string]string]) (map[string]any, error) {
+	merged := map[string]string{}
+	for _, setting := range settings {
+		attributes, err := setting.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for name, value := range attributes {
+			if class, ok := merged[name]; ok && name == "class" {
+				value = class + " " + value
+			}
+			merged[name] = value
+		}
+	}
+	if len(merged) == 0 {
+		return nil, nil
+	}
+
+	attributes := make(map[string]any, len(merged))
+	for name, value := range merged {
+		attributes[name] = value
+		if value == "" {
+			attributes[name] = true
+		}
+	}
+
+	return attributes, nil
+}
+
 func slotLetter(character byte) bool {
 	return character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z'
 }
@@ -189,9 +318,11 @@ func (s *slot) Node() Node {
 // once that field's own hooks ran. It runs once in a request, however many
 // fields inside the component changed, after their own hooks and before
 // those of the components around it. It reads and sets values relative to
-// the component, with ctx.Get and ctx.Set, and its ctx.Old is nil.
+// the component, with ctx.Get and ctx.Set, and its ctx.Old is nil. Calling it
+// again adds another hook, which runs after the earlier ones. It panics for a
+// nil hook.
 func (c *ComponentBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
-	c.afterUpdated = hook
+	c.afterUpdated = chainHooks(c.afterUpdated, hook)
 
 	return c.self
 }
@@ -230,7 +361,7 @@ func (c *ComponentBase[Self]) componentBase() *componentSettings {
 	if c.leaf != "" {
 		children, fixed := c.schema.Value()
 		if !fixed || len(c.slots) > 0 || c.childLayout != (schemaLayoutOverrides{}) ||
-			(children != nil && (len(children.components) > 0 || len(children.layout.Columns) > 0 || children.layout.Gap != GapDefault)) {
+			(children != nil && (len(children.components) > 0 || len(children.layout.Columns) > 0 || !children.layout.IsZero())) {
 			panic("filament: " + c.leaf + " cannot contain a schema")
 		}
 	}

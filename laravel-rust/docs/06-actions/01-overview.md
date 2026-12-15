@@ -8,7 +8,7 @@ Use `Action` to name something the user can do. The name is the local schema key
 
 ```rust
 use filament::Heroicon;
-use filament::schemas::Action;
+use filament::actions::Action;
 
 Action::new("viewProjects")
     .link()
@@ -20,7 +20,7 @@ Action::new("viewProjects")
 
 Use `icon()` on an action, group or modal with a `Heroicon` such as `Heroicon::Trash` or `Heroicon::OutlinedTrash` for the outlined version. You can also pass an icon name as a string, such as `"heroicon-trash"`, or use `Heroicon` values in an expression.
 
-Use `color()` on a button, link or icon button to choose a semantic color such as `Color::Danger`, a Tailwind palette such as `Color::Indigo`, or a [custom stylesheet color](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces) such as `Color::named("navy")`. Call `without_color()` to restore the default for that action. Keep the label meaningful without relying on color alone.
+Use `color()` on a button, link or icon button to choose a semantic color such as `Color::Danger`, a Tailwind palette such as `Color::Indigo`, or a [custom stylesheet color](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces) such as `Color::named("navy")`. Call `without_color()` to restore the default for that action. Keep the label meaningful without relying on color alone.
 
 Use `column_span()` or `column_span_full()` to set the button's width in the [parent schema](../schemas/overview#spanning-columns-at-different-widths). To arrange the modal content instead, pass a `Schema` with its own columns and gap to `schema()`.
 
@@ -32,7 +32,8 @@ Use a writing method to edit a draft without submitting or validating its surrou
 
 ```rust
 use filament::Context;
-use filament::schemas::{Action, Method};
+use filament::schemas::Method;
+use filament::actions::Action;
 use serde::de::IgnoredAny;
 
 Action::new("resetTitle")
@@ -47,21 +48,22 @@ Writing methods run after pending field hooks. Outside a form there is no owner 
 
 Authorize each operation on the server. Visibility and confirmation are not permission checks. A successful result, including `false`, is application data, not an automatic notification, redirect or rejection.
 
-`action()`, `url()`, `submit()`, `submit_form()` and `close()` replace one another. `action(None)` clears the operation. An action's `schema()` opens in a modal rather than rendering alongside the button.
+`action()`, `url()`, `submit()`, `submit_form()` and `close()` replace one another. `without_action()` clears the operation. An action's `schema()` opens in a modal rather than rendering alongside the button.
 
 Use `arguments([("format", "csv")])` for public defaults. The browser sends them when opening a modal or calling the method. Read the actual arguments with `context.arguments()`. The caller can change or omit any of them. Never use them as proof of access.
 
-To show notifications, set `success_notification_title()` or `failure_notification_title()`. To redirect after success, pass a trusted URL to `success_redirect_url()`.
+To show notifications, set `success_notification_title()` or `failure_notification_title()`. To redirect after success, pass a trusted URL to `success_redirect_url()`. `failure_redirect_url()` redirects after a failure, but not after invalid input, so the user can correct it.
 
-<DynamicSetting language="rust" methods="success_notification_title() failure_notification_title() success_redirect_url()" expressions="browser" />
+<DynamicSetting language="rust" methods="success_notification_title() failure_notification_title() success_redirect_url() failure_redirect_url()" expressions="browser" />
 
-### Controlling execution
+### Authorizing and controlling execution
 
 Use `authorize()` to hide an unavailable action and reject attempts to call or open it. Check the current user and record on the server, not browser state. A denied action behaves like a missing component. Use `rate_limit()` with a trusted Laravel cache key. A fixed key shares a limit across users; use a callback returning a key based on the authenticated user's ID for a per-user limit.
 
 ```rust
 use filament::Context;
-use filament::schemas::{Action, Method};
+use filament::schemas::Method;
+use filament::actions::Action;
 use laravel::rate_limit::Limit;
 use serde::de::IgnoredAny;
 
@@ -87,7 +89,7 @@ Use `validate_parent_form(true)` only on a writing action (`Method::write()`) in
 
 If the action opens a confirmation or an editor, Filament runs pending field hooks and validates the owner **before opening**. Invalid input keeps you on the owning form. This check doesn't run the action, its `before()` or `after()` hooks, or consume its rate limit. Filament validates the current draft again when the action runs.
 
-In a nested editor, use `context.ancestor()` to read a detached snapshot of the next outer owner. Repeat it for deeper nesting. These drafts are untrusted.
+For nested actions, `context.ancestor_drafts()` returns snapshots of earlier surface owners, outermost first, excluding the current owner. These are **unvalidated drafts**, not submitted data. Use `context.get()` for the immediate owner.
 
 For both direct actions and action forms, Filament checks the limit after validation and returns HTTP 429 when it is exceeded. `before()` runs before your method and `after()` only after it succeeds. Both hooks require an action handler. Put them on the action that runs the method, not on a button that only submits a form, opens a dialog, navigates or closes a dialog.
 
@@ -100,7 +102,7 @@ With the `database` feature and a configured driver, `database_transaction(true)
 Use `requires_confirmation(true)` to ask before running an operation:
 
 ```rust
-use filament::schemas::Action;
+use filament::actions::Action;
 
 Action::new("leaveEditor")
     .url("/admin/projects")
@@ -113,7 +115,7 @@ To customize the dialog, pass a `Modal` to `modal()`. A configured modal opens b
 
 ```rust
 use filament::Color;
-use filament::schemas::{Action, Modal};
+use filament::actions::{Action, Modal};
 
 Action::new("leaveEditor")
     .color(Color::Danger)
@@ -125,13 +127,13 @@ Action::new("leaveEditor")
         .cancel_action_label("Keep editing"))
 ```
 
-The default Confirm or Apply button inherits the opening action's color, including when the action collects form input. If you replace the footer, set the color on each footer action separately.
+The default Confirm or Submit button inherits the opening action's color, including when the action collects form input. If you replace the footer, set the color on each footer action separately.
 
 To ask only in certain cases, pass a condition to `requires_confirmation()`. You can customize the current dialog without replacing it by passing a closure to `modal()`. For example, inside a form with a `status` field:
 
 ```rust
 use filament::expression::state;
-use filament::schemas::{Action, Modal};
+use filament::actions::{Action, Modal};
 
 Action::new("leaveEditor")
     .url("/admin/projects")
@@ -155,7 +157,8 @@ Place this action inside a form with a `title` field. `fill_form()` copies the c
 use filament::Context;
 use filament::expression::state;
 use filament::forms::TextInput;
-use filament::schemas::{Action, Method};
+use filament::schemas::Method;
+use filament::actions::Action;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -179,18 +182,15 @@ If your handler adds repeater items to the owner, check the owner's item limit *
 
 You can still use `modal()` to customize the dialog and its footer. Keep the form definition in one place: don't combine `Action::schema()` with `Modal::schema()`, `Modal::fill()` or `Modal::apply_using()`. Use an [explicit form](modals#editing-an-isolated-draft-in-a-modal) instead if you need persistence or multiple forms.
 
-To [preview fields](../infolists/overview#showing-a-form-summary) alongside the inputs, pass a `Schema` with `from_state(true)` to `schema()`. Its entries read the editor's draft, not the owner's. You can also bind a [subject](../infolists/overview#reading-structured-data) to the schema to display read-only values without adding them to the submitted data.
+To [preview fields](../infolists/overview#showing-entries-alongside-fields) alongside the inputs, pass a `Schema` with `from_state(true)` to `schema()`. Its entries read the editor's draft, not the owner's. You can also bind a [subject](../infolists/overview#reading-a-subject-and-related-data) to the schema to display read-only values without adding them to the submitted data.
 
-Without an operation, `Action::schema()` displays [read-only content](modals#preparing-content) such as `Text` or `TextEntry`. Other operations, including reading methods, can't be combined with this shorthand.
-
-### Loading initial values on the server
-
-Use `fill_form_using()` when initial values need the normal form fill conversions. Its callback receives the opening owner's context, including the untrusted opening arguments in `context.arguments()`. Authorize access before loading records. The callback returns the same data as `Form::fill_using()`:
+To load initial values on the server instead, pass a callback to `fill_form()`. Its result goes through the normal form fill conversions. The callback receives the opening owner's context, including the untrusted opening arguments in `context.arguments()`. Authorize access before loading records. The callback returns the same data as `Form::fill_using()`:
 
 ```rust
 use filament::Context;
 use filament::forms::TextInput;
-use filament::schemas::{Action, Method};
+use filament::schemas::Method;
+use filament::actions::Action;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -200,7 +200,7 @@ struct Rename {
 }
 
 Action::new("duplicateTitle")
-    .fill_form_using(|context: Context| async move {
+    .fill_form(|context: Context| async move {
         let title = context.get_string("title").unwrap_or_default();
         Ok(json!({"title": format!("Copy of {title}")}))
     })
@@ -212,7 +212,9 @@ Action::new("duplicateTitle")
     }))
 ```
 
-The form loads on opening by default. Keep the callback read-only because Filament can reconstruct the form on later requests. `fill_form_using()` and `fill_form()` replace one another without changing `schema()`. Both require an action schema and a writing method.
+The form loads on opening by default. Keep the callback read-only because Filament can reconstruct the form on later requests. Each `fill_form()` call replaces the earlier bindings or callback without changing `schema()`. It requires an action schema and a writing method.
+
+Without an operation, `Action::schema()` displays [read-only content](modals#showing-read-only-content) such as `Text` or `TextEntry`. Other operations, including reading methods, can't be combined with this shorthand.
 
 ## Opening another action after success
 
@@ -221,7 +223,8 @@ Call `context.replace_action()` with a sibling action's local key and a JSON obj
 ```rust
 use filament::{Context, Heroicon};
 use filament::forms::TextInput;
-use filament::schemas::{Action, ActionGroup, Method, Modal, Text};
+use filament::schemas::{Method, Text};
+use filament::actions::{Action, ActionGroup, Modal};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -231,7 +234,7 @@ struct Invitation {
 }
 
 ActionGroup::new("tools")
-    .schema([
+    .actions([
         Action::new("invite")
             .schema([TextInput::new("email")
                 .email()
@@ -256,4 +259,33 @@ Unlike `hidden(true)`, `hidden_trigger(true)` hides only the dialog's button. Us
 
 You can request a replacement in the handler or its `before()` or `after()` hook. Pass `json!({})` for no arguments. The last request applies only to that invocation. It doesn't change the result, skip hooks or interrupt a transaction. Errors, `halt()` and `cancel()` prevent replacement. A submitter with `reset_form_after_submit()` resets the editor instead of opening the next dialog.
 
-You can also [customize repeater buttons](../forms/repeater#customizing-repeater-buttons) or [open a surface from a custom component](../schemas/custom-components#owning-separately-mounted-content).
+You can also [open a surface from a custom component](../schemas/custom-components#owning-separately-mounted-content).
+
+## Customizing repeater buttons
+
+Each customization callback receives a fresh `Action` with the repeater operation already configured. A required action form validates that invocation only. Users can still change the draft in other ways, so enforce rules about the final collection when validating or persisting the surrounding form.
+
+```rust
+use filament::Heroicon;
+use filament::forms::{Repeater, TextInput};
+use filament::actions::Modal;
+
+Repeater::new("members")
+    .modify_add_action_using(|_, action| async move {
+        Ok(action
+            .label("Invite member")
+            .icon(Heroicon::Plus)
+            .modal(Modal::new()
+                .heading("Add a member to this draft?")))
+    })
+    .modify_move_up_action_using(|_, action| async move {
+        Ok(action
+            .icon_button()
+            .icon(Heroicon::ArrowUp))
+    })
+    .schema([TextInput::new("name")])
+```
+
+The available callbacks are `modify_add_action_using()`, `modify_add_between_action_using()`, `modify_move_up_action_using()`, `modify_move_down_action_using()`, `modify_duplicate_action_using()` and `modify_delete_action_using()`. All defaults use `Action`; item toolbar buttons use its `link()` presentation. Return the supplied action or another schema component. Replacing the component or its operation also replaces its default operation.
+
+Calling a customization method again replaces its callback. `reset_action()` restores a default, for example `reset_action(RepeaterAction::Delete)` with `filament::forms::RepeaterAction`. The Add callback runs inside the repeater's scope, while the item callbacks run inside the item's scope. The repeater's capability settings still control which buttons appear, and its default operations recheck those settings and processing limits on the server. See [customizing repeater buttons](../forms/repeater#customizing-repeater-buttons) for reading item context in the callbacks.

@@ -19,6 +19,9 @@ func TestATextInputSendsItsProps(t *testing.T) {
 			HelperText("Your public site.").
 			Prefix("https://").
 			Suffix(".com").
+			SuffixIcon(filament.HeroiconGlobeAlt).
+			SuffixIconColor(filament.ColorSuccess).
+			InlineSuffix(true).
 			Required(true).
 			Disabled(true).
 			MaxLength(100).
@@ -31,14 +34,18 @@ func TestATextInputSendsItsProps(t *testing.T) {
 		AssertProp("page.schema.0.schema.0", map[string]any{"type": "text-input", "key": "form.siteName", "props": map[string]any{
 			"name": "siteName", "live": nil, "label": "Site name", "type": "text",
 			"placeholder": nil, "helperText": nil, "prefix": nil, "suffix": nil,
-			"required": false, "disabled": false, "maxLength": nil, "datalist": []any{}, "revealable": false, "minValue": nil, "maxValue": nil, "step": 1.0,
-			"copyable": false, "copyMessage": "Copied!", "copyMessageDuration": 2000.0,
+			"prefixIcon": nil, "suffixIcon": nil, "prefixIconColor": "gray", "suffixIconColor": "gray", "inlinePrefix": false, "inlineSuffix": false,
+			"required": false, "disabled": false, "maxLength": nil, "datalist": []any{}, "revealable": false, "minValue": nil, "maxValue": nil, "step": nil,
+			"minLength": nil, "inputMode": nil, "autocomplete": nil, "autocapitalize": nil, "readOnly": false,
+			"copyable": false, "copyMessage": "Copied", "copyMessageDuration": 2000.0,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "website", "live": nil, "label": "Website", "type": "text",
 			"placeholder": "example.com", "helperText": "Your public site.", "prefix": "https://", "suffix": ".com",
-			"required": true, "disabled": true, "maxLength": 100, "datalist": []any{"example.com", "example.org"}, "revealable": false, "minValue": nil, "maxValue": nil, "step": 1.0,
-			"copyable": false, "copyMessage": "Copied!", "copyMessageDuration": 2000.0,
+			"prefixIcon": nil, "suffixIcon": "heroicon-globe-alt", "prefixIconColor": "gray", "suffixIconColor": "success", "inlinePrefix": false, "inlineSuffix": true,
+			"required": true, "disabled": true, "maxLength": 100, "datalist": []any{"example.com", "example.org"}, "revealable": false, "minValue": nil, "maxValue": nil, "step": nil,
+			"minLength": nil, "inputMode": nil, "autocomplete": nil, "autocapitalize": nil, "readOnly": false,
+			"copyable": false, "copyMessage": "Copied", "copyMessageDuration": 2000.0,
 		}).
 		AssertProp("page.schema.0.schema.2.props.label", "Email address").
 		AssertProp("page.schema.0.schema.2.props.type", "email").
@@ -72,6 +79,8 @@ func TestATextInputValidatesItsValue(t *testing.T) {
 	required := func(input *forms.TextInput) *forms.TextInput { return input.Required(true) }
 	optional := func(input *forms.TextInput) *forms.TextInput { return input }
 	maxLength := func(input *forms.TextInput) *forms.TextInput { return input.MaxLength(3) }
+	length := func(input *forms.TextInput) *forms.TextInput { return input.Length(3) }
+	numericLength := func(input *forms.TextInput) *forms.TextInput { return input.Numeric().Length(3) }
 	email := func(input *forms.TextInput) *forms.TextInput { return input.Email() }
 	tel := func(input *forms.TextInput) *forms.TextInput { return input.Tel() }
 	url := func(input *forms.TextInput) *forms.TextInput { return input.URL() }
@@ -99,6 +108,17 @@ func TestATextInputValidatesItsValue(t *testing.T) {
 		{"object", optional, map[string]any{"a": "b"}, "The site name field must be a string."},
 		{"max length in characters", maxLength, "été", ""},
 		{"over max length", maxLength, "abcd", "The site name field must not be greater than 3 characters."},
+		{"exact length", length, "été", ""},
+		{"not the exact length", length, "ab", "The site name field must be 3 characters."},
+		{"length that isn't positive", func(input *forms.TextInput) *forms.TextInput { return input.Length(0) }, "abcd", ""},
+		{"exact digits", numericLength, 123, ""},
+		{"not the exact digits", numericLength, 12, "The site name field must be 3 digits."},
+		{"decimal with the exact digits", numericLength, 1.5, "The site name field must be 3 digits."},
+		{"over max digits", func(input *forms.TextInput) *forms.TextInput { return input.Integer().MaxLength(2) }, 123, "The site name field must not have more than 2 digits."},
+		{"under min digits", func(input *forms.TextInput) *forms.TextInput { return input.Integer().MinLength(2) }, 1, "The site name field must have at least 2 digits."},
+		{"any decimal without a step", func(input *forms.TextInput) *forms.TextInput { return input.Numeric() }, 19.995, ""},
+		{"trimmed under min length", func(input *forms.TextInput) *forms.TextInput { return input.MinLength(2).Trim(true) }, "  a  ", "The site name field must be at least 2 characters."},
+		{"untrimmed min length", func(input *forms.TextInput) *forms.TextInput { return input.MinLength(2) }, "  a  ", ""},
 		{"email", email, "taylor@example.com", ""},
 		{"email with unicode", email, "josé@example.com", ""},
 		{"not an email", email, "taylor", "The site name field must be a valid email address."},
@@ -202,7 +222,7 @@ func TestATextInputsTypeAndDefaultCanComeFromCallbacks(t *testing.T) {
 			Default(func(ctx *filament.Context) (string, error) {
 				return "+1 " + ctx.String("method"), nil
 			}).
-			InputType(func(ctx *filament.Context) (forms.InputType, error) {
+			Type(func(ctx *filament.Context) (forms.InputType, error) {
 				switch ctx.String("method") {
 				case "email":
 					return forms.InputTypeEmail, nil

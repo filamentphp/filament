@@ -7,7 +7,7 @@ import (
 )
 
 func Contact() *filament.Page {
-	return filament.NewPage("contact").Title("Contact").Schema([]filament.Component{
+	return filament.NewPage("contact").Title("Contact").Content([]filament.Component{
 		forms.NewForm("contact").
 			SubmitActionLabel("Save contact").
 			FillUsing(fillFromSession("contact", map[string]any{

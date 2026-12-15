@@ -16,8 +16,9 @@
                 "navigation": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/NavigationItem"
-                    }
+                        "$ref": "#/definitions/NavigationGroup"
+                    },
+                    "description": "Ungrouped pages first, then each group in the order of its first page."
                 }
             },
             "required": [
@@ -29,6 +30,29 @@
             "additionalProperties": false,
             "description": "The panel a page belongs to, sent as the `panel` prop."
         },
+        "NavigationGroup": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "description": "Absent for pages without a group."
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/NavigationItem"
+                    }
+                }
+            },
+            "required": [
+                "items"
+            ],
+            "additionalProperties": false,
+            "description": "Pages in the panel's navigation that share a group, or have none."
+        },
         "NavigationItem": {
             "type": "object",
             "properties": {
@@ -37,6 +61,10 @@
                 },
                 "url": {
                     "type": "string"
+                },
+                "icon": {
+                    "type": "string",
+                    "description": "The page's active icon when it's active, otherwise its icon."
                 },
                 "active": {
                     "type": "boolean"
@@ -277,6 +305,12 @@
                 "title": {
                     "type": "string"
                 },
+                "heading": {
+                    "type": "string"
+                },
+                "subheading": {
+                    "type": "string"
+                },
                 "methodsUrl": {
                     "type": "string",
                     "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any. Uploads POST to this same URL with `X-Filament-Upload`, the component key and current state. They don't submit changes or run update hooks."
@@ -293,6 +327,7 @@
             },
             "required": [
                 "title",
+                "heading",
                 "methodsUrl",
                 "schema"
             ],
@@ -682,7 +717,7 @@
                             "description": "In an item template only, the absolute path of the collection being previewed."
                         },
                         "props": {
-                            "$ref": "#/definitions/EntryProps"
+                            "$ref": "#/definitions/TextEntryProps"
                         },
                         "expressions": {
                             "type": "object",
@@ -1513,15 +1548,18 @@
                     "type": "boolean",
                     "description": "Initial collapsed state, used until a user choice or stored preference exists. Defaults to false."
                 },
-                "collapsePersistenceKey": {
+                "persistCollapsed": {
+                    "type": "boolean",
+                    "description": "Remembers the user's choice in the browser, under the component's absolute key. Defaults to false."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "heading": {
                     "type": [
                         "string",
                         "null"
-                    ],
-                    "description": "Explicit, stable identity for opt-in collapse persistence; null or empty disables storage."
-                },
-                "heading": {
-                    "type": "string"
+                    ]
                 },
                 "description": {
                     "type": [
@@ -1529,13 +1567,69 @@
                         "null"
                     ]
                 },
+                "label": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A label above the section, between the `beforeLabel` and `afterLabel` slots."
+                },
                 "headingLevel": {
                     "$ref": "#/definitions/HeadingLevel",
                     "description": "The semantic heading element, independent of its appearance. Defaults to `h2`."
                 },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "iconColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "iconSize": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        null
+                    ],
+                    "description": "Defaults to `lg`."
+                },
                 "aside": {
                     "type": "boolean",
                     "description": "Places the header beside the content when the section is at least `64rem` wide. Defaults to false."
+                },
+                "contentBefore": {
+                    "type": "boolean",
+                    "description": "Places the content before the header when it is aside. Defaults to false."
+                },
+                "compact": {
+                    "type": "boolean",
+                    "description": "Uses less padding. Defaults to false."
+                },
+                "secondary": {
+                    "type": "boolean",
+                    "description": "Uses a less contrasting background. Defaults to false."
+                },
+                "divided": {
+                    "type": "boolean",
+                    "description": "Divides the content's components from each other. Defaults to false."
+                },
+                "contained": {
+                    "type": "boolean",
+                    "description": "Draws the section as a card. Defaults to true."
                 }
             },
             "required": [
@@ -1543,7 +1637,22 @@
                 "description"
             ],
             "additionalProperties": false,
-            "description": "The `props` of a `section` component."
+            "description": "The `props` of a `section` component. Its named positions are the `afterHeader`, `footer`, `beforeLabel`, `afterLabel`, `aboveContent` and `belowContent` slots."
+        },
+        "ExtraAttributes": {
+            "type": "object",
+            "additionalProperties": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "boolean",
+                        "const": true
+                    }
+                ]
+            },
+            "description": "HTML attributes by name, sent only when there are some. `true` adds an attribute without a value. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
         },
         "HeadingLevel": {
             "type": "string",
@@ -1556,6 +1665,11 @@
                 "h6"
             ],
             "description": "A semantic HTML heading level."
+        },
+        "Color": {
+            "type": "string",
+            "description": "A semantic, Tailwind or custom stylesheet color name.",
+            "pattern": "^[a-z][a-z0-9-]*$"
         },
         "ModalSurfaceDefinition": {
             "type": "object",
@@ -1690,8 +1804,12 @@
             "type": "string",
             "enum": [
                 "start",
+                "left",
                 "center",
-                "end"
+                "end",
+                "right",
+                "justify",
+                "between"
             ],
             "description": "Position along the line in the current reading direction."
         },
@@ -1727,6 +1845,9 @@
         "TextProps": {
             "type": "object",
             "properties": {
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
                 "content": {
                     "type": "string"
                 },
@@ -1746,7 +1867,7 @@
                 "weight": {
                     "anyOf": [
                         {
-                            "$ref": "#/definitions/TextWeight"
+                            "$ref": "#/definitions/FontWeight"
                         },
                         {
                             "type": "null"
@@ -1767,11 +1888,6 @@
             "additionalProperties": false,
             "description": "The `props` of a `text` component."
         },
-        "Color": {
-            "type": "string",
-            "description": "A semantic, Tailwind or custom stylesheet color name.",
-            "pattern": "^[a-z][a-z0-9-]*$"
-        },
         "TextSize": {
             "type": "string",
             "enum": [
@@ -1781,17 +1897,22 @@
                 "lg",
                 "xl"
             ],
-            "description": "A schema text's font size."
+            "description": "A text's font size."
         },
-        "TextWeight": {
+        "FontWeight": {
             "type": "string",
             "enum": [
+                "thin",
+                "extralight",
+                "light",
                 "normal",
                 "medium",
                 "semibold",
-                "bold"
+                "bold",
+                "extrabold",
+                "black"
             ],
-            "description": "A schema text's font weight."
+            "description": "A text's font weight."
         },
         "ActionProps": {
             "type": "object",
@@ -1811,12 +1932,17 @@
                 "size": {
                     "type": "string",
                     "enum": [
+                        "xs",
                         "sm",
                         "md",
-                        "lg"
+                        "lg",
+                        "xl"
                     ]
                 },
                 "outlined": {
+                    "type": "boolean"
+                },
+                "hiddenLabel": {
                     "type": "boolean"
                 },
                 "iconPosition": {
@@ -1826,12 +1952,22 @@
                         "after"
                     ]
                 },
-                "labeledFrom": {
+                "iconSize": {
                     "type": "string",
                     "enum": [
                         "sm",
                         "md",
                         "lg"
+                    ]
+                },
+                "labeledFrom": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
                     ]
                 },
                 "tooltip": {
@@ -1843,7 +1979,18 @@
                 "badge": {
                     "type": [
                         "string",
+                        "number",
                         "null"
+                    ]
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
                     ]
                 },
                 "keyBindings": {
@@ -1853,10 +2000,7 @@
                     }
                 },
                 "extraAttributes": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
+                    "$ref": "#/definitions/ExtraAttributes"
                 },
                 "openUrlInNewTab": {
                     "type": "boolean"
@@ -1888,6 +2032,12 @@
                     ]
                 },
                 "successRedirectUrl": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "failureRedirectUrl": {
                     "type": [
                         "string",
                         "null"
@@ -2077,9 +2227,32 @@
             ],
             "additionalProperties": false
         },
-        "EntryProps": {
+        "TextEntryProps": {
             "type": "object",
             "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "label": {
                     "type": "string"
                 },
@@ -2094,6 +2267,20 @@
                 },
                 "inlineLabel": {
                     "type": "boolean"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry's displayed value."
+                },
+                "extraEntryWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry wrapper around the label and content."
                 },
                 "state": {
                     "type": [
@@ -2113,6 +2300,13 @@
                         "null"
                     ]
                 },
+                "emptyTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Replaces `tooltip` while the entry displays its placeholder."
+                },
                 "url": {
                     "type": [
                         "string",
@@ -2121,8 +2315,98 @@
                 },
                 "openUrlInNewTab": {
                     "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TextEntryItem"
+                    },
+                    "description": "Values formatted on the server, sent with a `null` state. Without them, the browser displays `state`. A single value's empty color, icon, link and tooltip fall back to the entry's own."
+                },
+                "color": {
+                    "$ref": "#/definitions/Color"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "iconColor": {
+                    "$ref": "#/definitions/Color"
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ],
+                    "description": "Defaults to `before`."
+                },
+                "badge": {
+                    "type": "boolean"
+                },
+                "size": {
+                    "$ref": "#/definitions/TextSize"
+                },
+                "weight": {
+                    "$ref": "#/definitions/FontWeight"
+                },
+                "fontFamily": {
+                    "type": "string",
+                    "enum": [
+                        "sans",
+                        "serif",
+                        "mono"
+                    ]
+                },
+                "lineClamp": {
+                    "type": "number",
+                    "minimum": 1
+                },
+                "wrap": {
+                    "type": "boolean",
+                    "description": "Defaults to `true`."
+                },
+                "html": {
+                    "type": "boolean",
+                    "description": "Sanitizes the text and renders it as HTML."
+                },
+                "markdown": {
+                    "type": "boolean",
+                    "description": "Converts the text from Markdown before sanitizing it. Comes with `html`."
+                },
+                "prose": {
+                    "type": "boolean"
+                },
+                "copyable": {
+                    "type": "boolean"
+                },
+                "copyMessage": {
+                    "type": "string",
+                    "description": "Sent while copying can be on."
+                },
+                "copyMessageDuration": {
+                    "type": "number",
+                    "description": "Defaults to 2000 milliseconds.",
+                    "minimum": 1
+                },
+                "listWithLineBreaks": {
+                    "type": "boolean",
+                    "description": "Puts each item on its own line. Comes with `bulleted`."
+                },
+                "bulleted": {
+                    "type": "boolean"
+                },
+                "limitList": {
+                    "type": "number",
+                    "description": "Shows only this many items until the user expands the list.",
+                    "minimum": 1
+                },
+                "moreListItemsCount": {
+                    "type": "number",
+                    "description": "How many items the server left out of an already shortened list.",
+                    "minimum": 1
                 }
             },
+            "additionalProperties": false,
             "required": [
                 "alignment",
                 "hiddenLabel",
@@ -2134,12 +2418,112 @@
                 "tooltip",
                 "url"
             ],
+            "description": "A labelled read-only text value or list of values. Without `items`, the browser displays `state` itself, so it can follow a state expression."
+        },
+        "TextEntryItem": {
+            "type": "object",
+            "properties": {
+                "prefix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "text": {
+                    "type": "string"
+                },
+                "suffix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "copyableState": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Copied instead of `text`."
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "iconColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "url": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "prefix",
+                "text",
+                "suffix",
+                "copyableState",
+                "color",
+                "icon",
+                "iconColor",
+                "url",
+                "tooltip"
+            ],
             "additionalProperties": false,
-            "description": "A labelled read-only value. Entries have no field name or form state."
+            "description": "One displayed value of a `text-entry`, with its own decorations."
         },
         "RepeatableEntryProps": {
             "type": "object",
             "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "label": {
                     "type": "string"
                 },
@@ -2154,6 +2538,20 @@
                 },
                 "inlineLabel": {
                     "type": "boolean"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry's displayed value."
+                },
+                "extraEntryWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry wrapper around the label and content."
                 },
                 "contained": {
                     "type": "boolean"
@@ -2222,6 +2620,9 @@
         "UnorderedListProps": {
             "type": "object",
             "properties": {
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
                 "size": {
                     "anyOf": [
                         {
@@ -2326,6 +2727,73 @@
         "TextInputFieldProps": {
             "type": "object",
             "properties": {
+                "prefix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text before the input, which isn't part of the value."
+                },
+                "suffix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text after the input, which isn't part of the value."
+                },
+                "prefixIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "An icon name before the input."
+                },
+                "suffixIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "An icon name after the input."
+                },
+                "prefixIconColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The prefix icon's color, `gray` by default."
+                },
+                "suffixIconColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The suffix icon's color, `gray` by default."
+                },
+                "inlinePrefix": {
+                    "type": "boolean",
+                    "description": "Shows the prefix inside the input, without a divider."
+                },
+                "inlineSuffix": {
+                    "type": "boolean",
+                    "description": "Shows the suffix inside the input, without a divider."
+                },
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "name": {
                     "type": "string"
                 },
@@ -2378,6 +2846,34 @@
                         }
                     ],
                     "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
                 },
                 "type": {
                     "type": "string",
@@ -2398,27 +2894,52 @@
                         "null"
                     ]
                 },
-                "prefix": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "suffix": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
                 "maxLength": {
                     "anyOf": [
                         {
-                            "$ref": "#/definitions/TextInputMaxLength"
+                            "$ref": "#/definitions/TextInputLength"
                         },
                         {
                             "type": "null"
                         }
-                    ]
+                    ],
+                    "description": "The most characters the input takes, or `null` for no limit."
+                },
+                "minLength": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextInputLength"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The fewest characters the input needs, or `null` for no minimum."
+                },
+                "inputMode": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The `inputmode` attribute, such as `decimal`, or `null` for the type's own keyboard."
+                },
+                "autocomplete": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The `autocomplete` attribute, such as `off` or `email`, or `null` to leave it to the browser."
+                },
+                "autocapitalize": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The `autocapitalize` attribute, such as `off` or `words`, or `null` to leave it to the browser."
+                },
+                "readOnly": {
+                    "type": "boolean",
+                    "description": "Whether the user can focus and copy the value but not change it. It's still submitted."
                 },
                 "datalist": {
                     "type": "array",
@@ -2437,7 +2958,7 @@
                 },
                 "copyMessage": {
                     "type": "string",
-                    "description": "Local success feedback, `Copied!` by default."
+                    "description": "The text shown and announced after copying, `Copied` unless the developer sets another."
                 },
                 "copyMessageDuration": {
                     "type": "number",
@@ -2458,27 +2979,44 @@
                     "description": "The highest number a `numeric` or `integer` input accepts, or `null` for none."
                 },
                 "step": {
-                    "type": "number",
-                    "description": "How far a `numeric` or `integer` input steps, counted from `minValue`, or from 0 without one. Its value must land on a step.",
-                    "exclusiveMinimum": 0
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextInputStep"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How far a `numeric` or `integer` input steps, counted from `minValue`, or from 0 without one. Its value must land on a step. `null` for none: an `integer` input then steps by 1, and a `numeric` input takes any decimal and has no step buttons."
                 }
             },
             "required": [
+                "autocapitalize",
+                "autocomplete",
                 "datalist",
                 "disabled",
                 "helperText",
+                "inlinePrefix",
+                "inlineSuffix",
+                "inputMode",
                 "label",
                 "live",
                 "maxLength",
                 "maxValue",
+                "minLength",
                 "minValue",
                 "name",
                 "placeholder",
                 "prefix",
+                "prefixIcon",
+                "prefixIconColor",
+                "readOnly",
                 "required",
                 "revealable",
                 "step",
                 "suffix",
+                "suffixIcon",
+                "suffixIconColor",
                 "type"
             ],
             "additionalProperties": false,
@@ -2489,13 +3027,40 @@
             "description": "Milliseconds. A configured delay of zero is sent as `null`.",
             "minimum": 1
         },
-        "TextInputMaxLength": {
+        "TextInputLength": {
             "type": "integer",
             "minimum": 1
+        },
+        "TextInputStep": {
+            "type": "number",
+            "exclusiveMinimum": 0
         },
         "FileUploadFieldProps": {
             "type": "object",
             "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "name": {
                     "type": "string"
                 },
@@ -2548,6 +3113,34 @@
                         }
                     ],
                     "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
                 },
                 "direct": {
                     "type": "boolean"
@@ -2815,6 +3408,73 @@
         "SelectFieldProps": {
             "type": "object",
             "properties": {
+                "prefix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text before the input, which isn't part of the value."
+                },
+                "suffix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text after the input, which isn't part of the value."
+                },
+                "prefixIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "An icon name before the input."
+                },
+                "suffixIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "An icon name after the input."
+                },
+                "prefixIconColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The prefix icon's color, `gray` by default."
+                },
+                "suffixIconColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The suffix icon's color, `gray` by default."
+                },
+                "inlinePrefix": {
+                    "type": "boolean",
+                    "description": "Shows the prefix inside the input, without a divider."
+                },
+                "inlineSuffix": {
+                    "type": "boolean",
+                    "description": "Shows the suffix inside the input, without a divider."
+                },
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "name": {
                     "type": "string"
                 },
@@ -2868,6 +3528,34 @@
                     ],
                     "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
                 },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
+                },
                 "placeholder": {
                     "type": [
                         "string",
@@ -2888,7 +3576,14 @@
                 "options": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/SelectOption"
+                        "anyOf": [
+                            {
+                                "$ref": "#/definitions/SelectOption"
+                            },
+                            {
+                                "$ref": "#/definitions/SelectOptionGroup"
+                            }
+                        ]
                     },
                     "description": "The full local list, or the initial options shown while a server search is empty."
                 },
@@ -2904,19 +3599,20 @@
                     "description": "How long typing must pause before a server search runs."
                 },
                 "optionsLimit": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/SelectOptionsLimit"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "description": "The most matching options the list shows while the user can filter it, or `null` for every match. Chosen values keep their labels."
+                    "$ref": "#/definitions/SelectOptionsLimit",
+                    "description": "The most matching options the list shows while the user can filter it. Chosen values keep their labels."
                 },
-                "caseSensitiveSearch": {
+                "searchLabels": {
                     "type": "boolean",
-                    "description": "Whether filtering `options` matches letter case instead of using the default language-aware search."
+                    "description": "Whether filtering `options` matches their labels, ignoring case and accents."
+                },
+                "searchValues": {
+                    "type": "boolean",
+                    "description": "Whether filtering `options` matches their values, ignoring case and accents."
+                },
+                "wrapOptionLabels": {
+                    "type": "boolean",
+                    "description": "Whether long option labels wrap onto more lines instead of being truncated."
                 },
                 "minItems": {
                     "anyOf": [
@@ -2947,7 +3643,7 @@
                     ],
                     "description": "Shown in the list at `maxItems`, in which `:count` is the maximum."
                 },
-                "clearable": {
+                "selectablePlaceholder": {
                     "type": "boolean",
                     "description": "Whether a single select has a button that returns it to nothing chosen. Clearing a required select still fails on submit."
                 },
@@ -2978,60 +3674,13 @@
                         "null"
                     ],
                     "description": "Shown while a server search loads."
-                },
-                "searchFailedMessage": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "Shown when a server search fails."
-                },
-                "searchResultsMessage": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/SelectPluralMessage"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "description": "The number of a server search's results, by plural category, such as `{ locale: 'en', one: ':count result', other: ':count results' }`. The browser selects a cardinal form and formats `:count` in the message's `locale`, or the page's language when omitted, then falls back to `other`."
-                },
-                "searchPlaceholder": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "A single select's search field placeholder."
-                },
-                "searchInputLabel": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "A single select's search field accessible label, in which `:label` is the field's label."
-                },
-                "removeOptionActionLabel": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "The accessible label of a multiple select's button that removes a chosen option, in which `:label` is the option's label."
-                },
-                "clearActionLabel": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "The accessible label of a single select's clear button, in which `:label` is the field's label."
                 }
             },
             "required": [
-                "caseSensitiveSearch",
-                "clearActionLabel",
-                "clearable",
                 "disabled",
                 "helperText",
+                "inlinePrefix",
+                "inlineSuffix",
                 "label",
                 "live",
                 "maxItems",
@@ -3045,17 +3694,22 @@
                 "options",
                 "optionsLimit",
                 "placeholder",
-                "removeOptionActionLabel",
+                "prefix",
+                "prefixIcon",
+                "prefixIconColor",
                 "required",
                 "searchDebounce",
-                "searchFailedMessage",
-                "searchInputLabel",
-                "searchPlaceholder",
+                "searchLabels",
                 "searchPrompt",
-                "searchResultsMessage",
+                "searchValues",
                 "searchable",
                 "searchesServer",
-                "searchingMessage"
+                "searchingMessage",
+                "selectablePlaceholder",
+                "suffix",
+                "suffixIcon",
+                "suffixIconColor",
+                "wrapOptionLabels"
             ],
             "additionalProperties": false,
             "description": "The `props` of a `select` component."
@@ -3080,6 +3734,26 @@
             "additionalProperties": false,
             "description": "One option of a select."
         },
+        "SelectOptionGroup": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SelectOption"
+                    }
+                }
+            },
+            "required": [
+                "label",
+                "options"
+            ],
+            "additionalProperties": false,
+            "description": "Options shown together under a label. Groups don't nest."
+        },
         "SelectSearchDebounce": {
             "type": "integer",
             "description": "Milliseconds.",
@@ -3092,34 +3766,6 @@
         "SelectItemCount": {
             "type": "integer",
             "minimum": 1
-        },
-        "SelectPluralMessage": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-                "locale": {
-                    "type": "string"
-                },
-                "zero": {
-                    "type": "string"
-                },
-                "one": {
-                    "type": "string"
-                },
-                "two": {
-                    "type": "string"
-                },
-                "few": {
-                    "type": "string"
-                },
-                "many": {
-                    "type": "string"
-                },
-                "other": {
-                    "type": "string"
-                }
-            },
-            "description": "Translated cardinal forms with `:count`. `locale` names the text's language, including after a translation fallback."
         },
         "CollectionItemProps": {
             "type": "object",
@@ -3137,6 +3783,29 @@
         "RepeaterFieldProps": {
             "type": "object",
             "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "name": {
                     "type": "string"
                 },
@@ -3189,6 +3858,34 @@
                         }
                     ],
                     "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
                 },
                 "addActionLabel": {
                     "type": "string",
@@ -3414,7 +4111,7 @@
                     "$ref": "#/definitions/ActionGroupProps"
                 },
                 "text-entry": {
-                    "$ref": "#/definitions/EntryProps"
+                    "$ref": "#/definitions/TextEntryProps"
                 },
                 "repeatable-entry": {
                     "$ref": "#/definitions/RepeatableEntryProps"
@@ -3500,12 +4197,9 @@
                     "type": "boolean",
                     "description": "Initial collapsed state, used until a user choice or stored preference exists. Defaults to false."
                 },
-                "collapsePersistenceKey": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "Explicit, stable identity for opt-in collapse persistence; null or empty disables storage."
+                "persistCollapsed": {
+                    "type": "boolean",
+                    "description": "Remembers the user's choice in the browser, under the component's absolute key. Defaults to false."
                 }
             },
             "additionalProperties": false,
@@ -3617,6 +4311,29 @@
         "EntryLabelProps": {
             "type": "object",
             "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "label": {
                     "type": "string"
                 },
@@ -3631,6 +4348,20 @@
                 },
                 "inlineLabel": {
                     "type": "boolean"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry's displayed value."
+                },
+                "extraEntryWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry wrapper around the label and content."
                 }
             },
             "required": [
@@ -3642,9 +4373,166 @@
             "additionalProperties": false,
             "description": "The label and empty state shared by scalar and collection entries."
         },
+        "EntryProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "inlineLabel": {
+                    "type": "boolean"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry's displayed value."
+                },
+                "extraEntryWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry wrapper around the label and content."
+                },
+                "state": {
+                    "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                    ],
+                    "description": "Includes any default. Only null displays the placeholder."
+                },
+                "alignment": {
+                    "$ref": "#/definitions/Alignment"
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "emptyTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Replaces `tooltip` while the entry displays its placeholder."
+                },
+                "url": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "alignment",
+                "hiddenLabel",
+                "inlineLabel",
+                "label",
+                "openUrlInNewTab",
+                "placeholder",
+                "state",
+                "tooltip",
+                "url"
+            ],
+            "additionalProperties": false,
+            "description": "A labelled read-only value. Entries have no field name or form state."
+        },
+        "HintProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                }
+            },
+            "additionalProperties": false,
+            "description": "A hint beside a field's or entry's label, sent only when set. Its actions render in the `hintActions` slot."
+        },
         "FieldProps": {
             "type": "object",
             "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
                 "name": {
                     "type": "string"
                 },
@@ -3697,6 +4585,34 @@
                         }
                     ],
                     "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
                 }
             },
             "required": [
@@ -3707,8 +4623,68 @@
                 "disabled",
                 "live"
             ],
+            "additionalProperties": false
+        },
+        "AffixProps": {
+            "type": "object",
+            "properties": {
+                "prefix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text before the input, which isn't part of the value."
+                },
+                "suffix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text after the input, which isn't part of the value."
+                },
+                "prefixIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "An icon name before the input."
+                },
+                "suffixIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "An icon name after the input."
+                },
+                "prefixIconColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The prefix icon's color, `gray` by default."
+                },
+                "suffixIconColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The suffix icon's color, `gray` by default."
+                },
+                "inlinePrefix": {
+                    "type": "boolean",
+                    "description": "Shows the prefix inside the input, without a divider."
+                },
+                "inlineSuffix": {
+                    "type": "boolean",
+                    "description": "Shows the suffix inside the input, without a divider."
+                }
+            },
+            "required": [
+                "prefix",
+                "suffix",
+                "prefixIcon",
+                "suffixIcon",
+                "prefixIconColor",
+                "suffixIconColor",
+                "inlinePrefix",
+                "inlineSuffix"
+            ],
             "additionalProperties": false,
-            "description": "The `props` that every field sends, whatever its type."
+            "description": "Text and icons shown before and after a field's input."
         },
         "MethodResponse": {
             "type": "object",

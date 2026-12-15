@@ -3,6 +3,9 @@
 namespace Filament\Forms\Components;
 
 use Closure;
+use Filament\Actions\Action;
+use Filament\Actions\ActionInterrupted;
+use Filament\Actions\ActionResult;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\FormState;
@@ -14,25 +17,23 @@ use Filament\Http\UploadRequest;
 use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
-use Filament\Schemas\ActionInterrupted;
-use Filament\Schemas\ActionResult;
-use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Component;
-use Filament\Schemas\Concerns\HasItemLimit;
+use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
 use Filament\Upload;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\ValidationRuleParser;
 use LogicException;
 
 class Form extends Component
 {
-    use HasItemLimit;
+    use CanLimitItemsForProcessing;
 
-    public const DEFAULT_ITEM_LIMIT = 500;
+    public const DEFAULT_MAX_ITEMS_FOR_PROCESSING = 500;
 
     public const MAX_HOOKED_CHANGES = 100;
 
@@ -62,9 +63,9 @@ class Form extends Component
         return 'form';
     }
 
-    public function statePath(string $path): static
+    public function statePath(?string $path): static
     {
-        if ($path !== '') {
+        if (($path ?? '') !== '') {
             throw new LogicException('A form starts a fresh state boundary. Set state paths on layouts inside the form.');
         }
 
@@ -154,7 +155,7 @@ class Form extends Component
 
     protected function tree(Context $context, FormState $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false): Tree
     {
-        return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getItemLimit($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
+        return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
     }
 
     /**
@@ -192,8 +193,8 @@ class Form extends Component
         $schema = $tree->render($context, $state);
 
         if ($withLocalItems && $tree->hasCollections() && ! $isDisabled && $this->isDisabled === false
-            && static::class === self::class && $this->hasFixedItemLimit()) {
-            $props += LocalItems::props($this->getSchema(), $schema, $context->forItemTemplate(), $key, $this->getItemLimit($context));
+            && static::class === self::class && $this->hasFixedMaxItemsForProcessing()) {
+            $props += LocalItems::props($this->getSchema(), $schema, $context->forItemTemplate(), $key, $this->getMaxItemsForProcessing($context));
         }
 
         return [
@@ -701,6 +702,15 @@ class Form extends Component
         $input = $request instanceof UploadRequest ? $request->state : $request['state'];
         // Every field of a form that a disabled component encloses holds its initial value, whatever the browser sends.
         $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $input, $initial);
+
+        // Uploads trust existing files the server fills, never values only the browser sent.
+        // A mounted form's fill can read the browser's arguments and drafts, so it trusts nothing.
+        if (! $isMounted) {
+            $filled = $context;
+            $context = $context->withFilledState(function () use ($filled, $key, &$initial): FormState {
+                return $initial ??= $this->initialState($filled, $key);
+            });
+        }
         $tree = $this->tree($context, $state, $key);
 
         if ($request instanceof UploadRequest) {
@@ -751,7 +761,7 @@ class Form extends Component
                 $collectionUpdated = $collectionUpdated || $field->isCollectionField();
 
                 foreach ([...$field->ancestors, $field] as $ancestor) {
-                    if ($ancestor->component->getAfterStateUpdated() !== null) {
+                    if ($ancestor->component->getAfterStateUpdated() !== []) {
                         $hooked++;
                         $collectionHooked = $collectionHooked || $field->isCollectionField();
 
@@ -777,11 +787,11 @@ class Form extends Component
                     continue;
                 }
 
-                if ($hook = $field->component->getAfterStateUpdated()) {
+                if ($field->component->getAfterStateUpdated() !== []) {
                     /** @var Field $component */
                     $component = $field->component;
                     $old = isset($request['old'][$path]) ? $component->toBrowser($field->context($context, $state), $request['old'][$path]) : null;
-                    $component->evaluate($hook, $field->context($context, $state, true, $old));
+                    $component->callAfterStateUpdated($field->context($context, $state, true, $old));
                 }
             }
         }
@@ -846,11 +856,11 @@ class Form extends Component
                 $state = $beforeMethod;
             } else {
                 $rollbackSubjects = $writing->publishSubjects($subjectsChanged);
-                $afterMethod = $methodTree->exceedsItemLimit($state)
+                $afterMethod = $methodTree->exceedsMaxItemsForProcessing($state)
                     ? null
-                    : new Tree($this->getSchema(), $context, $state, $key, itemLimit: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
+                    : new Tree($this->getSchema(), $context, $state, $key, maxItemsForProcessing: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
 
-                if ($afterMethod === null || $afterMethod->getItemCount() > $this->getItemLimit($context)) {
+                if ($afterMethod === null || $afterMethod->getItemCount() > $this->getMaxItemsForProcessing($context)) {
                     $state = $beforeMethod;
                     $rollbackSubjects();
                     $subjectsChanged = false;
@@ -1111,7 +1121,7 @@ class Form extends Component
             $pending = [];
 
             foreach ($chains as $change => $chain) {
-                $chain = array_values(array_filter($chain, static fn (ResolvedComponent $entry): bool => $entry->component->getAfterStateUpdated() !== null));
+                $chain = array_values(array_filter($chain, static fn (ResolvedComponent $entry): bool => $entry->component->getAfterStateUpdated() !== []));
 
                 foreach ($chain as $level => $entry) {
                     $identity = $change . ':' . $level;
@@ -1147,8 +1157,8 @@ class Form extends Component
 
             $entry = $next['entry'];
 
-            if (! $entry->isHidden($context, $state) && ! $entry->isDisabled($context, $state) && ($hook = $entry->component->getAfterStateUpdated())) {
-                $entry->component->evaluate($hook, $entry->context($context, $state, true));
+            if (! $entry->isHidden($context, $state) && ! $entry->isDisabled($context, $state)) {
+                $entry->component->callAfterStateUpdated($entry->context($context, $state, true));
             }
         }
     }
@@ -1241,11 +1251,13 @@ class Form extends Component
                 $data = $entry->container === '' ? $validationValues->all() : $validationValues->get($entry->container);
                 $data = is_array($data) ? $data : [];
                 Arr::set($data, $name, $value);
+                $attributes = [$name => $field->getValidationAttribute($here)];
+                $rules = static::resolveRulePaths(['bail', ...$submissionRules, ...$field->getRules($here)], $entry->container, $validationValues, $data, $attributes);
                 $validator = Validator::make(
                     $data,
-                    [$name => ['bail', ...$submissionRules, ...$field->getRules($here)]],
+                    [$name => $rules],
                     Arr::prependKeysWith($field->getValidationMessages($here), $name . '.'),
-                    [$name => $field->getValidationAttribute($here)],
+                    $attributes,
                 );
 
                 // Let Laravel expand conditional rules before moving exclusions ahead of required/type checks.
@@ -1454,7 +1466,7 @@ class Form extends Component
             $targets[$methodEntry->key] = $methodEntry;
 
             foreach ([...$methodEntry->ancestors, $methodEntry] as $ancestor) {
-                if ($ancestor->component->getAfterStateUpdated() !== null) {
+                if ($ancestor->component->getAfterStateUpdated() !== []) {
                     $full = true;
 
                     break;
@@ -1469,7 +1481,7 @@ class Form extends Component
 
             /** @var Field $field */
             $field = $entry->component;
-            $keys = $field->getRenderKeys($entry->context($context, $state));
+            $keys = $field->getComponentsToPartiallyRenderAfterStateUpdated($entry->context($context, $state));
             $full = $full || $keys === [];
 
             foreach ($keys as $target) {
@@ -1504,5 +1516,54 @@ class Form extends Component
         }
 
         return ['nodes' => (object) $nodes];
+    }
+
+    /**
+     * Rewrites rule paths that leave the field's container, such as `same:../email` or `required_if:/type,business`,
+     * to keys holding the values they name, since each field validates against its container.
+     *
+     * @param  list<mixed>  $rules
+     * @param  array<array-key, mixed>  $data
+     * @param  array<string, string>  $attributes
+     * @return list<mixed>
+     */
+    protected static function resolveRulePaths(array $rules, string $container, FormState $values, array &$data, array &$attributes): array
+    {
+        foreach ($rules as $index => $rule) {
+            if (! is_string($rule) || ! str_contains($rule, ':')) {
+                continue;
+            }
+
+            [$ruleName, $parameters] = ValidationRuleParser::parse($rule);
+            $parameters = is_array($parameters) ? array_map(static fn (mixed $parameter): string => is_scalar($parameter) ? (string) $parameter : '', $parameters) : [];
+            $count = match ($ruleName) {
+                'Same', 'Different', 'Gt', 'Gte', 'Lt', 'Lte', 'After', 'AfterOrEqual', 'Before', 'BeforeOrEqual', 'DateEquals', 'Confirmed',
+                'RequiredIf', 'RequiredUnless', 'RequiredIfAccepted', 'RequiredIfDeclined', 'ProhibitedIf', 'ProhibitedUnless', 'ProhibitedIfAccepted', 'ProhibitedIfDeclined',
+                'AcceptedIf', 'DeclinedIf', 'ExcludeIf', 'ExcludeUnless', 'MissingIf', 'MissingUnless', 'PresentIf', 'PresentUnless' => 1,
+                'RequiredWith', 'RequiredWithAll', 'RequiredWithout', 'RequiredWithoutAll', 'Prohibits', 'PresentWith', 'PresentWithAll',
+                'MissingWith', 'MissingWithAll', 'ExcludeWith', 'ExcludeWithout' => count($parameters),
+                default => 0,
+            };
+            $isChanged = false;
+
+            foreach (array_slice($parameters, 0, $count, preserve_keys: true) as $position => $path) {
+                if (! (str_starts_with($path, '/') || str_starts_with($path, '../'))) {
+                    continue;
+                }
+
+                $path = FormState::relative($container, $path);
+                $key = '__filament_path_' . count($attributes);
+                $data[$key] = $values->get($path);
+                $attributes[$key] = str_replace('_', ' ', Str::snake(Str::afterLast($path, '.')));
+                $parameters[$position] = $key;
+                $isChanged = true;
+            }
+
+            if ($isChanged) {
+                $rules[$index] = Str::before($rule, ':') . ':' . implode(',', $parameters);
+            }
+        }
+
+        return $rules;
     }
 }

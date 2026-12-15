@@ -9,7 +9,6 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasSubject;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\DisplayItems;
-use Filament\Schemas\Gap;
 use Filament\Schemas\Tree;
 use LogicException;
 
@@ -23,7 +22,9 @@ class Schema
     /** @var array<string, int> */
     protected array $columns = [];
 
-    protected Gap $gap = Gap::Default;
+    protected bool $hasGap = true;
+
+    protected bool $isDense = false;
 
     protected ?bool $isFromState = null;
 
@@ -108,16 +109,28 @@ class Schema
         ]);
     }
 
-    public function gap(Gap $gap): static
+    public function gap(bool $condition = true): static
     {
-        $this->gap = $gap;
+        $this->hasGap = $condition;
 
         return $this;
     }
 
-    public function getGap(): Gap
+    public function hasGap(): bool
     {
-        return $this->gap;
+        return $this->hasGap;
+    }
+
+    public function dense(bool $condition = true): static
+    {
+        $this->isDense = $condition;
+
+        return $this;
+    }
+
+    public function isDense(): bool
+    {
+        return $this->isDense;
     }
 
     /**
@@ -133,8 +146,10 @@ class Schema
             $layout['columns'] = $columns;
         }
 
-        if (($gap = $this->getGap()) !== Gap::Default) {
-            $layout['gap'] = $gap->value;
+        if (! $this->hasGap()) {
+            $layout['gap'] = 'none';
+        } elseif ($this->isDense()) {
+            $layout['gap'] = 'compact';
         }
 
         return $layout === [] ? [] : ['schemaLayout' => $layout];
@@ -146,11 +161,12 @@ class Schema
      * @param  list<Component> | self  $schema
      * @param  array<string, int> | null  $columns  Normalized column overrides.
      */
-    public static function from(array | self $schema, ?array $columns = null, ?Gap $gap = null): self
+    public static function from(array | self $schema, ?array $columns = null, ?bool $hasGap = null, ?bool $isDense = null): self
     {
         $schema = $schema instanceof self ? clone $schema : static::make()->components($schema);
         $schema->columns = $columns ?? $schema->columns;
-        $schema->gap = $gap ?? $schema->gap;
+        $schema->hasGap = $hasGap ?? $schema->hasGap;
+        $schema->isDense = $isDense ?? $schema->isDense;
 
         return $schema;
     }

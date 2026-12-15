@@ -1,18 +1,16 @@
 use filament::expression::{state, when};
 use filament::forms::{Form, Select};
-use filament::schemas::{Component, Section, Text, TextSize, TextWeight};
-use filament::{Color, Page};
+use filament::schemas::{Section, Text};
+use filament::{Color, FontWeight, Page, TextSize};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {
-    Page::new("dashboard").title("Dashboard").schema([
-        Component::from(
-            Section::new("Welcome")
-                .description("Your workspace, built with Laravel Rust.")
-                .schema([Text::new(
-                    "Choose a page from the navigation to get started.",
-                )]),
-        ),
+    Page::new("dashboard").title("Dashboard").content([
+        Section::new("Welcome")
+            .description("Your workspace, built with Laravel Rust.")
+            .schema([Text::new(
+                "Choose a page from the navigation to get started.",
+            )]),
         Section::new("Publication status")
             .description("Text styling follows form values without a server request.")
             .schema([Form::new("publication")
@@ -30,42 +28,37 @@ pub fn page() -> Page {
                         .put("dashboard-publication", data);
                     Ok(())
                 })
-                .schema([
-                    Component::from(
-                        Select::new("status")
-                            .options([
-                                ("draft", "Draft"),
-                                ("published", "Published"),
-                                ("hidden", "Hidden"),
-                            ])
-                            .default("draft"),
-                    ),
-                    Text::new("")
-                        .content(when(
-                            state("status").is("published"),
-                            "Ready for readers",
-                            "Not published yet",
-                        ))
-                        .color(when(
-                            state("status").is("published"),
-                            Color::Success,
-                            Color::Warning,
-                        ))
-                        .size(when(
-                            state("status").is("published"),
-                            TextSize::Lg,
-                            TextSize::Sm,
-                        ))
-                        .weight(when(
-                            state("status").is("published"),
-                            TextWeight::Semibold,
-                            TextWeight::Normal,
-                        ))
-                        .badge(state("status").is("published"))
-                        .hidden(state("status").is("hidden"))
-                        .into(),
-                ])])
-            .into(),
+                .schema((
+                    Select::new("status")
+                        .options([
+                            ("draft", "Draft"),
+                            ("published", "Published"),
+                            ("hidden", "Hidden"),
+                        ])
+                        .default("draft"),
+                    Text::new(when(
+                        state("status").is("published"),
+                        "Ready for readers",
+                        "Not published yet",
+                    ))
+                    .color(when(
+                        state("status").is("published"),
+                        Color::Success,
+                        Color::Warning,
+                    ))
+                    .size(when(
+                        state("status").is("published"),
+                        TextSize::Large,
+                        TextSize::Small,
+                    ))
+                    .weight(when(
+                        state("status").is("published"),
+                        FontWeight::SemiBold,
+                        FontWeight::Normal,
+                    ))
+                    .badge(state("status").is("published"))
+                    .hidden(state("status").is("hidden")),
+                ))]),
         Section::new("Text presentation")
             .description("Semantic colors work for ordinary text and passive badges.")
             .schema([
@@ -77,23 +70,22 @@ pub fn page() -> Page {
                 Text::new("Changes required")
                     .color(Color::Danger)
                     .badge(true),
-                Text::new("Extra small").size(TextSize::Xs),
-                Text::new("Small (default)").size(TextSize::Sm),
+                Text::new("Extra small").size(TextSize::ExtraSmall),
+                Text::new("Small (default)").size(TextSize::Small),
                 Text::new("Medium")
-                    .size(TextSize::Md)
-                    .weight(TextWeight::Medium),
+                    .size(TextSize::Medium)
+                    .weight(FontWeight::Medium),
                 Text::new("Large")
-                    .size(TextSize::Lg)
-                    .weight(TextWeight::Semibold),
+                    .size(TextSize::Large)
+                    .weight(FontWeight::SemiBold),
                 Text::new("Extra large")
-                    .size(TextSize::Xl)
-                    .weight(TextWeight::Bold),
+                    .size(TextSize::ExtraLarge)
+                    .weight(FontWeight::Bold),
                 Text::new(
                     "Awaiting editorial approval before this article is published to all readers.",
                 )
                 .color(Color::Warning)
                 .badge(true),
-            ])
-            .into(),
+            ]),
     ])
 }

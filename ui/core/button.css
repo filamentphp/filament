@@ -78,6 +78,12 @@
     color: var(--fi-text-color);
 }
 
+.fi-btn.fi-size-xs {
+    padding-inline: calc(var(--fi-control-padding-inline) / 2);
+    padding-block: calc(var(--fi-control-padding-block) * 2 / 3);
+    font-size: var(--fi-font-size-caption);
+}
+
 .fi-btn.fi-size-sm {
     padding-inline: calc(var(--fi-control-padding-inline) * 2 / 3);
     font-size: var(--fi-font-size-caption);
@@ -86,6 +92,13 @@
 .fi-btn.fi-size-lg {
     padding-inline: calc(var(--fi-control-padding-inline) * 4 / 3);
     padding-block: calc(var(--fi-control-padding-block) * 1.5);
+    font-size: var(--fi-font-size-lg);
+    line-height: var(--fi-line-height-lg);
+}
+
+.fi-btn.fi-size-xl {
+    padding-inline: calc(var(--fi-control-padding-inline) * 5 / 3);
+    padding-block: calc(var(--fi-control-padding-block) * 2);
     font-size: var(--fi-font-size-lg);
     line-height: var(--fi-line-height-lg);
 }
@@ -127,6 +140,12 @@
     }
     &[data-from='lg'] {
         @apply lg:inline;
+    }
+    &[data-from='xl'] {
+        @apply xl:inline;
+    }
+    &[data-from='2xl'] {
+        @apply 2xl:inline;
     }
 }
 

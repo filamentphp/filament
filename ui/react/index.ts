@@ -1,6 +1,7 @@
 // Components ship without CSS. Panels load a theme built on `@filament-hq/ui/theme.css`, and
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export type {
+    AffixProps,
     Alignment,
     CollectionItemProps,
     Color,
@@ -41,11 +42,12 @@ export type {
     SectionProps,
     SelectFieldProps,
     SelectOption,
+    SelectOptionGroup,
     TableColumn,
     TextInputFieldProps,
     TextProps,
     TextSize,
-    TextWeight,
+    FontWeight,
     UnorderedListProps,
     UploadFile,
 } from '../core/contract'
@@ -55,6 +57,7 @@ export { useUpload } from './upload'
 export { canDuplicateFiles } from './upload-queue'
 export { Select, type SelectProps } from './select'
 export { useComponentMethod, useField } from './component-methods'
+export { withInputAttributes } from './input-attributes'
 export type { ItemEdit } from './local-items'
 export { useClipboard } from './clipboard'
 export { type ComponentRenderer, registerComponents } from './components'
@@ -66,7 +69,8 @@ export {
     DisclosureScope,
     DisclosureTrigger,
 } from './disclosure'
-export { Icon, type IconProps, hasIcon } from './icon'
+export { Icon, type IconProps, hasIcon, isIconAlias } from './icon'
+export type { IconAlias, IconAliases } from '../core/icon-aliases'
 export { Modal } from './modal'
 export { Action } from './action'
 export { openAction } from './form-targets'
@@ -84,4 +88,10 @@ export { Button, type ButtonProps } from './button'
 export { Badge, type BadgeProps } from './badge'
 export { useColor } from './colors'
 export type { ColorMap, ColorCombination, ColorSlot } from '../core/colors'
+export {
+    InputWrapper,
+    inputClassName,
+    type InputWrapperProps,
+} from './input-wrapper'
 export { TextInput, type TextInputProps } from './text-input'
+export { FieldWrapper, type FieldWrapperProps } from './field-wrapper'

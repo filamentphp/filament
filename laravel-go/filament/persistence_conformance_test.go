@@ -41,7 +41,7 @@ func persistenceConformancePage() *filament.Page {
 	fields := func() []filament.Component {
 		return []filament.Component{
 			forms.NewTextInput("headline").Attribute("title").Required(true),
-			schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
 				record, err := ctx.Subject[persistedArticle]()
 				if err != nil || record == nil {
 					return "new", err
@@ -52,10 +52,10 @@ func persistenceConformancePage() *filament.Page {
 		}
 	}
 
-	return filament.NewPage("persistence").Schema([]filament.Component{
+	return filament.NewPage("persistence").Content([]filament.Component{
 		forms.NewForm("create").Persistence(mapping()).Schema(fields()),
-		forms.NewForm("edit").Persistence(mapping().RecordUsing(func(*filament.Context) (*persistedArticle, error) {
+		forms.NewForm("edit").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {
 			return &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}, nil
-		})).Schema(fields()),
+		})).Persistence(mapping()).Schema(fields()),
 	})
 }

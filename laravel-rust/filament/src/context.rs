@@ -6,11 +6,11 @@ use laravel::http::Request;
 use serde_json::{Map, Value, json};
 
 use crate::Panel;
-use crate::forms::{FormState, get_path, item_keys, relative};
+use crate::forms::{CallbackFuture, FormState, get_path, item_keys, relative};
 use crate::infolists::EntryScope;
-use crate::schemas::Component;
 use crate::subject::{Replacement, Scope};
 use crate::tree::{Memo, lock};
+use crate::upload::UploadTarget;
 
 #[derive(Debug)]
 struct ActionStop(&'static str);
@@ -37,11 +37,35 @@ pub(crate) struct ItemScope {
     pub(crate) defaults: EntryScope,
 }
 
+/// The nearest field with items around a component, and its item that holds the component.
+#[derive(Debug)]
+pub(crate) struct ParentRepeater {
+    pub(crate) name: String,
+    pub(crate) path: String,
+    pub(crate) item_key: String,
+    pub(crate) item_index: usize,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct BrowserPaths {
     pub(crate) fields: BTreeSet<String>,
     pub(crate) withheld: BTreeSet<String>,
     pub(crate) selectors: BTreeMap<String, ItemSelector>,
+}
+
+type LoadFilled = Arc<dyn Fn() -> CallbackFuture<Arc<Map<String, Value>>> + Send + Sync>;
+
+/// Loads the form's values as the server fills them, without the browser's input, once per
+/// request.
+#[derive(Clone)]
+pub(crate) struct FilledState(pub(crate) LoadFilled);
+
+impl fmt::Debug for FilledState {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("FilledState")
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug)]
@@ -89,8 +113,10 @@ impl ItemSelector {
 pub struct Context {
     pub(crate) panel: Arc<Panel>,
     pub(crate) form_key: Option<Arc<str>>,
-    pub(crate) upload_target: Option<Arc<(String, Component)>>,
+    pub(crate) upload_target: Option<Arc<UploadTarget>>,
     pub(crate) form_uploads: Option<Arc<HashMap<String, Context>>>,
+    /// The form's filled values, which uploads trust as existing files.
+    pub(crate) filled: Option<FilledState>,
     pub(crate) subject: Option<Arc<Scope>>,
     pub(crate) persistent: bool,
     pub(crate) item_scopes: Arc<HashMap<String, ItemScope>>,
@@ -98,6 +124,7 @@ pub struct Context {
     pub(crate) action_replacement: Option<Arc<Mutex<Option<Value>>>>,
     pub(crate) entry_scope: EntryScope,
     pub(crate) entry_state: Option<Arc<Value>>,
+    upload_scope: Option<Arc<str>>,
     request: Arc<Request>,
     arguments: Arc<Map<String, Value>>,
     submit_result: Option<Arc<Value>>,
@@ -109,6 +136,7 @@ pub struct Context {
     state: FormState,
     old: Value,
     item: Option<(String, usize)>,
+    pub(crate) parent_repeater: Option<Arc<ParentRepeater>>,
     /// The levels of the state path of the container around the component, which
     /// [`Context::get`] and [`Context::set`] read relative paths from.
     container: Arc<[String]>,
@@ -130,6 +158,7 @@ impl Context {
             form_key: None,
             upload_target: None,
             form_uploads: None,
+            filled: None,
             subject: None,
             persistent: false,
             item_scopes: Arc::default(),
@@ -137,6 +166,7 @@ impl Context {
             action_replacement: None,
             entry_scope: EntryScope::default(),
             entry_state: None,
+            upload_scope: None,
             request: request.into(),
             arguments: Arc::default(),
             submit_result: None,
@@ -148,6 +178,7 @@ impl Context {
             state: FormState::default(),
             old: Value::Null,
             item: None,
+            parent_repeater: None,
             container: Arc::from([]),
             memo: Arc::default(),
             disabled: false,
@@ -204,12 +235,18 @@ impl Context {
         Ok(())
     }
 
-    /// A detached snapshot of the enclosing surface's owner, if any.
+    /// The unvalidated drafts of earlier surface owners, outermost first, excluding the
+    /// current draft. Read the current draft with [`Context::get`].
     #[must_use]
-    pub fn ancestor(&self) -> Option<Self> {
-        self.mount_owner
-            .as_ref()
-            .map(|owner| owner.with_state(owner.state.snapshot()))
+    pub fn ancestor_drafts(&self) -> Vec<Value> {
+        let mut drafts = Vec::new();
+        let mut owner = self.mount_owner.as_deref();
+        while let Some(context) = owner {
+            drafts.push(Value::Object(Map::clone(&context.state.snapshot())));
+            owner = context.mount_owner.as_deref();
+        }
+        drafts.reverse();
+        drafts
     }
 
     /// The validated owner form data when `validate_parent_form(true)` was requested.
@@ -250,6 +287,12 @@ impl Context {
             saved: Arc::clone(&self.saved),
             ..Self::new(Arc::clone(&self.request), Arc::clone(&self.panel))
         }
+    }
+
+    /// Whether this is a form in an action's or surface's dialog, which may fill from the
+    /// browser's arguments or the owner's draft.
+    pub(crate) fn is_mounted(&self) -> bool {
+        self.mount_depth > 0
     }
 
     pub(crate) fn mount_owner(&self) -> Self {
@@ -310,6 +353,15 @@ impl Context {
         }
     }
 
+    /// The same request, in the container whose state path has the levels `container` of the
+    /// form's `filled` values.
+    pub(crate) fn filled_at(&self, filled: Arc<Map<String, Value>>, container: &[String]) -> Self {
+        Self {
+            container: Arc::from(container),
+            ..self.with_state(filled)
+        }
+    }
+
     pub(crate) fn with_item(&self, key: &str, index: usize) -> Self {
         Self {
             item: Some((key.to_owned(), index)),
@@ -350,6 +402,39 @@ impl Context {
     #[must_use]
     pub fn item_index(&self) -> Option<usize> {
         self.item.as_ref().map(|(_, index)| *index)
+    }
+
+    /// The name of the nearest repeater, or other field with items, whose item holds the
+    /// component, through any layout or nested repeater in between.
+    #[must_use]
+    pub fn parent_repeater(&self) -> Option<&str> {
+        self.parent_repeater
+            .as_deref()
+            .map(|repeater| repeater.name.as_str())
+    }
+
+    /// The absolute state path of the parent repeater, such as `teams.0.members`.
+    #[must_use]
+    pub fn parent_repeater_state_path(&self) -> Option<&str> {
+        self.parent_repeater
+            .as_deref()
+            .map(|repeater| repeater.path.as_str())
+    }
+
+    /// The key of the parent repeater's item that holds the component.
+    #[must_use]
+    pub fn parent_repeater_item_key(&self) -> Option<&str> {
+        self.parent_repeater
+            .as_deref()
+            .map(|repeater| repeater.item_key.as_str())
+    }
+
+    /// The zero-based position of the parent repeater's item that holds the component.
+    #[must_use]
+    pub fn parent_repeater_item_index(&self) -> Option<usize> {
+        self.parent_repeater
+            .as_deref()
+            .map(|repeater| repeater.item_index)
     }
 
     /// The same context for a form inside a component that's disabled, when `disabled`.
@@ -528,6 +613,19 @@ impl Context {
     #[must_use]
     pub fn get_string(&self, path: &str) -> Option<String> {
         self.state.get_string(&relative(&self.container, &[], path))
+    }
+
+    /// The upload [scope](crate::Upload::scope_using) in an
+    /// [`Upload::resolve_existing_using`](crate::Upload::resolve_existing_using) callback.
+    /// Elsewhere this is `None`.
+    #[must_use]
+    pub fn upload_scope(&self) -> Option<&str> {
+        self.upload_scope.as_deref()
+    }
+
+    pub(crate) fn with_upload_scope(mut self, scope: String) -> Self {
+        self.upload_scope = Some(Arc::from(scope));
+        self
     }
 
     /// The resolved state, including any default, in an [`Entry`](crate::infolists::Entry)'s

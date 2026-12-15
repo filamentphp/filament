@@ -1,0 +1,135 @@
+.fi-input-wrp {
+    @apply rounded-fi flex;
+
+    background-color: var(--fi-control-bg);
+    outline: var(--fi-border-width) solid var(--fi-control-ring-color);
+    box-shadow: var(--fi-control-shadow);
+    transition:
+        outline-color var(--fi-motion-duration) var(--fi-motion-easing),
+        box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
+
+    &:has(> .fi-input-wrp-prefix, > .fi-input-wrp-suffix)
+        > :is(.fi-input, .fi-input-wrp-content-ctn) {
+        min-width: calc(var(--spacing, 0.25rem) * 16);
+    }
+
+    &:hover {
+        outline-color: var(--fi-control-hover-ring-color);
+    }
+
+    /* Focusing one of the affix buttons rings only the button. */
+    &:focus-within:not(:has(.fi-input-wrp-actions :focus)) {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        box-shadow:
+            var(--fi-control-shadow),
+            0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+    }
+
+    /* UI SDK marks the field and its control, but not the group around the control. */
+    .fi-fo-field[data-invalid] & {
+        outline-color: var(--fi-danger-ring-color);
+
+        &:focus-within:not(:has(.fi-input-wrp-actions :focus)) {
+            outline-color: var(--fi-danger-ring-color);
+            box-shadow:
+                var(--fi-control-shadow),
+                0 0 0 var(--fi-focus-halo-width) var(--fi-danger-halo-color);
+        }
+    }
+
+    .fi-fo-field[data-disabled] & {
+        background-color: var(--fi-control-disabled-bg);
+        outline-color: var(--fi-control-ring-color);
+    }
+}
+
+.fi-input-wrp-prefix,
+.fi-input-wrp-suffix {
+    @apply gap-x-fi-control-gap px-fi-control-inline text-fi-tight text-fi-muted flex min-w-0 shrink-0 items-center;
+}
+
+.fi-input-wrp-prefix {
+    border-inline-end: var(--fi-border-width) solid var(--fi-divider-color);
+
+    &.fi-inline {
+        @apply pe-2;
+
+        border-inline-end: 0;
+
+        &.fi-input-wrp-prefix-has-label {
+            @apply pe-1;
+        }
+    }
+}
+
+.fi-input-wrp-suffix {
+    border-inline-start: var(--fi-border-width) solid var(--fi-divider-color);
+
+    &.fi-inline {
+        @apply ps-2;
+
+        border-inline-start: 0;
+
+        &.fi-input-wrp-suffix-has-label {
+            @apply ps-1;
+        }
+    }
+}
+
+.fi-input-wrp-content-ctn {
+    @apply flex min-w-0 flex-1;
+}
+
+.fi-input-wrp-label {
+    @apply truncate whitespace-nowrap;
+}
+
+.fi-input-wrp-icon {
+    @apply flex shrink-0;
+
+    /* A colored icon's color is set on the element itself. */
+    color: var(--fi-placeholder-color);
+}
+
+.fi-input-wrp-actions {
+    @apply flex items-center gap-1;
+
+    .fi-input-wrp-suffix:has(> &:last-child) {
+        @apply pe-1;
+    }
+
+    .fi-input-wrp-prefix:has(> &:first-child) {
+        @apply ps-1;
+    }
+}
+
+.fi-input {
+    @apply px-fi-control-inline py-fi-control-block min-w-0 flex-1;
+
+    min-height: var(--fi-control-min-height);
+    border: 0;
+    background: transparent;
+    color: var(--fi-text-color);
+    font: inherit;
+    font-size: var(--fi-font-size-body);
+    font-weight: var(--font-weight-normal, 400);
+    line-height: var(--fi-line-height-body);
+    outline: none;
+
+    &::placeholder {
+        color: var(--fi-placeholder-color);
+    }
+
+    &[data-disabled] {
+        color: var(--fi-muted-color);
+        -webkit-text-fill-color: var(--fi-muted-color);
+    }
+
+    &.fi-input-has-inline-prefix {
+        @apply ps-0;
+    }
+
+    &.fi-input-has-inline-suffix {
+        @apply pe-0;
+    }
+}

@@ -47,7 +47,7 @@ You can also choose a Tailwind CSS 4.1 palette directly, such as `Color::Indigo`
 
 ### Using custom colors
 
-Use `Color::named()` with the name of a color you [define in your stylesheet](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces). You don't need to register the name on a page or panel:
+Use `Color::named()` with the name of a color you [define in your stylesheet](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces). You don't need to register the name on a page or panel:
 
 ```rust
 use filament::Color;
@@ -107,21 +107,22 @@ Text::new("Selected plan")
     ))
 ```
 
-An application that overrides the theme's palettes must preserve readable contrast against its backgrounds. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
+An application that overrides the theme's palettes must preserve readable contrast against its backgrounds.
 
 ## Sizing and weighting text
 
 You may set the font size and weight independently:
 
 ```rust
-use filament::schemas::{Text, TextSize, TextWeight};
+use filament::schemas::Text;
+use filament::{FontWeight, TextSize};
 
 Text::new("Publication summary")
-    .size(TextSize::Lg)
-    .weight(TextWeight::Semibold)
+    .size(TextSize::Large)
+    .weight(FontWeight::SemiBold)
 ```
 
-Sizes are `TextSize::Xs`, `Sm`, `Md`, `Lg`, and `Xl`. Weights are `TextWeight::Normal`, `Medium`, `Semibold`, and `Bold`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+Sizes are `TextSize::ExtraSmall`, `Small`, `Medium`, `Large`, and `ExtraLarge`. Weights are `FontWeight::Thin`, `ExtraLight`, `Light`, `Normal`, `Medium`, `SemiBold`, `Bold`, `ExtraBold`, and `Black`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
 
 <DynamicSetting language="rust" methods="size() weight()" expressions="browser" />
 
@@ -149,14 +150,15 @@ The `badge()` setting defaults to `false`. Pass `false` to return to ordinary te
 Use `UnorderedList` to show one bullet for each visible component in its `schema()`. Use `Text` for plain, escaped strings. A section or a custom component with its own children still counts as one item:
 
 ```rust
-use filament::schemas::{Text, TextSize, UnorderedList};
+use filament::TextSize;
+use filament::schemas::{Text, UnorderedList};
 
 UnorderedList::new()
-    .size(TextSize::Md)
+    .size(TextSize::Medium)
     .schema([
         Text::new("Daily backups"),
         Text::new("Priority support")
-            .size(TextSize::Lg),
+            .size(TextSize::Large),
     ])
 ```
 
@@ -166,7 +168,7 @@ The list's `size()` controls the bullets independently of each item's [text size
 
 To change the items with the request, pass an [async closure to `schema()`](overview#working-out-components-from-the-forms-state). Give each item a stable [key](overview#setting-component-keys), such as `key("backups")`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
 
-Put fields in `schema()`. The [built-in list renderer](../../../ui/docs/02-pages-and-schemas.md#rendering-unordered-lists) doesn't display named slots, but the form can still validate and submit fields in them.
+Put fields in `schema()`. The built-in list renderer doesn't display named slots, but the form can still validate and submit fields in them.
 
 Filament omits the list if its schema is empty or you hide every item. To avoid empty list items, use [`hidden()`](overview#hiding-components) on custom components instead of hiding their content in React.
 

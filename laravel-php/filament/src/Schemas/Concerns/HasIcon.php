@@ -25,7 +25,8 @@ trait HasIcon
     /** @return array{icon?: string | null} */
     protected function getIconProps(Context $context, ?Component $component = null): array
     {
-        if ($this->icon === null) {
+        // A blank icon is no icon, as Classic renders nothing for it.
+        if (($this->icon === null) || ($this->icon === '')) {
             return [];
         }
 
@@ -39,6 +40,6 @@ trait HasIcon
             throw new LogicException('An icon must be a string or a string-backed enum.');
         }
 
-        return ['icon' => $icon];
+        return ['icon' => ($icon === '') ? null : $icon];
     }
 }

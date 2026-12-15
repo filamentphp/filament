@@ -44,9 +44,9 @@ async fn the_panel_requires_direct_s3_and_at_most_one_thousand_valid_parts() {
         documents.clone().chunk_size(0),
         documents.clone().chunk_size(kilobytes(CHUNK) - 1),
         documents.clone().chunk_size(kilobytes(SIZE)),
-        documents
-            .clone()
-            .chunk_size(None)
+        upload("documents")
+            .temporary_disk("s3")
+            .direct(true)
             .max_size(kilobytes(MAXIMUM) + 1),
         documents
             .clone()
@@ -147,7 +147,7 @@ impl Bucket {
         tokio::spawn(axum::serve(listener, router).into_future());
 
         let form = Form::new("settings")
-            .schema([
+            .schema((
                 FileUpload::new("reference")
                     .key("attachment")
                     .upload(documents.clone())
@@ -158,7 +158,7 @@ impl Bucket {
                 FileUpload::new("photos")
                     .upload(direct("photos"))
                     .store_files(false),
-            ])
+            ))
             .submit_using(|context, input: Selection| async move {
                 let upload = context.upload(TARGET)?;
                 assert_eq!(upload.temporary(&input.reference).await?.size, SIZE as u64);
@@ -167,8 +167,8 @@ impl Bucket {
             });
         let app = common::configure([
             Panel::new("admin").pages([
-                Page::new("settings").schema([form.clone()]),
-                Page::new("another").schema([form]),
+                Page::new("settings").content([form.clone()]),
+                Page::new("another").content([form]),
             ]),
             panel("staff", [direct("documents")]),
         ])

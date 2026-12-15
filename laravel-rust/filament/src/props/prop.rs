@@ -55,7 +55,7 @@ impl<T: Clone + Send + 'static> Prop<T> {
     }
 
     /// The fixed value, or `None` for a closure or an [`Expression`], such as for a field's
-    /// [`Field::problems`](crate::forms::Field::problems), which run without a request.
+    /// [`Field::validate`](crate::forms::Field::validate), which run without a request.
     pub fn value(&self) -> Option<&T> {
         match &self.0 {
             Inner::Fixed(value) => Some(value),
@@ -111,6 +111,48 @@ impl<T: Clone + Send + 'static> Prop<T> {
             Inner::Using(callback) => callback(context.with_state(state.snapshot())).await,
             Inner::Expression(node, from_json) => from_json(node.evaluate(&context.sharing(state))),
         }
+    }
+}
+
+impl<T: Clone + Send + DeserializeOwned + 'static> Prop<T> {
+    /// The setting as an optional one, for a setter that takes a value but stores `None` until
+    /// it's called, so its closures return the value rather than an `Option`.
+    pub(crate) fn optional(self) -> Prop<Option<T>> {
+        Prop(match self.0 {
+            Inner::Fixed(value) => Inner::Fixed(Some(value)),
+            Inner::Using(callback) => Inner::Using(Arc::new(move |context| {
+                let value = callback(context);
+                Box::pin(async move { value.await.map(Some) })
+            })),
+            Inner::Expression(node, _) => Inner::Expression(node, |value| {
+                serde_json::from_value(value).map_err(|error| {
+                    laravel::Error::msg(format!(
+                        "an expression's value doesn't fit its setting: {error}"
+                    ))
+                })
+            }),
+        })
+    }
+}
+
+impl<T: Clone + DeserializeOwned + Send + 'static> Prop<T> {
+    /// The setting as one that may be unset, for a setter that takes the plain value of a
+    /// setting stored as an `Option`.
+    pub(crate) fn some(self) -> Prop<Option<T>> {
+        Prop(match self.0 {
+            Inner::Fixed(value) => Inner::Fixed(Some(value)),
+            Inner::Using(callback) => Inner::Using(Arc::new(move |context| {
+                let value = callback(context);
+                Box::pin(async move { value.await.map(Some) })
+            })),
+            Inner::Expression(node, _) => Inner::Expression(node, |value| {
+                serde_json::from_value(value).map_err(|error| {
+                    laravel::Error::msg(format!(
+                        "an expression's value doesn't fit its setting: {error}"
+                    ))
+                })
+            }),
+        })
     }
 }
 
@@ -352,6 +394,39 @@ impl<K: Into<String>, V: Into<String>, const N: usize> From<[(K, V); N]>
             forms
                 .into_iter()
                 .map(|(key, value)| (key.into(), value.into()))
+                .collect(),
+        )
+    }
+}
+
+impl From<BTreeMap<String, Value>> for Prop<BTreeMap<String, Value>> {
+    fn from(attributes: BTreeMap<String, Value>) -> Self {
+        Self::fixed(attributes)
+    }
+}
+
+/// HTML attributes from a JSON object, such as `json!({ "class": "two", "data-on": true })`.
+///
+/// # Panics
+///
+/// Panics when the value isn't a JSON object.
+impl From<Value> for Prop<BTreeMap<String, Value>> {
+    fn from(attributes: Value) -> Self {
+        let Value::Object(attributes) = attributes else {
+            panic!("HTML attributes must be a JSON object");
+        };
+        Self::fixed(attributes.into_iter().collect())
+    }
+}
+
+impl<K: Into<String>, V: Into<Value>, const N: usize> From<[(K, V); N]>
+    for Prop<BTreeMap<String, Value>>
+{
+    fn from(attributes: [(K, V); N]) -> Self {
+        Self::fixed(
+            attributes
+                .into_iter()
+                .map(|(name, value)| (name.into(), value.into()))
                 .collect(),
         )
     }

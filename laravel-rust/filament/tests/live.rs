@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use filament::Context;
 use filament::expression::{state, when};
-use filament::forms::{Form, InputType, Live, Select, SelectOption, TextInput};
+use filament::forms::{Form, InputType, Select, SelectOption, TextInput};
 use filament::props::{Prop, Props};
-use filament::schemas::{Component, CustomComponent, Section, Text};
+use filament::schemas::{CustomComponent, Section, Text};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -37,26 +37,22 @@ async fn a_live_field_renders_the_form_again_with_the_state_its_hook_set() {
     // the time or the database would, so it renders right only if every callback runs again.
     let reads_country = Arc::new(AtomicBool::new(false));
     let label_reads = Arc::clone(&reads_country);
-    let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(country()),
-            Section::new("Address")
-                .schema([city().label(move |context: Context| {
-                    let reads = label_reads.load(Ordering::SeqCst);
-                    async move {
-                        Ok(match context.state().get_string("city") {
-                            _ if !reads => "City".to_owned(),
-                            Some(city) => format!("City ({city})"),
-                            None => format!(
-                                "City in {}",
-                                context.state().get_string("country").unwrap_or_default()
-                            ),
-                        })
-                    }
-                })])
-                .into(),
-        ]),
-    );
+    let app = common::form_app(Form::new("settings").schema((
+        country(),
+        Section::new("Address").schema([city().label(move |context: Context| {
+            let reads = label_reads.load(Ordering::SeqCst);
+            async move {
+                Ok(match context.state().get_string("city") {
+                    _ if !reads => "City".to_owned(),
+                    Some(city) => format!("City ({city})"),
+                    None => format!(
+                        "City in {}",
+                        context.state().get_string("country").unwrap_or_default()
+                    ),
+                })
+            }
+        })]),
+    )));
 
     app.get(PAGE)
         .await
@@ -98,27 +94,23 @@ async fn a_live_field_can_render_only_some_components_again() {
             Ok(json!({ "country": context.state().get("country") }))
         })
         .key("preview")
-        .into()
     };
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(country().renders_only(["city", "preview"])),
-            Section::new("Address")
-                .schema([Component::from(city()), preview()])
-                .into(),
+        Form::new("settings").schema((
+            country().partially_render_components_after_state_updated(["city", "preview"]),
+            Section::new("Address").schema((city(), preview())),
             Select::new("region")
                 .live(true)
-                .renders_only_itself(true)
+                .partially_render_after_state_updated(true)
                 .helper_text(|context: Context| async move {
                     Ok(context
                         .state()
                         .get_string("region")
                         .map_or_else(String::new, |region| format!("In {region}")))
                 })
-                .options([("north", "North")])
-                .into(),
-            TextInput::new("name").into(),
-        ]),
+                .options([("north", "North")]),
+            TextInput::new("name"),
+        )),
     );
 
     let response = app
@@ -185,31 +177,33 @@ async fn a_live_field_can_render_only_some_components_again() {
 #[laravel::test]
 async fn whether_a_field_is_live_and_what_it_renders_can_come_from_callbacks() {
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("mode")),
+        Form::new("settings").schema((
+            TextInput::new("mode"),
             TextInput::new("title")
                 .live(|context: Context| async move {
+                    Ok(context.get_string("mode").as_deref() != Some("off"))
+                })
+                .live_on_blur(|context: Context| async move {
+                    Ok(matches!(
+                        context.get_string("mode").as_deref(),
+                        Some("blur" | "slow")
+                    ))
+                })
+                .live_debounce(|context: Context| async move {
                     Ok(match context.get_string("mode").as_deref() {
-                        Some("blur") => Some(Live::default().on_blur()),
-                        Some("slow") => Some(
-                            Live::default()
-                                .on_blur()
-                                .debounce(Duration::from_millis(900)),
-                        ),
-                        Some("off") => None,
-                        _ => Some(Live::default()),
+                        Some("slow") => Duration::from_millis(900),
+                        _ => Duration::ZERO,
                     })
                 })
-                .renders_only(|context: Context| async move {
+                .partially_render_components_after_state_updated(|context: Context| async move {
                     Ok(if context.get_string("title").as_deref() == Some("all") {
                         Vec::new()
                     } else {
                         vec!["slug".to_owned()]
                     })
-                })
-                .into(),
-            TextInput::new("slug").into(),
-        ]),
+                }),
+            TextInput::new("slug"),
+        )),
     );
 
     app.get(PAGE).await.assert_inertia().equals(
@@ -273,9 +267,7 @@ async fn live_rejects_positive_submillisecond_delays_from_values_and_callbacks()
         for dynamic in [false, true] {
             let field = TextInput::new("title");
             let field = if dynamic {
-                field.live(
-                    move |_: Context| async move { Ok(Some(Live::default().debounce(debounce))) },
-                )
+                field.live_debounce(move |_: Context| async move { Ok(debounce) })
             } else {
                 field.live_debounce(debounce)
             };
@@ -289,25 +281,22 @@ async fn live_rejects_positive_submillisecond_delays_from_values_and_callbacks()
 #[laravel::test]
 async fn one_setter_takes_each_form_of_live_and_its_keys() {
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("off").live(false)),
-            TextInput::new("blur")
-                .live(Live::default().on_blur())
-                .into(),
+        Form::new("settings").schema((
+            TextInput::new("off").live(false),
+            TextInput::new("blur").live_on_blur(true),
             // The setter replaces what a shortcut set.
-            TextInput::new("reset").live_on_blur().live(false).into(),
+            TextInput::new("reset").live_on_blur(true).live(false),
             TextInput::new("title")
                 .live(true)
-                .renders_only_itself(true)
-                .renders_only(when(
+                .partially_render_after_state_updated(true)
+                .partially_render_components_after_state_updated(when(
                     state("title").is("wide"),
                     vec!["slug".to_owned(), "summary".to_owned()],
                     vec!["slug".to_owned()],
-                ))
-                .into(),
-            TextInput::new("slug").into(),
-            TextInput::new("summary").into(),
-        ]),
+                )),
+            TextInput::new("slug"),
+            TextInput::new("summary"),
+        )),
     );
 
     let page = app.get(PAGE).await;
@@ -324,7 +313,7 @@ async fn one_setter_takes_each_form_of_live_and_its_keys() {
             .equals(&format!("page.schema.0.schema.{index}.props.live"), live);
     }
 
-    // `renders_only_itself()` combines with keys that an expression works out on the server.
+    // `partially_render_after_state_updated()` combines with keys that an expression works out on the server.
     for (title, keys) in [
         ("one", vec!["settings.slug", "settings.title"]),
         (
@@ -348,10 +337,13 @@ async fn one_setter_takes_each_form_of_live_and_its_keys() {
 }
 
 #[laravel::test]
-async fn renders_only_itself_takes_false_or_a_closure_that_reads_the_state_after_the_hooks() {
+async fn partially_render_after_state_updated_takes_false_or_a_closure_that_reads_the_state_after_the_hooks()
+ {
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("off").live(true).renders_only_itself(false)),
+        Form::new("settings").schema((
+            TextInput::new("off")
+                .live(true)
+                .partially_render_after_state_updated(false),
             TextInput::new("title")
                 .live(true)
                 .after_state_updated(|context: Context| async move {
@@ -360,12 +352,11 @@ async fn renders_only_itself_takes_false_or_a_closure_that_reads_the_state_after
                     }
                     Ok(())
                 })
-                .renders_only_itself(|context: Context| async move {
+                .partially_render_after_state_updated(|context: Context| async move {
                     Ok(context.get_string("mode").as_deref() != Some("wide"))
-                })
-                .into(),
-            TextInput::new("mode").into(),
-        ]),
+                }),
+            TextInput::new("mode"),
+        )),
     );
     let state = |title: &str| json!({ "off": "", "title": title, "mode": "" });
 
@@ -404,7 +395,7 @@ async fn renders_only_itself_takes_false_or_a_closure_that_reads_the_state_after
 /// A contact field whose settings follow the contact method.
 fn contact() -> TextInput {
     TextInput::new("contact")
-        .live_on_blur()
+        .live_on_blur(true)
         .label(|context: Context| async move {
             Ok(match context.state().get_string("method").as_deref() {
                 Some("email") => "Email address".to_owned(),
@@ -455,21 +446,18 @@ async fn a_fields_settings_can_read_the_forms_state() {
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "method": "email" })) })
-            .schema([
-                Component::from(
-                    Select::new("method")
-                        .options([("email", "Email"), ("phone", "Phone")])
-                        .live_debounce(Duration::from_millis(500))
-                        .placeholder(|_| async { Ok("Choose".to_owned()) }),
-                ),
-                contact().into(),
-                TextInput::new("vat_number")
-                    .required(true)
-                    .visible(|context: Context| async move {
+            .schema((
+                Select::new("method")
+                    .options([("email", "Email"), ("phone", "Phone")])
+                    .live_debounce(Duration::from_millis(500))
+                    .placeholder(|_| async { Ok("Choose".to_owned()) }),
+                contact(),
+                TextInput::new("vat_number").required(true).visible(
+                    |context: Context| async move {
                         Ok(context.state().get_string("method").as_deref() == Some("phone"))
-                    })
-                    .into(),
-            ]),
+                    },
+                ),
+            )),
     );
 
     app.get(PAGE)
@@ -490,17 +478,21 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 "helperText": null,
                 "prefix": null,
                 "suffix": null,
+                "prefixIcon": null, "suffixIcon": null, "prefixIconColor": "gray",
+                "suffixIconColor": "gray", "inlinePrefix": false, "inlineSuffix": false,
                 "required": true,
                 "disabled": false,
                 "maxLength": null,
+                "minLength": null, "inputMode": null, "autocomplete": null,
+                "autocapitalize": null, "readOnly": false,
                 "datalist": [],
                 "revealable": false,
                 "copyable": false,
-                "copyMessage": "Copied!",
-                "copyMessageDuration": 2000.0,
+                "copyMessage": "Copied",
+                "copyMessageDuration": 2000,
                 "minValue": null,
                 "maxValue": null,
-                "step": 1.0,
+                "step": null,
                 "live": { "onBlur": true, "debounce": null },
             }),
         )
@@ -573,33 +565,27 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "price": "10" })) })
-            .schema([
-                Component::from(Select::new("plan").options([("free", "Free"), ("paid", "Paid")])),
+            .schema((
+                Select::new("plan").options([("free", "Free"), ("paid", "Paid")]),
                 TextInput::new("price")
                     .disabled(unpaid)
-                    .after_state_updated(note("price"))
-                    .into(),
+                    .after_state_updated(note("price")),
                 TextInput::new("coupon")
                     .hidden(unpaid)
-                    .after_state_updated(note("coupon"))
-                    .into(),
-                TextInput::new("note").into(),
+                    .after_state_updated(note("coupon")),
+                TextInput::new("note"),
                 // Hooks that disable and enable the price as they set it.
-                TextInput::new("downgrade")
-                    .after_state_updated(|context: Context| async move {
-                        context.state().set("plan", "free");
-                        context.state().set("price", "0");
-                        Ok(())
-                    })
-                    .into(),
-                TextInput::new("upgrade")
-                    .after_state_updated(|context: Context| async move {
-                        context.state().set("plan", "paid");
-                        context.state().set("price", "25");
-                        Ok(())
-                    })
-                    .into(),
-            ]),
+                TextInput::new("downgrade").after_state_updated(|context: Context| async move {
+                    context.state().set("plan", "free");
+                    context.state().set("price", "0");
+                    Ok(())
+                }),
+                TextInput::new("upgrade").after_state_updated(|context: Context| async move {
+                    context.state().set("plan", "paid");
+                    context.state().set("price", "25");
+                    Ok(())
+                }),
+            )),
     );
 
     let update_holding = |name: &str, state: &Value| {
@@ -668,23 +654,20 @@ async fn a_field_disabled_by_another_disabled_field_keeps_its_value() {
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "plan": "free", "price": "10" })) })
-            .schema([
-                Component::from(
-                    Select::new("plan")
-                        .options([("free", "Free"), ("paid", "Paid")])
-                        .disabled(true),
-                ),
-                TextInput::new("price").disabled(unpaid).into(),
+            .schema((
+                Select::new("plan")
+                    .options([("free", "Free"), ("paid", "Paid")])
+                    .disabled(true),
+                TextInput::new("price").disabled(unpaid),
                 Select::new("owner")
-                    .search_options_using(|context: Context, _: String| async move {
+                    .get_search_results_using(|context: Context, _: String| async move {
                         Ok(vec![SelectOption::new(
                             "1",
                             context.state().get_string("price").unwrap_or_default(),
                         )])
                     })
-                    .resolve_options_using(|_, _| async { Ok(Vec::new()) })
-                    .into(),
-            ]),
+                    .get_option_labels_using(|_, _| async { Ok(Vec::new()) }),
+            )),
     );
 
     // The request claims the paid plan, which would enable the price, but the plan is disabled, so
@@ -705,29 +688,25 @@ async fn a_field_disabled_by_another_disabled_field_keeps_its_value() {
 async fn a_hook_gets_its_fields_old_value() {
     let slug = |title: &str| title.to_lowercase().replace(' ', "-");
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("title").after_state_updated(
-                move |context: Context| async move {
-                    let state = context.state();
-                    let old = context.old().as_str().unwrap_or_default().to_owned();
+        Form::new("settings").schema((
+            TextInput::new("title").after_state_updated(move |context: Context| async move {
+                let state = context.state();
+                let old = context.old().as_str().unwrap_or_default().to_owned();
 
-                    // A slug the user edited keeps its value.
-                    if state.get_string("slug").unwrap_or_default() == slug(&old) {
-                        state.set("slug", slug(&state.get_string("title").unwrap_or_default()));
-                    }
+                // A slug the user edited keeps its value.
+                if state.get_string("slug").unwrap_or_default() == slug(&old) {
+                    state.set("slug", slug(&state.get_string("title").unwrap_or_default()));
+                }
 
-                    Ok(())
-                },
-            )),
-            TextInput::new("slug").into(),
+                Ok(())
+            }),
+            TextInput::new("slug"),
             // Echoes its old value, in the type its own values have.
-            TextInput::new("code")
-                .after_state_updated(|context: Context| async move {
-                    context.state().set("echo", context.old().clone());
-                    Ok(())
-                })
-                .into(),
-            TextInput::new("echo").into(),
+            TextInput::new("code").after_state_updated(|context: Context| async move {
+                context.state().set("echo", context.old().clone());
+                Ok(())
+            }),
+            TextInput::new("echo"),
             // Describes its old value as text.
             Select::new("tags")
                 .multiple(true)
@@ -735,9 +714,8 @@ async fn a_hook_gets_its_fields_old_value() {
                 .after_state_updated(|context: Context| async move {
                     context.state().set("echo", context.old().to_string());
                     Ok(())
-                })
-                .into(),
-        ]),
+                }),
+        )),
     );
     let send = |state: Value, updated: Value, old: Value| {
         let all = json!({ "title": "", "slug": "", "code": "", "echo": "", "tags": [] });
@@ -810,7 +788,7 @@ async fn a_hook_gets_its_fields_old_value() {
 #[laravel::test]
 async fn a_selects_old_number_is_the_text_it_holds() {
     let app = common::form_app(
-        Form::new("settings").schema([
+        Form::new("settings").schema((
             Select::new("status")
                 .options([("5", "Five"), ("6", "Six")])
                 .after_state_updated(|context: Context| async move {
@@ -818,10 +796,9 @@ async fn a_selects_old_number_is_the_text_it_holds() {
                         .state()
                         .set("echo", (context.old() == &json!("5")).to_string());
                     Ok(())
-                })
-                .into(),
-            Component::from(TextInput::new("echo")),
-        ]),
+                }),
+            TextInput::new("echo"),
+        )),
     );
 
     app.post(METHODS)
@@ -840,24 +817,22 @@ async fn a_selects_old_number_is_the_text_it_holds() {
 #[laravel::test]
 async fn expressions_read_numbers_a_hook_set_and_custom_components_send_them() {
     let label: Prop<String> = Prop::from(when(state("tags").is_in([1]), "one", "other"));
-    let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("trigger").live(true).after_state_updated(
+    let app =
+        common::form_app(Form::new("settings").schema((
+            TextInput::new("trigger").live(true).after_state_updated(
                 |context: Context| async move {
                     // JSON numbers, which expressions compare as the browser's, inside a list.
                     context.set("tags", json!([1, 2]));
                     Ok(())
                 },
-            )),
-            Component::from(TextInput::new("tags")),
-            Component::from(Text::new("").content(when(state("tags").is_in([1]), "yes", "no"))),
+            ),
+            TextInput::new("tags"),
+            Text::new(when(state("tags").is_in([1]), "yes", "no")),
             CustomComponent::new("badge", move |context: Context| {
                 let label = label.clone();
                 async move { Props::new().prop("label", &label, &context).await }
-            })
-            .into(),
-        ]),
-    );
+            }),
+        )));
 
     let response = app
         .post(METHODS)
@@ -890,19 +865,19 @@ async fn expressions_read_numbers_a_hook_set_and_custom_components_send_them() {
 
 #[laravel::test]
 async fn expressions_read_a_number_too_large_for_a_float_as_infinity() {
-    let app = common::form_app(Form::new("settings").schema([
-        Component::from(TextInput::new("amount").live(true)),
-        Component::from(Text::new("").content(when(
+    let app = common::form_app(Form::new("settings").schema((
+        TextInput::new("amount").live(true),
+        Text::new(when(
             state("amount").is_greater_than(0.0),
             "positive",
             "not positive",
-        ))),
-        Component::from(Text::new("").content(when(
+        )),
+        Text::new(when(
             state("amount").is_less_than(0.0),
             "negative",
             "not negative",
-        ))),
-    ]));
+        )),
+    )));
     let huge = format!("1{}", "0".repeat(399));
 
     for (amount, positive, negative) in [

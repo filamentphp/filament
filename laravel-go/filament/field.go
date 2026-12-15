@@ -70,13 +70,17 @@ type Field interface {
 	// from the browser, or "" when it's valid. By default, a required field
 	// needs a value that isn't blank, as [ResolvedField.RequiredError] says.
 	ValidateState(ctx *Context, value any, field ResolvedField) (string, error)
+	// IsNumeric reports whether the field holds a number, so rules that
+	// compare its size with another field's, such as [FieldBase.GT],
+	// compare values that read as numbers as numbers, as Laravel does for a
+	// field with its `numeric` rule. False by default.
+	IsNumeric(ctx *Context) (bool, error)
 	// ValidatesProtectedState opts into checking even a submitted value
 	// restored from the server, for example a reference whose access can expire.
 	ValidatesProtectedState() bool
-	// Problems returns what's wrong with the field's setup, each as a
-	// sentence about it, which the panel's startup check reports. None by
-	// default.
-	Problems() []string
+	// Validate checks the field's setup, as [ValidatedComponent] does. It
+	// returns nil by default.
+	Validate() error
 	// ItemSchema returns the presentation schema setting inside each item,
 	// for a field whose value is a list of items, such as a repeater, or
 	// nil, as by default. A non-nil empty schema still holds a collection.
@@ -114,20 +118,9 @@ type Field interface {
 	base() *fieldSettings
 }
 
-// DefaultItemLimit is the most items a field with items holds from a request,
-// unless [FieldBase.ItemLimit] sets another.
-const DefaultItemLimit = 100
-
-// Live is how a live field sends its changes, which Live takes:
-// as the user types, debounced by the field, as Live does; when the user
-// leaves the field, with OnBlur, as LiveOnBlur does; or once the user stops
-// typing for Debounce, as LiveDebounce does. For text, OnBlur takes precedence
-// over Debounce; a chosen value uses Debounce regardless of OnBlur. A zero
-// Debounce leaves it to the field; other delays must be at least a millisecond.
-type Live struct {
-	OnBlur   bool
-	Debounce time.Duration
-}
+// DefaultMaxItemsForProcessing is the most items a field with items holds from a request,
+// unless [FieldBase.MaxItemsForProcessing] sets another.
+const DefaultMaxItemsForProcessing = 100
 
 // liveProps is how a live field sends its changes, as its React component
 // receives it. A nil Debounce leaves it to the field.
@@ -179,7 +172,7 @@ func (r ResolvedField) ValidationLabel() string {
 }
 
 // ValidationMessage returns the message for the built-in constraint named
-// constraint, such as "required" or "max_length": the one
+// constraint, such as "required" or "max": the one
 // [FieldBase.ValidationMessages] sets for it, or fallback, with each
 // `:attribute` replaced by [ResolvedField.ValidationLabel]. An empty message,
 // or one of only whitespace, keeps fallback, since "" means the value is
@@ -214,36 +207,48 @@ func (r ResolvedField) RequiredError(value any) string {
 // fieldSettings is what every field has, whatever its type, which
 // [FieldBase]'s setters set.
 type fieldSettings struct {
-	surfaces          surfaceSet
-	buttons           collectionButtons
-	kind              string
-	name              string
-	key               string
-	columnSpan        wireColumnSpan
-	itemLayout        schemaLayoutOverrides
-	label             Prop[string]
-	helperText        Prop[string]
-	required          Prop[bool]
-	disabled          Prop[bool]
-	hidden            Prop[bool]
-	submitted         Prop[bool]
-	submittedHidden   Prop[bool]
-	submittedDisabled Prop[bool]
-	rules             Prop[[]validation.Rule]
-	attributeName     Prop[string]
-	messages          Prop[map[string]string]
-	validated         Prop[bool]
-	fillUsing         func(ctx *Context, value any) (any, error)
-	submitUsing       func(ctx *Context, value any) (any, error)
-	afterUpdated      func(ctx *Context) error
-	live              Prop[*Live]
-	rendersOnlyItself Prop[bool]
-	rendersOnlyKeys   Prop[[]string]
-	itemLimit         Prop[int]
-	itemLimitSet      bool
-	subject           subjectSetting
-	attribute         string
-	relationship      *relationshipSetting
+	fieldWrapper
+	hints *hintSettings
+
+	surfaces                 surfaceSet
+	buttons                  collectionButtons
+	kind                     string
+	name                     string
+	key                      string
+	columnSpan               wireColumnSpan
+	itemLayout               schemaLayoutOverrides
+	label                    Prop[string]
+	helperText               Prop[string]
+	required                 Prop[bool]
+	disabled                 Prop[bool]
+	hidden                   Prop[bool]
+	submitted                Prop[bool]
+	submittedHidden          Prop[bool]
+	submittedDisabled        Prop[bool]
+	rules                    []Prop[[]validation.Rule]
+	in                       Prop[[]string]
+	regex                    validation.Rule
+	database                 databaseRules
+	extraInput               []Prop[map[string]string]
+	attributeName            Prop[string]
+	messages                 Prop[map[string]string]
+	validated                Prop[bool]
+	fieldDefault             Prop[any]
+	hasDefault               bool
+	fillUsing                func(ctx *Context, value any) (any, error)
+	submitUsing              func(ctx *Context, value any) (any, error)
+	afterUpdated             func(ctx *Context) error
+	live                     Prop[bool]
+	liveOnBlur               Prop[bool]
+	liveDebounce             Prop[time.Duration]
+	partialItself            Prop[bool]
+	partialKeys              Prop[[]string]
+	maxItemsForProcessing    Prop[int]
+	maxItemsForProcessingSet bool
+	subject                  subjectSetting
+	attribute                string
+	relationship             *relationshipSetting
+	orderColumn              string
 }
 
 // FieldBase holds what every field has, whatever its type, and the setters
@@ -252,6 +257,7 @@ type fieldSettings struct {
 // It gives the field the defaults of [Field]'s methods.
 type FieldBase[Self any] struct {
 	fieldSettings
+	hintBase[Self]
 
 	self Self
 }
@@ -260,7 +266,9 @@ type FieldBase[Self any] struct {
 // type is kind, such as "rating", for the form value name. Until Label
 // sets one, its label comes from the name: `owner_id` is labelled "Owner id".
 func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
-	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), itemLimit: fixed(DefaultItemLimit)}}
+	hints := newHintBase(self)
+
+	return FieldBase[Self]{self: self, hintBase: hints, fieldSettings: fieldSettings{hints: hints.hintSettings, kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), database: databaseRules{uniqueIgnoresDefault: fixed(true)}, maxItemsForProcessing: fixed(DefaultMaxItemsForProcessing)}}
 }
 
 // Surface registers separately mounted content, or removes it with nil.
@@ -270,9 +278,16 @@ func (f *FieldBase[Self]) Surface(name string, modal Surface) Self {
 }
 
 // Subject replaces the inherited subject for this field and its item schema.
-// Pass nil to clear it.
 func (f *FieldBase[Self]) Subject(subject *Subject) Self {
-	f.subject = subjectSetting{set: true, value: subject}
+	f.subject = subjectSetting{set: true, value: requireSubject(subject)}
+
+	return f.self
+}
+
+// WithoutSubject clears the inherited subject for this field and its item
+// schema.
+func (f *FieldBase[Self]) WithoutSubject() Self {
+	f.subject = subjectSetting{set: true}
 
 	return f.self
 }
@@ -289,6 +304,7 @@ func (f *FieldBase[Self]) Attribute(column string) Self {
 // An optional policy adds checks or custom persistence within the form's authorization.
 func (f *FieldBase[Self]) Relationship[Parent, Related any](name string, policies ...*ModelPersistence[Related]) Self {
 	f.relationship = newRelationship[Parent, Related](name, policies, true)
+	f.relationship.orderColumn = f.orderColumn
 
 	return f.self
 }
@@ -442,7 +458,7 @@ func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (boo
 // submits, once the field's built-in checks, such as Required and a text
 // input's MaxLength, pass. It takes the rules, or a callback that works them
 // out from ctx each time the form submits, such as to require the field only
-// while another one has a value. Calling it again replaces the rules.
+// while another one has a value. Calling it again adds to the earlier rules.
 //
 // The rules check the field's value, after its SubmittedState conversion,
 // within its container: the repeater item, the component with a state path,
@@ -454,12 +470,39 @@ func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (boo
 //
 // The container holds only the values of the form, not Go fields, so rules
 // that point at another field of a struct, such as rule.Same(&form.Email),
-// can't be used; compare with Other in a rule.Func instead.
+// can't be used; use a shortcut such as [FieldBase.Same], or compare with
+// Other in a rule.Func instead.
 func (f *FieldBase[Self]) Rules[V []validation.Rule | func(ctx *Context) ([]validation.Rule, error)](rules V) Self {
-	f.rules = NewProp[[]validation.Rule](rules)
+	setting := NewProp[[]validation.Rule](rules)
 	if fixedRules, ok := any(rules).([]validation.Rule); ok {
-		f.rules = fixed(slices.Clone(fixedRules))
+		setting = fixed(slices.Clone(fixedRules))
 	}
+	f.rules = append(f.rules, setting)
+
+	return f.self
+}
+
+// Rule adds one rule to the field's [FieldBase.Rules].
+func (f *FieldBase[Self]) Rule(fieldRule validation.Rule) Self {
+	return f.Rules([]validation.Rule{fieldRule})
+}
+
+// ExtraInputAttributes sets HTML attributes for the field's input element,
+// such as {"data-kind": "title"}, replacing those set before: a map, or a
+// callback that works them out from ctx. The input's own attributes win,
+// except class, which joins them, and the browser ignores event handler
+// attributes. An empty value adds an attribute without a value.
+func (f *FieldBase[Self]) ExtraInputAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	f.extraInput = []Prop[map[string]string]{attributeSetting(attributes)}
+
+	return f.self
+}
+
+// MergeExtraInputAttributes adds HTML attributes for the field's input element
+// to those set before, as [FieldBase.ExtraInputAttributes] takes them. A later
+// class joins an earlier one, and other names replace earlier values.
+func (f *FieldBase[Self]) MergeExtraInputAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	f.extraInput = append(f.extraInput, attributeSetting(attributes))
 
 	return f.self
 }
@@ -477,18 +520,19 @@ func (f *FieldBase[Self]) ValidationAttribute[V string | func(ctx *Context) (str
 	return f.self
 }
 
-// ValidationMessages replaces the messages of the field's built-in checks, by
-// the name of the constraint, after the Laravel rule it mirrors: "required",
-// a text input's "string", "max_length", "email", "url" and "tel", a
-// select's "in", "min_items" and "max_items", and "list" for a field with items, such as
-// a repeater, whose value isn't a list. A custom field names its own with
+// ValidationMessages replaces the messages of the field's built-in checks and
+// rules, by the name of the Laravel rule each mirrors: "required", a text
+// input's "string", "max", "email", "url" and "regex", a select's "in", "min"
+// and "max", "list" for a field with items, such as a repeater, whose value
+// isn't a list, and the name of each rule, such as "starts_with", "same" or
+// "unique". A custom field names its own with
 // [ResolvedField.ValidationMessage]. Each `:attribute` becomes the field's
 // name, as [ResolvedField.ValidationLabel] gives it. An empty message, or one
 // of only whitespace, keeps the built-in one. It takes the messages, a
 // callback that works them out from ctx, or an [Expression], which the server
 // works out from the submitted state. Calling it again replaces them.
 //
-// Rules added with [FieldBase.Rules] carry their own messages, such as
+// A rule given its own message keeps it, such as
 // rule.Message(rule.AlphaDash, "Use letters, numbers, dashes or underscores.").
 func (f *FieldBase[Self]) ValidationMessages[V map[string]string | func(ctx *Context) (map[string]string, error) | Expression[map[string]string]](messages V) Self {
 	f.messages = NewProp[map[string]string](messages)
@@ -527,8 +571,11 @@ func (f *FieldBase[Self]) Validated[V bool | func(ctx *Context) (bool, error) | 
 // effects, such as sending email, to the submit. ctx.State comes from the
 // browser without validation, so authorize the user with ctx before querying
 // with it.
+//
+// Calling it again adds a hook that runs after the earlier ones. It panics for
+// a nil hook.
 func (f *FieldBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
-	f.afterUpdated = hook
+	f.afterUpdated = chainHooks(f.afterUpdated, hook)
 
 	return f.self
 }
@@ -541,55 +588,65 @@ func (f *FieldBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self 
 // it in the browser without it.
 //
 // It takes true, which sends text once the user stops typing for 300
-// milliseconds, false for a field that isn't live, a [Live] to choose how it
-// sends its changes, or a callback that works it out from ctx each time the
-// form renders, returning nil for a field that isn't live. LiveOnBlur and
-// LiveDebounce are shortcuts. Each call replaces the previous live configuration,
-// including a callback, without running it.
-func (f *FieldBase[Self]) Live[V bool | Live | func(ctx *Context) (*Live, error)](live V) Self {
-	switch live := any(live).(type) {
-	case bool:
-		f.live = fixed[*Live](nil)
-		if live {
-			f.live = fixed(&Live{})
-		}
-	case Live:
-		f.live = fixed(&live)
-	case func(ctx *Context) (*Live, error):
-		f.live = Prop[*Live]{using: live}
-	}
+// milliseconds and chosen values at once, false for a field that isn't live,
+// or a callback that works it out from ctx each time the form renders. It
+// resets [FieldBase.LiveOnBlur] and [FieldBase.LiveDebounce], and replaces an
+// earlier callback without running it.
+func (f *FieldBase[Self]) Live[V bool | func(ctx *Context) (bool, error)](condition V) Self {
+	f.live = NewProp[bool](condition)
+	f.liveOnBlur = Prop[bool]{}
+	f.liveDebounce = Prop[time.Duration]{}
 
 	return f.self
 }
 
-// LiveOnBlur makes the field Live, sending its changes when the user leaves
-// it instead of as they type. A select sends its change when the user
-// chooses a value.
-func (f *FieldBase[Self]) LiveOnBlur() Self {
-	return f.Live(Live{OnBlur: true})
+// LiveOnBlur sets whether the [FieldBase.Live] field sends its text when the
+// user leaves it instead of as they type: a bool, or a callback that works it
+// out from ctx. A field that isn't live becomes live. A select sends its
+// change when the user chooses a value either way.
+func (f *FieldBase[Self]) LiveOnBlur[V bool | func(ctx *Context) (bool, error)](condition V) Self {
+	f.liveOnBlur = NewProp[bool](condition)
+	f.makeLive()
+
+	return f.self
 }
 
-// LiveDebounce makes the field Live, sending its changes once the user stops
-// typing for debounce.
-func (f *FieldBase[Self]) LiveDebounce(debounce time.Duration) Self {
-	return f.Live(Live{Debounce: debounce})
+// LiveDebounce sets how long the [FieldBase.Live] field waits after the user
+// stops typing before it sends its changes, which also delays chosen values:
+// a duration, or a callback that works it out from ctx. Zero uses the field's
+// default, other delays must be at least a millisecond, and a field that isn't
+// live becomes live. Text sends on blur without waiting when
+// [FieldBase.LiveOnBlur] is set too.
+func (f *FieldBase[Self]) LiveDebounce[V time.Duration | func(ctx *Context) (time.Duration, error)](debounce V) Self {
+	f.liveDebounce = NewProp[time.Duration](debounce)
+	f.makeLive()
+
+	return f.self
 }
 
-// RendersOnlyItself sets whether only this field renders again when its
+// makeLive makes a field that isn't live live, keeping a callback that Live set.
+func (f *FieldBase[Self]) makeLive() {
+	if live, isFixed := f.live.Value(); isFixed && !live {
+		f.live = fixed(true)
+	}
+}
+
+// PartiallyRenderAfterStateUpdated sets whether only this field renders again when its
 // change reaches the server, instead of the whole form, such as when only its
 // own settings read its value: a bool, or a callback or an [Expression] that works
 // it out after the fields' hooks ran. The form renders only the keys that
 // every field changed in the request asks for, or all of it when one of them
-// doesn't render partially. It combines with RendersOnly.
-func (f *FieldBase[Self]) RendersOnlyItself[V bool | func(ctx *Context) (bool, error) | Expression[bool]](rendersOnlyItself V) Self {
-	f.rendersOnlyItself = NewProp[bool](rendersOnlyItself)
+// doesn't render partially. It combines with
+// PartiallyRenderComponentsAfterStateUpdated.
+func (f *FieldBase[Self]) PartiallyRenderAfterStateUpdated[V bool | func(ctx *Context) (bool, error) | Expression[bool]](condition V) Self {
+	f.partialItself = NewProp[bool](condition)
 
 	return f.self
 }
 
-// RendersOnly renders only the components with these keys again when the
-// field's change reaches the server, instead of the whole form, as with
-// RendersOnlyItself. Keys are relative to the components around the field, as
+// PartiallyRenderComponentsAfterStateUpdated renders only the components with
+// these keys again when the field's change reaches the server, instead of the
+// whole form, as with PartiallyRenderAfterStateUpdated. Keys are relative to the components around the field, as
 // its own key is, such as "city" for a sibling, or "address.city" for a field
 // inside a sibling section with Key("address"). Each leading `../` leaves
 // one keyed component, such as a repeater item.
@@ -598,10 +655,10 @@ func (f *FieldBase[Self]) RendersOnlyItself[V bool | func(ctx *Context) (bool, e
 // fields' hooks ran. No keys render the whole form. The startup check can't
 // check keys that a callback or an Expression returns, so one that isn't a
 // component in the form renders the whole form.
-func (f *FieldBase[Self]) RendersOnly[V []string | func(ctx *Context) ([]string, error) | Expression[[]string]](keys V) Self {
-	f.rendersOnlyKeys = NewProp[[]string](keys)
+func (f *FieldBase[Self]) PartiallyRenderComponentsAfterStateUpdated[V []string | func(ctx *Context) ([]string, error) | Expression[[]string]](keys V) Self {
+	f.partialKeys = NewProp[[]string](keys)
 	if fixedKeys, ok := any(keys).([]string); ok {
-		f.rendersOnlyKeys = fixed(slices.Clone(fixedKeys))
+		f.partialKeys = fixed(slices.Clone(fixedKeys))
 	}
 
 	return f.self
@@ -615,6 +672,25 @@ func (f *FieldBase[Self]) Methods() map[string]Method { return nil }
 // Node returns the field's type. Its page renders its props with Props.
 func (f *FieldBase[Self]) Node() Node {
 	return Node{Type: f.kind}
+}
+
+// Default sets the value the field starts with when the form has none: a
+// fixed value, a func(ctx *Context) (any, error), or an [Expression] the
+// server evaluates. The form converts it with BrowserState, as it does a
+// filled value, instead of using DefaultState. A field with items doesn't
+// support it yet.
+func (f *FieldBase[Self]) Default(value any) Self {
+	switch value := value.(type) {
+	case func(*Context) (any, error):
+		f.fieldDefault = Prop[any]{using: value}
+	case anyExpression:
+		f.fieldDefault = Prop[any]{expr: value.binding()}
+	default:
+		f.fieldDefault = fixed(value)
+	}
+	f.hasDefault = true
+
+	return f.self
 }
 
 // DefaultState returns nil, the value a field starts with by default.
@@ -632,11 +708,14 @@ func (f *FieldBase[Self]) ValidateState(_ *Context, value any, field ResolvedFie
 	return field.RequiredError(value), nil
 }
 
+// IsNumeric returns false: by default a field's rules compare its size.
+func (f *FieldBase[Self]) IsNumeric(*Context) (bool, error) { return false, nil }
+
 // ValidatesProtectedState skips validation of restored server values by default.
 func (f *FieldBase[Self]) ValidatesProtectedState() bool { return false }
 
-// Problems returns none, as fields do by default.
-func (f *FieldBase[Self]) Problems() []string { return nil }
+// Validate returns nil, as fields do by default.
+func (f *FieldBase[Self]) Validate() error { return nil }
 
 // ItemSchema returns nil: by default a field holds one value, not items.
 func (f *FieldBase[Self]) ItemSchema() *Prop[*Schema] { return nil }
@@ -662,8 +741,8 @@ func (f *FieldBase[Self]) ItemIdentity() string {
 	return ""
 }
 
-// ItemLimit sets the most items a field with an ItemSchema, such as a
-// repeater, holds, [DefaultItemLimit] until it's set: an int, or a callback
+// MaxItemsForProcessing sets the most items a field with an ItemSchema, such as a
+// repeater, holds, [DefaultMaxItemsForProcessing] until it's set: an int, or a callback
 // that works it out from ctx each time it's needed. The callback gets the
 // request but no form state, since the limit applies while the browser's
 // values are read. The user can't add or duplicate items past it, and a
@@ -671,9 +750,9 @@ func (f *FieldBase[Self]) ItemIdentity() string {
 // sends and each item's components resolve for every request. Keep it as
 // low as the form needs. The panel's startup check reports it on a field
 // without items.
-func (f *FieldBase[Self]) ItemLimit[V int | func(ctx *Context) (int, error)](itemLimit V) Self {
-	f.itemLimit = NewProp[int](itemLimit)
-	f.itemLimitSet = true
+func (f *FieldBase[Self]) MaxItemsForProcessing[V int | func(ctx *Context) (int, error)](count V) Self {
+	f.maxItemsForProcessing = NewProp[int](count)
+	f.maxItemsForProcessingSet = true
 
 	return f.self
 }
@@ -752,16 +831,16 @@ func (f *fieldSettings) resolve(ctx context.Context, state *FormState) (Resolved
 	return resolved, err
 }
 
-// rendersOnly returns the keys, relative to the components around the
+// partiallyRendered returns the keys, relative to the components around the
 // field, of the components that a live field renders again after a change,
 // for the state in ctx, or nil for the whole form.
-func (f *fieldSettings) rendersOnly(ctx *Context) ([]string, error) {
-	keys, err := f.rendersOnlyKeys.resolve(ctx, ctx.State)
+func (f *fieldSettings) partiallyRendered(ctx *Context) ([]string, error) {
+	keys, err := f.partialKeys.resolve(ctx, ctx.State)
 	if err != nil {
 		return nil, err
 	}
 
-	itself, err := f.rendersOnlyItself.resolve(ctx, ctx.State)
+	itself, err := f.partialItself.resolve(ctx, ctx.State)
 	if err != nil {
 		return nil, err
 	}
@@ -834,7 +913,7 @@ func (f *formField) defaultValue(ctx context.Context, state *FormState) (any, er
 	if f.ItemSchema() != nil {
 		value = []any{}
 	} else {
-		value, err = f.DefaultState(newContext(ctx, state))
+		value, err = f.defaultState(f.Field, newContext(ctx, state))
 	}
 	if err != nil {
 		return nil, err
@@ -846,6 +925,15 @@ func (f *formField) defaultValue(ctx context.Context, state *FormState) (any, er
 	}
 
 	return f.toBrowser(ctx, state, value)
+}
+
+// defaultState returns Default's value, if set, or else field's DefaultState.
+func (f *fieldSettings) defaultState(field Field, ctx *Context) (any, error) {
+	if f.hasDefault {
+		return f.fieldDefault.resolve(ctx, ctx.State)
+	}
+
+	return field.DefaultState(ctx)
 }
 
 func (f *formField) fillValue(ctx context.Context, state *FormState, value any) (any, error) {
@@ -911,4 +999,24 @@ func (f *formField) validate(ctx context.Context, value any, state *FormState, r
 	here.where.validatingHidden = resolved.hidden
 
 	return f.ValidateState(here, value, resolved)
+}
+
+// chainHooks returns a hook that runs first and then next, or nil when next
+// is nil, which removes the earlier hooks.
+func chainHooks(first, next func(ctx *Context) error) func(ctx *Context) error {
+	if next == nil {
+		panic("filament: AfterStateUpdated takes a hook, not nil")
+	}
+
+	if first == nil {
+		return next
+	}
+
+	return func(ctx *Context) error {
+		if err := first(ctx); err != nil {
+			return err
+		}
+
+		return next(ctx)
+	}
 }

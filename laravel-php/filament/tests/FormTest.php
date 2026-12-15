@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Actions\Action;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
@@ -14,6 +15,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\Method;
 use Illuminate\Http\Request;
 use Illuminate\Support\Fluent;
@@ -22,7 +24,7 @@ use Illuminate\Validation\ValidationException;
 
 it('fills nested state, converts text values, and submits only declared fields as an array', function (): void {
     $saved = [];
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')
             ->fillUsing(function (array $arguments) use (&$saved): array {
                 expect($arguments)->toBe([]);
@@ -92,7 +94,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
             return ['message' => $context->prop('message', Expression::when(Expression::state('../mode')->is('on'), then: 'Ready', otherwise: 'Waiting'), $this)];
         }
     };
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->submitActionLabel(Expression::when(Expression::state('mode')->isFilled(), then: 'Update', otherwise: 'Create'))->schema([
             TextInput::make('mode'),
             Section::make(Expression::when($condition, then: 'Contact details', otherwise: 'Optional details'))
@@ -100,11 +102,11 @@ it('renders scoped expressions on built-in and custom props and validates their 
                 ->schema([
                     TextInput::make('contact')->label(Expression::when($condition, then: 'Email', otherwise: 'Phone'))
                         ->helperText(Expression::when($condition, then: 'Work email', otherwise: ''))
-                        ->inputType(Expression::switch(Expression::state('/mode'), cases: [['on', 'email']], otherwise: 'tel'))
+                        ->type(Expression::switch(Expression::state('/mode'), cases: [['on', 'email']], otherwise: 'tel'))
                         ->placeholder(Expression::when($condition, then: 'you@example.com', otherwise: ''))
                         ->prefix(Expression::when($condition, then: '@', otherwise: ''))->suffix(Expression::when($condition, then: '.com', otherwise: ''))
                         ->maxLength(Expression::when($condition, then: 40, otherwise: 0))->required($condition)
-                        ->revealable($condition)->rendersOnlyItself($condition)->live(),
+                        ->revealable($condition)->partiallyRenderAfterStateUpdated($condition)->live(),
                     Text::make(Expression::when(Expression::state('contact')->isFilled(), then: 'Entered', otherwise: 'Empty'))->key('status'),
                     $custom->key('custom'),
                 ]),
@@ -130,9 +132,11 @@ it('renders scoped expressions on built-in and custom props and validates their 
     ])->assertOk()->assertJsonPath('schema.1.schema.0.props', [
         'name' => 'address.contact', 'label' => 'Email', 'helperText' => 'Work email', 'required' => true, 'disabled' => false,
         'live' => ['onBlur' => false, 'debounce' => null], 'type' => 'email', 'placeholder' => 'you@example.com',
-        'prefix' => '@', 'suffix' => '.com', 'maxLength' => 40, 'datalist' => [], 'revealable' => true,
-        'copyable' => false, 'copyMessage' => 'Copied!', 'copyMessageDuration' => 2000,
-        'minValue' => null, 'maxValue' => null, 'step' => 1,
+        'prefix' => '@', 'suffix' => '.com', 'prefixIcon' => null, 'suffixIcon' => null, 'prefixIconColor' => 'gray', 'suffixIconColor' => 'gray',
+        'inlinePrefix' => false, 'inlineSuffix' => false, 'maxLength' => 40, 'minLength' => null, 'inputMode' => null, 'autocomplete' => null,
+        'autocapitalize' => null, 'readOnly' => false, 'datalist' => [], 'revealable' => true,
+        'copyable' => false, 'copyMessage' => 'Copied', 'copyMessageDuration' => 2000,
+        'minValue' => null, 'maxValue' => null, 'step' => null,
     ])->assertJsonPath('schema.1.schema.2.props.message', 'Ready');
 
     $this->postJson('/admin/settings', [
@@ -142,7 +146,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
 
 it('rejects bare operands in typed setters while accepting comparisons and typed branches', function (): void {
     foreach ([Expression::state('flag'), Expression::value(true), Expression::value('Label')] as $operand) {
-        foreach (['hidden', 'visible', 'disabled', 'required', 'submitted', 'submittedWhenHidden', 'submittedWhenDisabled', 'rendersOnlyItself', 'rendersOnly', 'label', 'helperText', 'placeholder', 'prefix', 'suffix', 'inputType', 'maxLength', 'revealable', 'minValue', 'maxValue', 'step'] as $setting) {
+        foreach (['hidden', 'visible', 'disabled', 'required', 'submitted', 'submittedWhenHidden', 'submittedWhenDisabled', 'partiallyRenderAfterStateUpdated', 'partiallyRenderComponentsAfterStateUpdated', 'label', 'helperText', 'placeholder', 'prefix', 'suffix', 'prefixIcon', 'suffixIcon', 'prefixIconColor', 'suffixIconColor', 'inlinePrefix', 'inlineSuffix', 'type', 'email', 'numeric', 'length', 'maxLength', 'minLength', 'inputMode', 'autocomplete', 'autocapitalize', 'readOnly', 'revealable', 'minValue', 'maxValue', 'step'] as $setting) {
             expect(fn () => TextInput::make('contact')->{$setting}($operand))->toThrow(TypeError::class);
         }
 
@@ -151,7 +155,7 @@ it('rejects bare operands in typed setters while accepting comparisons and typed
             ->and(fn () => Text::make($operand))->toThrow(TypeError::class);
     }
 
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             TextInput::make('flag')->default('yes'),
             TextInput::make('contact')->required(Expression::state('flag')->is('yes'))
@@ -169,20 +173,36 @@ it('rejects bare operands in typed setters while accepting comparisons and typed
     ])->assertOk()->assertJsonStructure(['errors' => ['contact']])->assertJsonMissingPath('submitted');
 });
 
+it('treats Classic\'s `step(\'any\')` as no step and rejects other text', function (): void {
+    $context = new Context(Request::create('/'));
+
+    expect(TextInput::make('price')->numeric()->step(0.01)->step('any')->getStep($context))->toBeNull()
+        ->and(fn () => TextInput::make('price')->numeric()->step('0.01'))->toThrow(LogicException::class);
+});
+
+it('rejects an invalid fixed `telRegex()` at startup', function (): void {
+    expect(fn () => TextInput::make('phone')->tel()->telRegex('/^(/')->validate())->toThrow(LogicException::class, 'telRegex()')
+        ->and(fn () => TextInput::make('phone')->tel()->telRegex('/^[0-9]+$/D')->validate())->not->toThrow(LogicException::class);
+});
+
 it('rejects non-boolean expression results instead of coercing protected-state flags', function (): void {
     $context = new Context(Request::create('/'));
     $expression = Expression::when(Expression::all(), then: 'yes', otherwise: 'no');
 
-    foreach (['hidden' => 'isHidden', 'disabled' => 'isDisabled', 'required' => 'isRequired', 'submitted' => 'isSubmitted', 'submittedWhenHidden' => 'isSubmittedWhenHidden', 'submittedWhenDisabled' => 'isSubmittedWhenDisabled', 'rendersOnlyItself' => 'getRenderKeys'] as $setter => $getter) {
+    foreach (['hidden' => 'isHidden', 'disabled' => 'isDisabled', 'required' => 'isRequired', 'submitted' => 'isSubmitted', 'submittedWhenHidden' => 'isSubmittedWhenHidden', 'submittedWhenDisabled' => 'isSubmittedWhenDisabled', 'partiallyRenderAfterStateUpdated' => 'getComponentsToPartiallyRenderAfterStateUpdated'] as $setter => $getter) {
         $field = TextInput::make('contact')->{$setter}($expression);
 
         expect(fn () => $field->{$getter}($context))->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
     }
 
-    foreach (['required', 'revealable'] as $setting) {
+    foreach (['required', 'revealable', 'copyable', 'readOnly', 'inlinePrefix', 'inlineSuffix'] as $setting) {
         $field = TextInput::make('contact')->{$setting}($expression);
 
         expect(fn () => $field->getProps($context))->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
+    }
+
+    foreach (['email', 'numeric', 'integer', 'password', 'tel', 'url'] as $shortcut) {
+        expect(fn () => TextInput::make('contact')->{$shortcut}($expression))->toThrow(LogicException::class);
     }
 
     foreach (['addable' => 'add', 'addBetween' => 'add', 'reorderable' => 'reorder', 'deletable' => 'delete', 'duplicable' => 'duplicate'] as $setting => $method) {
@@ -200,7 +220,7 @@ it('rejects non-boolean expression results instead of coercing protected-state f
 });
 
 it('keeps expression-disabled live fields reactive while enforcing inherited server protection', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             TextInput::make('mode'),
             Section::make('Details')->key('details')->disabled(Expression::state('mode')->is('locked'))->schema([
@@ -228,7 +248,7 @@ it('keeps expression-disabled live fields reactive while enforcing inherited ser
 });
 
 it('uses expression visibility for hooks and methods and validates hidden values that opt into submission', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             TextInput::make('mode'),
             TextInput::make('contact')->email()->required()->hidden(Expression::state('mode')->is('hidden'))
@@ -286,7 +306,7 @@ it('lets a disabled form, or one inside a disabled component, read only its init
         'form' => [$form->disabled()],
         'ancestor' => [Section::make('Outer')->disabled()->schema([$form])],
     };
-    Panel::make('admin')->pages([Page::make('settings')->schema($page), Page::make('hidden')->schema([Section::make('Outer')->hidden()->schema([clone $form])])])->register();
+    Panel::make('admin')->pages([Page::make('settings')->content($page), Page::make('hidden')->content([Section::make('Outer')->hidden()->schema([clone $form])])])->register();
 
     $forged = ['name' => 'forged', 'role' => 'forged', 'extra' => 'forged'];
     $this->postJson('/admin/settings', ['component' => 'profile.tools', 'method' => 'peek', 'updated' => ['name'], 'state' => $forged])
@@ -302,7 +322,7 @@ it('lets a disabled form, or one inside a disabled component, read only its init
 
 it('injects scoped utilities into fills, settings, hooks, transforms and submit handlers', function (): void {
     $saved = [];
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')
             ->fillUsing(static fn (Request $http): array => ['address' => ['city' => $http->header('X-City', 'Paris')]])
             ->submitUsing(function (array $data, Form $form) use (&$saved): void {
@@ -345,7 +365,7 @@ it('injects scoped utilities into fills, settings, hooks, transforms and submit 
 
 it('preserves overflowing numeric fills instead of producing unencodable state', function (): void {
     $value = str_repeat('9', 400);
-    Panel::make('admin')->pages([Page::make('numbers')->schema([
+    Panel::make('admin')->pages([Page::make('numbers')->content([
         Form::make('numbers')->schema([
             TextInput::make('amount')->numeric()->default($value),
             TextInput::make('quantity')->integer()->default('-' . $value),
@@ -358,7 +378,7 @@ it('preserves overflowing numeric fills instead of producing unencodable state',
 
 it('applies native size rules to numeric values instead of their character counts', function (): void {
     $submitted = null;
-    Panel::make('admin')->pages([Page::make('numbers')->schema([
+    Panel::make('admin')->pages([Page::make('numbers')->content([
         Form::make('numbers')->schema([
             TextInput::make('amount')->numeric()->rules(['min:5', 'max:20']),
             TextInput::make('quantity')->integer()->rules(['min:5', 'max:20']),
@@ -391,7 +411,7 @@ it('preserves source objects for custom `toBrowser()` conversions', function ():
             return $value instanceof stdClass ? $value->address : parent::toBrowser($context, $value);
         }
     };
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')
             ->fillUsing(static fn (): array => ['email' => (object) ['address' => 'ada@example.com']])
             ->schema([$field]),
@@ -464,10 +484,10 @@ it('refreshes a nested collection when a custom field builds its item schema fro
         }
     };
     $form = Form::make('edit')->schema([
-        TextInput::make('mode')->live()->rendersOnly(['/teams.a.members.b']),
+        TextInput::make('mode')->live()->partiallyRenderComponentsAfterStateUpdated(['/teams.a.members.b']),
         $teams,
     ]);
-    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('teams')->content([$form])])->register();
 
     $nodes = $this->postJson('/admin/teams', [
         'component' => 'edit', 'method' => 'afterStateUpdated', 'updated' => ['mode'],
@@ -501,7 +521,7 @@ it('rejects custom simple collections with record identity during requests', fun
         }
     };
     $field->schema([TextInput::make('tag')]);
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             Section::make('Dynamic')->schema(static fn (): array => [$field]),
         ]),
@@ -515,7 +535,7 @@ it('rejects custom simple collections with record identity during requests', fun
 })->with(['GET', 'POST']);
 
 it('keeps method arguments separate from contextual injections and reading methods isolated', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             TextInput::make('name')->default('Studio')->methods([
                 'preview' => Method::make(static function (array $arguments, TextInput $field, Set $write, Context $current, Get $read): array {
@@ -542,7 +562,7 @@ it('keeps method arguments separate from contextual injections and reading metho
 });
 
 it('infers readable labels and preserves zero text in optional field props', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             TextInput::make('owner_id')->helperText('0')->placeholder(static fn (): string => '0')->prefix('0')->suffix('0')->maxLength(-1)
                 ->datalist(static fn (): array => ['first' => 'Ada', 'second' => 'Grace', 'third' => 7]),
@@ -568,7 +588,7 @@ it('infers readable labels and preserves zero text in optional field props', fun
 });
 
 it('uses explicit null fill values instead of defaults and does not coerce browser values before validation', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->fillUsing(static fn (): array => ['name' => null])->schema([
             TextInput::make('name')->default('fallback'),
         ]),
@@ -580,7 +600,7 @@ it('uses explicit null fill values instead of defaults and does not coerce brows
 });
 
 it('uses native text validation and validates fields excluded from submission', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             TextInput::make('name')->required()->maxLength(4),
             TextInput::make('email')->email()->required()->maxLength(15)
@@ -604,7 +624,7 @@ it('uses native text validation and validates fields excluded from submission', 
 });
 
 it('replaces number input messages by Laravel rule name', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             TextInput::make('price')->numeric()->minValue(5)->step(0.5)
                 ->validationMessages(['min' => 'Charge at least :min.', 'multiple_of' => 'Charge :min plus steps of :value.']),
@@ -620,7 +640,7 @@ it('replaces number input messages by Laravel rule name', function (): void {
 
 it('uses native rule objects, cross-field rules, custom messages and exclusions within the form', function (): void {
     $saved = null;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('other')->fillUsing(static fn (): array => ['forged' => 'outside'])->schema([TextInput::make('forged')]),
         Form::make('profile')
             ->submitUsing(function (array $data) use (&$saved): void {
@@ -630,7 +650,7 @@ it('uses native rule objects, cross-field rules, custom messages and exclusions 
                 TextInput::make('plan')->default('team')->hidden(),
                 TextInput::make('region')->required(),
                 TextInput::make('code')
-                    ->rules(static fn (): never => throw new RuntimeException('Replaced rules ran'))
+                    ->rules(['string'])
                     ->rules(static fn (Get $get): array => [Rule::in([$get('region')])])
                     ->validationAttribute(static fn (): string => 'regional code'),
                 Section::make('Contact')->statePath('contact')->schema([
@@ -668,13 +688,13 @@ it('uses native rule objects, cross-field rules, custom messages and exclusions 
 
 it('checks required values and text types before custom rules while preserving exclusions', function (): void {
     $saved = null;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->submitUsing(function (array $data) use (&$saved): void {
             $saved = $data;
         })->schema([
             TextInput::make('email')->required()->rules(['email']),
             TextInput::make('code')->rules([
-                static function (string $attribute, mixed $value, Closure $fail): void {
+                static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail): void {
                     if (strtoupper($value) !== 'GB') {
                         $fail('Use GB.');
                     }
@@ -697,7 +717,7 @@ it('checks required values and text types before custom rules while preserving e
 });
 
 it('preserves acronyms and internal capitals in validation labels', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             TextInput::make('vat')->label('VAT number')->required(),
             TextInput::make('email')->label('Email Address')->required(),
@@ -714,7 +734,7 @@ it('preserves acronyms and internal capitals in validation labels', function ():
 });
 
 it('inherits disabling across a form boundary without changing the shared form instance', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Section::make('Locked')->key('locked')
             ->disabled(static fn (Context $context): bool => $context->request->header('X-Editable') !== 'yes')
             ->schema([
@@ -738,7 +758,7 @@ it('inherits disabling across a form boundary without changing the shared form i
 
 it('protects hidden and disabled values, including settings dependent on other protected fields', function (): void {
     $saved = [];
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->fillUsing(static fn (): array => ['approved' => '', 'payout' => 'safe', 'omitted' => 'private'])
             ->submitUsing(function (Context $context, array $data) use (&$saved): void {
                 $saved = $data;
@@ -766,7 +786,7 @@ it('protects hidden and disabled values, including settings dependent on other p
 it('computes defaults of omitted fields from restored protected values, never forged ones', function (): void {
     $saved = [];
     $hooked = [];
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->fillUsing(static fn (): array => ['tenant' => 'own'])
             ->submitUsing(function (array $data) use (&$saved): void {
                 $saved = $data;
@@ -797,7 +817,7 @@ it('computes defaults of omitted fields from restored protected values, never fo
 it('computes protected defaults from values protected in the settled pass, never earlier passes', function (bool $hiddenSibling): void {
     $saved = [];
     $hooked = [];
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->fillUsing(static fn (): array => ['a' => 'real', 'b' => 'server'])
             ->submitUsing(function (array $data) use (&$saved): void {
                 $saved = $data;
@@ -827,7 +847,7 @@ it('computes protected defaults from values protected in the settled pass, never
 
 it('computes protected defaults from the initial values of protected fields the browser omits', function (): void {
     $hooked = [];
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->fillUsing(static fn (): array => ['tenant' => 'own'])
             ->schema([
                 TextInput::make('tenant')->default('fallback')->hidden(),
@@ -847,7 +867,7 @@ it('computes protected defaults from the initial values of protected fields the 
 
 it('protects numeric field names without conflating leading zeroes or explicit null values', function (): void {
     $saved = [];
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->submitUsing(function (array $data) use (&$saved): void {
             $saved = $data;
         })->schema([
@@ -873,7 +893,7 @@ it('keeps nested numeric field names distinct from a repeater list of keys', fun
         TextInput::make('0')->default('Ada')->required(),
         TextInput::make('1')->default('Grace')->required(),
     ]);
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->submitUsing(static function (array $data) use (&$saved): void {
             $saved = $data;
         })->schema([
@@ -901,7 +921,7 @@ it('keeps nested numeric field names distinct from a repeater list of keys', fun
 
 it('validates shared paths when one field is editable and transforms values only after validation', function (): void {
     $saved = [];
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->submitUsing(function (Context $context, array $data) use (&$saved): void {
             $saved = $data;
         })
@@ -921,7 +941,7 @@ it('validates shared paths when one field is editable and transforms values only
 });
 
 it('runs hooks in last-change order, bubbles once inside out and isolates configuration callbacks', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             TextInput::make('log'),
             Section::make('Outer')->afterStateUpdated(static fn (Context $context) => $context->set('log', $context->get('log') . 'outer '))->schema([
@@ -956,7 +976,7 @@ it('bounds dynamic schema resolution when updating many fields, with or without 
         $state["field_{$index}"] = 'edited';
     }
 
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             TextInput::make('hooked')->afterStateUpdated(function () use (&$hooks): void {
                 $hooks++;
@@ -985,7 +1005,7 @@ it('bounds dynamic schema resolution when updating many fields, with or without 
 });
 
 it('runs a hook that an earlier hook attaches to a later updated path', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             TextInput::make('mode'),
             TextInput::make('trigger')->afterStateUpdated(static fn (Context $context) => $context->set('mode', 'hooked')),
@@ -1004,7 +1024,7 @@ it('runs a hook that an earlier hook attaches to a later updated path', function
 
 it('resolves dynamic fields after hooks and removes fields from inactive branches', function (): void {
     $saved = [];
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->submitUsing(function (Context $context, array $data) use (&$saved): void {
             $saved = $data;
         })->schema([
@@ -1022,7 +1042,7 @@ it('resolves dynamic fields after hooks and removes fields from inactive branche
 });
 
 it('bubbles writing methods only when they change state without dropping pending field changes', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             TextInput::make('touched'),
             Section::make('Details')->key('details')
@@ -1047,7 +1067,7 @@ it('bubbles writing methods only when they change state without dropping pending
 });
 
 it('accepts native validation errors from the submit handler without swallowing other exceptions', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([TextInput::make('name')])->submitUsing(static function (Context $context, array $data): void {
             if ($data['name'] === 'conflict') {
                 abort(409);
@@ -1064,7 +1084,7 @@ it('accepts native validation errors from the submit handler without swallowing 
 it('only reports a save when a handler succeeded before rendering failed', function (): void {
     $saved = 0;
     $content = static fn (): never => abort(409, 'Private details');
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([Text::make($content)])
             ->submitUsing(static function () use (&$saved): void {
                 $saved++;
@@ -1102,7 +1122,7 @@ it('encodes the response once and only recovers from encoding failures after a s
             return $this->fail ? throw new RuntimeException('Private details') : 'Ready';
         }
     };
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([$content])->submitUsing(static fn () => null),
         Form::make('preview')->schema([$content]),
     ])])->register();
@@ -1117,7 +1137,7 @@ it('encodes the response once and only recovers from encoding failures after a s
 });
 
 it('replaces every `live()` setting and resolves named parameter callbacks', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([
             TextInput::make('name')->live(
                 condition: static fn (): never => throw new RuntimeException('Replaced condition'),
@@ -1169,7 +1189,7 @@ it('renders live configuration through overridden getters', function (): void {
             return 250;
         }
     };
-    Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('profile')->schema([$field])])])->register();
+    Panel::make('admin')->pages([Page::make('settings')->content([Form::make('profile')->schema([$field])])])->register();
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.schema.0.props.live', ['onBlur' => true, 'debounce' => 250]);
@@ -1177,7 +1197,7 @@ it('renders live configuration through overridden getters', function (): void {
 
 it('rejects negative live debounce from fixed values and callbacks', function (bool $dynamic): void {
     $this->withoutExceptionHandling();
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')->schema([TextInput::make('name')->live(debounce: $dynamic ? static fn (): int => -1 : -1)]),
     ])])->register();
 
@@ -1191,18 +1211,102 @@ it('refuses too many hooked changes before invoking any hook', function (): void
     for ($index = 0; $index < 101; $index++) {
         $fields[] = TextInput::make('field' . $index)->afterStateUpdated(static fn (): never => throw new RuntimeException('Hook ran'));
     }
-    Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('profile')->schema($fields)])])->register();
+    Panel::make('admin')->pages([Page::make('settings')->content([Form::make('profile')->schema($fields)])])->register();
     $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => array_map(static fn (int $index): string => 'field' . $index, range(0, 100)),
     ])->assertUnprocessable()->assertJsonValidationErrors('updated');
 });
 
 it('rejects oversized value counts before expanding per-entry validation errors', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('profile')])])->register();
+    Panel::make('admin')->pages([Page::make('settings')->content([Form::make('profile')])])->register();
 
     $response = $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => array_fill(0, 2000, 1),
     ])->assertStatus(413);
 
     expect(strlen($response->getContent()))->toBeLessThan(1024);
+});
+
+it('sends field wrapper settings, adding hint actions and inheriting a schema\'s inline labels', function (): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->content([
+            Form::make('form')->schema(Schema::make()->inlineLabel()->components([
+                TextInput::make('name')
+                    ->hint('Max 20')
+                    ->hintIcon('heroicon-o-information-circle', 'Tip')
+                    ->hintColor('danger')
+                    ->hintAction(Action::make('fill'))
+                    ->hintAction(static fn (): Action => Action::make('clear'))
+                    ->hiddenLabel()
+                    ->autofocus()
+                    ->required()
+                    ->markAsRequired(false)
+                    ->extraAttributes(['data-replaced' => 'yes'])
+                    ->extraAttributes(['class' => 'a'])
+                    ->extraAttributes(['class' => 'b', 'data-on' => true], merge: true)
+                    ->extraFieldWrapperAttributes(['data-wrapper' => 'name']),
+                TextInput::make('plain')->inlineLabel(false),
+            ])),
+        ]),
+    ])->register();
+
+    $schema = $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema');
+
+    expect($schema[0]['props'])->toMatchArray([
+        'hint' => 'Max 20',
+        'hintIcon' => 'heroicon-o-information-circle',
+        'hintIconTooltip' => 'Tip',
+        'hintColor' => 'danger',
+        'hiddenLabel' => true,
+        'inlineLabel' => true,
+        'autofocus' => true,
+        'required' => true,
+        'markedAsRequired' => false,
+        'extraAttributes' => ['class' => 'a b', 'data-on' => true],
+        'extraFieldWrapperAttributes' => ['data-wrapper' => 'name'],
+    ])
+        ->and(array_column($schema[0]['schema'], 'key'))->toBe(['form.name.@hintActions'])
+        ->and(array_column($schema[0]['schema'][0]['schema'], 'key'))->toBe(['form.name.@hintActions.fill', 'form.name.@hintActions.clear'])
+        ->and($schema[1]['props'])->not->toHaveKeys(['inlineLabel', 'hiddenLabel', 'markedAsRequired', 'autofocus', 'hint', 'extraAttributes', 'extraFieldWrapperAttributes']);
+});
+
+it('renders content slots from text, components and callbacks, and `null` removes one', function (): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->content([
+            Form::make('form')->schema([
+                TextInput::make('name')
+                    ->aboveLabel('Above')
+                    ->belowContent([Text::make('Below'), 'More'])
+                    ->afterLabel('Removed')
+                    ->afterLabel(null)
+                    ->belowErrorMessage(static fn (Get $get): string => 'Status: ' . $get('status')),
+                TextInput::make('status')->default('draft'),
+            ]),
+        ]),
+    ])->register();
+
+    $slots = $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema.0.schema');
+    $contents = array_map(static fn (array $slot): array => array_column(array_column($slot['schema'], 'props'), 'content'), $slots);
+
+    expect(array_column(array_column($slots, 'props'), 'slot'))->toBe(['aboveLabel', 'belowContent', 'belowErrorMessage'])
+        ->and($contents)->toBe([['Above'], ['Below', 'More'], ['Status: draft']]);
+});
+
+it('sends `extraAttributes()` from sections and prime components', function (): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->content([
+            Section::make('Billing')->extraAttributes(['id' => 'billing'])->schema([
+                Text::make('Note')->extraAttributes(['data-note' => 'yes']),
+                UnorderedList::make()->extraAttributes(['class' => 'one'])->extraAttributes(['class' => 'two'], merge: true)
+                    ->schema([Text::make('Item')]),
+            ]),
+        ]),
+    ])->register();
+
+    $schema = $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema');
+
+    expect($schema[0]['props']['extraAttributes'])->toBe(['id' => 'billing'])
+        ->and($schema[0]['schema'][0]['props']['extraAttributes'])->toBe(['data-note' => 'yes'])
+        ->and($schema[0]['schema'][1]['props']['extraAttributes'])->toBe(['class' => 'one two'])
+        ->and($schema[0]['schema'][1]['schema'][0]['props'])->not->toHaveKey('extraAttributes');
 });

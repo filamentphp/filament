@@ -18,7 +18,7 @@ enum NumericColor: int
 }
 
 it('renders application enum values in fixed colors, callbacks and browser expressions', function (): void {
-    $page = Page::make('plans')->schema([
+    $page = Page::make('plans')->content([
         Text::make('Fixed')->color(PlanColor::Premium),
         Text::make('Callback')->color(static fn (): PlanColor => PlanColor::Premium),
         Text::make('Expression')->color(Expression::when(Expression::state('plan')->is('free'), then: Color::Indigo, otherwise: PlanColor::Premium)),
@@ -34,7 +34,7 @@ it('renders application enum values in fixed colors, callbacks and browser expre
 });
 
 it('restores gray when a callback or expression returns `null` without losing the alternative', function (): void {
-    $page = Page::make('colors')->schema([
+    $page = Page::make('colors')->content([
         Text::make('Callback')->color(static fn (): ?string => null),
         Text::make('Expression')->color(Expression::when(Expression::state('plan')->is('pro'), then: 'brand', otherwise: null)),
         Text::make('Plan')->color(Expression::switch(Expression::state('plan'), otherwise: null, cases: [[null, Color::Indigo], ['free', null]])),

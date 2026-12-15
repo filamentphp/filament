@@ -1,12 +1,16 @@
 package filament_test
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	gocmp "github.com/google/go-cmp/cmp"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
@@ -135,7 +139,7 @@ func TestRepeaterTablesAndSimpleItemsReplaceEachOtherInBothOrders(t *testing.T) 
 func TestRepeaterTablesRejectMismatchedFixedAndDynamicItemSchemas(t *testing.T) {
 	repeater := members().Table([]schemas.TableColumn{schemas.NewTableColumn("Member")})
 	form := forms.NewForm("form").Schema([]filament.Component{repeater})
-	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{form})))
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{form})))
 	if err == nil || !strings.Contains(err.Error(), "columns") {
 		t.Fatalf("got %v, want an error about columns", err)
 	}
@@ -193,7 +197,7 @@ func TestRepeaterTablesCheckFixedFieldsFromADynamicSectionAfterFillingEvenWithou
 
 func TestRepeaterTablesRenderTheHeadingsAndCheckEveryRowWhenTargetingOneItem(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-		forms.NewTextInput("target").Live(true).RendersOnly([]string{"members.a"}),
+		forms.NewTextInput("target").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"members.a"}),
 		forms.NewRepeater("members").Table([]schemas.TableColumn{schemas.NewTableColumn("Member")}).
 			Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 				if ctx.ItemKey() == "a" {
@@ -215,14 +219,14 @@ func TestRepeaterTablesRenderTheHeadingsAndCheckEveryRowWhenTargetingOneItem(t *
 
 func TestARepeaterFromADynamicAncestorRendersWithItsItemsEvenWhenSwitchingToCards(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-		forms.NewTextInput("mode").Live(true).RendersOnly(func(ctx *filament.Context) ([]string, error) {
+		forms.NewTextInput("mode").Live(true).PartiallyRenderComponentsAfterStateUpdated(func(ctx *filament.Context) ([]string, error) {
 			if ctx.String("mode") == "leaf" {
 				return []string{"members.a.name"}, nil
 			}
 
-			return []string{"members.a", "members.b", "header.teams.b"}, nil
+			return []string{"members.a", "members.b", "afterHeader.teams.b"}, nil
 		}),
-		schemas.NewSection("Details").Header([]filament.Component{forms.NewRepeater("teams").Schema([]filament.Component{forms.NewTextInput("name")})}).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+		schemas.NewSection("Details").AfterHeader([]filament.Component{forms.NewRepeater("teams").Schema([]filament.Component{forms.NewTextInput("name")})}).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			repeater := members()
 			if ctx.String("mode") != "cards" {
 				repeater.Table([]schemas.TableColumn{schemas.NewTableColumn("Member"), schemas.NewTableColumn("Role")})
@@ -231,11 +235,11 @@ func TestARepeaterFromADynamicAncestorRendersWithItsItemsEvenWhenSwitchingToCard
 			return []filament.Component{schemas.NewSection("Team").Schema([]filament.Component{repeater})}, nil
 		}),
 	}))
-	state := map[string]any{"mode": "table", "members": []string{"a", "b"}, "header.teams": []string{"b"}, "header.teams.b.name": "Design"}
+	state := map[string]any{"mode": "table", "members": []string{"a", "b"}, "afterHeader.teams": []string{"b"}, "afterHeader.teams.b.name": "Design"}
 	for _, mode := range []string{"table", "cards"} {
 		state["mode"] = mode
 		nodes := renderedNodes(t, client.PostJSON(methodsURL, update("mode", state)).AssertOK())
-		assertKeys(t, nodes, "form.members", "form.header.teams.b")
+		assertKeys(t, nodes, "form.members", "form.afterHeader.teams.b")
 		_, table := nodes["form.members"].(map[string]any)["props"].(map[string]any)["table"]
 		assertJSONEqual(t, table, mode == "table")
 	}
@@ -244,7 +248,7 @@ func TestARepeaterFromADynamicAncestorRendersWithItsItemsEvenWhenSwitchingToCard
 }
 
 func TestARepeaterRejectsAnInvalidAddActionAlignmentInAnInactiveBranch(t *testing.T) {
-	alignment := filament.When(filament.State("mode").IsFilled(), "left", filament.AlignmentEnd)
+	alignment := filament.When(filament.State("mode").IsFilled(), "middle", filament.AlignmentEnd)
 	form := forms.NewForm("form").Schema([]filament.Component{members().AddActionAlignment(alignment)})
 	newPage(t, form).Get(editPage).AssertInternalServerError()
 }
@@ -384,7 +388,7 @@ func TestProtectedDefaultsInLargeNewCollectionsUseABoundedSchemaEvaluationBudget
 	var repeaters []filament.Component
 	state := map[string]any{}
 	for _, name := range []string{"first", "second"} {
-		repeaters = append(repeaters, forms.NewRepeater(name).ItemLimit(250).Schema([]filament.Component{
+		repeaters = append(repeaters, forms.NewRepeater(name).MaxItemsForProcessing(250).Schema([]filament.Component{
 			forms.NewTextInput("a").Default("D").Disabled(true).SubmittedWhenDisabled(true).
 				FillUsing(func(_ *filament.Context, value any) (any, error) { return "filled:" + value.(string), nil }),
 			forms.NewTextInput("b"),
@@ -445,7 +449,7 @@ func TestARelativePathLeavesOneLevelPerParentEvenWithDotsInNames(t *testing.T) {
 				forms.NewTextInput("name").
 					Placeholder(func(ctx *filament.Context) (string, error) { return ctx.String("../../discount"), nil }).
 					Live(true).
-					RendersOnly([]string{"../../discount", "/discount"}),
+					PartiallyRenderComponentsAfterStateUpdated([]string{"../../discount", "/discount"}),
 			}),
 		}))
 	state := map[string]any{"discount": "10%", "team.members": []string{"0"}, "team.members.0.name": "Ada"}
@@ -635,5 +639,63 @@ func TestARepeaterMethodThatChangesNothingRunsNoHooks(t *testing.T) {
 
 	if runs != 1 {
 		t.Fatalf("the hook ran %d times for a delete", runs)
+	}
+}
+
+func TestComponentsInsideItemsCanReadTheirNearestParentRepeaterAndItem(t *testing.T) {
+	var teams, members *forms.Repeater
+	describe := func(ctx *filament.Context) (string, error) {
+		name := "-"
+		switch ctx.ParentRepeater() {
+		case filament.Field(teams):
+			name = "teams"
+		case filament.Field(members):
+			name = "members"
+		}
+		index := "-"
+		if ctx.ParentRepeaterItemIndex() >= 0 {
+			index = strconv.Itoa(ctx.ParentRepeaterItemIndex())
+		}
+
+		return strings.Join([]string{name, cmp.Or(ctx.ParentRepeaterStatePath(), "-"), cmp.Or(ctx.ParentRepeaterItemKey(), "-"), index}, "|"), nil
+	}
+	members = forms.NewRepeater("members").HelperText(describe).Schema([]filament.Component{
+		schemas.NewSection("Member").Schema([]filament.Component{forms.NewTextInput("name").HelperText(describe)}),
+	})
+	teams = forms.NewRepeater("teams").Schema([]filament.Component{forms.NewTextInput("title").HelperText(describe), members})
+	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"teams": []any{
+			map[string]any{"members": []any{map[string]any{"name": "Ada"}}},
+			map[string]any{"members": []any{map[string]any{"name": "Grace"}, map[string]any{"name": "Alan"}}},
+		}}, nil
+	}).Schema([]filament.Component{forms.NewTextInput("title").HelperText(describe), teams}))
+
+	var got []string
+	var collect func(nodes []any)
+	collect = func(nodes []any) {
+		for _, node := range nodes {
+			node, _ := node.(map[string]any)
+			props, _ := node["props"].(map[string]any)
+			if helperText, ok := props["helperText"].(string); ok {
+				got = append(got, helperText)
+			}
+			children, _ := node["schema"].([]any)
+			collect(children)
+		}
+	}
+	collect(client.Get(editPage).AssertOK().Prop[[]any]("page.schema"))
+
+	want := []string{
+		"-|-|-|-",
+		"teams|teams|0|0",
+		"teams|teams|0|0",
+		"members|teams.0.members|0|0",
+		"teams|teams|1|1",
+		"teams|teams|1|1",
+		"members|teams.1.members|0|0",
+		"members|teams.1.members|1|1",
+	}
+	if diff := gocmp.Diff(want, got); diff != "" {
+		t.Fatalf("the helper texts differ (-want +got):\n%s", diff)
 	}
 }

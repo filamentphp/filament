@@ -10,7 +10,7 @@ Choose how to present the action independently of what it does. These alternativ
 
 ```php
 use Filament\Heroicon;
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 
 Action::make('viewProjects')
     ->url('/admin/projects');
@@ -27,11 +27,11 @@ Action::make('view-projects')
 
 An icon button's label is its accessible name, even though it is not visible. `icon()` can also add an icon beside a visible label. Use `Heroicon::Trash` for a solid icon that follows the control's size or `Heroicon::OutlinedTrash` for its outline.
 
-Actions, groups and modals also accept [icon names](../../../ui/docs/07-icons.md) such as `'heroicon-trash'` and cases from your own string-backed enums, including in callbacks and expressions. An icon-only button displays its label for an unknown name. Call `icon(null)` to clear the icon.
+Actions, groups and modals also accept [icon names](../../../ui/docs/10-icons.md) such as `'heroicon-trash'` and cases from your own string-backed enums, including in callbacks and expressions. An icon-only button displays its label for an unknown name. Call `icon(null)` to clear the icon.
 
 Buttons use the regular button appearance by default. Calling `button()`, `link()` or `iconButton()` replaces the previous presentation without changing the operation. A link-styled action still renders a button; a button-styled URL still renders a link. Icon presentation requires an icon. `label()`, `icon()`, `url()`, `hidden()` and `disabled()` accept callbacks or expressions. An action's `schema()` defines modal content, not inline children. A button does not accept named slots.
 
-Use `color()` on a button, link or icon button to choose a semantic color such as `'danger'`, a Tailwind palette such as `Filament\Color::Indigo`, or a [custom stylesheet color](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces) such as `'navy'`. You can also pass a case from your own string-backed enum. Call `color(null)` to restore the default for that action. Keep the label meaningful without relying on color alone.
+Use `color()` on a button, link or icon button to choose a semantic color such as `'danger'`, a Tailwind palette such as `Filament\Color::Indigo`, or a [custom stylesheet color](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces) such as `'navy'`. You can also pass a case from your own string-backed enum. Call `color(null)` to restore the default for that action. Keep the label meaningful without relying on color alone.
 
 <DynamicSetting language="php" methods="label() icon() color() url() hidden() disabled()" expressions="browser" />
 
@@ -41,7 +41,7 @@ A closure passed to `action()` is a writing method. Inside a form, it runs with 
 
 ```php
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 
 Action::make('reset-title')
     ->action(static function (Set $set): void {
@@ -51,16 +51,16 @@ Action::make('reset-title')
 
 Place this example inside a form with a `title` field. The callback supports the same utility injection as other schema callbacks, including `Get`, `Set`, `Context`, the request, the bound subject and application services. The operation setters `action()`, `url()`, `submit()` and `close()` replace the previous operation; `action(null)` clears the operation. Modal configuration is independent: `modal()` or `requiresConfirmation()` wraps whichever operation is configured, in either call order. You may pass `Method::make(...)` for a reading method or `Method::write(...)` explicitly.
 
-The button prevents repeated execution while a request is pending. A failed writing request inside a form uses the form's error display; a reading action or standalone button displays a safe error beside itself. To show notifications, set `successNotificationTitle()` or `failureNotificationTitle()`. To redirect after success, pass a trusted URL to `successRedirectUrl('/admin/teams')`.
+The button prevents repeated execution while a request is pending. A failed writing request inside a form uses the form's error display; a reading action or standalone button displays a safe error beside itself. To show notifications, set `successNotificationTitle()` or `failureNotificationTitle()`. To redirect after success, pass a trusted URL to `successRedirectUrl('/admin/teams')`. `failureRedirectUrl()` redirects after a failure, but not after invalid input, so the user can correct it.
 
-<DynamicSetting language="php" methods="successNotificationTitle() failureNotificationTitle() successRedirectUrl()" expressions="browser" />
+<DynamicSetting language="php" methods="successNotificationTitle() failureNotificationTitle() successRedirectUrl() failureRedirectUrl()" expressions="browser" />
 
 ### Authorizing and controlling execution
 
 Pass a Laravel Gate ability to `authorize()` to check the bound subject, or supply a boolean or callback returning a boolean or Laravel authorization response. Filament hides denied actions and checks again on requests, including preparation. Check any specific record selected by browser input in your handler, too.
 
 ```php
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 use Illuminate\Http\Request;
 
 Action::make('clearDraft')
@@ -94,7 +94,7 @@ For nested actions, `$context->getAncestorDrafts()` returns snapshots of earlier
 Call `requiresConfirmation()` to ask before running an action. Filament provides the dialog and its Cancel and Confirm buttons:
 
 ```php
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 
 Action::make('leaveEditor')
     ->url('/admin/projects')
@@ -113,7 +113,7 @@ Use `schema()` on the action when the operation needs input. Filament creates th
 use Filament\Expression;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 
 Action::make('editTitle')
     ->fillForm(['title' => Expression::state('title')])
@@ -141,7 +141,7 @@ To prepare values in PHP instead, pass a callback to `fillForm()`. Its result go
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 
 Action::make('editTitle')
     ->fillForm(static fn (Get $get): array => ['title' => trim((string) $get('title'))])
@@ -157,7 +157,7 @@ Action::make('editTitle')
 
 Both callbacks can request the opening owner's `Get`, subject and mount `$arguments`. By default Filament prepares the schema when the modal opens. With `Modal::make()->lazy(false)`, PHP prepares it during rendering without opening arguments. Keep these callbacks read-only: they may run again on later requests. Treat arguments and draft values as untrusted and authorize access before loading data.
 
-Use `arguments(['source' => 'teams'])` to provide browser defaults for direct execution or opening a modal. A submitter's arguments override matching mount arguments on Apply. **The browser can change or omit every argument.** Validate `$arguments` separately from form input and never use their presence as proof that a particular button was clicked.
+Use `arguments(['source' => 'teams'])` to provide browser defaults for direct execution or opening a modal. A submitter's arguments override matching mount arguments on submission. **The browser can change or omit every argument.** Validate `$arguments` separately from form input and never use their presence as proof that a particular button was clicked.
 
 <DynamicSetting language="php" methods="arguments()" expressions="none" />
 
@@ -170,13 +170,13 @@ Call `$action->replace()` with a sibling action's local key and optional opening
 ```php
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Components\ActionGroup;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Modal;
+use Filament\Actions\Modal;
 
 ActionGroup::make('tools')
-    ->schema([
+    ->actions([
         Action::make('invite')
             ->schema([
                 TextInput::make('email')
@@ -211,8 +211,8 @@ Each customization callback receives a fresh `Action` with the repeater operatio
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Repeater::make('members')
     ->modifyAddActionUsing(static fn (Action $action): Action => $action

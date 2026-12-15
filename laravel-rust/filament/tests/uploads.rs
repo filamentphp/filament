@@ -14,7 +14,7 @@ use filament::forms::{
     BoxFuture, Field, FieldBase, FileUpload, Form, Repeater, ResolvedField, TextInput,
 };
 use filament::props::Props;
-use filament::schemas::{Component, CustomComponent, Section};
+use filament::schemas::{CustomComponent, Section};
 use filament::{Context, Page, Panel, Schema, Upload, UploadFile};
 use laravel::config::filesystems::{ReadThroughDisk, S3Disk};
 use laravel::http::client::Attachment;
@@ -64,8 +64,8 @@ fn panel(id: &str, policies: impl IntoIterator<Item = Upload>) -> Panel {
     }
     let form = Form::new("settings").schema(fields);
     Panel::new(id).pages([
-        Page::new("settings").schema([form.clone()]),
-        Page::new("another").schema([form]),
+        Page::new("settings").content([form.clone()]),
+        Page::new("another").content([form]),
     ])
 }
 
@@ -216,22 +216,20 @@ async fn custom_fields_use_their_keys_and_respect_visibility_and_disabling_throu
         }),
     }
     .key("attachment");
-    let form = Form::new("settings").schema([
-        Component::from(editor.clone()),
-        TextInput::new("plain").into(),
+    let form = Form::new("settings").schema((
+        editor.clone(),
+        TextInput::new("plain"),
         Section::new("Private")
             .hidden(true)
-            .schema([editor.clone().key("hidden")])
-            .into(),
+            .schema([editor.clone().key("hidden")]),
         Section::new("Locked")
             .disabled(true)
-            .schema([editor.key("disabled")])
-            .into(),
-    ]);
+            .schema([editor.key("disabled")]),
+    ));
     let app = common::app([Panel::new("admin").pages([
-        Page::new("settings").schema([form.clone()]),
-        Page::new("locked").schema([Section::new("Locked").disabled(true).schema([form.clone()])]),
-        Page::new("private").schema([Section::new("Private").hidden(true).schema([form])]),
+        Page::new("settings").content([form.clone()]),
+        Page::new("locked").content([Section::new("Locked").disabled(true).schema([form.clone()])]),
+        Page::new("private").content([Section::new("Private").hidden(true).schema([form])]),
     ])]);
     app.scope(async || {
         storage::fake("local")
@@ -283,13 +281,11 @@ async fn the_explicit_form_selects_dynamic_children_and_scopes_references_even_w
     let dynamic = Section::new("Current").schema(move |_: Context| async move {
         Ok(Schema::new([editor("archive.body", "current")]))
     });
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
-        Component::from(Form::new("settings").schema([dynamic])),
-        Form::new("settings.archive")
-            .schema([editor("body", "archive")])
-            .into(),
-        editor("settings.banner", "page").into(),
-    ])])]);
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content((
+        Form::new("settings").schema([dynamic]),
+        Form::new("settings.archive").schema([editor("body", "archive")]),
+        editor("settings.banner", "page"),
+    ))])]);
     app.scope(async || storage::fake("local"))
         .await
         .expect("local");
@@ -369,11 +365,10 @@ async fn uploads_resolve_protected_row_state_without_hooks_and_bind_the_referenc
                 assert_eq!(context.item_key(), Some("second"));
                 Ok(true)
             });
-        Ok(Schema::new([
-            Component::from(TextInput::new("owner").disabled(true).default("server")),
+        Ok(Schema::new((
+            TextInput::new("owner").disabled(true).default("server"),
             TextInput::new("title")
-                .after_state_updated(|_: Context| async { panic!("unexpected update") })
-                .into(),
+                .after_state_updated(|_: Context| async { panic!("unexpected update") }),
             Section::new("File")
                 .hidden(state("title").is("Hidden"))
                 .schema([FileUpload::new("receipt")
@@ -385,16 +380,12 @@ async fn uploads_resolve_protected_row_state_without_hooks_and_bind_the_referenc
                         };
                         let path = context.current_upload()?.store(reference).await?;
                         Ok(Value::String(path))
-                    })])
-                .into(),
-        ]))
+                    })]),
+        )))
     });
     let form = Form::new("settings")
         .subject(json!({"id":42}))
-        .schema([
-            Component::from(rows),
-            TextInput::new("name").required(true).into(),
-        ])
+        .schema((rows, TextInput::new("name").required(true)))
         .submit_using(move |_, values: Value| {
             writes.fetch_add(1, Ordering::SeqCst);
             async move {
@@ -407,7 +398,7 @@ async fn uploads_resolve_protected_row_state_without_hooks_and_bind_the_referenc
     let app = common::app([Panel::new("admin")
         .middleware(TrimStrings::default())
         .middleware(ConvertEmptyStringsToNull::default())
-        .pages([Page::new("settings").schema([form])])]);
+        .pages([Page::new("settings").content([form])])]);
     let disk = app
         .scope(async || storage::fake("local").expect("local"))
         .await;
@@ -514,11 +505,7 @@ async fn the_minimum_applies_to_intake_and_every_read_of_temporary_and_existing_
 
 #[laravel::test]
 async fn disabled_and_unknown_upload_operations_are_unavailable() {
-    let documents = upload("documents")
-        .temporary_disk("s3")
-        .direct(true)
-        .chunk_size(8)
-        .chunk_size(None);
+    let documents = upload("documents").temporary_disk("s3").direct(true);
     let app = s3_app([panel("admin", [documents])]);
     for operation in [
         "start",
@@ -950,19 +937,17 @@ impl Saved {
 
     fn page(&self, documents: Upload) -> Page {
         let paths = self.clone();
-        Page::new("settings").schema([Form::new("settings")
-            .schema([
-                Component::from(TextInput::new("reference")),
-                TextInput::new("action").into(),
+        Page::new("settings").content([Form::new("settings")
+            .schema((
+                TextInput::new("reference"),
+                TextInput::new("action"),
                 CustomComponent::new("editor", ())
                     .key("attachment")
-                    .upload(documents.clone())
-                    .into(),
+                    .upload(documents.clone()),
                 CustomComponent::new("editor", ())
                     .key("sibling")
-                    .upload(documents)
-                    .into(),
-            ])
+                    .upload(documents),
+            ))
             .submit_using(move |context, input: Selection| {
                 let paths = paths.clone();
                 async move {
@@ -1740,12 +1725,12 @@ async fn the_advertised_route_preserves_query_context_and_uses_panel_middleware_
     let app = common::app([Panel::new("admin")
         .path("/")
         .middleware(require_pass)
-        .pages(
-            [Page::new("edit").schema([CustomComponent::new("editor", ())
+        .pages([
+            Page::new("edit").content([CustomComponent::new("editor", ())
                 .key("editor")
                 .upload(Upload::new("replaced"))
-                .upload(upload("documents"))])],
-        )]);
+                .upload(upload("documents"))]),
+        ])]);
     let url = "/edit?record=project%2F42";
     app.get("/edit?record=project%2F42")
         .header("x-pass", "1")
@@ -1950,13 +1935,9 @@ async fn direct_uploads_require_a_private_s3_disk_and_public_s3_disks_cannot_hol
 }
 
 #[laravel::test]
-async fn empty_types_and_inconsistent_byte_or_part_limits_stop_the_panel_at_startup() {
+async fn inconsistent_byte_or_part_limits_stop_the_panel_at_startup() {
     let documents = || upload("documents");
     for (invalid, setting) in [
-        (
-            documents().accepted_file_types(Vec::<String>::new()),
-            "accepted_file_types()",
-        ),
         (documents().min_size(0), "min_size()"),
         (documents().min_size(2), "min_size()"),
         (

@@ -99,7 +99,7 @@ func cities(country string) []forms.SelectOption {
 }
 
 func Settings() *filament.Page {
-	return filament.NewPage("settings").Title("Settings").Schema([]filament.Component{
+	return filament.NewPage("settings").Title("Settings").Content([]filament.Component{
 		forms.NewForm("settings").
 			FillUsing(func(ctx *filament.Context) (any, error) {
 				return loadSettings(ctx)
@@ -126,7 +126,7 @@ func Settings() *filament.Page {
 						Options([]forms.SelectOption{forms.NewSelectOption("email", "Email"), forms.NewSelectOption("phone", "Phone")}),
 					forms.NewTextInput("contact").
 						Label(filament.When(filament.State("contact_by").Is("phone"), "Phone number", "Email address")).
-						InputType(filament.Switch(filament.State("contact_by"), forms.InputTypeEmail, filament.Case("phone", forms.InputTypeTel))).
+						Type(filament.Switch(filament.State("contact_by"), forms.InputTypeEmail, filament.Case("phone", forms.InputTypeTel))).
 						Required(filament.State("contact_by").IsFilled()),
 					forms.NewTextInput("agency").Label("Agency").HelperText("Fill in to add its contact."),
 					schemas.NewSection("Agency").
@@ -158,7 +158,7 @@ func Settings() *filament.Page {
 					forms.NewSelect("owner").
 						Label("Owner").
 						Placeholder("Search for a person").
-						SearchOptionsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
+						GetSearchResultsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
 							var matches []forms.SelectOption
 							for _, person := range people {
 								if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
@@ -168,7 +168,7 @@ func Settings() *filament.Page {
 
 							return matches, nil
 						}).
-						ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+						GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 							var matches []forms.SelectOption
 							for _, person := range people {
 								for _, value := range values {
@@ -235,7 +235,7 @@ func Settings() *filament.Page {
 						}),
 					forms.NewTextInput("mail_secret").
 						Label("Secret").
-						InputType(filament.When(filament.State("mail_authentication").Is("token"), forms.InputTypeText, forms.InputTypePassword)).
+						Type(filament.When(filament.State("mail_authentication").Is("token"), forms.InputTypeText, forms.InputTypePassword)).
 						Revealable(true).
 						Disabled(filament.State("mail_authentication").Is("none")),
 				}),

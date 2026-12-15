@@ -45,20 +45,21 @@ macro_rules! settings {
                 crop: $read!($upload.automatically_crop_images_to_aspect_ratio),
                 open_editor: $read!($upload.automatically_open_image_editor_for_aspect_ratio),
                 editor_aspect_ratios: $read!($upload.image_editor_aspect_ratio_options),
+                free_aspect_ratio: $read!($upload.image_editor_free_aspect_ratio),
                 resize_mode: $read!($upload.automatically_resize_images_mode),
                 resize_width: $read!($upload.automatically_resize_images_to_width),
                 resize_height: $read!($upload.automatically_resize_images_to_height),
                 upscale: $read!($upload.automatically_upscale_images_when_resizing),
                 viewport_width: $read!($upload.image_editor_viewport_width),
                 viewport_height: $read!($upload.image_editor_viewport_height),
-                fill_color: $read!($upload.image_editor_empty_fill_color).and_then(non_empty),
+                fill_color: $read!($upload.image_editor_empty_fill_color),
             },
         }
     };
 }
 
 /// How a [`FileUpload`] arranges its files, in rows without one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum FileUploadPanelLayout {
@@ -66,14 +67,8 @@ pub enum FileUploadPanelLayout {
     Grid,
 }
 
-impl From<FileUploadPanelLayout> for Prop<Option<FileUploadPanelLayout>> {
+impl From<FileUploadPanelLayout> for Prop<FileUploadPanelLayout> {
     fn from(layout: FileUploadPanelLayout) -> Self {
-        Self::fixed(Some(layout))
-    }
-}
-
-impl From<Option<FileUploadPanelLayout>> for Prop<Option<FileUploadPanelLayout>> {
-    fn from(layout: Option<FileUploadPanelLayout>) -> Self {
         Self::fixed(layout)
     }
 }
@@ -273,7 +268,8 @@ pub struct FileUpload {
     image_aspect_ratio: Prop<Vec<String>>,
     automatically_crop_images_to_aspect_ratio: Prop<bool>,
     automatically_open_image_editor_for_aspect_ratio: Prop<bool>,
-    image_editor_aspect_ratio_options: Prop<Vec<Option<String>>>,
+    image_editor_aspect_ratio_options: Prop<Vec<String>>,
+    image_editor_free_aspect_ratio: Prop<bool>,
     automatically_resize_images_mode: Prop<FileUploadResizeMode>,
     automatically_resize_images_to_width: Prop<Option<u32>>,
     automatically_resize_images_to_height: Prop<Option<u32>>,
@@ -327,6 +323,7 @@ impl FileUpload {
             automatically_crop_images_to_aspect_ratio: false.into(),
             automatically_open_image_editor_for_aspect_ratio: false.into(),
             image_editor_aspect_ratio_options: Prop::fixed(Vec::new()),
+            image_editor_free_aspect_ratio: false.into(),
             automatically_resize_images_mode: FileUploadResizeMode::Cover.into(),
             automatically_resize_images_to_width: Prop::fixed(None),
             automatically_resize_images_to_height: Prop::fixed(None),
@@ -363,12 +360,21 @@ impl FileUpload {
     }
 
     /// Replaces the exact MIME types this field accepts, instead of the policy's.
+    ///
+    /// # Panics
+    ///
+    /// Panics for an empty list.
     #[must_use]
     pub fn accepted_file_types(
         mut self,
         types: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
-        self.overrides.accepted_file_types = Some(types.into_iter().map(Into::into).collect());
+        let types: Vec<String> = types.into_iter().map(Into::into).collect();
+        assert!(
+            !types.is_empty(),
+            "accepted_file_types() needs at least one MIME type"
+        );
+        self.overrides.accepted_file_types = Some(types);
         self.with_policy()
     }
 
@@ -385,11 +391,17 @@ impl FileUpload {
         self.with_policy()
     }
 
-    /// Sets this field's minimum size in kilobytes, or `None` for any nonempty file, instead of
-    /// the policy's.
+    /// Sets this field's minimum size in kilobytes, instead of the policy's.
     #[must_use]
-    pub fn min_size(mut self, kilobytes: impl Into<Option<u64>>) -> Self {
-        self.overrides.min_size = Some(kilobytes.into());
+    pub fn min_size(mut self, kilobytes: u64) -> Self {
+        self.overrides.min_size = Some(Some(kilobytes));
+        self.with_policy()
+    }
+
+    /// Accepts any nonempty file in this field, without the policy's minimum size.
+    #[must_use]
+    pub fn without_min_size(mut self) -> Self {
+        self.overrides.min_size = Some(None);
         self.with_policy()
     }
 
@@ -458,9 +470,17 @@ impl FileUpload {
 
     /// Replaces the browser's extension hints. Map lowercase ASCII letters and digits without
     /// a leading dot to MIME types already accepted by the upload.
+    ///
+    /// # Panics
+    ///
+    /// Panics for an empty map.
     #[must_use]
     pub fn mime_type_map(mut self, map: impl Into<Prop<BTreeMap<String, String>>>) -> Self {
         self.mime_type_map = map.into();
+        assert!(
+            self.mime_type_map.value().is_none_or(|map| !map.is_empty()),
+            "mime_type_map() needs at least one extension"
+        );
         self
     }
 
@@ -478,11 +498,10 @@ impl FileUpload {
         self
     }
 
-    /// Sets the most files allowed, one by default, or 30 for a multiple upload. `None`
-    /// restores the default.
+    /// Sets the most files allowed, one by default, or 30 for a multiple upload.
     #[must_use]
-    pub fn max_files(mut self, maximum: impl Into<Prop<Option<usize>>>) -> Self {
-        self.max_files = maximum.into();
+    pub fn max_files(mut self, maximum: impl Into<Prop<usize>>) -> Self {
+        self.max_files = maximum.into().optional();
         self
     }
 
@@ -553,8 +572,8 @@ impl FileUpload {
 
     /// Arranges the files, in rows by default.
     #[must_use]
-    pub fn panel_layout(mut self, layout: impl Into<Prop<Option<FileUploadPanelLayout>>>) -> Self {
-        self.panel_layout = layout.into();
+    pub fn panel_layout(mut self, layout: impl Into<Prop<FileUploadPanelLayout>>) -> Self {
+        self.panel_layout = layout.into().optional();
         self
     }
 
@@ -576,21 +595,24 @@ impl FileUpload {
         avatar
     }
 
-    /// Sets the text inviting the user to add files.
+    /// Sets the text inviting the user to add files. Without one, or when it's empty, the field
+    /// shows "Choose file", or "Choose files" with [`Self::multiple`].
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
         self.placeholder = placeholder.into();
         self
     }
 
-    /// Sets the status message during a transfer.
+    /// Sets the status message during a transfer, "Uploading file..." without one or when it's
+    /// empty.
     #[must_use]
     pub fn uploading_message(mut self, message: impl Into<Prop<String>>) -> Self {
         self.uploading_message = message.into();
         self
     }
 
-    /// Sets the status message when a transfer fails.
+    /// Sets the status message when a transfer fails, "Upload failed." without one or when it's
+    /// empty.
     #[must_use]
     pub fn upload_failed_message(mut self, message: impl Into<Prop<String>>) -> Self {
         self.upload_failed_message = message.into();
@@ -628,11 +650,20 @@ impl FileUpload {
     }
 
     /// Requires every file to be an image with one of these `"W:H"` ratios, such as `"16:9"`
-    /// or `["16:9", "4:3"]`, checked on submission within half a pixel. An empty list allows any
-    /// ratio.
+    /// or `["16:9", "4:3"]`, checked on submission within half a pixel.
+    ///
+    /// # Panics
+    ///
+    /// Panics for an empty list or ratio.
     #[must_use]
     pub fn image_aspect_ratio(mut self, ratios: impl Into<Prop<Vec<String>>>) -> Self {
         self.image_aspect_ratio = ratios.into();
+        assert!(
+            self.image_aspect_ratio
+                .value()
+                .is_none_or(|ratios| has_ratios(ratios)),
+            "image_aspect_ratio() needs at least one ratio, and no empty ones"
+        );
         self
     }
 
@@ -657,13 +688,31 @@ impl FileUpload {
         self
     }
 
-    /// Replaces the `"W:H"` ratios the editor offers. `None` offers a free crop.
+    /// Replaces the `"W:H"` ratios the editor offers, such as `["16:9", "4:3"]`.
+    ///
+    /// # Panics
+    ///
+    /// Panics for an empty list or ratio.
     #[must_use]
     pub fn image_editor_aspect_ratio_options(
         mut self,
-        ratios: impl Into<Prop<Vec<Option<String>>>>,
+        ratios: impl Into<Prop<Vec<String>>>,
     ) -> Self {
         self.image_editor_aspect_ratio_options = ratios.into();
+        assert!(
+            self.image_editor_aspect_ratio_options
+                .value()
+                .is_none_or(|ratios| has_ratios(ratios)),
+            "image_editor_aspect_ratio_options() needs at least one ratio, and no empty ones"
+        );
+        self
+    }
+
+    /// Offers a free crop in the editor, before its [aspect ratio
+    /// options](Self::image_editor_aspect_ratio_options).
+    #[must_use]
+    pub fn image_editor_free_aspect_ratio(mut self, free: impl Into<Prop<bool>>) -> Self {
+        self.image_editor_free_aspect_ratio = free.into();
         self
     }
 
@@ -677,23 +726,17 @@ impl FileUpload {
         self
     }
 
-    /// Sets the browser's target width in pixels, or `None` for no target.
+    /// Sets the browser's target width in pixels. Without one, the width isn't resized.
     #[must_use]
-    pub fn automatically_resize_images_to_width(
-        mut self,
-        width: impl Into<Prop<Option<u32>>>,
-    ) -> Self {
-        self.automatically_resize_images_to_width = width.into();
+    pub fn automatically_resize_images_to_width(mut self, width: impl Into<Prop<u32>>) -> Self {
+        self.automatically_resize_images_to_width = width.into().optional();
         self
     }
 
-    /// Sets the browser's target height in pixels, or `None` for no target.
+    /// Sets the browser's target height in pixels. Without one, the height isn't resized.
     #[must_use]
-    pub fn automatically_resize_images_to_height(
-        mut self,
-        height: impl Into<Prop<Option<u32>>>,
-    ) -> Self {
-        self.automatically_resize_images_to_height = height.into();
+    pub fn automatically_resize_images_to_height(mut self, height: impl Into<Prop<u32>>) -> Self {
+        self.automatically_resize_images_to_height = height.into().optional();
         self
     }
 
@@ -721,10 +764,19 @@ impl FileUpload {
         self
     }
 
-    /// Sets the color filling the editor's empty space. `None` or empty text clears it.
+    /// Sets the color filling the editor's empty space, transparent by default.
+    ///
+    /// # Panics
+    ///
+    /// Panics for empty text.
     #[must_use]
-    pub fn image_editor_empty_fill_color(mut self, color: impl Into<Prop<Option<String>>>) -> Self {
-        self.image_editor_empty_fill_color = color.into();
+    pub fn image_editor_empty_fill_color(mut self, color: impl Into<Prop<String>>) -> Self {
+        let color = color.into();
+        assert!(
+            color.value().is_none_or(|color| !color.is_empty()),
+            "image_editor_empty_fill_color() needs a color"
+        );
+        self.image_editor_empty_fill_color = color.optional();
         self
     }
 
@@ -761,6 +813,7 @@ impl FileUpload {
 
     fn with_storage(mut self) -> Self {
         self.field.store_uploads = Some(store_references(self.storage.clone()));
+        self.field.saves_file_ids = self.storage.save.is_some();
         self
     }
 
@@ -810,6 +863,7 @@ impl FileUpload {
                 .automatically_open_image_editor_for_aspect_ratio
                 .is_expression()
             || self.image_editor_aspect_ratio_options.is_expression()
+            || self.image_editor_free_aspect_ratio.is_expression()
             || self.automatically_resize_images_mode.is_expression()
             || self.automatically_resize_images_to_width.is_expression()
             || self.automatically_resize_images_to_height.is_expression()
@@ -850,12 +904,18 @@ impl Field for FileUpload {
         &mut self.field
     }
 
-    fn problems(&self) -> Vec<String> {
+    fn validate(&self) -> Result<(), Vec<String>> {
         if self.has_expression() {
-            return vec!["file upload count, storage, layout and image settings take fixed values or closures, not expressions".to_owned()];
+            return Err(vec!["file upload count, storage, layout and image settings take fixed values or closures, not expressions".to_owned()]);
         }
-        self.fixed_settings()
-            .map_or_else(Vec::new, |settings| settings.problems(&self.policy))
+        let problems = self
+            .fixed_settings()
+            .map_or_else(Vec::new, |settings| settings.problems(&self.policy));
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems)
+        }
     }
 
     fn upload_policy(&self) -> Option<&Upload> {
@@ -866,6 +926,14 @@ impl Field for FileUpload {
         Box::pin(async move {
             let settings = self.settings(context).await?;
             let definition = context.current_upload()?.definition();
+            let or = |default: &'static str| {
+                move |text: String| non_empty(text).unwrap_or_else(|| default.to_owned())
+            };
+            let placeholder = if settings.multiple {
+                "Choose files"
+            } else {
+                "Choose file"
+            };
             Props::new()
                 .insert("direct", definition.is_direct())
                 .insert("acceptedFileTypes", definition.file_types())
@@ -894,20 +962,20 @@ impl Field for FileUpload {
                 .await?
                 .prop("downloadable", &self.downloadable, context)
                 .await?
-                .prop_map("placeholder", &self.placeholder, context, non_empty)
+                .prop_map("placeholder", &self.placeholder, context, or(placeholder))
                 .await?
                 .prop_map(
                     "uploadingMessage",
                     &self.uploading_message,
                     context,
-                    non_empty,
+                    or("Uploading file..."),
                 )
                 .await?
                 .prop_map(
                     "uploadFailedMessage",
                     &self.upload_failed_message,
                     context,
-                    non_empty,
+                    or("Upload failed."),
                 )
                 .await
         })
@@ -961,7 +1029,7 @@ impl Field for FileUpload {
                 return Ok(Some(
                     field
                         .validation_message(
-                            "min_files",
+                            "min",
                             "The :attribute field must have at least :min files.",
                         )
                         .replace(":min", &settings.min_files.to_string()),
@@ -971,7 +1039,7 @@ impl Field for FileUpload {
                 return Ok(Some(
                     field
                         .validation_message(
-                            "max_files",
+                            "max",
                             "The :attribute field must not have more than :max files.",
                         )
                         .replace(":max", &settings.maximum().to_string()),
@@ -999,13 +1067,13 @@ impl Field for FileUpload {
                 .collect();
             // `Dimensions` rules read the checked images after this validation. A rule is opaque,
             // so any rules count, but only images are ever buffered.
-            let checks = !ratios.is_empty()
-                || self
-                    .field
-                    .rules
-                    .value()
-                    .is_none_or(|rules| !rules.is_empty());
+            let checks = !ratios.is_empty() || self.field.has_rules();
             for reference in references {
+                // The server filled this value itself, so it needs no check, as Classic
+                // doesn't check saved files.
+                if upload.is_filled(reference).await? {
+                    continue;
+                }
                 let checked = if checks {
                     upload
                         .read_if(reference, |mime_type| IMAGE_TYPES.contains(&mime_type))
@@ -1087,7 +1155,7 @@ impl Settings {
         if image
             .aspect_ratios
             .iter()
-            .chain(image.editor_aspect_ratios.iter().flatten())
+            .chain(&image.editor_aspect_ratios)
             .any(|ratio| parse_ratio(ratio).is_none())
         {
             problems.push(
@@ -1112,6 +1180,9 @@ impl Settings {
                 "browser image processing requires accepting only JPEG, PNG and WebP".to_owned(),
             );
         }
+        if image.fill_color.as_deref() == Some("") {
+            problems.push("image_editor_empty_fill_color() must not return empty text".to_owned());
+        }
         if image.resize_width == Some(0)
             || image.resize_height == Some(0)
             || image.viewport_width == 0
@@ -1135,7 +1206,8 @@ struct ImageSettings {
     aspect_ratios: Vec<String>,
     crop: bool,
     open_editor: bool,
-    editor_aspect_ratios: Vec<Option<String>>,
+    editor_aspect_ratios: Vec<String>,
+    free_aspect_ratio: bool,
     resize_mode: FileUploadResizeMode,
     resize_width: Option<u32>,
     resize_height: Option<u32>,
@@ -1165,10 +1237,12 @@ impl ImageSettings {
                 "imageAspectRatio": self.aspect_ratios.first().and_then(|ratio| parse_ratio(ratio)),
                 "automaticallyCropImagesToAspectRatio": self.crop,
                 "automaticallyOpenImageEditorForAspectRatio": self.open_editor,
+                // `null` offers a free crop, listed first.
                 "imageEditorAspectRatioOptions": self
-                    .editor_aspect_ratios
-                    .iter()
-                    .map(|ratio| ratio.as_deref().and_then(parse_ratio))
+                    .free_aspect_ratio
+                    .then_some(None)
+                    .into_iter()
+                    .chain(self.editor_aspect_ratios.iter().map(|ratio| parse_ratio(ratio)))
                     .collect::<Vec<_>>(),
                 "automaticallyResizeImagesMode": self.resize_mode,
                 "automaticallyResizeImagesToWidth": self.resize_width,
@@ -1304,6 +1378,11 @@ fn check_image(
         );
     }
     None
+}
+
+/// Whether `ratios` holds at least one ratio and no empty ones.
+fn has_ratios(ratios: &[String]) -> bool {
+    !ratios.is_empty() && ratios.iter().all(|ratio| !ratio.is_empty())
 }
 
 /// The width divided by the height of a `"W:H"` ratio of unsigned decimal numbers, such as

@@ -105,12 +105,12 @@ func (*preview) Render(ctx *filament.Context) (filament.Node, error) {
 
 func TestALiveFieldCanRenderOnlySomeComponentsAgain(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-		liveCountry().RendersOnly([]string{"city", "preview"}),
+		liveCountry().PartiallyRenderComponentsAfterStateUpdated([]string{"city", "preview"}),
 		schemas.NewSection("Address").Schema([]filament.Component{forms.NewSelect("city").Options(cities), newPreview()}),
 		forms.NewSelect("region").
 			Options([]forms.SelectOption{forms.NewSelectOption("north", "North")}).
 			Live(true).
-			RendersOnlyItself(true).
+			PartiallyRenderAfterStateUpdated(true).
 			HelperText(func(ctx *filament.Context) (string, error) {
 				if region := ctx.State.String("region"); region != "" {
 					return "In " + region, nil
@@ -163,7 +163,7 @@ func contact() *forms.TextInput {
 	method := func(ctx *filament.Context) string { return ctx.State.String("method") }
 
 	return forms.NewTextInput("contact").
-		LiveOnBlur().
+		LiveOnBlur(true).
 		Label(func(ctx *filament.Context) (string, error) {
 			if method(ctx) == "email" {
 				return "Email address", nil
@@ -171,7 +171,7 @@ func contact() *forms.TextInput {
 
 			return "Phone number", nil
 		}).
-		InputType(func(ctx *filament.Context) (forms.InputType, error) {
+		Type(func(ctx *filament.Context) (forms.InputType, error) {
 			if method(ctx) == "email" {
 				return forms.InputTypeEmail, nil
 			}
@@ -201,19 +201,20 @@ func TestWhetherAFieldIsLiveAndWhatItRendersCanComeFromCallbacks(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewTextInput("mode"),
 		forms.NewTextInput("title").
-			Live(func(ctx *filament.Context) (*filament.Live, error) {
-				switch ctx.String("mode") {
-				case "blur":
-					return &filament.Live{OnBlur: true}, nil
-				case "slow":
-					return &filament.Live{OnBlur: true, Debounce: 900 * time.Millisecond}, nil
-				case "off":
-					return nil, nil
-				default:
-					return &filament.Live{}, nil
-				}
+			Live(func(ctx *filament.Context) (bool, error) {
+				return ctx.String("mode") != "off", nil
 			}).
-			RendersOnly(func(ctx *filament.Context) ([]string, error) {
+			LiveOnBlur(func(ctx *filament.Context) (bool, error) {
+				return ctx.String("mode") == "blur" || ctx.String("mode") == "slow", nil
+			}).
+			LiveDebounce(func(ctx *filament.Context) (time.Duration, error) {
+				if ctx.String("mode") == "slow" {
+					return 900 * time.Millisecond, nil
+				}
+
+				return 0, nil
+			}).
+			PartiallyRenderComponentsAfterStateUpdated(func(ctx *filament.Context) ([]string, error) {
 				if ctx.String("title") == "all" {
 					return nil, nil
 				}
@@ -252,8 +253,8 @@ func TestLiveRejectsInvalidDelaysFromValuesAndCallbacks(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/dynamic=%t", debounce, dynamic), func(t *testing.T) {
 				field := forms.NewTextInput("title").LiveDebounce(debounce)
 				if dynamic {
-					field.Live(func(*filament.Context) (*filament.Live, error) {
-						return &filament.Live{Debounce: debounce}, nil
+					field.LiveDebounce(func(*filament.Context) (time.Duration, error) {
+						return debounce, nil
 					})
 				}
 
@@ -267,13 +268,13 @@ func TestLiveRejectsInvalidDelaysFromValuesAndCallbacks(t *testing.T) {
 func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewTextInput("off").Live(false),
-		forms.NewTextInput("blur").Live(filament.Live{OnBlur: true}),
+		forms.NewTextInput("blur").LiveOnBlur(true),
 		// The setter replaces what a shortcut set.
-		forms.NewTextInput("reset").LiveOnBlur().Live(false),
+		forms.NewTextInput("reset").LiveOnBlur(true).Live(false),
 		forms.NewTextInput("title").
 			Live(true).
-			RendersOnlyItself(true).
-			RendersOnly(filament.When(filament.State("title").Is("wide"), []string{"slug", "summary"}, []string{"slug"})),
+			PartiallyRenderAfterStateUpdated(true).
+			PartiallyRenderComponentsAfterStateUpdated(filament.When(filament.State("title").Is("wide"), []string{"slug", "summary"}, []string{"slug"})),
 		forms.NewTextInput("slug"),
 		forms.NewTextInput("summary"),
 	}))
@@ -283,7 +284,7 @@ func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 		page.AssertProp(fmt.Sprintf("page.schema.0.schema.%d.props.live", index), live)
 	}
 
-	// RendersOnlyItself combines with keys that an expression works out on the
+	// PartiallyRenderAfterStateUpdated combines with keys that an expression works out on the
 	// server.
 	for title, keys := range map[string][]string{
 		"one":  {"form.slug", "form.title"},
@@ -296,9 +297,9 @@ func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 	}
 }
 
-func TestRendersOnlyItselfTakesFalseOrACallbackThatReadsTheValuesAfterTheHooks(t *testing.T) {
+func TestPartiallyRenderAfterStateUpdatedTakesFalseOrACallbackThatReadsTheValuesAfterTheHooks(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-		forms.NewTextInput("whole").Live(true).RendersOnlyItself(false),
+		forms.NewTextInput("whole").Live(true).PartiallyRenderAfterStateUpdated(false),
 		forms.NewTextInput("title").
 			Live(true).
 			AfterStateUpdated(func(ctx *filament.Context) error {
@@ -306,7 +307,7 @@ func TestRendersOnlyItselfTakesFalseOrACallbackThatReadsTheValuesAfterTheHooks(t
 
 				return nil
 			}).
-			RendersOnlyItself(func(ctx *filament.Context) (bool, error) { return ctx.String("slug") == "alone", nil }),
+			PartiallyRenderAfterStateUpdated(func(ctx *filament.Context) (bool, error) { return ctx.String("slug") == "alone", nil }),
 		forms.NewTextInput("slug"),
 	}))
 
@@ -346,7 +347,7 @@ func TestExpressionsReadNumbersAHookSetAndCustomComponentsSendThem(t *testing.T)
 			return nil
 		}),
 		forms.NewTextInput("tags"),
-		schemas.NewText("").Content(filament.When(filament.State("tags").IsIn(1), "yes", "no")),
+		schemas.NewText(filament.When(filament.State("tags").IsIn(1), "yes", "no")),
 		tagBadge{map[string]any{"label": filament.NewProp[string](filament.When(filament.State("tags").IsIn(1), "one", "other"))}},
 	}))
 
@@ -367,8 +368,8 @@ func TestExpressionsReadNumbersAHookSetAndCustomComponentsSendThem(t *testing.T)
 func TestExpressionsReadANumberTooLargeForAFloatAsInfinity(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewTextInput("amount").Live(true),
-		schemas.NewText("").Content(filament.When(filament.State("amount").IsGreaterThan(0), "positive", "not positive")),
-		schemas.NewText("").Content(filament.When(filament.State("amount").IsLessThan(0), "negative", "not negative")),
+		schemas.NewText(filament.When(filament.State("amount").IsGreaterThan(0), "positive", "not positive")),
+		schemas.NewText(filament.When(filament.State("amount").IsLessThan(0), "negative", "not negative")),
 	}))
 
 	huge := "1" + strings.Repeat("0", 399)
@@ -410,8 +411,10 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 		AssertProp("page.schema.0.schema.0.props.placeholder", "Choose").
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "contact", "label": "Email address", "type": "email", "placeholder": "email", "helperText": nil,
-			"prefix": nil, "suffix": nil, "required": true, "disabled": false, "maxLength": nil, "datalist": []any{}, "revealable": false, "minValue": nil, "maxValue": nil, "step": 1.0,
-			"copyable": false, "copyMessage": "Copied!", "copyMessageDuration": 2000.0,
+			"prefix": nil, "suffix": nil, "prefixIcon": nil, "suffixIcon": nil, "prefixIconColor": "gray", "suffixIconColor": "gray", "inlinePrefix": false, "inlineSuffix": false,
+			"required": true, "disabled": false, "maxLength": nil, "datalist": []any{}, "revealable": false, "minValue": nil, "maxValue": nil, "step": nil,
+			"minLength": nil, "inputMode": nil, "autocomplete": nil, "autocapitalize": nil, "readOnly": false,
+			"copyable": false, "copyMessage": "Copied", "copyMessageDuration": 2000.0,
 			"live": map[string]any{"onBlur": true, "debounce": nil},
 		}).
 		// A hidden field keeps its place, without props.
@@ -538,10 +541,10 @@ func TestAFieldDisabledByAnotherDisabledFieldKeepsItsValue(t *testing.T) {
 			forms.NewSelect("plan").Options([]forms.SelectOption{forms.NewSelectOption("free", "Free"), forms.NewSelectOption("paid", "Paid")}).Disabled(true),
 			forms.NewTextInput("price").Disabled(unpaid),
 			forms.NewSelect("owner").
-				SearchOptionsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
+				GetSearchResultsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
 					return []forms.SelectOption{forms.NewSelectOption("1", ctx.State.String("price"))}, nil
 				}).
-				ResolveOptionsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),
+				GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),
 		}))
 
 	// The request claims the paid plan, which would enable the price, but the

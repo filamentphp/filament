@@ -5,10 +5,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"weak"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -36,16 +39,16 @@ type Panel struct {
 	middlewareGroup *web.Stack
 	middleware      []web.Middleware
 	pages           []*Page
+	groups          []*NavigationGroup
 }
 
-// NewPanel returns a panel served at /{id}, with the ID as its brand name and
-// one empty "Dashboard" page.
+// NewPanel returns a panel served at /{id}, with the app's name as its brand
+// name and one empty "Dashboard" page.
 func NewPanel(id string) *Panel {
 	return &Panel{
-		id:        id,
-		path:      normalizePath(id),
-		brandName: id,
-		pages:     []*Page{NewPage("dashboard").Title("Dashboard")},
+		id:    id,
+		path:  normalizePath(id),
+		pages: []*Page{NewPage("dashboard")},
 	}
 }
 
@@ -63,7 +66,8 @@ func normalizePath(path string) string {
 	return "/" + strings.Trim(path, "/")
 }
 
-// BrandName sets the name shown at the top of the panel.
+// BrandName sets the name shown at the top of the panel, instead of the app's
+// name from config.App.Name.
 func (p *Panel) BrandName(brandName string) *Panel {
 	p.brandName = brandName
 
@@ -99,8 +103,19 @@ func (p *Panel) Middleware(middleware ...web.Middleware) *Panel {
 	return p
 }
 
+// NavigationGroups registers groups of the panel's navigation, after those
+// of earlier calls. Registered groups follow the ungrouped pages in this
+// order, with their labels and icons, and other groups follow them in the
+// order of their first page.
+func (p *Panel) NavigationGroups(groups ...*NavigationGroup) *Panel {
+	p.groups = append(p.groups, groups...)
+
+	return p
+}
+
 // Pages replaces the panel's pages. They appear in the navigation in this
-// order, and the panel's own path redirects to the first.
+// order unless [Page.NavigationSort] changes it, and the panel's own path
+// redirects to the first.
 func (p *Panel) Pages(pages ...*Page) *Panel {
 	p.pages = slices.Clone(pages)
 
@@ -109,10 +124,14 @@ func (p *Panel) Pages(pages ...*Page) *Panel {
 
 // Register installs the panel's routes in an application. It fails when the
 // panel can't work as configured, such as with a select that searches the
-// server without forms.Select.ResolveOptionsUsing or two pages with the same
-// slug, so the app fails when it starts instead of on a request. The error
+// server without forms.Select.GetOptionLabelsUsing, two pages with the same
+// slug or another panel with the same ID, so the app fails when it starts instead of on a request. The error
 // lists every problem.
 func (p *Panel) Register(app *laravel.Registrar) error {
+	if !panelIDs.claim(app, p.id) {
+		return location{"panel", p.id}.problem("another panel has the same ID")
+	}
+
 	uploadLimits, err := p.check(app.Config().Filesystems)
 	if err != nil {
 		return err
@@ -129,13 +148,24 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 		route = route.Middleware(p.middleware...)
 		name := "filament." + p.id
+		assets := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+			return next(r.WithContext(context.WithValue(r.Context(), panelAssetsKey{}, panelAssets{
+				theme: cmp.Or(p.viteTheme, defaultTheme),
+				page:  pageComponent,
+			})))
+		})
 
 		if len(p.pages) > 0 {
+			// The panel's path goes to the first navigation item, or the first
+			// page when every page is left out of the navigation.
 			first := p.url(p.pages[0])
+			if navigation := p.navigation(nil); len(navigation) > 0 {
+				first = navigation[0].Items[0].URL
+			}
 
 			route.Get(p.path, func(*web.Request) *web.Response {
 				return web.Redirect(first)
-			}).Name(name)
+			}).Name(name + ".home")
 		}
 
 		for _, page := range p.pages {
@@ -150,16 +180,16 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				Body: maxMethodBody, Uploads: uploadLimits[page], Files: 1,
 			})
 
-			route.Get(url, func(r *web.Request) *web.Response {
+			// Inertia renders the root view with the request this middleware
+			// passes on, so filamentVite reads the panel's assets from it.
+			route.Middleware(assets).Get(url, func(r *web.Request) *web.Response {
 				props, err := page.props(p.withMemo(r, page), withQuery(r, url))
 				if err != nil {
 					return web.Fail(err)
 				}
 
-				inertia.ViewData(r, "filament", p.viewData())
-
 				return inertia.Render("filament/Page", inertia.Props{
-					"panel": p.props(page),
+					"panel": p.props(r.Context(), page),
 					"page":  props,
 				})
 			}).Name(pageName)
@@ -175,6 +205,44 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	return nil
 }
 
+// panelIDs holds the IDs of each app's panels. Packages share no state
+// while they register, so the app's registrar keys them, and its entry goes
+// once the registrar is collected.
+var panelIDs = registeredPanelIDs{byApp: map[weak.Pointer[laravel.Registrar]]map[string]bool{}}
+
+type registeredPanelIDs struct {
+	sync.Mutex
+	byApp map[weak.Pointer[laravel.Registrar]]map[string]bool
+}
+
+// claim records that app has a panel with this ID, and reports whether no
+// other panel of app has it.
+func (r *registeredPanelIDs) claim(app *laravel.Registrar, id string) bool {
+	r.Lock()
+	defer r.Unlock()
+
+	key := weak.Make(app)
+	ids, ok := r.byApp[key]
+	if !ok {
+		ids = map[string]bool{}
+		r.byApp[key] = ids
+		runtime.AddCleanup(app, r.forget, key)
+	}
+	if ids[id] {
+		return false
+	}
+	ids[id] = true
+
+	return true
+}
+
+func (r *registeredPanelIDs) forget(key weak.Pointer[laravel.Registrar]) {
+	r.Lock()
+	defer r.Unlock()
+
+	delete(r.byApp, key)
+}
+
 func (p *Panel) url(page *Page) string {
 	return strings.TrimSuffix(p.path, "/") + "/" + page.slug
 }
@@ -188,35 +256,95 @@ func withQuery(request *web.Request, url string) string {
 }
 
 type panelProps struct {
-	ID         string           `json:"id"`
-	Path       string           `json:"path"`
-	BrandName  string           `json:"brandName"`
-	Navigation []navigationItem `json:"navigation"`
+	ID         string            `json:"id"`
+	Path       string            `json:"path"`
+	BrandName  string            `json:"brandName"`
+	Navigation []navigationGroup `json:"navigation"`
+}
+
+type navigationGroup struct {
+	Label string           `json:"label,omitempty"`
+	Icon  string           `json:"icon,omitempty"`
+	Items []navigationItem `json:"items"`
 }
 
 type navigationItem struct {
 	Label  string `json:"label"`
 	URL    string `json:"url"`
+	Icon   string `json:"icon,omitempty"`
 	Active bool   `json:"active"`
 }
 
-func (p *Panel) props(current *Page) panelProps {
-	navigation := make([]navigationItem, 0, len(p.pages))
-	for _, page := range p.pages {
-		navigation = append(navigation, navigationItem{
-			Label:  page.title,
-			URL:    p.url(page),
-			Active: page == current,
-		})
+func (p *Panel) props(ctx context.Context, current *Page) panelProps {
+	return panelProps{
+		ID:         p.id,
+		Path:       p.path,
+		BrandName:  cmp.Or(p.brandName, config.From(ctx).App.Name),
+		Navigation: p.navigation(current),
 	}
-
-	return panelProps{ID: p.id, Path: p.path, BrandName: p.brandName, Navigation: navigation}
 }
 
-// viewData is what the root view loads on a panel page, in place of the app's
-// CSS and page file.
-func (p *Panel) viewData() map[string]string {
-	return map[string]string{"theme": cmp.Or(p.viteTheme, defaultTheme), "page": pageComponent}
+// navigation returns the panel's navigation with current active. Pages
+// without a sort count as -1, and equal sorts keep their order in [Panel.Pages].
+func (p *Panel) navigation(current *Page) []navigationGroup {
+	pages := slices.DeleteFunc(slices.Clone(p.pages), func(page *Page) bool { return page.hiddenFromNavigation })
+	slices.SortStableFunc(pages, func(first, second *Page) int { return cmp.Compare(first.navigationSort, second.navigationSort) })
+
+	// Ungrouped pages come first, then the registered groups in their order,
+	// then the others in the order of their first page.
+	navigation := []navigationGroup{{}}
+	sorts := []int{-1}
+	for _, page := range pages {
+		active := page == current
+		icon := page.navigationIcon
+		if active {
+			icon = cmp.Or(page.activeNavigationIcon, icon)
+		}
+
+		index := slices.IndexFunc(navigation, func(group navigationGroup) bool { return group.Label == page.navigationGroup })
+		if index < 0 {
+			position := slices.IndexFunc(p.groups, func(group *NavigationGroup) bool { return group.label == page.navigationGroup })
+			group := navigationGroup{Label: page.navigationGroup}
+			if position < 0 {
+				position = len(p.groups)
+			} else {
+				group.Icon = p.groups[position].icon
+			}
+
+			index = len(navigation)
+			navigation = append(navigation, group)
+			sorts = append(sorts, position)
+		}
+		navigation[index].Items = append(navigation[index].Items, navigationItem{
+			Label:  cmp.Or(page.navigationLabel, page.displayTitle()),
+			URL:    p.url(page),
+			Icon:   icon,
+			Active: active,
+		})
+	}
+	order := make([]int, len(navigation))
+	for index := range order {
+		order[index] = index
+	}
+	slices.SortStableFunc(order, func(first, second int) int { return cmp.Compare(sorts[first], sorts[second]) })
+
+	sorted := make([]navigationGroup, 0, len(navigation))
+	for _, index := range order {
+		if len(navigation[index].Items) > 0 {
+			sorted = append(sorted, navigation[index])
+		}
+	}
+
+	return sorted
+}
+
+// panelAssetsKey holds a panel page's [panelAssets] in its request's context.
+type panelAssetsKey struct{}
+
+// panelAssets are what the root view loads on a panel page, in place of the
+// app's CSS: the panel's theme and the page component.
+type panelAssets struct {
+	theme, page string
 }
 
 // requireJSON fails a request whose body isn't JSON. A JSON body that isn't

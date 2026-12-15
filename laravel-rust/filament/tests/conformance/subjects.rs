@@ -1,5 +1,5 @@
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
-use filament::schemas::{Component, CustomComponent, Section, Text};
+use filament::schemas::{CustomComponent, Section, Text};
 use filament::{Context, Page, Subject};
 use laravel::model::model;
 use laravel::validation::InvalidInput;
@@ -30,13 +30,9 @@ fn description(context: &Context) -> laravel::Result<String> {
 }
 
 fn snapshot() -> Text {
-    Text::new("").content(|context: Context| async move { description(&context) })
+    Text::new(|context: Context| async move { description(&context) })
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "the fixture groups the existing, create, and independent subject scopes"
-)]
 pub(super) fn page() -> Page {
     let existing = Subject::of::<SubjectPost>().resolve_using(|context: Context| async move {
         match context.request().header("x-subject-access") {
@@ -65,9 +61,8 @@ pub(super) fn page() -> Page {
             let post = context.subject::<SubjectPost>()?.expect("post");
             Ok(json!({ "headline": post.title, "body": post.body, "locked": "server", "members": [{}, {}] }))
         })
-        .schema([
-            Component::from(
-                TextInput::new("headline")
+        .schema((
+            TextInput::new("headline")
                     .attribute(SubjectPost::title)
                     .required(|context: Context| async move { Ok(context.subject::<SubjectPost>()?.is_some()) })
                     .live(true)
@@ -75,32 +70,26 @@ pub(super) fn page() -> Page {
                         context.set("seen", description(&context)?);
                         Ok(())
                     }),
-            ),
-            TextInput::new(SubjectPost::body).default("fallback").into(),
+            TextInput::new(SubjectPost::body).default("fallback"),
             TextInput::new("missing")
-                .default(|context: Context| async move { description(&context) })
-                .into(),
-            TextInput::new("locked").disabled(true).into(),
-            TextInput::new("seen").into(),
-            snapshot().into(),
-            Section::new("Inherited").state_path("meta").schema([snapshot()]).into(),
+                .default(|context: Context| async move { description(&context) }),
+            TextInput::new("locked").disabled(true),
+            TextInput::new("seen"),
+            snapshot(),
+            Section::new("Inherited").state_path("meta").schema([snapshot()]),
             Section::new("New child")
                 .subject(Subject::of::<SubjectPost>())
-                .schema([snapshot()])
-                .into(),
+                .schema([snapshot()]),
             Section::new("Data")
-                .subject(Subject::none())
-                .schema([snapshot()])
-                .into(),
+                .without_subject()
+                .schema([snapshot()]),
             Section::new("Child")
                 .subject(dependent)
-                .schema(|context: Context| async move { Ok(vec![Text::new(description(&context)?).into()]) })
-                .into(),
+                .schema(|context: Context| async move { Ok(vec![Text::new(description(&context)?).into()]) }),
             Repeater::new("members")
-                .schema([TextInput::new("name").default(|context: Context| async move { description(&context) })])
-                .into(),
-            Form::new("independent").schema([snapshot()]).into(),
-        ])
+                .schema([TextInput::new("name").default(|context: Context| async move { description(&context) })]),
+            Form::new("independent").schema([snapshot()]),
+        ))
         .submit_using(|context: Context, input: Value| async move {
             let post = context.subject::<SubjectPost>()?.expect("post");
             let headline = input["headline"].as_str().expect("headline").to_owned();
@@ -122,10 +111,10 @@ pub(super) fn page() -> Page {
                 .subject::<SubjectPost>()?
                 .map(|post| json!({ "headline": post.title })))
         })
-        .schema([
-            Component::from(TextInput::new("headline").attribute(SubjectPost::title)),
-            snapshot().into(),
-        ])
+        .schema((
+            TextInput::new("headline").attribute(SubjectPost::title),
+            snapshot(),
+        ))
         .submit_using(|context: Context, input: Value| async move {
             context.replace_subject(SubjectPost {
                 id: "created".to_owned(),
@@ -134,15 +123,15 @@ pub(super) fn page() -> Page {
             })
         });
 
-    Page::new("subjects").schema([
-        Component::from(form),
-        create.into(),
-        Form::new("data").schema([snapshot()]).into(),
-        methods(existing.clone()).into(),
-        nested(existing).into(),
-        roles().into(),
-        probe().subject(Subject::of::<SubjectPost>()).into(),
-    ])
+    Page::new("subjects").content((
+        form,
+        create,
+        Form::new("data").schema([snapshot()]),
+        methods(existing.clone()),
+        nested(existing),
+        roles(),
+        probe().subject(Subject::of::<SubjectPost>()),
+    ))
 }
 
 fn probe() -> CustomComponent {
@@ -204,73 +193,64 @@ fn methods(subject: Subject) -> Form {
             ..Default::default()
         })
     });
-    Form::new("methods").subject(subject).schema([
-        Component::from(TextInput::new("headline").attribute(SubjectPost::title)),
-        probe().into(),
-        Text::new("")
-            .content(|context: Context| async move {
-                Ok(format!(
-                    "{}|{}",
-                    description(&context)?,
-                    context.get_string("headline").unwrap_or_default()
-                ))
-            })
-            .into(),
+    Form::new("methods").subject(subject).schema((
+        TextInput::new("headline").attribute(SubjectPost::title),
+        probe(),
+        Text::new(|context: Context| async move {
+            Ok(format!(
+                "{}|{}",
+                description(&context)?,
+                context.get_string("headline").unwrap_or_default()
+            ))
+        }),
         Select::new("lookup")
-            .search_options_using(|context: Context, _: String| async move {
+            .get_search_results_using(|context: Context, _: String| async move {
                 Ok(vec![SelectOption::new("0", description(&context)?)])
             })
-            .resolve_options_using(|context: Context, _: Vec<String>| async move {
+            .get_option_labels_using(|context: Context, _: Vec<String>| async move {
                 Ok(vec![SelectOption::new("0", description(&context)?)])
             })
             .disable_option_when(|context: Context, value, label| async move {
                 Ok(value != "0" || label != description(&context)?)
-            })
-            .into(),
+            }),
         Section::new("Selected")
             .key("selected")
             .subject(selected)
-            .schema([snapshot()])
-            .into(),
-    ])
+            .schema([snapshot()]),
+    ))
 }
 
 fn nested(subject: Subject) -> Form {
-    Form::new("nested").item_limit(1).schema([
-        Component::from(TextInput::new("headline")),
+    Form::new("nested").max_items_for_processing(1).schema((
+        TextInput::new("headline"),
         Section::new("Parent")
             .key("parent")
             .subject(subject.clone())
             .schema([Section::new("Nested")
                 .key("scope")
                 .subject(subject)
-                .schema([Component::from(probe()), snapshot().into()])])
-            .into(),
-        Repeater::new("rows")
-            .schema([TextInput::new("name")])
-            .into(),
-    ])
+                .schema((probe(), snapshot()))]),
+        Repeater::new("rows").schema([TextInput::new("name")]),
+    ))
 }
 
 fn roles() -> Form {
     let shared = Subject::of::<SubjectPost>();
-    Form::new("roles").schema([
-        Component::from(TextInput::new("headline")),
-        Section::new("Dynamic")
-            .schema(move |context: Context| {
-                let shared = shared.clone();
-                async move {
-                    Ok(vec![
-                        Section::new("Role")
-                            .key(context.get_string("headline").unwrap_or_default())
-                            .schema([Section::new("Scope")
-                                .key("scope")
-                                .subject(shared)
-                                .schema([Component::from(probe()), snapshot().into()])])
-                            .into(),
-                    ])
-                }
-            })
-            .into(),
-    ])
+    Form::new("roles").schema((
+        TextInput::new("headline"),
+        Section::new("Dynamic").schema(move |context: Context| {
+            let shared = shared.clone();
+            async move {
+                Ok(vec![
+                    Section::new("Role")
+                        .key(context.get_string("headline").unwrap_or_default())
+                        .schema([Section::new("Scope")
+                            .key("scope")
+                            .subject(shared)
+                            .schema((probe(), snapshot()))])
+                        .into(),
+                ])
+            }
+        }),
+    ))
 }

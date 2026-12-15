@@ -19,6 +19,8 @@ import (
 type EntryBase[Self any] struct {
 	EntryLabelBase[Self]
 
+	emptyTooltip    Prop[string]
+	action          ActionGroupItem
 	state           *entrySetting
 	fallback        entrySetting
 	alignment       Prop[Alignment]
@@ -27,16 +29,32 @@ type EntryBase[Self any] struct {
 	openURLInNewTab Prop[bool]
 }
 
+// EntryStateNormalizer lets an entry display more than one scalar, such as a
+// list or a time, or format its state on the server. [EntryBase] checks for it
+// on the entry.
+type EntryStateNormalizer interface {
+	// NormalizeEntryState converts the resolved state and the default before
+	// rendering, returning nil for a missing value. A non-scalar result reaches
+	// the browser as a nil state.
+	NormalizeEntryState(ctx *Context, state any) (any, error)
+	// DisplaysStateInBrowser reports whether the browser shows the state
+	// itself, so it can follow a state expression.
+	DisplaysStateInBrowser() bool
+}
+
 // EntryLabelBase shares labels and placeholders with entries that resolve
 // their own non-scalar state.
 type EntryLabelBase[Self any] struct {
 	ComponentBase[Self]
+	hintBase[Self]
 
-	name        string
-	label       Prop[string]
-	placeholder Prop[string]
-	hiddenLabel Prop[bool]
-	inlineLabel *Prop[bool]
+	helperText   Prop[string]
+	extraWrapper []Prop[map[string]string]
+	name         string
+	label        Prop[string]
+	placeholder  Prop[string]
+	hiddenLabel  Prop[bool]
+	inlineLabel  *Prop[bool]
 }
 
 // NewEntryBase returns the base of the entry self. It panics if a path
@@ -53,7 +71,7 @@ func NewEntryLabelBase[Self any](self Self, name string) EntryLabelBase[Self] {
 		panic("filament: entry names must generate a nonblank label")
 	}
 
-	return EntryLabelBase[Self]{ComponentBase: NewComponentBase(self), name: name, label: fixed(label)}
+	return EntryLabelBase[Self]{ComponentBase: NewComponentBase(self), hintBase: newHintBase(self), name: name, label: fixed(label)}
 }
 
 // EntryName returns the entry's declared path relative to its container.
@@ -119,11 +137,142 @@ func (e *EntryLabelBase[Self]) InlineLabel[V bool | func(ctx *Context) (bool, er
 	return e.self
 }
 
+// HelperText sets the text shown under the entry's value: a string, a
+// callback that works it out from ctx, whose [Context.EntryState] is the
+// entry's state, or an [Expression]. An empty text shows none.
+func (e *EntryLabelBase[Self]) HelperText[V string | func(ctx *Context) (string, error) | Expression[string]](text V) Self {
+	e.helperText = NewProp[string](text)
+
+	return e.self
+}
+
+// ExtraEntryWrapperAttributes sets HTML attributes for the wrapper around the
+// entry's label and content, replacing those set before: a map, or a callback
+// that works them out from ctx. The wrapper's own attributes win, except
+// class, which joins them, and the browser ignores event handler attributes.
+// An empty value adds an attribute without a value.
+func (e *EntryLabelBase[Self]) ExtraEntryWrapperAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	e.extraWrapper = []Prop[map[string]string]{attributeSetting(attributes)}
+
+	return e.self
+}
+
+// MergeExtraEntryWrapperAttributes adds HTML attributes for the wrapper around
+// the entry's label and content to those set before, as
+// [EntryLabelBase.ExtraEntryWrapperAttributes] takes them. A later class joins
+// an earlier one, and other names replace earlier values.
+func (e *EntryLabelBase[Self]) MergeExtraEntryWrapperAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	e.extraWrapper = append(e.extraWrapper, attributeSetting(attributes))
+
+	return e.self
+}
+
+// EmptyTooltip sets the tooltip that replaces Tooltip while the entry shows
+// its placeholder, as Tooltip takes it.
+func (e *EntryBase[Self]) EmptyTooltip[V string | func(ctx *Context) (string, error) | Expression[string]](tooltip V) Self {
+	e.emptyTooltip = NewProp[string](tooltip)
+
+	return e.self
+}
+
+// Action runs action when the entry's value is clicked. A URL takes
+// precedence.
+func (e *EntryBase[Self]) Action(action ActionGroupItem) Self {
+	e.action = action
+
+	return e.self
+}
+
+// ownedSlots returns the slot of the hint's actions. An entry without a key
+// has none to prefix its actions' keys, so its name does instead.
+func (e *EntryLabelBase[Self]) ownedSlots() []*slot {
+	return e.hintSlots(e.actionSlotPrefix())
+}
+
+// ownedSlots adds the slot of the entry's action after its hint's actions.
+func (e *EntryBase[Self]) ownedSlots() []*slot {
+	slots := e.EntryLabelBase.ownedSlots()
+	if e.action == nil {
+		return slots
+	}
+
+	return append(slots, newOwnedSlot("action", e.actionSlotPrefix(), schemaSetting([]Component{e.action})))
+}
+
+func (e *EntryLabelBase[Self]) actionSlotPrefix() string {
+	if e.key == "" {
+		return e.name + "."
+	}
+
+	return ""
+}
+
 // Alignment aligns the content, defaulting to [AlignmentStart].
 func (e *EntryBase[Self]) Alignment[V Alignment | func(ctx *Context) (Alignment, error) | Expression[Alignment]](alignment V) Self {
 	e.alignment = NewProp[Alignment](alignment)
 
 	return e.self
+}
+
+// AlignStart aligns the content to the start, as by default.
+func (e *EntryBase[Self]) AlignStart() Self { return e.Alignment(AlignmentStart) }
+
+// AlignCenter aligns the content to the center.
+func (e *EntryBase[Self]) AlignCenter() Self { return e.Alignment(AlignmentCenter) }
+
+// AlignEnd aligns the content to the end.
+func (e *EntryBase[Self]) AlignEnd() Self { return e.Alignment(AlignmentEnd) }
+
+// AlignLeft aligns the content to the left.
+func (e *EntryBase[Self]) AlignLeft() Self { return e.Alignment(AlignmentLeft) }
+
+// AlignRight aligns the content to the right.
+func (e *EntryBase[Self]) AlignRight() Self { return e.Alignment(AlignmentRight) }
+
+// AlignJustify justifies the content.
+func (e *EntryBase[Self]) AlignJustify() Self { return e.Alignment(AlignmentJustify) }
+
+// AlignBetween spreads the content across the line, with the space between.
+func (e *EntryBase[Self]) AlignBetween() Self { return e.Alignment(AlignmentBetween) }
+
+// AboveLabel replaces the components above the label, in the slot named aboveLabel.
+func (e *EntryLabelBase[Self]) AboveLabel[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
+	return e.Slot("aboveLabel", components)
+}
+
+// BelowLabel replaces the components below the label, in the slot named belowLabel.
+func (e *EntryLabelBase[Self]) BelowLabel[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
+	return e.Slot("belowLabel", components)
+}
+
+// BeforeLabel replaces the components before the label, in the slot named beforeLabel.
+func (e *EntryLabelBase[Self]) BeforeLabel[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
+	return e.Slot("beforeLabel", components)
+}
+
+// AfterLabel replaces the components after the label, in the slot named afterLabel.
+func (e *EntryLabelBase[Self]) AfterLabel[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
+	return e.Slot("afterLabel", components)
+}
+
+// AboveContent replaces the components above the value, in the slot named aboveContent.
+func (e *EntryLabelBase[Self]) AboveContent[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
+	return e.Slot("aboveContent", components)
+}
+
+// BelowContent replaces the components below the value, in the slot named belowContent.
+func (e *EntryLabelBase[Self]) BelowContent[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
+	return e.Slot("belowContent", components)
+}
+
+// BeforeContent replaces the components before the value, in the slot named beforeContent.
+func (e *EntryLabelBase[Self]) BeforeContent[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
+	return e.Slot("beforeContent", components)
+}
+
+// AfterContent replaces the components after the value, in the slot named afterContent.
+func (e *EntryLabelBase[Self]) AfterContent[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
+	return e.Slot("afterContent", components)
 }
 
 // Tooltip sets supplementary text for the value.
@@ -149,14 +298,15 @@ func (e *EntryBase[Self]) OpenURLInNewTab[V bool | func(ctx *Context) (bool, err
 
 // HasEntryCallbacks reports whether the entry's labels need the server.
 func (e *EntryLabelBase[Self]) HasEntryCallbacks() bool {
-	return HasCallbacks(e.label, e.placeholder, e.hiddenLabel) || e.inlineLabel != nil && e.inlineLabel.using != nil
+	return HasCallbacks(e.label, e.placeholder, e.hiddenLabel, e.helperText) || e.inlineLabel != nil && e.inlineLabel.using != nil ||
+		e.hasCallbacks() || slices.ContainsFunc(e.extraWrapper, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) })
 }
 
 // HasEntryCallbacks includes the state and fallback, even if the current
 // state doesn't need the fallback.
 func (e *EntryBase[Self]) HasEntryCallbacks() bool {
 	return e.EntryLabelBase.HasEntryCallbacks() || e.state != nil && e.state.using != nil ||
-		e.fallback.using != nil || HasCallbacks(e.alignment, e.tooltip, e.url, e.openURLInNewTab)
+		e.fallback.using != nil || HasCallbacks(e.alignment, e.tooltip, e.emptyTooltip, e.url, e.openURLInNewTab)
 }
 
 // ResolveState evaluates the state and default in the caller's scope, without
@@ -188,29 +338,69 @@ func (e *EntryBase[Self]) EntryProps(ctx *Context) (map[string]any, error) {
 		return nil, err
 	}
 
-	props := e.EntryLabelProps(ctx)
+	props, err := e.EntryLabelProps(ctx)
+	if err != nil {
+		return nil, err
+	}
 	props["state"] = state
 	props["alignment"] = alignment
 	props["tooltip"] = MapProp(e.tooltip, wire.TextOrNull)
 	props["url"] = MapProp(e.url, wire.TextOrNull)
 	props["openUrlInNewTab"] = e.openURLInNewTab
+	if e.emptyTooltip.dynamic() || e.emptyTooltip.value != "" {
+		props["emptyTooltip"] = MapProp(e.emptyTooltip, wire.TextOrNull)
+	}
 
 	return props, nil
 }
 
-// EntryLabelProps returns the entry's label and placeholder settings for Render.
-func (e *EntryLabelBase[Self]) EntryLabelProps(ctx *Context) map[string]any {
+// EntryValueContext returns a copy of ctx whose [Context.EntryState] returns
+// value, for presentation callbacks that run outside the entry's render, such
+// as for one item of a list or for a collection's [DisplayItems].
+func (e *EntryLabelBase[Self]) EntryValueContext(ctx *Context, value any) *Context {
+	scope := *ctx
+	scope.where.entryState = value
+
+	return &scope
+}
+
+// EntryLink resolves the URL and tooltip in ctx, such as a context from
+// [EntryLabelBase.EntryValueContext], for a value the entry formats itself.
+func (e *EntryBase[Self]) EntryLink(ctx *Context) (url, tooltip string, err error) {
+	if url, err = e.url.Resolve(ctx); err != nil {
+		return "", "", err
+	}
+	tooltip, err = e.tooltip.Resolve(ctx)
+
+	return url, tooltip, err
+}
+
+// EntryLabelProps returns the entry's label, placeholder, helper text, hint
+// and wrapper settings for Render.
+func (e *EntryLabelBase[Self]) EntryLabelProps(ctx *Context) (map[string]any, error) {
 	inlineLabel := fixed(ctx.where.entryScope.inlineLabel)
 	if e.inlineLabel != nil {
 		inlineLabel = *e.inlineLabel
 	}
 
-	return map[string]any{
+	props := map[string]any{
 		"label":       e.label,
 		"placeholder": MapProp(e.placeholder, wire.TextOrNull),
 		"hiddenLabel": e.hiddenLabel,
 		"inlineLabel": inlineLabel,
 	}
+	if e.helperText.dynamic() || e.helperText.value != "" {
+		props["helperText"] = MapProp(e.helperText, wire.TextOrNull)
+	}
+	attributes, err := resolveAttributes(ctx, e.extraWrapper)
+	if err != nil {
+		return nil, err
+	}
+	if len(attributes) > 0 {
+		props["extraEntryWrapperAttributes"] = attributes
+	}
+
+	return props, e.hintProps(ctx, props)
 }
 
 func (e *EntryBase[Self]) entryStatePath(ctx *Context) string {
@@ -272,11 +462,11 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 		if err != nil {
 			return resolved, err
 		}
-		wireState, err := e.wireState(state)
+		state, wireState, err := e.normalizeState(ctx, state)
 		if err != nil {
 			return resolved, err
 		}
-		if wireState != nil {
+		if state != nil {
 			resolved.state, resolved.wireState = state, wireState
 
 			break
@@ -290,7 +480,35 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 	return resolved, nil
 }
 
+// normalizeState returns the state to display and its browser copy, or nil
+// for a missing value.
+func (e *EntryBase[Self]) normalizeState(ctx *Context, state any) (any, any, error) {
+	values, ok := any(e.self).(EntryStateNormalizer)
+	if !ok {
+		wireState, err := e.wireState(state)
+		if err != nil || wireState == nil {
+			return nil, nil, err
+		}
+
+		return state, wireState, nil
+	}
+
+	state, err := values.NormalizeEntryState(ctx, state)
+	if err != nil || state == nil {
+		return nil, nil, err
+	}
+	wireState, ok := entryWireState(state)
+	if !ok || blank(wireState) {
+		return state, nil, nil
+	}
+
+	return state, wireState, nil
+}
+
 func (e *EntryBase[Self]) stateProp(resolved resolvedEntryState) (any, error) {
+	if values, ok := any(e.self).(EntryStateNormalizer); ok && !values.DisplaysStateInBrowser() {
+		return resolved.wireState, nil
+	}
 	if resolved.source == nil || e.fallback.using != nil {
 		return resolved.wireState, nil
 	}

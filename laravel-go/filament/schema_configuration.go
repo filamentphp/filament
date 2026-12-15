@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -10,18 +11,6 @@ import (
 // sm (40rem), md (48rem), lg (64rem), xl (80rem) and 2xl (96rem).
 // Each count applies until the next configured breakpoint, starting at one.
 type Columns map[string]int
-
-// Gap is the spacing between the immediate children of a [Schema].
-type Gap string
-
-const (
-	// GapDefault restores the normal spacing.
-	GapDefault Gap = ""
-	// GapCompact halves the normal spacing.
-	GapCompact Gap = "compact"
-	// GapNone removes the spacing.
-	GapNone Gap = "none"
-)
 
 // ColumnSpan sets either a positive Count or Full to span every available column.
 type ColumnSpan struct {
@@ -33,15 +22,40 @@ type ColumnSpan struct {
 // Each span applies until the next configured breakpoint, starting at one.
 type ColumnSpans map[string]ColumnSpan
 
+// A nil gap or dense leaves the usual spacing.
 type schemaLayout struct {
-	Columns Columns `json:"columns,omitempty"`
-	Gap     Gap     `json:"gap,omitempty"`
+	Columns Columns
+	gap     *bool
+	dense   *bool
+}
+
+func (l schemaLayout) wireGap() string {
+	switch {
+	case l.gap != nil && !*l.gap:
+		return "none"
+	case l.dense != nil && *l.dense:
+		return "compact"
+	default:
+		return ""
+	}
+}
+
+func (l schemaLayout) IsZero() bool {
+	return len(l.Columns) == 0 && l.wireGap() == ""
+}
+
+func (l schemaLayout) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Columns Columns `json:"columns,omitempty"`
+		Gap     string  `json:"gap,omitempty"`
+	}{l.Columns, l.wireGap()})
 }
 
 // A nil pointer inherits the schema's setting, unlike an explicit reset.
 type schemaLayoutOverrides struct {
 	columns *Columns
-	gap     *Gap
+	gap     *bool
+	dense   *bool
 }
 
 func (o schemaLayoutOverrides) apply(layout schemaLayout) schemaLayout {
@@ -49,7 +63,10 @@ func (o schemaLayoutOverrides) apply(layout schemaLayout) schemaLayout {
 		layout.Columns = *o.columns
 	}
 	if o.gap != nil {
-		layout.Gap = *o.gap
+		layout.gap = o.gap
+	}
+	if o.dense != nil {
+		layout.dense = o.dense
 	}
 
 	return layout
@@ -90,18 +107,32 @@ func (s *Schema) Columns[V int | Columns](columns V) *Schema {
 	return s
 }
 
-// Gap replaces the spacing between components, panicking for an unknown gap.
-func (s *Schema) Gap(gap Gap) *Schema {
-	s.layout.Gap = checkedGap(gap)
+// Gap sets whether the components have space between them: false removes it.
+func (s *Schema) Gap(gap bool) *Schema {
+	s.layout.gap = &gap
 
 	return s
 }
 
-// Subject replaces the subject for the schema's children, or clears it with nil.
+// Dense sets whether the space between the components is halved.
+func (s *Schema) Dense(dense bool) *Schema {
+	s.layout.dense = &dense
+
+	return s
+}
+
+// WithoutSubject clears the inherited subject for the schema's children.
+func (s *Schema) WithoutSubject() *Schema {
+	s.subject = subjectSetting{set: true}
+
+	return s
+}
+
+// Subject replaces the subject for the schema's children.
 // Entries read from the new root unless this schema enables [Schema.FromState].
 // See [NewMapSubject] for named values.
 func (s *Schema) Subject(subject *Subject) *Schema {
-	s.subject = subjectSetting{set: true, value: subject}
+	s.subject = subjectSetting{set: true, value: requireSubject(subject)}
 
 	return s
 }
@@ -184,15 +215,6 @@ func NewColumns[V int | Columns](columns V) Columns {
 	}
 
 	panic("filament: invalid column counts")
-}
-
-func checkedGap(gap Gap) Gap {
-	switch gap {
-	case GapDefault, GapCompact, GapNone:
-		return gap
-	default:
-		panic(fmt.Sprintf("filament: unsupported schema gap %q", gap))
-	}
 }
 
 func (s *Schema) snapshot() *Schema {

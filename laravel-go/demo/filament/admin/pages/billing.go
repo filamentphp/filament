@@ -7,7 +7,7 @@ import (
 )
 
 func Billing() *filament.Page {
-	return filament.NewPage("billing").Title("Billing").Schema([]filament.Component{
+	return filament.NewPage("billing").Title("Billing").Content([]filament.Component{
 		forms.NewForm("billing").
 			SubmitActionLabel("Save billing details").
 			FillUsing(fillFromSession("billing", map[string]any{
@@ -18,9 +18,8 @@ func Billing() *filament.Page {
 				schemas.NewSection("Subscription").
 					Key("subscription").
 					Description("Manage your plan and invoice details.").
-					Header([]filament.Component{
-						schemas.NewText("").
-							Content(filament.When(filament.State("../plan").Is("annual"), "Annual plan · £240 per year", "Monthly plan · £24 per month")).
+					AfterHeader([]filament.Component{
+						schemas.NewText(filament.When(filament.State("../plan").Is("annual"), "Annual plan · £240 per year", "Monthly plan · £24 per month")).
 							Key("summary").
 							Visible(filament.State("../plan").IsIn("monthly", "annual")),
 					}).

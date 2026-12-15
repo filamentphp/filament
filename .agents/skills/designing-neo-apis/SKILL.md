@@ -30,6 +30,8 @@ Examples of deliberate differences (not a complete list; don't add to it):
 
 Neo is unreleased: change it directly, without aliases or deprecations.
 
+Neo has no translation support until Laravel Rust and Laravel Go have it. Built-in text is hard-coded English: text a developer can set gets its default on the backend, as in Classic, and text with no setting stays in the UI component. Don't add locales, translation keys or helpers, or settings that exist only to translate text.
+
 A capability that can't work as it does in Classic still needs a Neo equivalent, as expressions are for the JavaScript methods. Leaving it out is a difference that needs approval.
 
 ## Naming
@@ -41,11 +43,11 @@ A capability that can't work as it does in Classic still needs a Neo equivalent,
 
 ## Settings
 
-A setting without side effects gets one setter that takes a fixed value, a callback, or an expression where supported. The last call replaces the whole setting. PHP flags default to `true`, and `false` undoes them. Read [Settings and callbacks](reference/settings.md) before adding or changing settings, callbacks, expressions or injection.
+A setting without side effects gets one setter that takes a fixed value, a callback, or an expression where supported. The last call replaces the whole setting, unless the Classic method adds to earlier calls. PHP flags default to `true`, and `false` undoes them. Read [Settings and callbacks](reference/settings.md) before adding or changing settings, callbacks, expressions or injection.
 
 ## Reviewing
 
-Before finishing, compare the simplest realistic call site for the same task in Classic and in each affected Neo implementation. Include this comparison in any Oracle review. Flag extra nesting, boilerplate, missing shortcuts and missing capabilities, then either fix them or get approval for the difference.
+Before finishing, put the simplest realistic call site for the same task in Classic, Laravel PHP, Laravel Rust and Laravel Go side by side, and read them as a developer would. Each should read as cleanly as the others and like the installed Laravel Rust or Laravel Go framework's own APIs. Include this comparison in any Oracle review. Flag placeholder arguments such as `None`, long positional lists, extra nesting, boilerplate, missing shortcuts and missing capabilities, then either fix them or get approval for the difference.
 
 Read the reference for the area you change:
 

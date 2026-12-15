@@ -21,7 +21,7 @@ class BoundArticle
 
 it('keeps passive subjects server-only and isolates overrides and form boundaries', function (): void {
     $subject = static fn (): BoundArticle => new BoundArticle('Private title');
-    Panel::make('admin')->pages([Page::make('subject')->schema([
+    Panel::make('admin')->pages([Page::make('subject')->content([
         Section::make('Parent')->subject($subject)->schema([
             Text::make(static fn (BoundArticle $subject): string => $subject->title),
             Section::make('Override')->subject(BoundArticle::class)->schema([
@@ -48,7 +48,7 @@ it('accepts fixed and dynamic `subject()` classes and ordinary objects without i
         'dynamic class' => static fn (): string => BoundArticle::class,
         'dynamic object' => static fn (): BoundArticle => $subject,
     };
-    Panel::make('admin')->pages([Page::make('subject')->schema([
+    Panel::make('admin')->pages([Page::make('subject')->content([
         Form::make('form')->subject($subject)->schema([
             TextInput::make('title'),
             Text::make(static fn (?BoundArticle $article, string $subjectType): string => $subjectType . ':' . ($article?->title ?? 'No object')),
@@ -75,7 +75,7 @@ it('resolves schema subjects per request and isolates typed and cleared child sc
         ])),
         TextEntry::make('title')->tooltip(static fn (?string $subjectType, array $subject): string => $subjectType ?? $subject['title']),
     ]);
-    Panel::make('admin')->pages([Page::make('subject')->schema($schema)])->register();
+    Panel::make('admin')->pages([Page::make('subject')->content($schema)])->register();
     expect($calls)->toBe(0);
 
     foreach (['One', 'Two'] as $title) {
@@ -89,7 +89,7 @@ it('resolves schema subjects per request and isolates typed and cleared child sc
 });
 
 it('keeps a type-only child on the current parent when a schema is rebuilt', function (): void {
-    Panel::make('admin')->pages([Page::make('subject')->schema([
+    Panel::make('admin')->pages([Page::make('subject')->content([
         Form::make('edit')->schema([
             TextInput::make('title')->default('Loaded'),
             Section::make('Details')->schema(static fn (Context $context): Schema => Schema::make()
@@ -111,7 +111,7 @@ it('scopes an array replacement to the current schema and request without changi
             'publish' => Method::write(static fn (Context $context) => $context->replaceSubject(['title' => 'Published'])),
         ])->tooltip(static fn (Context $context, BoundArticle $parentSubject): string => $parentSubject->title . ':' . $context->getString('title')),
     ]);
-    Panel::make('admin')->pages([Page::make('subject')->schema([
+    Panel::make('admin')->pages([Page::make('subject')->content([
         Form::make('edit')->subject(new BoundArticle('Owner'))->schema($schema),
     ])])->register();
 
@@ -132,7 +132,7 @@ it('keeps a replacement on the same repeater item when a writing method reorders
             }),
         ]),
     ]);
-    Panel::make('admin')->pages([Page::make('subject')->schema([
+    Panel::make('admin')->pages([Page::make('subject')->content([
         Form::make('edit')->schema([Repeater::make('rows')->schema($item)]),
     ])])->register();
 
@@ -143,7 +143,7 @@ it('keeps a replacement on the same repeater item when a writing method reorders
 });
 
 it('replaces a `subject()` callback with a fixed value without evaluating it', function (bool $withObject): void {
-    Panel::make('admin')->pages([Page::make('subject')->schema([
+    Panel::make('admin')->pages([Page::make('subject')->content([
         Form::make('form')
             ->subject(static fn (): never => throw new LogicException('Replaced callback ran'))
             ->subject($withObject ? new BoundArticle('Fixed') : BoundArticle::class)
@@ -155,7 +155,7 @@ it('replaces a `subject()` callback with a fixed value without evaluating it', f
 })->with([false, true]);
 
 it('rejects a missing edit subject instead of treating it as creation', function (): void {
-    Panel::make('admin')->pages([Page::make('subject')->schema([
+    Panel::make('admin')->pages([Page::make('subject')->content([
         Form::make('form')->subject(static fn () => null)->schema([TextInput::make('title')]),
     ])])->register();
 
@@ -164,7 +164,7 @@ it('rejects a missing edit subject instead of treating it as creation', function
 
 it('publishes successful replacements but retains input and the original subject on handler validation errors', function (): void {
     $subject = static fn (): BoundArticle => new BoundArticle('Original');
-    Panel::make('admin')->pages([Page::make('subject')->schema([
+    Panel::make('admin')->pages([Page::make('subject')->content([
         Form::make('form')->subject($subject)
             ->fillUsing(static fn (BoundArticle $subject): array => ['title' => $subject->title])
             ->submitUsing(static function (Context $context, array $data): void {
@@ -185,7 +185,7 @@ it('publishes successful replacements but retains input and the original subject
 });
 
 it('renders the whole form when a collection method replaces its subject', function (): void {
-    Panel::make('admin')->pages([Page::make('subject')->schema([
+    Panel::make('admin')->pages([Page::make('subject')->content([
         Form::make('form')->subject(static fn (): BoundArticle => new BoundArticle('Original'))->schema([
             Repeater::make('rows')->methods([
                 'replace' => Method::write(static fn (Context $context) => $context->replaceSubject(new BoundArticle('Replacement'))),
@@ -198,7 +198,7 @@ it('renders the whole form when a collection method replaces its subject', funct
 });
 
 it('runs the hooks of components resolved for a subject that a writing method replaced', function (): void {
-    Panel::make('admin')->pages([Page::make('subject')->schema([
+    Panel::make('admin')->pages([Page::make('subject')->content([
         Form::make('form')->subject(static fn (): BoundArticle => new BoundArticle('Original'))->schema([
             TextInput::make('log'),
             Section::make('Details')->schema(static fn (BoundArticle $subject): array => [
@@ -218,7 +218,7 @@ it('runs the hooks of components resolved for a subject that a writing method re
 it('resolves and authorizes subjects on every request before field callbacks', function (): void {
     $allowed = true;
     $fills = 0;
-    Panel::make('admin')->pages([Page::make('subject')->schema([
+    Panel::make('admin')->pages([Page::make('subject')->content([
         Form::make('form')->subject(static function () use (&$allowed): BoundArticle {
             abort_unless($allowed, 404);
 
@@ -246,7 +246,7 @@ it('prevents denied repeater operation guards from publishing subject replacemen
 
         return false;
     };
-    Panel::make('admin')->pages([Page::make('subject')->schema([
+    Panel::make('admin')->pages([Page::make('subject')->content([
         Form::make('form')->subject(static fn (): BoundArticle => new BoundArticle('Original'))->schema([
             Repeater::make('rows')->addable($guard)->deletable($guard)->schema([TextInput::make('name')]),
             Text::make(static fn (BoundArticle $subject): string => $subject->title),
@@ -262,7 +262,7 @@ it('prevents denied repeater operation guards from publishing subject replacemen
 });
 
 it('rejects subject replacement from reading methods and display callbacks', function (): void {
-    Panel::make('admin')->pages([Page::make('subject')->schema([
+    Panel::make('admin')->pages([Page::make('subject')->content([
         Form::make('form')->subject(BoundArticle::class)->schema([
             TextInput::make('title')->methods(['replace' => Method::make(static fn (Context $context) => $context->replaceSubject(new BoundArticle('Forbidden')))]),
         ]),

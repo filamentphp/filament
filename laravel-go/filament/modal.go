@@ -9,8 +9,9 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
-// FooterAction is a schemas.Action or schemas.ActionGroup in a modal footer.
-type FooterAction interface {
+// ActionGroupItem is an actions.Action or actions.ActionGroup, such as one in a
+// modal footer or a field's hint actions.
+type ActionGroupItem interface {
 	baseComponent
 	footerForm(primary string) string
 }
@@ -23,21 +24,22 @@ type ModalBase[Self, Button any] struct {
 }
 
 type modalSettings struct {
-	options                                                    actionOptions
-	alignment                                                  *Prop[Alignment]
-	key                                                        string
-	schema                                                     Prop[*Schema]
-	actionForm                                                 *Schema
-	fillUsing                                                  func(*Context) (any, error)
-	footer                                                     *Schema
-	extraFooterActions                                         []FooterAction
-	submitButton, cancelButton                                 func(string) FooterAction
-	fill                                                       map[string]map[string]any
-	lazy                                                       *bool
-	operation, unsavedChangesAlert, keepOpen                   bool
-	applyForm                                                  string
-	apply                                                      func(*Context, *FormState, any) (any, error)
-	heading, description, submitActionLabel, cancelActionLabel Prop[string]
+	options                                  actionOptions
+	alignment                                *Prop[Alignment]
+	key                                      string
+	schema                                   Prop[*Schema]
+	actionForm                               *Schema
+	fillUsing                                func(*Context) (any, error)
+	footer                                   *Schema
+	extraFooterActions                       []ActionGroupItem
+	submitButton, cancelButton               func(label string) ActionGroupItem
+	fill                                     map[string]map[string]any
+	lazy                                     *bool
+	operation, unsavedChangesAlert, keepOpen bool
+	applyForm                                string
+	apply                                    func(*Context, *FormState, any) (any, error)
+	// Text settings are nil until set, so the defaults apply.
+	heading, description, submitActionLabel, cancelActionLabel anyProp
 }
 
 // NewModalBase uses newAction to build fresh controls for each footer.
@@ -79,40 +81,44 @@ func (m *ModalBase[Self, Button]) Schema[V []Component | *Schema | func(ctx *Con
 	return m.self
 }
 
-// Footer replaces the default controls with a fixed local schema.
-func (m *ModalBase[Self, Button]) Footer[V []Component | *Schema](schema V) Self {
+// FooterActions replaces the default controls with a fixed local schema.
+func (m *ModalBase[Self, Button]) FooterActions[V []Component | *Schema](schema V) Self {
 	m.footer = fixedSchema(schema)
 
 	return m.self
 }
 
 // ExtraFooterActions replaces the actions between the default cancel and submit controls.
-func (m *ModalBase[Self, Button]) ExtraFooterActions(actions ...FooterAction) Self {
+func (m *ModalBase[Self, Button]) ExtraFooterActions(actions ...ActionGroupItem) Self {
 	m.extraFooterActions = slices.Clone(actions)
 
 	return m.self
 }
 
-// ModifySubmitActionUsing customizes the default submit action. Return nil to remove it.
-func (m *ModalBase[Self, Button]) ModifySubmitActionUsing(configure func(Button) Button) Self {
-	m.submitButton = m.newFooter("submit", configure)
+// SubmitAction customizes a fresh default submit action. The callback returns
+// the action or a replacement; nil keeps the action it modified. Pass false to
+// remove the action, or true to restore the default.
+func (m *ModalBase[Self, Button]) SubmitAction[V func(Button) Button | bool](action V) Self {
+	m.submitButton = footerButton(m.newFooter, "submit", action)
 
 	return m.self
 }
 
-// ModifyCancelActionUsing customizes the default cancel action. Return nil to remove it.
-func (m *ModalBase[Self, Button]) ModifyCancelActionUsing(configure func(Button) Button) Self {
-	m.cancelButton = m.newFooter("cancel", configure)
+// CancelAction customizes the default cancel or close action like [ModalBase.SubmitAction].
+func (m *ModalBase[Self, Button]) CancelAction[V func(Button) Button | bool](action V) Self {
+	m.cancelButton = footerButton(m.newFooter, "cancel", action)
 
 	return m.self
 }
 
-// Fill overlays browser values at opening, by exact local form key and field path.
-func (m *ModalBase[Self, Button]) Fill(forms map[string]map[string]any) Self {
-	m.fill = maps.Clone(forms)
-	for key, fields := range forms {
-		m.fill[key] = maps.Clone(fields)
+// Fill replaces the browser values one local form gets at opening, by its
+// exact key and then field path. Other forms keep theirs.
+func (m *ModalBase[Self, Button]) Fill(form string, fields map[string]any) Self {
+	m.fill = maps.Clone(m.fill)
+	if m.fill == nil {
+		m.fill = map[string]map[string]any{}
 	}
+	m.fill[form] = maps.Clone(fields)
 
 	return m.self
 }
@@ -236,7 +242,7 @@ func (m *ModalBase[Self, Button]) Description[V string | func(ctx *Context) (str
 	return m.self
 }
 
-// SubmitActionLabel replaces Confirm or Apply in the default footer.
+// SubmitActionLabel replaces Confirm or Submit in the default footer.
 func (m *ModalBase[Self, Button]) SubmitActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	m.submitActionLabel = NewProp[string](label)
 
@@ -281,22 +287,11 @@ type modalDefinition struct {
 	Content             *surfaceContent            `json:"content,omitempty"`
 }
 
-func (m *modalSettings) defaultLabels() (heading, confirm, cancel string) {
-	if m.operation {
-		return "Are you sure?", "Confirm", "Cancel"
-	}
-	if m.applyForm != "" {
-		return "Details", "Apply", "Cancel"
-	}
-
-	return "Details", "Confirm", "Close"
-}
-
-type footerBuilder[Button any] func(key string, configure func(Button) Button) func(label string) FooterAction
+type footerBuilder[Button any] func(key string, configure func(Button) Button) func(label string) ActionGroupItem
 
 func footerActions[Button actionBuilder[Button]](newAction func(string) Button) footerBuilder[Button] {
-	return func(key string, configure func(Button) Button) func(string) FooterAction {
-		return func(label string) FooterAction {
+	return func(key string, configure func(Button) Button) func(label string) ActionGroupItem {
+		return func(label string) ActionGroupItem {
 			action := newAction(key)
 			base := action.actionBase()
 			base.Label(label)
@@ -307,11 +302,7 @@ func footerActions[Button actionBuilder[Button]](newAction func(string) Button) 
 				base.Close()
 			}
 			if configure != nil {
-				configured := configure(action)
-				var zero Button
-				if configured == zero {
-					return nil
-				}
+				configured := cmp.Or(configure(action), action)
 				// Keep the local key without mutating a shared replacement action.
 				*base = *configured.actionBase()
 				base.self, base.key = action, key
@@ -322,12 +313,21 @@ func footerActions[Button actionBuilder[Button]](newAction func(string) Button) 
 	}
 }
 
+func footerButton[Button any, V func(Button) Button | bool](build footerBuilder[Button], key string, action V) func(label string) ActionGroupItem {
+	if any(action) == false {
+		return func(string) ActionGroupItem { return nil }
+	}
+	configure, _ := any(action).(func(Button) Button)
+
+	return build(key, configure)
+}
+
 func (m *modalSettings) footerSchema() *Schema {
 	if m.footer != nil {
 		return m.footer.snapshot()
 	}
 	actions := make([]Component, 0, len(m.extraFooterActions)+2)
-	_, confirm, cancel := m.defaultLabels()
+	submit, cancel := m.defaultLabels()
 	if action := m.cancelButton(cancel); action != nil {
 		actions = append(actions, action)
 	}
@@ -335,7 +335,7 @@ func (m *modalSettings) footerSchema() *Schema {
 		actions = append(actions, action)
 	}
 	if m.operation || m.applyForm != "" {
-		if action := m.submitButton(confirm); action != nil {
+		if action := m.submitButton(submit); action != nil {
 			actions = append(actions, action)
 		}
 	}
@@ -343,18 +343,26 @@ func (m *modalSettings) footerSchema() *Schema {
 	return NewSchema(actions)
 }
 
-func (m *modalSettings) definition(ctx *Context, name string) (modalDefinition, error) {
-	heading, confirm, cancel := m.defaultLabels()
-	fallback := func(setting Prop[string], value string) Prop[string] {
-		if !setting.dynamic() && setting.value == "" {
-			return fixed(value)
-		}
+func (m *modalSettings) defaultLabels() (submit, cancel string) {
+	switch {
+	case m.applyForm != "":
+		return "Submit", "Cancel"
+	case m.operation:
+		return "Confirm", "Cancel"
+	default:
+		return "Confirm", "Close"
+	}
+}
 
-		return setting
+func (m *modalSettings) definition(ctx *Context, name string) (modalDefinition, error) {
+	submit, cancel := m.defaultLabels()
+	var description anyProp = fixed[*string](nil)
+	if m.operation {
+		description = fixed("Are you sure you would like to do this?")
 	}
 	settings := map[string]any{
-		"heading": fallback(m.heading, heading), "description": MapProp(m.description, wire.TextOrNull),
-		"submitActionLabel": fallback(m.submitActionLabel, confirm), "cancelActionLabel": fallback(m.cancelActionLabel, cancel),
+		"heading": cmp.Or(m.heading, anyProp(fixed("Details"))), "description": cmp.Or(m.description, description),
+		"submitActionLabel": cmp.Or(m.submitActionLabel, anyProp(fixed(submit))), "cancelActionLabel": cmp.Or(m.cancelActionLabel, anyProp(fixed(cancel))),
 	}
 	maps.Copy(settings, m.options)
 	if m.alignment != nil {

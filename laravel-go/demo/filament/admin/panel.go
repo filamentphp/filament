@@ -11,16 +11,20 @@ func Panel(documents *filament.Upload) *filament.Panel {
 	return filament.NewPanel("admin").
 		BrandName("Admin").
 		ViteTheme("resources/css/filament/admin/theme.css").
+		NavigationGroups(filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth)).
 		Pages(
-			pages.Dashboard(),
+			pages.Dashboard().
+				NavigationIcon(filament.HeroiconOutlinedHome).
+				ActiveNavigationIcon(filament.HeroiconHome).
+				Subheading("Your workspace at a glance."),
 			pages.Sections(),
-			pages.Site(),
 			pages.Contact(),
 			pages.Publishing(),
-			pages.Billing(),
 			pages.Teams(),
 			pages.Projects(),
 			pages.FileUploads(documents),
-			pages.Settings(),
+			pages.Site().NavigationGroup("Settings"),
+			pages.Billing().NavigationGroup("Settings"),
+			pages.Settings().NavigationGroup("Settings").NavigationLabel("Preferences"),
 		)
 }

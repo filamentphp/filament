@@ -179,7 +179,7 @@ it('rejects a non-scalar result before sending an unselected expression branch',
 })->throws(LogicException::class, 'An entry value must be a string, finite number, boolean or null.');
 
 it('inherits a layout subject and keeps named children and methods on the entry', function (): void {
-    Panel::make('admin')->pages([Page::make('account')->schema([
+    Panel::make('admin')->pages([Page::make('account')->content([
         Section::make('Account')->subject((object) ['profile' => ['name' => 'Ada'], 'secret' => 'Private'])->schema([
             TextEntry::make('profile.name')->key('contact')
                 ->schema([Text::make('Verified')])
@@ -224,11 +224,11 @@ it('reads the current projection in visibility, slot, body and sibling callbacks
 it('isolates dynamic body and slot schemas and resets the prefix for a new subject', function (): void {
     $name = TextEntry::make('name')->inlineLabel(false)->inlineLabel(null);
     $schema = Schema::make()->subject(static fn (): never => throw new RuntimeException('Replaced subject'))->subject(['account' => [
-        'footer' => ['name' => 'Owner'], 'header' => ['name' => 'Contact'],
+        'footer' => ['name' => 'Owner'], 'afterHeader' => ['name' => 'Contact'],
     ]])->inlineLabel()->components([
         Section::make('Account')->statePath('account')->schema([
             Section::make('Details')
-                ->header(static fn (): Schema => Schema::make()->components([$name]))
+                ->afterHeader(static fn (): Schema => Schema::make()->components([$name]))
                 ->footer([$name])
                 ->schema(static fn (): Schema => Schema::make()->subject(['name' => 'New root'])->inlineLabel(false)->components([$name])),
         ]),
@@ -360,7 +360,7 @@ it('does not read raw or partially resolved fields while building schemas or dec
     $form->submitUsing(static function (array $data) use (&$submitted): void {
         $submitted = $data;
     });
-    Panel::make('admin')->pages([Page::make('account')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('account')->content([$form])])->register();
     $this->postJson('/admin/account', ['component' => 'edit', 'method' => 'submit', 'state' => [
         'city' => 'York', 'region' => 'Yorkshire', 'district' => 'Unused', 'country' => 'England',
     ]])->assertOk();
@@ -373,10 +373,10 @@ it('starts independent form scopes and keeps item paths separate from state, met
     ]);
     $items = Repeater::make('rows')->schema(static fn (Context $context, array $subject): Schema => Schema::make()
         ->subject($subject['contacts'][$context->getItemIndex()])->components([
-            TextInput::make('name')->live()->rendersOnly(['summary', 'preview']), $name,
+            TextInput::make('name')->live()->partiallyRenderComponentsAfterStateUpdated(['summary', 'preview']), $name,
             Section::make('Draft')->schema(Schema::make()->fromState()->components([TextEntry::make('name')->key('preview')])),
         ]));
-    Panel::make('admin')->pages([Page::make('account')->schema(Schema::make()->subject(['name' => 'Private page'])->components([
+    Panel::make('admin')->pages([Page::make('account')->content(Schema::make()->subject(['name' => 'Private page'])->components([
         Section::make('Outer')->schema(Schema::make()->inlineLabel()->subject(['name' => 'Private section'])->components([
             Form::make('independent')->schema([$name]),
             Form::make('edit')->schema(Schema::make()->subject(['contacts' => [['name' => 'Ada'], ['name' => 'Grace']]])->components([$items])),
@@ -404,7 +404,7 @@ it('exposes item selectors to the item subject resolver without changing descend
     ])->components([
         Section::make('Details')
             ->hidden(static fn (Context $context): bool => $context->getItemKey() !== null)
-            ->header(static fn (Context $context): array => $context->getItemKey() === null ? [Text::make('Header')] : [])
+            ->afterHeader(static fn (Context $context): array => $context->getItemKey() === null ? [Text::make('Header')] : [])
             ->schema(static fn (Context $context): array => $context->getItemIndex() === null ? [TextEntry::make('name')] : []),
     ]);
     $form = Form::make('edit')->fillUsing(static fn (): array => ['rows' => ['a' => [], 'b' => []]])
@@ -423,7 +423,7 @@ it('uses each item schema for `deletable()` and `duplicable()` when rendering an
         ->duplicable(static fn (Context $context): bool => $locked->getState($context) === true)
         ->schema(Schema::make()->subject(static fn (Context $context, array $subject): array => $subject['permissions'][$context->getItemIndex()] ?? [])
             ->components([TextInput::make('name'), $locked]));
-    Panel::make('admin')->pages([Page::make('account')->schema([
+    Panel::make('admin')->pages([Page::make('account')->content([
         Form::make('edit')->fillUsing(static fn (): array => ['rows' => [['name' => 'Ada'], ['name' => 'Grace']]])
             ->schema(Schema::make()->subject(['locked' => false, 'permissions' => [['locked' => true], ['locked' => false]]])->components([$rows])),
     ])])->register();
@@ -440,11 +440,11 @@ it('uses each item schema for `deletable()` and `duplicable()` when rendering an
     $this->postJson('/admin/account', [...$request, 'method' => 'duplicate', 'arguments' => ['item' => '1']])->assertOk()->assertJsonMissingPath('state');
 });
 
-it('rejects containers, records and non-finite entry values', function (string $source): void {
+it('rejects keyed arrays, records, nested lists and non-finite entry values', function (string $source): void {
     $entry = match ($source) {
         'array' => TextEntry::make('profile'),
         'model' => TextEntry::make('profile')->state(new class extends Model {}),
-        'collection' => TextEntry::make('profile')->default(collect(['secret' => 'Private'])),
+        'collection' => TextEntry::make('profile')->default(collect([['secret' => 'Private']])),
         'callback' => TextEntry::make('profile')->state(static fn (): object => (object) ['secret' => 'Private']),
         'default' => TextEntry::make('profile')->default(INF),
     };
@@ -456,7 +456,85 @@ it('rejects containers, records and non-finite entry values', function (string $
 it('rejects unsupported alignment results even in inactive branches', function (Expression $alignment): void {
     TextEntry::make('name')->alignment($alignment)->getProps(new Context(Request::create('/')));
 })->with([
-    'active' => [Expression::when(Expression::all(), then: 'left', otherwise: 'end')],
-    'inactive' => [Expression::when(Expression::all(), then: 'end', otherwise: 'left')],
-    'case' => [Expression::switch(Expression::state('mode'), otherwise: 'end', cases: [['large', 'left']])],
+    'active' => [Expression::when(Expression::all(), then: 'middle', otherwise: 'end')],
+    'inactive' => [Expression::when(Expression::all(), then: 'end', otherwise: 'middle')],
+    'case' => [Expression::switch(Expression::state('mode'), otherwise: 'end', cases: [['large', 'middle']])],
 ])->throws(LogicException::class, 'An alignment');
+
+it('rejects unsupported text option results even in inactive branches', function (string $setting): void {
+    TextEntry::make('name')->state('Ada')->{$setting}(Expression::when(Expression::all(), then: null, otherwise: 'bogus'))
+        ->getProps(new Context(Request::create('/')));
+})->with(['size', 'weight', 'fontFamily', 'iconPosition'])->throws(LogicException::class, 'bogus');
+
+enum EntryTestStatus: string
+{
+    case Draft = 'draft';
+}
+
+it('formats enums, dates and collections on the server and passes each raw item to per-item callbacks', function (): void {
+    $context = new Context(Request::create('/'));
+    $received = [];
+    $entry = TextEntry::make('reviewed_at')
+        ->state(collect([new DateTimeImmutable('2026-03-04 05:06:07', new DateTimeZone('UTC')), EntryTestStatus::Draft, 'plain']))
+        ->formatStateUsing(static function (mixed $state) use (&$received): string {
+            $received[] = $state;
+
+            return $state instanceof DateTimeInterface ? $state->format('j M') : ($state instanceof EntryTestStatus ? 'Draft' : $state);
+        })
+        ->color(static fn (mixed $state): ?string => $state === EntryTestStatus::Draft ? 'warning' : null)
+        ->tooltip(static fn (mixed $state): ?string => is_string($state) ? "Raw {$state}" : null);
+
+    $props = $entry->getProps($context);
+
+    expect($props['state'])->toBeNull()
+        ->and($props['tooltip'])->toBeNull()
+        ->and(array_column($props['items'], 'text'))->toBe(['4 Mar', 'Draft', 'plain'])
+        ->and(array_column($props['items'], 'color'))->toBe([null, 'warning', null])
+        ->and(array_column($props['items'], 'tooltip'))->toBe([null, null, 'Raw plain'])
+        ->and($received[1])->toBe(EntryTestStatus::Draft)
+        ->and(TextEntry::make('status')->state(EntryTestStatus::Draft)->getProps($context)['items'][0]['text'])->toBe('draft');
+});
+
+it('formats ISO dates, relative dates and numbers with Carbon and the locale', function (): void {
+    $context = new Context(Request::create('/'));
+    Carbon\Carbon::setTestNow('2026-03-06 05:06:07');
+
+    try {
+        $text = static fn (TextEntry $entry): string => $entry->state('2026-03-04 05:06:07')->getProps($context)['items'][0]['text'];
+
+        expect($text(TextEntry::make('at')->isoDate()))->toBe('03/04/2026')
+            ->and($text(TextEntry::make('at')->since()))->toBe('2 days ago')
+            ->and(TextEntry::make('at')->sinceTooltip()->state('2026-03-04 05:06:07')->getProps($context)['tooltip'])->toBe('2 days ago')
+            ->and(TextEntry::make('total')->state(1234.5)->numeric(2, locale: 'de')->getProps($context)['items'][0]['text'])->toBe('1.234,50')
+            ->and(TextEntry::make('total')->state('n/a')->numeric()->getProps($context)['items'][0]['text'])->toBe('n/a');
+    } finally {
+        Carbon\Carbon::setTestNow();
+    }
+});
+
+it('stops following a state expression once the server transforms the text', function (): void {
+    $context = new Context(Request::create('/'), new FormState(['city' => null]));
+
+    $local = Expression::when(Expression::state('city')->is('York'), then: 'Local', otherwise: null);
+
+    TextEntry::make('delivery')->state($local)->getProps($context);
+    expect($context->getExpressions())->toHaveKey('state');
+
+    $props = TextEntry::make('delivery')->state($local)->default('Bath')->suffix(' (UK)')->getProps($context);
+    expect($context->getExpressions())->not->toHaveKey('state')
+        ->and($props['items'][0])->toMatchArray(['text' => 'Bath', 'suffix' => ' (UK)'])
+        ->and(TextEntry::make('city')->state('Bath')->limit(2)->supportsLocalItems(true))->toBeFalse()
+        ->and(TextEntry::make('city')->state('Bath')->color('primary')->supportsLocalItems(true))->toBeTrue();
+});
+
+it('uses Classic shortcuts for alignment, links and slots', function (): void {
+    $context = new Context(Request::create('/'));
+    $entry = TextEntry::make('name')->state('Ada')->alignEnd()->url('/people/1', shouldOpenInNewTab: true)
+        ->belowLabel([Text::make('Primary')])->afterContent(Text::make('Edit'))->afterContent(null);
+
+    expect($entry->getProps($context))->toMatchArray(['alignment' => 'end', 'url' => '/people/1', 'openUrlInNewTab' => true])
+        ->and(array_map(static fn ($slot): string => $slot->getKey(), $entry->getSlots()))->toBe(['belowLabel'])
+        ->and(TextEntry::make('name')->alignEnd()->alignEnd(false)->getProps($context)['alignment'])->toBe('start')
+        ->and(TextEntry::make('name')->state(2)->alignCenter(static fn (int $state): bool => $state > 1)->getProps($context)['alignment'])->toBe('center')
+        ->and(TextEntry::make('name')->alignBetween()->getProps($context)['alignment'])->toBe('between');
+});

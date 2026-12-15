@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
@@ -11,10 +12,10 @@ import (
 
 func TestLocalItemsRenderNestedPreviewsAndScopedExpressionsEvenWhenEmpty(t *testing.T) {
 	columns := []schemas.TableColumn{schemas.NewTableColumn("Role")}
-	client := newPage(t, forms.NewForm("form").ItemLimit(30).Schema([]filament.Component{
-		forms.NewRepeater("teams").ItemLimit(10).Schema([]filament.Component{
+	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(30).Schema([]filament.Component{
+		forms.NewRepeater("teams").MaxItemsForProcessing(10).Schema([]filament.Component{
 			forms.NewTextInput("name"),
-			forms.NewRepeater("members").ItemLimit(20).Table(columns).Schema([]filament.Component{
+			forms.NewRepeater("members").MaxItemsForProcessing(20).Table(columns).Schema([]filament.Component{
 				forms.NewSelect("role").Options([]forms.SelectOption{forms.NewSelectOption("member", "Member")}).
 					Default("member").Required(filament.State("../../name").IsFilled()),
 			}),
@@ -130,7 +131,7 @@ func TestLocalItemsKeepPositionsAndPreviewBindingsWithoutRenderingUnrelatedCompo
 
 			return "Teams", nil
 		}).Schema(filament.NewSchema([]filament.Component{
-			schemas.NewText("").Content(func(*filament.Context) (string, error) {
+			schemas.NewText(func(*filament.Context) (string, error) {
 				paragraphs++
 
 				return "Content", nil
@@ -193,11 +194,11 @@ func TestLocalItemsKeepExistingRowsForIndependentBranchesWithoutProbingTheirChil
 		forms.NewRepeater("wrapped").Simple(&wrappedInput{forms.NewTextInput("name")}),
 		forms.NewRepeater("options").Simple(forms.NewSelect("role").Options(func(*filament.Context) ([]forms.SelectOption, error) { panic("options") })),
 		forms.NewRepeater("search").Simple(forms.NewSelect("city").
-			SearchOptionsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { panic("search") }).
-			ResolveOptionsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { panic("resolve") })),
+			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { panic("search") }).
+			GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { panic("resolve") })),
 		forms.NewRepeater("deleteGuard").Deletable(guard),
 		forms.NewRepeater("orderGuard").Reorderable(func(*filament.Context) (bool, error) { return true, nil }),
-		forms.NewRepeater("modified").ModifyMoveUpActionUsing(func(*schemas.Action) *schemas.Action { panic("button") }),
+		forms.NewRepeater("modified").ModifyMoveUpActionUsing(func(*actions.Action) *actions.Action { panic("button") }),
 		forms.NewRepeater("ordinary").Live(true).Simple(forms.NewTextInput("name").Default("New")),
 		forms.NewRepeater("callbacks").Simple(forms.NewTextInput("name").Copyable(guard)),
 		forms.NewRepeater("nested").Simple(forms.NewRepeater("teams").FillUsing(func(*filament.Context, any) (any, error) { panic("fill") })),
@@ -244,10 +245,10 @@ func TestLocalItemsDoNotProbeUnsafeSchemasOrExposeProtectedDefaults(t *testing.T
 		"reserved name": forms.NewRepeater("rows").Simple(forms.NewTextInput("__fi__")),
 		"duplicate":     forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("name"), forms.NewTextInput("name").Key("other")}),
 		"overlap":       forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("teams.count"), forms.NewRepeater("teams")}),
-		"slot":          forms.NewRepeater("rows").Schema([]filament.Component{schemas.NewSection("Info").Header([]filament.Component{forms.NewTextInput("name")})}),
-		"nested limit":  forms.NewRepeater("rows").Simple(forms.NewRepeater("teams").ItemLimit(func(*filament.Context) (int, error) { panic("limit") })),
-		"modified":      forms.NewRepeater("rows").ModifyDeleteActionUsing(func(*schemas.Action) *schemas.Action { panic("button") }),
-		"surface":       forms.NewRepeater("rows").Simple(forms.NewTextInput("name").Surface("edit", schemas.NewModal().Heading(func(*filament.Context) (string, error) { panic("surface") }))),
+		"slot":          forms.NewRepeater("rows").Schema([]filament.Component{schemas.NewSection("Info").AfterHeader([]filament.Component{forms.NewTextInput("name")})}),
+		"nested limit":  forms.NewRepeater("rows").Simple(forms.NewRepeater("teams").MaxItemsForProcessing(func(*filament.Context) (int, error) { panic("limit") })),
+		"modified":      forms.NewRepeater("rows").ModifyDeleteActionUsing(func(*actions.Action) *actions.Action { panic("button") }),
+		"surface":       forms.NewRepeater("rows").Simple(forms.NewTextInput("name").Surface("edit", actions.NewModal().Heading(func(*filament.Context) (string, error) { panic("surface") }))),
 	} {
 		t.Run(name, func(t *testing.T) {
 			client := newPage(t, forms.NewForm("form").Schema([]filament.Component{repeater}))
@@ -281,14 +282,14 @@ func TestLocalItemsRejectSkippedOrMisalignedPreviewSourcesAndUncountedRows(t *te
 func TestLocalItemsRequireADirectPreviewWithoutServerCallbacks(t *testing.T) {
 	for _, preview := range []*infolists.RepeatableEntry{
 		infolists.NewRepeatableEntry("other"),
-		infolists.NewRepeatableEntry("teams").ItemLimit(1),
+		infolists.NewRepeatableEntry("teams").MaxItemsForProcessing(1),
 		infolists.NewRepeatableEntry("teams").State(nil),
 		infolists.NewRepeatableEntry("teams").Default([]any{}),
 		infolists.NewRepeatableEntry("teams").Table([]schemas.TableColumn{schemas.NewTableColumn("Name")}).Schema([]filament.Component{
 			infolists.NewTextEntry("name").Default(func(*filament.Context) (any, error) { panic("preview") }),
 		}),
 		infolists.NewRepeatableEntry("teams").Schema([]filament.Component{
-			infolists.NewRepeatableEntry("members").ItemLimit(func(*filament.Context) (int, error) { panic("preview limit") }),
+			infolists.NewRepeatableEntry("members").MaxItemsForProcessing(func(*filament.Context) (int, error) { panic("preview limit") }),
 		}),
 	} {
 		client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{

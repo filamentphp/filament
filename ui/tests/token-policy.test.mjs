@@ -168,7 +168,7 @@ function checkTokenPolicy(files, guide) {
             }
             // Tailwind foundations must also work in component-only, non-Tailwind apps.
             if (
-                /var\(\s*--(?:spacing|font-sans|font-weight-(?:normal|medium|semibold|bold)|radius-md|text-[\w-]+|container-7xl|color-[\w-]+)\s*\)/.test(
+                /var\(\s*--(?:spacing|font-(?:sans|serif|mono)|font-weight-(?:thin|extralight|light|normal|medium|semibold|bold|extrabold|black)|radius-md|text-[\w-]+|container-7xl|color-[\w-]+)\s*\)/.test(
                     cssCode(value),
                 )
             ) {
@@ -211,10 +211,11 @@ function checkTokenPolicy(files, guide) {
                         (/^(?:font-size|line-height)$/.test(prop) &&
                             /^--text-(?!fi-)/.test(name)) ||
                         (prop === 'font-weight' &&
-                            /^--font-weight-(?:normal|medium|semibold|bold)$/.test(
+                            /^--font-weight-(?:thin|extralight|light|normal|medium|semibold|bold|extrabold|black)$/.test(
                                 name,
                             )) ||
-                        (prop === 'font-family' && name === '--font-sans'),
+                        (prop === 'font-family' &&
+                            /^--font-(?:sans|serif|mono)$/.test(name)),
                 )
                 if (
                     !reset &&
@@ -367,7 +368,7 @@ function readStyles(directory, prefix = '') {
 test('core CSS and the public theme guide satisfy the token policy', () => {
     const errors = checkTokenPolicy(
         readStyles(new URL('../core/', import.meta.url)),
-        readFileSync(new URL('../docs/04-themes.md', import.meta.url), 'utf8'),
+        readFileSync(new URL('../docs/08-themes.md', import.meta.url), 'utf8'),
     )
     assert.deepEqual(errors, [])
 })

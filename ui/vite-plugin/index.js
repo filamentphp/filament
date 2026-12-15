@@ -147,7 +147,7 @@ export function resolveUi(root, entry, run = runCommand) {
  * The `package.json` of the `ui` directory at `source`.
  *
  * @param {string} source
- * @returns {{ name: string, files: string[], exports?: Record<string, unknown>, peerDependencies?: Record<string, string>, filamentIcons?: Record<string, string> }}
+ * @returns {{ name: string, files: string[], exports?: Record<string, unknown>, peerDependencies?: Record<string, string>, filamentIcons?: Record<string, string>, filamentIconAliases?: Record<string, string> }}
  */
 export function readManifest(source) {
     const manifest = JSON.parse(
@@ -483,7 +483,7 @@ export function checkPeerDependencies(source, root) {
  *
  * @param {string} root
  * @param {{ path?: string, packages?: (string | { path: string })[] }} [options]
- * @returns {{ source: string, name: string, watched: boolean, components: boolean, filamentIcons?: Record<string, string> }[]}
+ * @returns {{ source: string, name: string, watched: boolean, components: boolean, filamentIcons?: Record<string, string>, filamentIconAliases?: Record<string, string> }[]}
  */
 export function copyPackages(root, options = {}) {
     const entries = [
@@ -506,6 +506,7 @@ export function copyPackages(root, options = {}) {
             source,
             name: manifest.name,
             filamentIcons: manifest.filamentIcons,
+            filamentIconAliases: manifest.filamentIconAliases,
             watched: typeof entry === 'object',
             components:
                 index > 0 &&
@@ -553,7 +554,11 @@ export default function filament(options = {}) {
         config(config) {
             root = path.resolve(config.root ?? process.cwd())
             copied = copyPackages(root, options)
-            icons = iconModules(root, copied, options.icons)
+            icons = iconModules(root, copied, options.icons, {
+                aliases: options.iconAliases,
+                bundled: options.bundledIcons,
+                ui: copied[0].source,
+            })
             const names = copied.map(({ name }) => name)
 
             return {

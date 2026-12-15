@@ -48,7 +48,7 @@ func TestAPanelPathIsNormalized(t *testing.T) {
 			client.Get(url).
 				AssertOK().
 				AssertProp("panel.path", want).
-				AssertProp("panel.navigation.0.url", url)
+				AssertProp("panel.navigation.0.items.0.url", url)
 		})
 	}
 }
@@ -56,7 +56,7 @@ func TestAPanelPathIsNormalized(t *testing.T) {
 func TestAPanelPageSendsThePanelAndItsNavigation(t *testing.T) {
 	client := newClient(t, filament.NewPanel("admin").
 		BrandName("Acme").
-		Pages(filament.NewPage("dashboard").Title("Dashboard"), filament.NewPage("settings")))
+		Pages(filament.NewPage("dashboard"), filament.NewPage("settings")))
 
 	client.Get("/admin/settings").
 		AssertOK().
@@ -65,42 +65,118 @@ func TestAPanelPageSendsThePanelAndItsNavigation(t *testing.T) {
 			"id":        "admin",
 			"path":      "/admin",
 			"brandName": "Acme",
-			"navigation": []map[string]any{
+			"navigation": []map[string]any{{"items": []map[string]any{
 				{"label": "Dashboard", "url": "/admin/dashboard", "active": false},
-				{"label": "settings", "url": "/admin/settings", "active": true},
-			},
+				{"label": "Settings", "url": "/admin/settings", "active": true},
+			}}},
 		}).
-		AssertProp("page", map[string]any{"title": "settings", "methodsUrl": "/admin/settings", "schema": []any{}})
+		AssertProp("page", map[string]any{"title": "Settings", "heading": "Settings", "methodsUrl": "/admin/settings", "schema": []any{}})
+}
+
+func TestPagesSortGroupAndHideTheirNavigationItemsAndSendTheirHeadings(t *testing.T) {
+	client := newClient(t, filament.NewPanel("admin").Pages(
+		filament.NewPage("site-settings").NavigationGroup("Settings").NavigationIcon("heroicon-o-cog").ActiveNavigationIcon("heroicon-s-cog"),
+		filament.NewPage("billing").NavigationGroup("Settings").NavigationSort(-2),
+		filament.NewPage("reports").NavigationLabel("All reports").NavigationIcon(filament.HeroiconChartBar).NavigationSort(2),
+		filament.NewPage("audit").RegisterNavigation(false),
+		filament.NewPage("home").Title("Overview").Heading("Welcome back").Subheading("Here is what changed.").NavigationSort(1),
+		filament.NewPage("help"),
+	))
+
+	client.Get("/admin/site-settings").
+		AssertOK().
+		AssertProp("page", map[string]any{"title": "Site Settings", "heading": "Site Settings", "methodsUrl": "/admin/site-settings", "schema": []any{}}).
+		AssertProp("panel.navigation", []map[string]any{
+			{"items": []map[string]any{
+				{"label": "Help", "url": "/admin/help", "active": false},
+				{"label": "Overview", "url": "/admin/home", "active": false},
+				{"label": "All reports", "url": "/admin/reports", "icon": "heroicon-chart-bar", "active": false},
+			}},
+			{"label": "Settings", "items": []map[string]any{
+				{"label": "Billing", "url": "/admin/billing", "active": false},
+				{"label": "Site Settings", "url": "/admin/site-settings", "icon": "heroicon-s-cog", "active": true},
+			}},
+		})
+
+	client.Get("/admin/home").
+		AssertOK().
+		AssertProp("page.title", "Overview").
+		AssertProp("page.heading", "Welcome back").
+		AssertProp("page.subheading", "Here is what changed.").
+		AssertProp("panel.navigation.1.items.1.icon", "heroicon-o-cog")
+
+	// A page left out of the navigation is still served, and the panel's path
+	// redirects to the first navigation item.
+	client.Get("/admin/audit").AssertOK().AssertProp("page.title", "Audit")
+	client.WithoutRedirects().Get("/admin").AssertRedirect("/admin/help")
+}
+
+func TestAPanelRedirectsToItsFirstNavigationItemOrItsFirstPage(t *testing.T) {
+	client := newClient(t,
+		filament.NewPanel("staff").Pages(filament.NewPage("audit").RegisterNavigation(false), filament.NewPage("reports")),
+		filament.NewPanel("hidden").Pages(filament.NewPage("audit").RegisterNavigation(false)),
+	)
+
+	client.WithoutRedirects().Get("/staff").AssertRedirect("/staff/reports")
+	client.WithoutRedirects().Get("/hidden").AssertRedirect("/hidden/audit")
+}
+
+func TestTwoPanelsWithTheSameIDStopTheApp(t *testing.T) {
+	for name, panels := range map[string][]laravel.Package{
+		"with pages":    {filament.NewPanel("admin"), filament.NewPanel("admin").Path("staff")},
+		"without pages": {filament.NewPanel("admin").Pages(), filament.NewPanel("admin").Path("staff").Pages()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := laravel.New(laravel.Options{Config: laraveltest.Config(), Env: config.NewEnv(nil), Packages: panels})
+
+			if want := wantStartupError(`panel "admin": another panel has the same ID`); err == nil || err.Error() != want {
+				t.Fatalf("got the error:\n%v\nwant:\n%s", err, want)
+			}
+		})
+	}
+}
+
+func TestRegisteredNavigationGroupsComeFirstWithTheirIcons(t *testing.T) {
+	client := newClient(t, filament.NewPanel("admin").
+		NavigationGroups(filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth)).
+		NavigationGroups(filament.NewNavigationGroup("Content")).
+		Pages(
+			filament.NewPage("archive").NavigationGroup("Archive").NavigationSort(-5),
+			filament.NewPage("posts").NavigationGroup("Content"),
+			filament.NewPage("billing").NavigationGroup("Settings"),
+			filament.NewPage("help"),
+			filament.NewPage("logs").NavigationGroup("Audit"),
+		))
+
+	client.Get("/admin/help").
+		AssertOK().
+		AssertProp("panel.navigation", []map[string]any{
+			{"items": []map[string]any{{"label": "Help", "url": "/admin/help", "active": true}}},
+			{"label": "Settings", "icon": "heroicon-o-cog-6-tooth", "items": []map[string]any{{"label": "Billing", "url": "/admin/billing", "active": false}}},
+			{"label": "Content", "items": []map[string]any{{"label": "Posts", "url": "/admin/posts", "active": false}}},
+			{"label": "Archive", "items": []map[string]any{{"label": "Archive", "url": "/admin/archive", "active": false}}},
+			{"label": "Audit", "items": []map[string]any{{"label": "Logs", "url": "/admin/logs", "active": false}}},
+		})
+	client.WithoutRedirects().Get("/admin").AssertRedirect("/admin/help")
 }
 
 func TestANewPanelHasADashboard(t *testing.T) {
 	client := newClient(t, filament.NewPanel("admin"))
 
-	client.Get("/admin/dashboard").AssertOK().AssertProp("panel.brandName", "admin").AssertProp("page.title", "Dashboard")
-}
-
-func TestAPanelPagePassesItsThemeToTheRootView(t *testing.T) {
-	client := newClient(t,
-		filament.NewPanel("admin"),
-		filament.NewPanel("app").ViteTheme("resources/css/filament/app/theme.css"),
-	)
-
 	client.Get("/admin/dashboard").
 		AssertOK().
-		AssertSee(`data-theme="node_modules/@filament-hq/ui/core/theme.css"`).
-		AssertSee(`data-page-component="node_modules/@filament-hq/ui/react/pages/page.tsx"`)
-
-	client.Get("/app/dashboard").
-		AssertOK().
-		AssertSee(`data-theme="resources/css/filament/app/theme.css"`).
-		AssertSee(`data-page-component="node_modules/@filament-hq/ui/react/pages/page.tsx"`)
+		AssertProp("panel.brandName", "Laravel").
+		AssertProp("panel.navigation", []map[string]any{{"items": []map[string]any{
+			{"label": "Dashboard", "url": "/admin/dashboard", "active": true},
+		}}}).
+		AssertProp("page", map[string]any{"title": "Dashboard", "heading": "Dashboard", "methodsUrl": "/admin/dashboard", "schema": []any{}})
 }
 
 func TestAPanelNamesItsRoutes(t *testing.T) {
 	client := newPage(t, forms.NewForm("form"))
 
 	for name, want := range map[string]string{
-		"filament.admin":                    "/admin",
+		"filament.admin.home":               "/admin",
 		"filament.admin.pages.edit":         editPage,
 		"filament.admin.pages.edit.methods": methodsURL,
 	} {
@@ -123,10 +199,10 @@ func TestAPanelPreservesPageQueryInputsForMethodRecordResolution(t *testing.T) {
 		query, err := ctx.Request().Query[routedPageQuery]()
 		return &routedRecord{ID: query.Record}, err
 	})
-	client := newClient(t, filament.NewPanel("admin").Path("staff").Pages(filament.NewPage("edit").Schema([]filament.Component{
+	client := newClient(t, filament.NewPanel("admin").Path("staff").Pages(filament.NewPage("edit").Content([]filament.Component{
 		forms.NewForm("form").Subject(subject).Schema([]filament.Component{
 			forms.NewTextInput("title"),
-			schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
 				record, err := ctx.Subject[routedRecord]()
 				if err != nil {
 					return "", err
@@ -155,7 +231,7 @@ func TestAPanelRunsItsMiddlewareOnEveryRoute(t *testing.T) {
 
 	client := newClient(t, filament.NewPanel("admin").
 		Middleware(requireKey).
-		Pages(filament.NewPage("edit").Schema([]filament.Component{forms.NewForm("form").Schema([]filament.Component{forms.NewSelect("status").Live(true)})})))
+		Pages(filament.NewPage("edit").Content([]filament.Component{forms.NewForm("form").Schema([]filament.Component{forms.NewSelect("status").Live(true)})})))
 
 	options := map[string]any{"component": "form", "method": "afterStateUpdated", "updated": []string{"status"}}
 
@@ -204,7 +280,7 @@ func TestAPanelReplacesOnlyItsBaseGroupAndRetainsAdditionsAndNativeProtections(t
 		MiddlewareGroup(web.Stack{denyHost}).
 		MiddlewareGroup(group).
 		Middleware(trace("second")).
-		Pages(filament.NewPage("settings").Schema([]filament.Component{
+		Pages(filament.NewPage("settings").Content([]filament.Component{
 			forms.NewForm("settings").
 				FillUsing(func(ctx *filament.Context) (any, error) {
 					name := ctx.Request().Session().Get("staff.name")

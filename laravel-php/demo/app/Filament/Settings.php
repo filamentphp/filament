@@ -33,7 +33,7 @@ class Settings extends Page
         return 'Settings';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Form::make('settings')
@@ -61,7 +61,7 @@ class Settings extends Page
                         Select::make('contact_by')->label('Contact by')->options(['email' => 'Email', 'phone' => 'Phone']),
                         TextInput::make('contact')
                             ->label(Expression::when(Expression::state('contact_by')->is('phone'), then: 'Phone number', otherwise: 'Email address'))
-                            ->inputType(Expression::switch(Expression::state('contact_by'), cases: [['phone', 'tel']], otherwise: 'email'))
+                            ->type(Expression::switch(Expression::state('contact_by'), cases: [['phone', 'tel']], otherwise: 'email'))
                             ->required(Expression::state('contact_by')->isFilled()),
                         TextInput::make('agency')->label('Agency')->helperText('Fill in to add its contact.'),
                         Section::make('Agency')
@@ -88,11 +88,11 @@ class Settings extends Page
                     ]),
                     Section::make('Ownership')->schema([
                         Select::make('owner')->label('Owner')->placeholder('Search for a person')
-                            ->searchOptionsUsing(static fn (string $search): array => array_filter(
+                            ->getSearchResultsUsing(static fn (string $search): array => array_filter(
                                 self::PEOPLE,
                                 static fn (string $name): bool => str_contains(strtolower($name), strtolower($search)),
                             ))
-                            ->resolveOptionsUsing(static fn (array $values): array => array_filter(
+                            ->getOptionLabelsUsing(static fn (array $values): array => array_filter(
                                 self::PEOPLE,
                                 static fn (int $id): bool => in_array((string) $id, $values, true),
                                 ARRAY_FILTER_USE_KEY,
@@ -133,7 +133,7 @@ class Settings extends Page
                         Select::make('mail_authentication')->label('Authentication')
                             ->options(['password' => 'Password', 'token' => 'API token', 'none' => 'None']),
                         TextInput::make('mail_secret')->label('Secret')
-                            ->inputType(Expression::when(Expression::state('mail_authentication')->is('token'), then: 'text', otherwise: 'password'))
+                            ->type(Expression::when(Expression::state('mail_authentication')->is('token'), then: 'text', otherwise: 'password'))
                             ->revealable()
                             ->disabled(Expression::state('mail_authentication')->is('none'))
                             ->submitted(false),

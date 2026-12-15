@@ -1,9 +1,14 @@
 <?php
 
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
+use Filament\Actions\Modal;
 use Filament\Alignment;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
+use Filament\FontFamily;
+use Filament\FontWeight;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
@@ -13,24 +18,27 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
+use Filament\Forms\Set;
+use Filament\Heroicon;
+use Filament\IconPosition;
+use Filament\IconSize;
 use Filament\Infolists\Components\Entry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Components\ActionGroup;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\UnorderedList;
-use Filament\Schemas\Gap;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
-use Filament\Schemas\Modal;
 use Filament\Schemas\TableColumn;
+use Filament\Size;
+use Filament\TextSize;
 use Filament\Upload;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
@@ -53,6 +61,7 @@ dataset('conformance cases', static function (): iterable {
 
 it('passes the shared HTTP contract', function (string $name): void {
     ConformanceFixture::panel()->register();
+    ConformanceFixture::navigationPanel()->register();
     $contract = json_decode(file_get_contents(__DIR__ . '/../../../conformance/contract.schema.json'), flags: JSON_THROW_ON_ERROR);
     $validator = new Validator;
 
@@ -194,12 +203,12 @@ class ConformanceFixture
                     SelectOption::make('fr', 'France'), SelectOption::make('us', 'United States'), SelectOption::make('de', 'Germany')->disabled(),
                 ]),
                 Select::make('tags')->multiple()->options(['a' => 'A', 'b' => 'B']),
-                Select::make('owner')->searchOptionsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . ($context->get('country') ?? '-')])
-                    ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
-                Select::make('reviewers')->multiple()->searchOptionsUsing(static fn (): array => [])
-                    ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
-                Select::make('secret')->hidden()->searchOptionsUsing(static fn (): array => ['1' => 'One'])
-                    ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, $value), $values)),
+                Select::make('owner')->getSearchResultsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . ($context->get('country') ?? '-')])
+                    ->getOptionLabelsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
+                Select::make('reviewers')->multiple()->getSearchResultsUsing(static fn (): array => [])
+                    ->getOptionLabelsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
+                Select::make('secret')->hidden()->getSearchResultsUsing(static fn (): array => ['1' => 'One'])
+                    ->getOptionLabelsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, $value), $values)),
                 TextInput::make('city')->live()->afterStateUpdated(static fn (Context $context) => $context->set('summary', 'Lives in ' . $context->getString('city'))),
                 TextInput::make('summary'),
                 Repeater::make('members')->schema([TextInput::make('name')->required()]),
@@ -225,8 +234,8 @@ class ConformanceFixture
                     ->submitUsing(static fn (string $state): string => 'sent:' . $state),
             ])->submitUsing(static fn (array $data): never => throw ValidationException::withMessages($data)),
             Form::make('partial')->schema([
-                TextInput::make('country')->live()->rendersOnly(['city']),
-                TextInput::make('region')->live()->rendersOnlyItself(),
+                TextInput::make('country')->live()->partiallyRenderComponentsAfterStateUpdated(['city']),
+                TextInput::make('region')->live()->partiallyRenderAfterStateUpdated(),
                 TextInput::make('city'),
                 TextInput::make('name')->live(),
             ]),
@@ -247,23 +256,23 @@ class ConformanceFixture
                 ['name' => 'A', 'members' => [['who' => 'ada', 'copy' => ''], ['who' => 'bob', 'copy' => '']]],
                 ['name' => 'B', 'members' => []],
             ]]),
-            Form::make('limits')->itemLimit(4)->schema([
-                Repeater::make('members')->itemLimit(2)->schema([TextInput::make('name')]),
+            Form::make('limits')->maxItemsForProcessing(4)->schema([
+                Repeater::make('members')->maxItemsForProcessing(2)->schema([TextInput::make('name')]),
                 Repeater::make('notes')->schema([TextInput::make('text')]),
             ]),
         ]), static::combinationsPage(),
-            Page::make('numbers')->title('Numbers')->schema([static::recordingForm('numbers', [
+            Page::make('numbers')->title('Numbers')->content([static::recordingForm('numbers', [
                 TextInput::make('quantity')->integer()->minValue(1)->maxValue(100),
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
                 TextInput::make('weight')->numeric(),
             ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
-            static::selectsPage(), static::selectCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
-            Page::make('file-upload')->schema([Form::make('files')->schema([
+            static::selectsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
                 FileUpload::make('photos')->upload($documents)->multiple()->withFileNames()->reorderable()->panelLayout('grid')
                     ->maxFiles(2)->maxParallelUploads(1)->imageEditor()->imageAspectRatio('1:1'),
             ])]),
-            Page::make('upload-access')->schema([
+            Page::make('upload-access')->content([
                 Form::make('files')->schema([
                     FileUpload::make('documents')->upload($documents),
                     FileUpload::make('receipts')->upload($receipts),
@@ -279,12 +288,12 @@ class ConformanceFixture
                     FileUpload::make('documents')->upload($documents),
                 ]),
             ]),
-            Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
+            Page::make('fill-callback-errors')->content([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
             static::subjectPage(), static::persistencePage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(),
-            Page::make('lock-resolution')->schema([$lockResolution]),
-            Page::make('protected-defaults')->schema([static::recordingForm('form', [
+            Page::make('lock-resolution')->content([$lockResolution]),
+            Page::make('protected-defaults')->content([static::recordingForm('form', [
                 Repeater::make('items')->schema([
                     TextInput::make('kind')->disabled()->default('K')->submittedWhenDisabled(),
                     TextInput::make('code')->disabled()->default(static fn (Context $context): string => 'from-' . $context->getString('kind'))->submittedWhenDisabled(),
@@ -373,7 +382,7 @@ class ConformanceFixture
                     TextInput::make('mode')->submitted(false),
                     TextInput::make('phase')->submitted(false)->afterStateUpdated(static fn (Context $context) => $context->set('mode', 'review')),
                     TextInput::make('source')
-                        ->inputType(static fn (Context $context): string => $context->get('mode') === 'review' && $context->get('trigger') === 7 ? 'integer' : 'text')
+                        ->type(static fn (Context $context): string => $context->get('mode') === 'review' && $context->get('trigger') === 7 ? 'integer' : 'text')
                         ->disabled(static fn (Context $context): bool => $context->get('mode') === 'review')
                         ->submittedWhenDisabled()
                         ->fillUsing(static fn (mixed $state): int => ((int) $state) + 1),
@@ -382,11 +391,11 @@ class ConformanceFixture
                         ->disabled(static fn (Context $context): bool => $context->get('mode') === 'review')
                         ->submittedWhenDisabled(),
                     TextInput::make('trigger')
-                        ->inputType(static fn (Context $context): string => $context->get('mode') === 'review' ? 'integer' : 'text')
+                        ->type(static fn (Context $context): string => $context->get('mode') === 'review' ? 'integer' : 'text')
                         ->disabled(static fn (Context $context): bool => $context->get('mode') === 'review')
                         ->submitted(false),
                     TextInput::make('reverse')
-                        ->inputType(static fn (Context $context): string => $context->get('mode') === 'review' ? 'text' : 'integer')
+                        ->type(static fn (Context $context): string => $context->get('mode') === 'review' ? 'text' : 'integer')
                         ->hidden(static fn (Context $context): bool => $context->get('mode') === 'review')
                         ->submittedWhenHidden(),
                     Repeater::make('rows')
@@ -394,7 +403,7 @@ class ConformanceFixture
                         ->submittedWhenDisabled()
                         ->schema([
                             TextInput::make('quantity')
-                                ->inputType(static fn (Context $context): string => $context->get('../../mode') === 'review' ? 'integer' : 'text'),
+                                ->type(static fn (Context $context): string => $context->get('../../mode') === 'review' ? 'integer' : 'text'),
                         ]),
                     Section::make('Details')->schema(static fn (Context $context): array => $context->get('mode') !== 'review' ? [] : [
                         TextInput::make('derived')->default(static fn (Context $context): string => ($context->get('source') === 7 && $context->get('reverse') === '23' && $context->get('rows.0.quantity') === 11) ? 'converted' : 'stale'),
@@ -403,7 +412,7 @@ class ConformanceFixture
                         TextInput::make('confirmation')->required(),
                     ]),
                 ])->fillUsing(static fn (): array => ['mode' => 'draft', 'source' => '6', 'choices' => [7, 8], 'trigger' => '7', 'reverse' => 23, 'rows' => [['quantity' => '11']]])]),
-            Page::make('expression-basics')->schema([static::recordingForm('form', [
+            Page::make('expression-basics')->content([static::recordingForm('form', [
                 TextInput::make('mode'),
                 TextInput::make('secret')->default('server-only')->hidden(),
                 TextInput::make('token')->required()->hidden(Expression::state('secret')->isFilled()),
@@ -411,7 +420,7 @@ class ConformanceFixture
                     ->visible(Expression::state('mode')->is('on'))
                     ->schema([TextInput::make('email')->email()->required()]),
             ])]),
-            Page::make('expression-reads')->schema([Form::make('form')->schema([
+            Page::make('expression-reads')->content([Form::make('form')->schema([
                 Section::make('Vault')->statePath('vault')->hidden()->schema([TextInput::make('pin')->default('4321')]),
                 TextInput::make('email')->email()->required()->hidden(Expression::state('vault')->is(['pin' => '4321'])),
                 Text::make(Expression::when(Expression::state('vault')->is(['pin' => '4321']), then: 'exposed', otherwise: 'withheld'))->key('audit'),
@@ -419,7 +428,7 @@ class ConformanceFixture
                 Text::make(Expression::when(Expression::state('address')->isFilled(), then: 'container', otherwise: 'not a field'))->key('container'),
                 Text::make(Expression::when(Expression::state('address.city')->is('Paris'), then: 'Paris', otherwise: 'other'))->key('city-report'),
             ])]),
-            Page::make('record-items')->schema([static::recordingForm('form', [
+            Page::make('record-items')->content([static::recordingForm('form', [
                 Repeater::make('notes')->recordIdentity()->duplicable(Expression::state('body')->isNot('locked'))
                     ->afterStateUpdated(static function (Context $context): void {
                         if ($context->request->header('X-Record-Items-Replace') === 'true') {
@@ -440,12 +449,12 @@ class ConformanceFixture
                 ['_record' => 7, 'body' => 'First', 'parts' => [['_record' => 21, 'body' => 'Nested']]],
                 ['_record' => 13, 'body' => 'Second', 'parts' => []],
             ]])]),
-            static::regressionsPage(), static::validationPage(),
-            Page::make('text-inputs')->schema([
+            static::regressionsPage(), static::validationPage(), static::validationShortcutsPage(),
+            Page::make('text-inputs')->content([
                 Form::make('clipboard')->schema([
                     TextInput::make('mode')->live(),
                     TextInput::make('defaults'),
-                    TextInput::make('fixed')->copyable(true, copyMessage: 'Reference copied', copyMessageDuration: 3500.5),
+                    TextInput::make('fixed')->copyable(true, copyMessage: 'Reference copied', copyMessageDuration: 3500),
                     TextInput::make('callback')->copyable(
                         static fn (Get $get): bool => $get('mode') === 'enabled',
                         copyMessage: static fn (Get $get): string => $get('mode') === 'enabled' ? 'Ready' : 'Waiting',
@@ -463,6 +472,22 @@ class ConformanceFixture
                     )->copyable(),
                     TextInput::make('disabled')->copyable()->copyable(false, copyMessage: 'Kept', copyMessageDuration: 4000)->disabled(),
                 ]),
+                Form::make('affixes')->schema([
+                    TextInput::make('mode')->live(),
+                    TextInput::make('fixed')->prefix('https://')->suffix('.com', isInline: true)->prefixIcon(Heroicon::GlobeAlt)->prefixIconColor(Color::Success),
+                    TextInput::make('callback')->suffixIcon(static fn (Get $get): ?string => $get('mode') === 'on' ? 'heroicon-check-circle' : null, isInline: true),
+                    TextInput::make('expression')->prefix(Expression::when(Expression::state('mode')->is('on'), then: '€', otherwise: ''))->inlinePrefix(Expression::state('mode')->is('on')),
+                ]),
+                static::recordingForm('settings', [
+                    TextInput::make('mode')->live(),
+                    TextInput::make('code')->length(4)->inputMode('numeric')->autocomplete('one-time-code')->autocapitalize(false)->readOnly(),
+                    TextInput::make('name')->minLength(2)->maxLength(5)->trim(),
+                    TextInput::make('phone')->tel()->telRegex('/^[0-9]+$/D'),
+                    TextInput::make('contact')->email(Expression::state('mode')->is('on')),
+                    TextInput::make('amount')->numeric(static fn (Get $get): bool => $get('mode') === 'on'),
+                    TextInput::make('plain')->email()->email(false),
+                    TextInput::make('pin')->numeric()->maxLength(3),
+                ]),
                 static::recordingForm('suggestions', [
                     TextInput::make('manufacturer')->datalist(['BMW', 'Ford', 'Toyota'])->live(),
                     $models(),
@@ -477,7 +502,7 @@ class ConformanceFixture
             ]),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
-            Page::make('repeater-simple-invalid')->schema([
+            Page::make('repeater-simple-invalid')->content([
                 Form::make('form')->schema([
                     Section::make('Dynamic')->schema(static fn (): array => [
                         Repeater::make('items')->simple(TextInput::make('value'))->recordIdentity(),
@@ -488,11 +513,84 @@ class ConformanceFixture
             static::repeaterSimplePage(),
             static::sectionSlotsPage(),
             static::actionsPage(),
-            Page::make('text-colors')->schema([static::textColors()]),
+            Page::make('text-colors')->content([static::textColors()]),
             static::customColors(),
             static::entriesPage(),
+            static::textEntriesPage(),
             static::repeatableEntriesPage(),
+            static::fieldBasesPage(),
+            static::fieldWrapperPage(),
+            static::entryWrapperPage(),
         ]);
+    }
+
+    protected static function entryWrapperPage(): Page
+    {
+        return Page::make('entry-wrapper')->content(Schema::make()->subject(['name' => 'Ada', 'teams' => [['name' => 'Design']]])->components([
+            TextEntry::make('name')
+                ->hint('Public')
+                ->hintIcon(Heroicon::OutlinedInformationCircle, 'Shown to customers')
+                ->hintColor('success')
+                ->hintAction(Action::make('copy')->action(static fn (): string => 'Copied'))
+                ->helperText(static fn (string $state): string => 'Length: ' . strlen($state))
+                ->action(Action::make('edit')->action(static fn (): string => 'Edited'))
+                ->extraAttributes(['data-value' => 'name'])
+                ->extraEntryWrapperAttributes(['data-entry' => 'name', 'class' => 'one'])
+                ->extraEntryWrapperAttributes(['class' => 'two'], merge: true),
+            TextEntry::make('nickname')->placeholder('None')->tooltip('Hidden')->emptyTooltip('No nickname yet'),
+            RepeatableEntry::make('teams')->hint('Teams')->helperText('Every team')->schema([TextEntry::make('name')]),
+        ]));
+    }
+
+    protected static function fieldWrapperPage(): Page
+    {
+        return Page::make('field-wrapper')->content([
+            Form::make('wrapper')->schema(Schema::make()->inlineLabel()->components([
+                TextInput::make('name')
+                    ->hint('Max 20')
+                    ->hintIcon(Heroicon::OutlinedInformationCircle, 'Shown publicly')
+                    ->hintColor('danger')
+                    ->hintAction(Action::make('fill'))
+                    ->hintAction(static fn (): Action => Action::make('clear'))
+                    ->hiddenLabel()
+                    ->autofocus()
+                    ->required()
+                    ->markAsRequired(false)
+                    ->extraAttributes(['data-replaced' => 'yes'])
+                    ->extraAttributes(['class' => 'one'])
+                    ->extraAttributes(['class' => 'two', 'data-on' => true], merge: true)
+                    ->extraFieldWrapperAttributes(['data-wrapper' => 'name'])
+                    ->aboveLabel('Above')
+                    ->belowContent([Text::make('Below'), 'More'])
+                    ->afterLabel('Removed')
+                    ->afterLabel(null)
+                    ->belowErrorMessage(static fn (Get $get): string => 'Status: ' . $get('status')),
+                TextInput::make('status')->default('draft')->inlineLabel(false),
+            ])),
+            Section::make('Details')->extraAttributes(['data-section' => 'details'])->schema([
+                Text::make('Note')->extraAttributes(['data-text' => 'note']),
+                UnorderedList::make()->extraAttributes(['data-list' => 'terms'])->schema([Text::make('Terms')]),
+            ]),
+        ]);
+    }
+
+    protected static function fieldBasesPage(): Page
+    {
+        return Page::make('field-bases')->content([static::recordingForm('bases', [
+            TextInput::make('title')
+                ->live()
+                ->extraInputAttributes(['data-kind' => 'title', 'class' => 'one'])
+                ->extraInputAttributes(['class' => 'two', 'spellcheck' => 'false'], merge: true)
+                ->afterStateUpdated(static fn (Set $set, ?string $state) => $set('first', "first:{$state}"))
+                ->afterStateUpdated(static fn (Set $set, ?string $state) => $set('second', "second:{$state}")),
+            TextInput::make('first'),
+            TextInput::make('second'),
+            TextInput::make('code')
+                ->extraInputAttributes(['data-replaced' => 'yes'])
+                ->extraInputAttributes(['inputmode' => 'numeric'])
+                ->rules(['min:3'])
+                ->rules(['max:5']),
+        ])]);
     }
 
     protected static function repeatableEntriesPage(): Page
@@ -502,7 +600,7 @@ class ConformanceFixture
             ['name' => 'Sales', 'members' => []],
         ]]]);
 
-        return Page::make('repeatable-entries')->schema($schema->components([
+        return Page::make('repeatable-entries')->content($schema->components([
             RepeatableEntry::make('account.teams')->grid(2)->columns(2)->schema([
                 TextEntry::make('name'),
                 RepeatableEntry::make('members')->contained(false)->placeholder('Nobody')->schema([TextEntry::make('name')]),
@@ -510,7 +608,7 @@ class ConformanceFixture
             Form::make('edit')->fillUsing(static fn (): array => ['teams' => [['name' => 'Marketing']]])
                 ->schema(Schema::make()->fromState()->components([
                     Repeater::make('teams')->label(Expression::when(Expression::state('teams')->isFilled(), then: 'Teams', otherwise: 'Groups'))
-                        ->rendersOnlyItself()->table([TableColumn::make('Team')->markAsRequired()])->schema([TextInput::make('name')->required()]),
+                        ->partiallyRenderAfterStateUpdated()->table([TableColumn::make('Team')->markAsRequired()])->schema([TextInput::make('name')->required()]),
                     RepeatableEntry::make('teams')->table([TableColumn::make('Team')])->placeholder('Empty')->schema([TextEntry::make('name')]),
                 ])),
             Form::make('conditional')->schema(Schema::make()->fromState()->components([
@@ -536,6 +634,38 @@ class ConformanceFixture
         ]));
     }
 
+    protected static function textEntriesPage(): Page
+    {
+        $schema = Schema::make()->subject([
+            'published_at' => '2026-03-04 05:06:07', 'price' => 123456, 'total' => 1234.5, 'status' => 'draft',
+            'bio' => 'The quick brown fox jumps over the lazy dog', 'tags' => 'red,green', 'notes' => '**Bold**',
+            'authors' => ['Ada', 'Grace', 'Hedy', 'Joan'],
+        ]);
+
+        return Page::make('text-entries')->content($schema->components([
+            TextEntry::make('published_at')->key('date')->date(),
+            TextEntry::make('published_at')->key('dateTime')->dateTime('Y-m-d H:i', 'America/New_York'),
+            TextEntry::make('total')->numeric(decimalPlaces: 2)->color('success')->url('/totals'),
+            TextEntry::make('total')->key('separators')->numeric(2, ',', '.'),
+            TextEntry::make('price')->money('eur', divideBy: 100),
+            TextEntry::make('bio')->limit(10)->prefix('By ')->suffix('!'),
+            TextEntry::make('bio')->key('words')->words(3, end: ' (more)'),
+            TextEntry::make('status')->formatStateUsing(static fn (string $state): string => ucfirst($state))
+                ->copyable()->copyableState(static fn (string $state): string => "#{$state}"),
+            TextEntry::make('tags')->separator()->badge()
+                ->color(static fn (string $state): string => $state === 'red' ? 'danger' : 'gray'),
+            TextEntry::make('authors')->listWithLineBreaks()->limitList(2)
+                ->url(static fn (string $state): string => '/authors/' . strtolower($state)),
+            TextEntry::make('authors')->key('expandable')->bulleted()->limitList(3)->expandableLimitedList(),
+            TextEntry::make('authors')->key('inline'),
+            TextEntry::make('notes')->markdown(),
+            TextEntry::make('status')->key('styled')->color('primary')->icon('heroicon-o-check')->iconColor('success')
+                ->iconPosition(IconPosition::After)->size(TextSize::Large)->weight(FontWeight::Bold)->fontFamily(FontFamily::Mono)->lineClamp(2)->wrap(false)
+                ->copyable()->copyMessage('Done')->copyMessageDuration(500),
+            TextEntry::make('none')->state([])->placeholder('None'),
+        ]));
+    }
+
     protected static function entriesPage(): Page
     {
         $schema = Schema::make()->subject([
@@ -545,7 +675,7 @@ class ConformanceFixture
             'name' => 'Root', 'secret' => 'Private',
         ]);
 
-        return Page::make('entries')->schema($schema->components([
+        return Page::make('entries')->content($schema->components([
             TextEntry::make('customer.contacts.0.display_name')->key('customer')
                 ->default(static fn (): never => throw new RuntimeException('Unexpected entry default'))
                 ->inlineLabel()->alignment(Alignment::End)
@@ -579,7 +709,7 @@ class ConformanceFixture
                 ])),
             ], initial: ['city' => 'Bath']),
             Section::make('Account')->key('account')->statePath('account')->schema(Schema::make()->inlineLabel()->components([
-                Section::make('Contacts')->statePath('contacts.0')->schema(Schema::make()->columns(['md' => 2])->gap(Gap::Compact)->components([
+                Section::make('Contacts')->statePath('contacts.0')->schema(Schema::make()->columns(['md' => 2])->dense()->components([
                     TextEntry::make('name')->columnSpanFull(),
                     TextEntry::make('region')->default('Local')->tooltip(static fn (string $state): string => 'Region: ' . $state),
                     TextEntry::make('name')->state('Override')->inlineLabel(false),
@@ -599,10 +729,27 @@ class ConformanceFixture
         ]));
     }
 
+    public static function navigationPanel(): Panel
+    {
+        return Panel::make('navigation')->brandName('Acme')->navigationGroups([
+            NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth),
+            NavigationGroup::make('Content'),
+        ])->pages([
+            Page::make('site-settings')->navigationGroup('Settings')->navigationIcon('heroicon-o-cog-6-tooth')->activeNavigationIcon('heroicon-s-cog-6-tooth'),
+            Page::make('billing')->navigationGroup('Settings')->navigationSort(-2),
+            Page::make('reports')->navigationLabel('All reports')->navigationIcon(Heroicon::ChartBar)->navigationSort(2),
+            Page::make('audit')->registerNavigation(false),
+            Page::make('overview')->title('Overview')->heading('Welcome back')->subheading('Here is what changed.')->navigationSort(1),
+            Page::make('help')->subheading('')->navigationIcon(''),
+            Page::make('archive')->navigationGroup('Archive')->navigationSort(-5),
+            Page::make('posts')->navigationGroup('Content'),
+        ]);
+    }
+
     protected static function customColors(): Page
     {
         return Page::make('custom-colors')
-            ->schema([Form::make('styling')->schema([
+            ->content([Form::make('styling')->schema([
                 TextInput::make('mode'),
                 Text::make('Fixed')->color('navy')->size('lg')->weight('bold')->badge(),
                 Text::make('Callback')->color(static fn (Context $context): string | Color => $context->getString('mode') === 'brand' ? 'brand' : Color::Indigo),
@@ -643,7 +790,7 @@ class ConformanceFixture
 
     protected static function validationPage(): Page
     {
-        return Page::make('validation')->schema([static::recordingForm('validation', [
+        return Page::make('validation')->content([static::recordingForm('validation', [
             TextInput::make('username')->required()->maxLength(20)->rules(['alpha_dash'])
                 ->validationMessages(['alpha_dash' => 'Use letters, numbers, dashes or underscores.'])
                 ->validationAttribute('login name'),
@@ -656,7 +803,7 @@ class ConformanceFixture
                 TextInput::make('confirm_email')->rules(['same:email'])->validationMessages(['same' => 'The emails must match.']),
             ]),
             TextInput::make('code')->label('Code')->rules([
-                static function (string $attribute, mixed $value, Closure $fail): void {
+                static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail): void {
                     if ($value === 'admin') {
                         $fail(":attribute can't be admin.");
                     }
@@ -665,6 +812,29 @@ class ConformanceFixture
             TextInput::make('token')->submitted(false)->validated(false)->rules(['min:10']),
             TextInput::make('pin')->submitted(false)->rules(['min:4']),
             TextInput::make('lead')->rules(['same:members.k1.email'])->validationMessages(['same' => 'The lead must match the first member.']),
+        ])]);
+    }
+
+    protected static function validationShortcutsPage(): Page
+    {
+        return Page::make('validation-shortcuts')->content([static::recordingForm('shortcuts', [
+            TextInput::make('type'),
+            TextInput::make('email'),
+            Section::make('Billing')->statePath('billing')->schema([
+                TextInput::make('company')->requiredIf('../type', 'business'),
+                TextInput::make('contact_email')->different('/email'),
+                TextInput::make('confirmation')->same('email', isStatePathAbsolute: true),
+            ]),
+            TextInput::make('username')->alphaDash()->startsWith(['user_'])->validationMessages(['starts_with' => 'Start with user_.']),
+            TextInput::make('status')->in(['draft', 'published']),
+            TextInput::make('code')->regex('/^[A-Z]{3}$/'),
+            TextInput::make('slug')->notIn(['admin']),
+            TextInput::make('min_price')->numeric(),
+            TextInput::make('max_price')->numeric()->gt('min_price'),
+            Select::make('kinds')->multiple()->options(['' => 'None', 'a' => 'A'])->in(['a']),
+            Repeater::make('teams')->schema([
+                Select::make('codes')->multiple()->options(['1' => 'One', '01' => 'Zero one'])->distinct(),
+            ]),
         ])]);
     }
 
@@ -685,7 +855,7 @@ class ConformanceFixture
             Select::make('single')->options($options)->default(['b', 'a']),
             Select::make('derived')->multiple()->default(['b'])
                 ->default(static fn (Context $context): array => ['a', $context->getString('single')])
-                ->searchOptionsUsing(static fn (): array => [])->resolveOptionsUsing(static fn (): array => $options),
+                ->getSearchResultsUsing(static fn (): array => [])->getOptionLabelsUsing(static fn (): array => $options),
         ]);
 
         $fillEmptyList = static fn (mixed $state): mixed => $state === [] ? ['b'] : $state;
@@ -718,12 +888,12 @@ class ConformanceFixture
                 : []),
         ]);
 
-        return Page::make('select-defaults')->schema([
+        return Page::make('select-defaults')->content([
             $form, $fill, $reactive,
             Form::make('invalid')->schema([
                 Select::make('disabled')->multiple()->default(['blocked'])->options([SelectOption::make('blocked', 'Blocked')->disabled()]),
                 Select::make('unknown')->multiple()->default(static fn (): array => ['missing'])->options($options),
-                Select::make('remote')->multiple()->default(['missing'])->searchOptionsUsing(static fn (): array => [])->resolveOptionsUsing(static fn (): array => []),
+                Select::make('remote')->multiple()->default(['missing'])->getSearchResultsUsing(static fn (): array => [])->getOptionLabelsUsing(static fn (): array => []),
             ]),
         ]);
     }
@@ -763,9 +933,9 @@ class ConformanceFixture
             return static::recordingForm($key, $schema);
         };
 
-        return Page::make('regressions')->schema([
+        return Page::make('regressions')->content([
             Form::make('partial')->schema([
-                TextInput::make('mode')->default('on')->live()->rendersOnly(['vault.secret', 'vault.rows', 'control'])
+                TextInput::make('mode')->default('on')->live()->partiallyRenderComponentsAfterStateUpdated(['vault.secret', 'vault.rows', 'control'])
                     ->afterStateUpdated(static function (Context $context): void {
                         $context->set('secret', 'changed-secret');
                         $context->set('rows.0.secret', 'changed-row');
@@ -782,8 +952,8 @@ class ConformanceFixture
             static::recordingForm('identities', [
                 Select::make('single')->options($options)->live(),
                 Select::make('multiple')->multiple()->options($options),
-                Select::make('remote')->searchOptionsUsing(static fn (): array => $options)->resolveOptionsUsing($resolve),
-                Select::make('remotes')->multiple()->searchOptionsUsing(static fn (): array => $options)->resolveOptionsUsing($resolve),
+                Select::make('remote')->getSearchResultsUsing(static fn (): array => $options)->getOptionLabelsUsing($resolve),
+                Select::make('remotes')->multiple()->getSearchResultsUsing(static fn (): array => $options)->getOptionLabelsUsing($resolve),
             ])->fillUsing(static fn (): array => ['single' => '0', 'multiple' => ['0', '00', '01', '1'], 'remote' => '00', 'remotes' => ['0', '00', '01', '1']]),
             $submissionOwners('excluded', ['omitted', 'kept']),
             $submissionOwners('excluded_reversed', ['kept', 'omitted']),
@@ -851,7 +1021,7 @@ class ConformanceFixture
         $forms['expressions'] = Form::make('expressions')->schema([
             Select::make('contact_by')->options(['email' => 'Email', 'phone' => 'Phone']),
             TextInput::make('contact')->label(Expression::when(Expression::state('contact_by')->is('phone'), then: 'Phone number', otherwise: 'Email address'))
-                ->inputType(Expression::switch(Expression::state('contact_by'), otherwise: 'email', cases: [['phone', 'tel']]))
+                ->type(Expression::switch(Expression::state('contact_by'), otherwise: 'email', cases: [['phone', 'tel']]))
                 ->required(Expression::state('contact_by')->isFilled()),
             TextInput::make('company'),
             Section::make('Company')->key('company_details')->visible(Expression::state('company')->isFilled())->schema([TextInput::make('vat')->required()]),
@@ -911,7 +1081,7 @@ class ConformanceFixture
         }
         $forms['plans'] = Form::make('plans')->schema([
             TextInput::make('plan'),
-            Repeater::make('seats')->itemLimit(static fn (Context $context): int => $context->getString('plan') === 'pro' ? 10 : 2)->schema([TextInput::make('email')]),
+            Repeater::make('seats')->maxItemsForProcessing(static fn (Context $context): int => $context->getString('plan') === 'pro' ? 10 : 2)->schema([TextInput::make('email')]),
         ]);
         $forms['concealed'] = static::recordingForm('concealed', [
             TextInput::make('name')->afterStateUpdated(static function (Context $context): void {
@@ -923,10 +1093,10 @@ class ConformanceFixture
             Section::make('Hidden')->hidden()->schema([TextInput::make('inner')]),
             TextInput::make('shown')->hidden(Expression::value(true)->isTrue()), TextInput::make('locked')->disabled(),
         ])->fillUsing(static fn (): array => ['fixed' => 'f', 'closure' => 'c', 'inner' => 'i', 'shown' => 's', 'locked' => 'l']);
-        $forms['crowded'] = Form::make('crowded')->itemLimit(3)->schema([Repeater::make('members')->schema([TextInput::make('name')])]);
+        $forms['crowded'] = Form::make('crowded')->maxItemsForProcessing(3)->schema([Repeater::make('members')->schema([TextInput::make('name')])]);
         $runs = 0;
         $forms['busy'] = Form::make('busy')->schema([
-            Repeater::make('entries')->itemLimit(200)->schema([TextInput::make('text')->afterStateUpdated(static function () use (&$runs): void {
+            Repeater::make('entries')->maxItemsForProcessing(200)->schema([TextInput::make('text')->afterStateUpdated(static function () use (&$runs): void {
                 $runs++;
             })]),
             Text::make(static function () use (&$runs): string {
@@ -950,7 +1120,7 @@ class ConformanceFixture
             })->key('received'),
         ]);
 
-        return Page::make('conformance')->title('Conformance')->schema([
+        return Page::make('conformance')->title('Conformance')->content([
             Text::make('Fill in the form.'),
             ...array_map(static fn (string $key): Form => $forms[$key], [
                 'form', 'edges', 'expressions', 'partial', 'dynamic', 'nested', 'submission', 'limits', 'custom', 'rejecting', 'converted', 'strict', 'quiet',
@@ -963,36 +1133,22 @@ class ConformanceFixture
     {
         $portuguese = Expression::state('mode')->is('pt');
 
-        return Page::make('selects')->schema([Form::make('messages')->schema([
+        return Page::make('selects')->content([Form::make('messages')->schema([
             TextInput::make('mode'),
             Select::make('plain')->options(['a' => 'A']),
-            Select::make('worded')->clearable(false)
+            Select::make('worded')->selectablePlaceholder(false)
                 ->noOptionsMessage('No statuses yet.')
                 ->noSearchResultsMessage('No matching statuses.')
                 ->searchPrompt('Type a status.')
-                ->searchingMessage('Looking for statuses…')
-                ->searchFailedMessage("The statuses didn't load.")
-                ->searchResultsMessage(['locale' => 'en', 'one' => ':count status', 'other' => ':count statuses'])
-                ->searchPlaceholder('Find a status')
-                ->searchInputLabel('Find :label')
-                ->removeOptionActionLabel('Drop :label')
-                ->clearActionLabel('Empty :label'),
+                ->searchingMessage('Looking for statuses…'),
             Select::make('computed')
-                ->clearable(static fn (Context $context): bool => $context->getString('mode') !== 'pt')
-                ->noOptionsMessage(static fn (Context $context): string => $context->getString('mode') === 'pt' ? 'Sem opções.' : 'No options.')
-                ->searchResultsMessage(static fn (Context $context): array => $context->getString('mode') === 'pt'
-                    ? ['locale' => 'pt', 'one' => ':count resultado', 'other' => ':count resultados']
-                    : ['locale' => 'en', 'one' => ':count result', 'other' => ':count results']),
-            Select::make('following')->clearable($portuguese)
-                ->noSearchResultsMessage(Expression::when($portuguese, then: 'Nenhuma opção.', otherwise: ''))
-                ->searchResultsMessage(Expression::when(
-                    $portuguese,
-                    then: ['locale' => 'pt', 'one' => ':count resultado', 'other' => ':count resultados'],
-                    otherwise: (object) [],
-                )),
+                ->selectablePlaceholder(static fn (Context $context): bool => $context->getString('mode') !== 'pt')
+                ->noOptionsMessage(static fn (Context $context): string => $context->getString('mode') === 'pt' ? 'Sem opções.' : 'No options.'),
+            Select::make('following')->selectablePlaceholder($portuguese)
+                ->noSearchResultsMessage(Expression::when($portuguese, then: 'Nenhuma opção.', otherwise: '')),
         ]), Form::make('tuning')->fillUsing(static fn (): array => ['initial' => '7', 'limited' => 'b'])->schema([
             Select::make('initial')
-                ->optionsLimit(Expression::when(Expression::state('limited')->is('b'), then: 0, otherwise: 2))
+                ->optionsLimit(Expression::when(Expression::state('limited')->is('b'), then: 5, otherwise: 2))
                 ->searchDebounce(static function (Context $context): int {
                     $context->set('limited', 'debounce');
 
@@ -1003,10 +1159,40 @@ class ConformanceFixture
 
                     return ['1' => 'Ada', '2' => 'Grace'];
                 })
-                ->clearable(static fn (Context $context): bool => $context->getString('limited') === 'b')
-                ->searchOptionsUsing(static fn (string $search): array => ['3' => 'Match ' . $search])
-                ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
-            Select::make('limited')->searchable()->optionsLimit(1)->caseSensitiveSearch(Expression::state('initial')->is('7'))->options(['a' => 'Alpha', 'b' => 'Beta']),
+                ->selectablePlaceholder(static fn (Context $context): bool => $context->getString('limited') === 'b')
+                ->getSearchResultsUsing(static fn (string $search): array => ['3' => 'Match ' . $search])
+                ->getOptionLabelsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
+            Select::make('limited')->searchable()->optionsLimit(1)->searchValues(Expression::state('initial')->is('7'))->options(['a' => 'Alpha', 'b' => 'Beta']),
+        ])]);
+    }
+
+    protected static function selectGroupsPage(): Page
+    {
+        return Page::make('select-groups')->content([Form::make('groups')->submitUsing(static fn (): null => null)->schema([
+            Select::make('nested')
+                ->options(['top' => 'Top', 'In process' => ['draft' => 'Draft', 'review' => 'Review']])
+                ->disableOptionWhen(static fn (string $value): bool => $value === 'review'),
+            Select::make('grouped')->multiple()
+                ->options([SelectOption::group('Reviewed', [SelectOption::make('published', 'Published'), SelectOption::make('rejected', 'Rejected')->disabled()])]),
+            Select::make('remote')
+                ->getSearchResultsUsing(static fn (string $search): array => [SelectOption::group('People', [SelectOption::make('1', 'Ada ' . $search)])])
+                ->getOptionLabelsUsing(static fn (array $values): array => [SelectOption::group('People', [SelectOption::make('1', 'Ada')])]),
+        ])]);
+    }
+
+    protected static function selectSiblingsPage(): Page
+    {
+        $options = ['1' => 'One', '2' => 'Two', '3' => 'Three'];
+
+        return Page::make('select-siblings')->content([Form::make('siblings')->schema([
+            Repeater::make('members')->schema([
+                Select::make('role')->options($options)->fixIndistinctState(),
+                Select::make('topics')->multiple()->options($options)->fixIndistinctState(),
+            ]),
+            Repeater::make('teams')->schema([
+                Select::make('lead')->multiple()->options($options)->disableOptionsWhenSelectedInSiblingRepeaterItems(),
+                Select::make('team')->options($options)->fixIndistinctState(static fn (): bool => false),
+            ]),
         ])]);
     }
 
@@ -1015,10 +1201,10 @@ class ConformanceFixture
         $options = [SelectOption::make('a', 'A'), SelectOption::make('b', 'B'), SelectOption::make('c', 'C'), SelectOption::make('d', 'D'), SelectOption::make('x', 'X')->disabled()];
         $strict = Expression::state('mode')->is('strict');
 
-        return Page::make('select-counts')->schema([Form::make('counts')->schema([
+        return Page::make('select-counts')->content([Form::make('counts')->schema([
             TextInput::make('mode'),
             Select::make('tags')->multiple()->options($options)->minItems(1)->maxItems(3),
-            Select::make('worded')->multiple()->options($options)
+            Select::make('worded')->multiple()->searchable()->options($options)
                 ->minItems(2)
                 ->maxItems(2)
                 ->maxItemsMessage('Only :count fit.')
@@ -1031,8 +1217,8 @@ class ConformanceFixture
             Select::make('remote')->multiple()
                 ->maxItems(200)
                 ->validationMessages(['max' => 'Remote allows :max.'])
-                ->searchOptionsUsing(static fn (): array => [])
-                ->resolveOptionsUsing(static fn (array $values): array => array_combine($values, $values)),
+                ->getSearchResultsUsing(static fn (): array => [])
+                ->getOptionLabelsUsing(static fn (array $values): array => array_combine($values, $values)),
         ])]);
     }
 
@@ -1054,8 +1240,8 @@ class ConformanceFixture
             return $options;
         };
         $remote = static fn (string $name): Select => Select::make($name)
-            ->searchOptionsUsing($source)
-            ->resolveOptionsUsing(static function (Context $context) use ($options): array {
+            ->getSearchResultsUsing($source)
+            ->getOptionLabelsUsing(static function (Context $context) use ($options): array {
                 $mode = $context->getString('mode');
                 $context->set('mode', 'mutated');
 
@@ -1070,7 +1256,7 @@ class ConformanceFixture
                 };
             })->disableOptionWhen($disable);
 
-        return Page::make('option-predicates')->schema([static::recordingForm('choices', [
+        return Page::make('option-predicates')->content([static::recordingForm('choices', [
             TextInput::make('mode')->live(),
             Select::make('fixed')->options($options)
                 ->disableOptionWhen(static fn (): never => throw new RuntimeException('Replaced predicate ran.'))->disableOptionWhen($disable),
@@ -1088,7 +1274,7 @@ class ConformanceFixture
 
     protected static function sectionsPage(): Page
     {
-        return Page::make('sections')->schema([
+        return Page::make('sections')->content([
             Section::make('Default'),
             Section::make()->description('Description only'),
             Section::make('Billing')->headingLevel(HeadingLevel::H3)->aside(true),
@@ -1096,6 +1282,25 @@ class ConformanceFixture
                 ->headingLevel(static fn (): never => throw new RuntimeException('replaced heading level ran'))
                 ->headingLevel(HeadingLevel::H2)
                 ->aside(static fn (): never => throw new RuntimeException('replaced aside ran'))->aside(false),
+            Section::make('Styled')->label('Account')->icon(Heroicon::CreditCard)->iconColor('primary')->iconSize(IconSize::Medium)
+                ->aside()->contentBefore()->compact()->secondary()->divided()->contained(false),
+            Section::make('Unstyled')
+                ->label(static fn (): never => throw new RuntimeException('replaced label ran'))->label('')
+                ->icon(static fn (): never => throw new RuntimeException('replaced icon ran'))->icon('')
+                ->iconColor(static fn (): never => throw new RuntimeException('replaced icon color ran'))->iconColor(null)
+                ->iconSize(static fn (): never => throw new RuntimeException('replaced icon size ran'))->iconSize(null)
+                ->contentBefore(static fn (): never => throw new RuntimeException('replaced content before ran'))->contentBefore(false)
+                ->compact(static fn (): never => throw new RuntimeException('replaced compact ran'))->compact(false)
+                ->secondary(static fn (): never => throw new RuntimeException('replaced secondary ran'))->secondary(false)
+                ->divided(static fn (): never => throw new RuntimeException('replaced divided ran'))->divided(false)
+                ->contained(static fn (): never => throw new RuntimeException('replaced contained ran'))->contained(),
+            Section::make('Blank')->icon(static fn (): string => ''),
+            Section::make('Server')->icon(static fn (): string => 'heroicon-credit-card')->iconColor(static fn (): Color => Color::Indigo)->iconSize(static fn (): IconSize => IconSize::Small)
+                ->compact(static fn (): bool => true)->contained(static fn (): bool => false),
+            Section::make('Positions')->key('positions')->label('Owner')
+                ->afterHeader([Text::make('After header')])->footer([Text::make('Footer')])
+                ->beforeLabel([Text::make('Before label')])->afterLabel([Text::make('After label')])
+                ->aboveContent([Text::make('Above content')])->belowContent([Text::make('Below content')]),
             Form::make('presentation')->schema([
                 TextInput::make('layout')->default('card')->live(),
                 Section::make('Billing')->key('expression')
@@ -1112,7 +1317,7 @@ class ConformanceFixture
 
     protected static function unorderedListPage(): Page
     {
-        return Page::make('unordered-list')->schema([
+        return Page::make('unordered-list')->content([
             UnorderedList::make(),
             UnorderedList::make()->size('md')->columns(2)->schema([Text::make('Terms')]),
             static::recordingForm('plan', [
@@ -1139,10 +1344,10 @@ class ConformanceFixture
 
     protected static function sectionCollapsePage(): Page
     {
-        return Page::make('section-collapse')->schema([static::recordingForm('collapse', [
+        return Page::make('section-collapse')->content([static::recordingForm('collapse', [
             TextInput::make('mode')->default('closed')->live(),
-            Section::make('Fixed')->key('fixed')->collapsible(true)->collapsed(true)->collapsePersistenceKey('billing')
-                ->header([TextInput::make('note')->default('Header')->required()])
+            Section::make('Fixed')->key('fixed')->collapsible(true)->collapsed(true)->persistCollapsed()
+                ->afterHeader([TextInput::make('note')->default('Header')->required()])
                 ->schema([TextInput::make('name')->default('Ada')->fillUsing(static fn (string $state): string => 'Filled ' . $state)->required()])
                 ->footer([TextInput::make('note')->default('Footer')->required()]),
             Section::make('Initial only')->collapsed(true)->collapsible(false),
@@ -1150,16 +1355,16 @@ class ConformanceFixture
             Section::make('Reset')
                 ->collapsible(static fn (): never => throw new RuntimeException('replaced collapsible ran'))->collapsible(false)
                 ->collapsed(static fn (): never => throw new RuntimeException('replaced collapsed ran'))->collapsed(false)
-                ->collapsePersistenceKey(static fn (): never => throw new RuntimeException('replaced persistence key ran'))->collapsePersistenceKey(null),
-            Section::make('Empty')->collapsePersistenceKey(''),
+                ->persistCollapsed(static fn (): never => throw new RuntimeException('replaced persistence ran'))->persistCollapsed(false),
+            Section::make('Implied')->collapsed(),
             Section::make('Expression')->key('expression')
                 ->collapsible(Expression::state('mode')->is('closed'))
                 ->collapsed(Expression::state('mode')->is('closed'))
-                ->collapsePersistenceKey(Expression::when(Expression::state('mode')->is('closed'), then: 'dynamic', otherwise: null)),
+                ->persistCollapsed(Expression::state('mode')->is('closed')),
             Section::make('Callback')->key('callback')
                 ->collapsible(static fn (Context $context): bool => $context->getString('mode') === 'closed')
                 ->collapsed(static fn (Context $context): bool => $context->getString('mode') === 'closed')
-                ->collapsePersistenceKey(static fn (Context $context): ?string => $context->getString('mode') === 'closed' ? 'dynamic' : null),
+                ->persistCollapsed(static fn (Context $context): bool => $context->getString('mode') === 'closed'),
         ])]);
     }
 
@@ -1170,7 +1375,7 @@ class ConformanceFixture
         $on = Expression::state('mode')->is('on');
         $labels = 0;
 
-        return Page::make('combinations')->title('Combinations')->schema([
+        return Page::make('combinations')->title('Combinations')->content([
             static::recordingForm('values', [
                 Select::make('empty_select')->options(['a' => 'A']), Select::make('null_select')->options(['a' => 'A']),
                 TextInput::make('empty_text'), TextInput::make('null_text'), TextInput::make('zero'), TextInput::make('negative'),
@@ -1227,12 +1432,12 @@ class ConformanceFixture
             Form::make('paths')->schema([
                 TextInput::make('title')->live(), TextInput::make('dup'),
                 Repeater::make('rows')->schema([
-                    TextInput::make('note'), Section::make('Box')->key('box')->schema([TextInput::make('a')->live()->rendersOnly(['../note', '/title'])]),
-                    Section::make('Meta')->statePath('meta')->schema([TextInput::make('b')->live()->rendersOnly(['note'])]),
+                    TextInput::make('note'), Section::make('Box')->key('box')->schema([TextInput::make('a')->live()->partiallyRenderComponentsAfterStateUpdated(['../note', '/title'])]),
+                    Section::make('Meta')->statePath('meta')->schema([TextInput::make('b')->live()->partiallyRenderComponentsAfterStateUpdated(['note'])]),
                 ]),
-                Select::make('owner')->key('finder')->live()->rendersOnlyItself()
-                    ->searchOptionsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' for ' . $context->getString('title')])
-                    ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Owner ' . $value), $values)),
+                Select::make('owner')->key('finder')->live()->partiallyRenderAfterStateUpdated()
+                    ->getSearchResultsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' for ' . $context->getString('title')])
+                    ->getOptionLabelsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Owner ' . $value), $values)),
                 Section::make('Twins')->schema(static fn (Context $context): array => $context->getString('dup') === 'yes'
                     ? [TextInput::make('twin'), TextInput::make('twin')] : [TextInput::make('twin')]),
             ]),
@@ -1305,7 +1510,7 @@ class ConformanceFixture
                     Text::make(Expression::when(Expression::state('../../mode')->is('on'), then: 'Row on', otherwise: 'Row off')),
                 ]),
                 Section::make('Head')->key('head')->heading(Expression::when($on, then: 'On', otherwise: 'Off'))->description(Expression::when($on, then: 'Described', otherwise: '')),
-                TextInput::make('quiet')->submitted($on), TextInput::make('ghost')->hidden($on)->submittedWhenHidden($on), TextInput::make('own')->live()->rendersOnlyItself($on),
+                TextInput::make('quiet')->submitted($on), TextInput::make('ghost')->hidden($on)->submittedWhenHidden($on), TextInput::make('own')->live()->partiallyRenderAfterStateUpdated($on),
                 TextInput::make('seen')->visible($on)->required(),
             ]),
             Form::make('choices')->schema([
@@ -1316,10 +1521,10 @@ class ConformanceFixture
                     Select::make('city')->options(static fn (Context $context): array => match ($context->getString('country')) {
                         'fr' => ['paris' => 'Paris'], 'gb' => ['london' => 'London'], default => [],
                     }),
-                    Select::make('owner')->searchOptionsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . ($context->getString('country') ?: '-')])
-                        ->resolveOptionsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Owner ' . $value), $values)),
+                    Select::make('owner')->getSearchResultsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . ($context->getString('country') ?: '-')])
+                        ->getOptionLabelsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Owner ' . $value), $values)),
                 ]),
-                Select::make('people')->multiple()->searchOptionsUsing(static fn (): array => [])->resolveOptionsUsing(static function (array $values) use (&$labels): array {
+                Select::make('people')->multiple()->getSearchResultsUsing(static fn (): array => [])->getOptionLabelsUsing(static function (array $values) use (&$labels): array {
                     $call = ++$labels;
 
                     return array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'Person ' . $value . ', call ' . $call), $values);
@@ -1330,7 +1535,7 @@ class ConformanceFixture
             ]),
             static::recordingForm('customs', [
                 ConformanceStars::make('score')->required()->label('Score')->live(onBlur: true)->afterStateUpdated(static fn (Context $context) => $context->set('summary', json_encode($context->old()) . ' to ' . json_encode($context->get('score')))),
-                TextInput::make('summary'), ConformanceChecklist::make('checks')->schema([TextInput::make('entry')])->itemLimit(2),
+                TextInput::make('summary'), ConformanceChecklist::make('checks')->schema([TextInput::make('entry')])->maxItemsForProcessing(2),
                 Repeater::make('rows')->schema([ConformanceBag::make('bag')]),
                 $node('card', 'card')->statePath('card')->schema(static fn (): array => [TextInput::make('title')->default('Untitled')]),
                 $node('cloak', 'cloak')->methods(['ping' => Method::make(static fn (): string => 'pong')])->hidden(static fn (): bool => true),
@@ -1340,7 +1545,7 @@ class ConformanceFixture
                     Section::make('Inner')->afterStateUpdated($log('inner'))->schema([
                         TextInput::make('a')->afterStateUpdated($log('a')), TextInput::make('b')->afterStateUpdated($log('b')),
                     ]),
-                    Repeater::make('rows')->rendersOnly(['/log'])->afterStateUpdated($log('rows'))->schema([Section::make('Row')->afterStateUpdated($log('row'))->schema([TextInput::make('x')->required()->afterStateUpdated($log('x'))])]),
+                    Repeater::make('rows')->partiallyRenderComponentsAfterStateUpdated(['/log'])->afterStateUpdated($log('rows'))->schema([Section::make('Row')->afterStateUpdated($log('row'))->schema([TextInput::make('x')->required()->afterStateUpdated($log('x'))])]),
                 ]),
                 $node('wrap', 'wrap')->afterStateUpdated($log('wrap'))->schema([Repeater::make('list')->afterStateUpdated($log('list'))->schema([TextInput::make('y')])]),
             ]),
@@ -1356,7 +1561,7 @@ class ConformanceFixture
         };
         $rejectRows = static fn (array $data): never => throw ValidationException::withMessages(['rows' => json_encode($data['rows'], JSON_THROW_ON_ERROR)]);
 
-        return Page::make('fill-callbacks')->schema([
+        return Page::make('fill-callbacks')->content([
             Form::make('items')->fillUsing(static fn (Context $context): array => ['rows' => $source($context)])->submitUsing($rejectRows)->schema([
                 Repeater::make('rows')->recordIdentity()->fillUsing(static fn (): never => throw new RuntimeException('replaced callback ran'))
                     ->fillUsing(static function (Context $context, mixed $state) use ($source): array {
@@ -1414,7 +1619,7 @@ class ConformanceFixture
             Text::make(static fn (?ConformanceEloquentPost $subject): string => $subject === null ? 'new' : (string) $subject->getKey()),
         ];
 
-        return Page::make('persistence')->schema([
+        return Page::make('persistence')->content([
             Form::make('create')->subject(ConformanceEloquentPost::class)->persistence($mapping())->schema($fields()),
             Form::make('edit')->subject(static fn (): ConformanceEloquentPost => (new ConformanceEloquentPost)->newFromBuilder([
                 'id' => 7, 'title' => 'Original', 'owner' => 'not for the browser',
@@ -1463,7 +1668,7 @@ class ConformanceFixture
         $dependent = static fn (ConformancePost $subject): ConformancePost => new ConformancePost('child-' . $subject->id, $subject->title);
         $shared = ConformancePost::class;
 
-        return Page::make('subjects')->schema([
+        return Page::make('subjects')->content([
             Form::make('bound')->subject($existing)
                 ->fillUsing(static fn (ConformancePost $subject): array => ['headline' => $subject->title, 'body' => null, 'locked' => 'server', 'members' => [[], []]])
                 ->submitUsing(static function (Context $context, ConformancePost $subject, array $data): void {
@@ -1497,12 +1702,12 @@ class ConformanceFixture
             Form::make('data')->schema([$snapshot()]),
             Form::make('methods')->subject($existing)->schema([
                 TextInput::make('headline'), $probe(), Text::make(static fn (Context $context): string => $description($context) . '|' . $context->getString('headline')),
-                Select::make('lookup')->searchOptionsUsing(static fn (Context $context): array => ['0' => $description($context)])
-                    ->resolveOptionsUsing(static fn (Context $context): array => ['0' => $description($context)])
+                Select::make('lookup')->getSearchResultsUsing(static fn (Context $context): array => ['0' => $description($context)])
+                    ->getOptionLabelsUsing(static fn (Context $context): array => ['0' => $description($context)])
                     ->disableOptionWhen(static fn (Context $context, string $value, string $label): bool => $value !== '0' || $label !== $description($context)),
                 Section::make('Selected')->key('selected')->subject(static fn (Context $context): ConformancePost => new ConformancePost($context->getString('headline'), 'Selected'))->schema([$snapshot()]),
             ]),
-            Form::make('nested')->itemLimit(1)->schema([
+            Form::make('nested')->maxItemsForProcessing(1)->schema([
                 TextInput::make('headline'),
                 Section::make('Parent')->key('parent')->subject($existing)->schema([
                     Section::make('Nested')->key('scope')->subject($existing)->schema([$probe(), $snapshot()]),
@@ -1527,7 +1732,7 @@ class ConformanceFixture
     {
         $rows = static fn (string ...$names): Closure => static fn (): array => ['rows' => array_map(static fn (string $name): array => ['name' => $name], $names)];
 
-        return Page::make('repeater-operations')->schema([
+        return Page::make('repeater-operations')->content([
             Form::make('defaults')->schema([Repeater::make('rows')->schema([TextInput::make('name')])])->fillUsing($rows('Ada')),
             static::recordingForm('fixed', [
                 Repeater::make('rows')
@@ -1550,7 +1755,7 @@ class ConformanceFixture
                 Repeater::make('rows')
                     ->addBetween()
                     ->addBetweenActionLabel('Add a row here')
-                    ->itemLimit(4)
+                    ->maxItemsForProcessing(4)
                     ->afterStateUpdated(static fn (Context $context) => $context->set('touched', 'yes'))
                     ->schema([TextInput::make('name')->default('New')]),
                 TextInput::make('touched'),
@@ -1580,9 +1785,9 @@ class ConformanceFixture
     /** Simple repeaters, each item holding one field: a text input, simple repeaters inside one, a custom field, and one whose items a hook sets. */
     protected static function repeaterSimplePage(): Page
     {
-        return Page::make('repeater-simple')->schema([
+        return Page::make('repeater-simple')->content([
             static::recordingForm('emails', [
-                Repeater::make('emails')->simple(TextInput::make('email')->email()->required())->itemLimit(3),
+                Repeater::make('emails')->simple(TextInput::make('email')->email()->required())->maxItemsForProcessing(3),
             ])->fillUsing(static fn (): array => ['emails' => ['dan@example.com', 'ryan@example.com']]),
             static::recordingForm('matrix', [
                 Repeater::make('rows')->simple(Repeater::make('cells')->simple(TextInput::make('cell'))),
@@ -1644,9 +1849,9 @@ class ConformanceFixture
 
     protected static function dynamicItemsPage(): Page
     {
-        return Page::make('dynamic-items')->schema([static::recordingForm('items', [
+        return Page::make('dynamic-items')->content([static::recordingForm('items', [
             TextInput::make('prefix')->default('root'),
-            Repeater::make('rows')->addBetween()->gap(Gap::Compact)->schema(static function (Context $context): Schema {
+            Repeater::make('rows')->addBetween()->gap()->dense()->schema(static function (Context $context): Schema {
                 $kind = $context->getString('kind');
 
                 if ($kind === 'duplicate-key') {
@@ -1657,7 +1862,7 @@ class ConformanceFixture
                     return Schema::from([TextInput::make('value'), TextInput::make('value.child')]);
                 }
 
-                return Schema::make()->columns($kind === 'company' ? 2 : 1)->gap(Gap::None)->components([
+                return Schema::make()->columns($kind === 'company' ? 2 : 1)->gap(false)->components([
                     TextInput::make('kind')->default('person')->live()->afterStateUpdated(static function (Context $context): void {
                         if ($context->getString('kind') === 'hook') {
                             $context->set('kind', 'company');
@@ -1678,12 +1883,12 @@ class ConformanceFixture
 
     protected static function schemaLayoutPage(): Page
     {
-        return Page::make('schema-layout')->schema(Schema::make()->columns(['md' => 2, 'xl' => 3])->gap(Gap::Compact)->components([
+        return Page::make('schema-layout')->content(Schema::make()->columns(['md' => 2, 'xl' => 3])->dense()->components([
             Section::make('Empty')->key('empty')->columns(4),
             Section::make('Hidden')->key('hidden')->hidden()->columnSpanFull()->schema(Schema::make()->columns(4)->components([Text::make('Never sent')])),
             Form::make('layout')->columnSpanFull()->fillUsing(static fn (): array => ['contacts' => ['i1' => []]])
-                ->columns(['md' => 2])->gap(Gap::None)->schema([
-                    TextInput::make('mode')->default('wide')->live()->rendersOnly(['details']),
+                ->columns(['md' => 2])->gap(false)->schema([
+                    TextInput::make('mode')->default('wide')->live()->partiallyRenderComponentsAfterStateUpdated(['details']),
                     Section::make('Details')->key('details')->columnSpan(['md' => 2, 'xl' => 'full'])
                         ->schema(static function (Context $context): Schema {
                             $schema = Schema::make()->components([
@@ -1691,7 +1896,7 @@ class ConformanceFixture
                                 TextInput::make('last')->default('Lovelace'),
                             ]);
 
-                            return $context->getString('mode') === 'wide' ? $schema->columns(3)->gap(Gap::Compact) : $schema;
+                            return $context->getString('mode') === 'wide' ? $schema->columns(3)->dense() : $schema;
                         }),
                     Repeater::make('contacts')->schema([
                         TextInput::make('city')->default('York'), TextInput::make('country')->default('GB'),
@@ -1713,14 +1918,14 @@ class ConformanceFixture
             return false;
         };
 
-        return Page::make('actions')->schema([
+        return Page::make('actions')->content([
             Action::make('viewProjects')->link()->color(static fn (): string => 'navy')->url('/admin/projects'),
             Form::make('settings')->schema([
                 TextInput::make('title'),
                 TextInput::make('other')->required(),
                 Action::make('reset')->iconButton()->icon('heroicon-trash')->color('danger')
                     ->modal(Modal::make()
-                        ->modifySubmitActionUsing(static fn (Action $action): Action => $action->link())
+                        ->submitAction(static fn (Action $action): Action => $action->link())
                         ->extraFooterActions([
                             Action::make('delete')->requiresConfirmation()->cancelParentActions('reset')->cancelParentActionsOnClose()
                                 ->action(static fn (): bool => true),
@@ -1738,7 +1943,7 @@ class ConformanceFixture
                         ->alignment(Alignment::Center)->slideOverPosition('start')
                         ->stickyHeader()->stickyFooter()->closeButton(false)->closeByClickingAway(false)
                         ->closeByEscaping(false)->autofocus(false)->icon('pencil')->eyebrow('Settings')
-                        ->footer([
+                        ->footerActions([
                             Action::make('apply')->submit(),
                             Action::make('cancel')->close(),
                             Action::make('review')->requiresConfirmation()->validateParentForm()->action(static function (Context $context, array $parentData): string {
@@ -1794,8 +1999,8 @@ class ConformanceFixture
                     $context->set('other', 'Finished');
                 }),
                 ActionGroup::make('tools')->icon('heroicon-plus')->color('warning')
-                    ->disabled(Expression::state('title')->is('Locked'))->schema([
-                        ActionGroup::make('reports')->buttonGroup()->schema([
+                    ->disabled(Expression::state('title')->is('Locked'))->actions([
+                        ActionGroup::make('reports')->buttonGroup()->actions([
                             Action::make('export')->arguments(['format' => 'csv'])
                                 ->action(static function (Context $context, Action $action, array $arguments): mixed {
                                     if (! array_key_exists('format', $arguments)) {
@@ -1827,6 +2032,9 @@ class ConformanceFixture
                         Action::make('archive')->action(static fn (): string => 'Archived'),
                     ]))),
             Action::make('settings.preview')->action(Method::make(static fn (): string => 'Preview')),
+            Action::make('filter')->icon('heroicon-funnel')->hiddenLabel()->size(Size::Large)->iconSize(IconSize::Small)
+                ->iconPosition(IconPosition::After)->labeledFrom('xl')->badge('5')->badgeColor('success')
+                ->url('/admin/filters', shouldOpenInNewTab: true)->failureRedirectUrl('/admin/failed'),
         ]);
     }
 
@@ -1840,27 +2048,27 @@ class ConformanceFixture
             }
         })->key('tool')->methods(['peek' => Method::make(static fn (Context $context): mixed => $context->get('note'))]);
 
-        return Page::make('section-slots')->schema([static::recordingForm('slots', [
+        return Page::make('section-slots')->content([static::recordingForm('slots', [
             Section::make('Billing')->key('billing')->statePath('billing')
-                ->afterStateUpdated(static fn (Context $context) => $context->set('event', $context->get('billing.header.echo')))
-                ->header(static fn (): never => throw new RuntimeException('Replaced slot evaluated'))
-                ->header(static fn (Context $context): Schema => Schema::make()->columns(2)->components($context->getString('mode') === 'empty' ? [] : [
-                    TextInput::make('note')->default('Header')->required()->live()->rendersOnlyItself()
+                ->afterStateUpdated(static fn (Context $context) => $context->set('event', $context->get('billing.afterHeader.echo')))
+                ->afterHeader(static fn (): never => throw new RuntimeException('Replaced slot evaluated'))
+                ->afterHeader(static fn (Context $context): Schema => Schema::make()->columns(2)->components($context->getString('mode') === 'empty' ? [] : [
+                    TextInput::make('note')->default('Header')->required()->live()->partiallyRenderAfterStateUpdated()
                         ->afterStateUpdated(static fn (Context $context) => $context->set('echo', 'Seen ' . $context->getString('note'))),
                     TextInput::make('echo'),
                     $tool(),
                     Text::make('Plan')->content(static fn (Context $context): string => 'Plan: ' . $context->getString('../mode'))->key('status'),
                 ]))
                 ->footer([TextInput::make('note')->default('Footer')->required(), $tool()])
-                ->schema([TextInput::make('mode')->default('monthly')->live()->rendersOnly(['header'])]),
+                ->schema([TextInput::make('mode')->default('monthly')->live()->partiallyRenderComponentsAfterStateUpdated(['afterHeader'])]),
             TextInput::make('event'),
             Repeater::make('rows')->schema([
-                Section::make('Row')->key('card')->header([TextInput::make('note')->default('Row'), $tool()])
+                Section::make('Row')->key('card')->afterHeader([TextInput::make('note')->default('Row'), $tool()])
                     ->footer([Text::make(static fn (Context $context): string => $context->getString('../label'))])
                     ->schema([TextInput::make('label')]),
             ]),
             Section::make('Hidden')->key('secret')->hidden()
-                ->header(static fn (): never => throw new RuntimeException('Hidden slot evaluated'))
+                ->afterHeader(static fn (): never => throw new RuntimeException('Hidden slot evaluated'))
                 ->footer([$tool()]),
             (new class extends Component
             {

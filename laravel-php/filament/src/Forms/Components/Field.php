@@ -5,9 +5,12 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Concerns\CanBeValidated;
+use Filament\Forms\Concerns\HasContentSlots;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
-use Filament\Schemas\Concerns\HasItemLimit;
+use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
+use Filament\Schemas\Concerns\HasHint;
 use Filament\Schemas\Concerns\HasName;
 use Filament\Schemas\Slot;
 use Illuminate\Support\Arr;
@@ -17,10 +20,13 @@ use stdClass;
 
 abstract class Field extends Component
 {
-    use HasItemLimit;
+    use CanBeValidated;
+    use CanLimitItemsForProcessing;
+    use HasContentSlots;
+    use HasHint;
     use HasName;
 
-    public const DEFAULT_ITEM_LIMIT = 100;
+    public const DEFAULT_MAX_ITEMS_FOR_PROCESSING = 100;
 
     protected ?string $attribute = null;
 
@@ -104,6 +110,21 @@ abstract class Field extends Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isRequired = false;
 
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool | null */
+    protected bool | Expression | Closure | null $isMarkedAsRequired = null;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isLabelHidden = false;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool | null */
+    protected bool | Expression | Closure | null $isLabelInline = null;
+
+    /** @var bool | Closure(mixed ...): bool */
+    protected bool | Closure $isAutofocused = false;
+
+    /** @var list<array<string, scalar | null> | Closure(mixed ...): array<string, scalar | null>> */
+    protected array $extraFieldWrapperAttributes = [];
+
     protected mixed $default = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
@@ -117,6 +138,9 @@ abstract class Field extends Component
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isSubmittedWhenDisabled = false;
+
+    /** @var list<array<string, scalar | null> | Closure(mixed ...): array<string, scalar | null>> */
+    protected array $extraInputAttributes = [];
 
     /** @var Closure(mixed ...): mixed | null */
     protected ?Closure $fillUsing = null;
@@ -134,13 +158,13 @@ abstract class Field extends Component
     protected int | Closure | null $liveDebounce = null;
 
     /** @var list<string> | Expression<list<string>> | Closure(mixed ...): list<string> */
-    protected array | Expression | Closure $rendersOnly = [];
+    protected array | Expression | Closure $componentsToPartiallyRenderAfterStateUpdated = [];
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $rendersOnlyItself = false;
+    protected bool | Expression | Closure $isPartiallyRenderedAfterStateUpdated = false;
 
-    /** @var list<mixed> | Closure(mixed ...): list<mixed> */
-    protected array | Closure $rules = [];
+    /** @var list<array{mixed, bool | Expression<bool> | Closure(mixed ...): bool}> */
+    protected array $rules = [];
 
     /** @var array<string, string> | Closure(mixed ...): array<string, string> */
     protected array | Closure $validationMessages = [];
@@ -153,9 +177,9 @@ abstract class Field extends Component
         $this->key = $name;
     }
 
-    public function statePath(string $path): static
+    public function statePath(?string $path): static
     {
-        if ($path !== '') {
+        if (($path ?? '') !== '') {
             throw new LogicException('A field uses its name as its state path. Set the name when constructing the field.');
         }
 
@@ -185,12 +209,84 @@ abstract class Field extends Component
         return $this->evaluate($this->validationAttribute, $context) ?? static::formatLabelForSentence($this->getLabel($context));
     }
 
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function hiddenLabel(bool | Expression | Closure $condition = true): static
+    {
+        $this->isLabelHidden = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure | null $condition */
+    public function inlineLabel(bool | Expression | Closure | null $condition = true): static
+    {
+        $this->isLabelInline = $condition;
+
+        return $this;
+    }
+
+    public function autofocus(bool | Closure $condition = true): static
+    {
+        $this->isAutofocused = $condition;
+
+        return $this;
+    }
+
+    public function isAutofocused(Context $context): bool
+    {
+        return $this->evaluateBoolean($this->isAutofocused, $context);
+    }
+
+    /** @param bool | Expression<bool> | Closure | null $condition */
+    public function markAsRequired(bool | Expression | Closure | null $condition = true): static
+    {
+        $this->isMarkedAsRequired = $condition;
+
+        return $this;
+    }
+
+    /** @param array<string, scalar | null> | Closure $attributes */
+    public function extraFieldWrapperAttributes(array | Closure $attributes, bool $merge = false): static
+    {
+        if (! $merge) {
+            $this->extraFieldWrapperAttributes = [];
+        }
+
+        $this->extraFieldWrapperAttributes[] = $attributes;
+
+        return $this;
+    }
+
+    /** @return array<string, string | true> */
+    public function getExtraFieldWrapperAttributes(Context $context): array
+    {
+        return $this->evaluateAttributes($this->extraFieldWrapperAttributes, $context);
+    }
+
     /** @param string | Expression<string> | Closure | null $text */
     public function helperText(string | Expression | Closure | null $text): static
     {
         $this->helperText = $text;
 
         return $this;
+    }
+
+    /** @param array<string, scalar | null> | Closure $attributes */
+    public function extraInputAttributes(array | Closure $attributes, bool $merge = false): static
+    {
+        if (! $merge) {
+            $this->extraInputAttributes = [];
+        }
+
+        $this->extraInputAttributes[] = $attributes;
+
+        return $this;
+    }
+
+    /** @return array<string, string | true> */
+    public function getExtraInputAttributes(Context $context): array
+    {
+        return $this->evaluateAttributes($this->extraInputAttributes, $context);
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
@@ -206,9 +302,9 @@ abstract class Field extends Component
         return $this->evaluateBoolean($this->isRequired, $context);
     }
 
-    public function default(mixed $value): static
+    public function default(mixed $state): static
     {
-        $this->default = $value;
+        $this->default = $state;
 
         return $this;
     }
@@ -216,6 +312,12 @@ abstract class Field extends Component
     public function getDefault(Context $context): mixed
     {
         return $this->fillValue($context, $this->evaluate($this->default, $context));
+    }
+
+    /** @internal Whether the default is a fixed value, which no browser input can change. */
+    public function hasConstantDefault(): bool
+    {
+        return $this->fillUsing === null && ! $this->default instanceof Closure;
     }
 
     /** Whether a new item can use a constant browser value without running application code. */
@@ -330,10 +432,27 @@ abstract class Field extends Component
         return $value;
     }
 
-    /** @param list<mixed> | Closure $rules */
-    public function rules(array | Closure $rules): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function rule(mixed $rule, bool | Expression | Closure $condition = true): static
     {
-        $this->rules = $rules;
+        $this->rules[] = [$rule, $condition];
+
+        return $this;
+    }
+
+    /**
+     * @param  string | list<mixed> | Closure  $rules
+     * @param  bool | Expression<bool> | Closure  $condition
+     */
+    public function rules(string | array | Closure $rules, bool | Expression | Closure $condition = true): static
+    {
+        if ($rules instanceof Closure) {
+            return $this->rule($rules, $condition);
+        }
+
+        foreach (is_string($rules) ? explode('|', $rules) : $rules as $rule) {
+            $this->rule($rule, $condition);
+        }
 
         return $this;
     }
@@ -352,9 +471,9 @@ abstract class Field extends Component
         return $this->evaluate($this->validationMessages, $context);
     }
 
-    public function validationAttribute(string | Closure | null $attribute): static
+    public function validationAttribute(string | Closure | null $label): static
     {
-        $this->validationAttribute = $attribute;
+        $this->validationAttribute = $label;
 
         return $this;
     }
@@ -362,7 +481,25 @@ abstract class Field extends Component
     /** @return list<mixed> */
     public function getRules(Context $context): array
     {
-        return [$this->isRequired($context) ? 'required' : 'nullable', ...$this->getTypeRules($context), ...$this->evaluate($this->rules, $context)];
+        $rules = [$this->isRequired($context) ? 'required' : 'nullable', ...$this->getTypeRules($context), ...$this->getShortcutRules($context)];
+
+        foreach ($this->rules as [$rule, $condition]) {
+            if (! $this->evaluateBoolean($condition, $context)) {
+                continue;
+            }
+
+            $rule = $this->evaluate($rule, $context);
+
+            if (is_array($rule)) {
+                $rules = [...$rules, ...array_values($rule)];
+
+                continue;
+            }
+
+            $rules[] = $rule;
+        }
+
+        return $rules;
     }
 
     /** @return list<mixed> */
@@ -412,32 +549,35 @@ abstract class Field extends Component
         return $debounce ?: null;
     }
 
-    /** @param list<string> | Expression<list<string>> | Closure $keys */
-    public function rendersOnly(array | Expression | Closure $keys): static
+    /** @param list<string> | Expression<list<string>> | Closure $components */
+    public function partiallyRenderComponentsAfterStateUpdated(array | Expression | Closure $components): static
     {
-        $this->rendersOnly = $keys;
+        $this->componentsToPartiallyRenderAfterStateUpdated = $components;
 
         return $this;
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
-    public function rendersOnlyItself(bool | Expression | Closure $condition = true): static
+    public function partiallyRenderAfterStateUpdated(bool | Expression | Closure $condition = true): static
     {
-        $this->rendersOnlyItself = $condition;
+        $this->isPartiallyRenderedAfterStateUpdated = $condition;
 
         return $this;
     }
 
     /** @return list<string> */
-    public function getRenderKeys(Context $context): array
+    public function getComponentsToPartiallyRenderAfterStateUpdated(Context $context): array
     {
-        return [...$this->evaluate($this->rendersOnly, $context), ...($this->evaluateBoolean($this->rendersOnlyItself, $context) ? [$this->getKey() ?? ''] : [])];
+        return [
+            ...$this->evaluate($this->componentsToPartiallyRenderAfterStateUpdated, $context),
+            ...($this->evaluateBoolean($this->isPartiallyRenderedAfterStateUpdated, $context) ? [$this->getKey() ?? ''] : []),
+        ];
     }
 
     /** @return array{label: string, ...<string, mixed>} */
     public function getProps(Context $context): array
     {
-        return [
+        $props = [
             'name' => $this->getName(),
             'label' => $this->label instanceof Expression ? $context->prop('label', $this->label, $this) : $this->getLabel($context),
             'helperText' => $this->evaluateText($this->helperText, $context, 'helperText'),
@@ -445,12 +585,47 @@ abstract class Field extends Component
             'disabled' => $this->isDisabled($context),
             'live' => $this->isLive($context) ? ['onBlur' => $this->isLiveOnBlur($context), 'debounce' => $this->getLiveDebounce($context)] : null,
         ];
+
+        if (($attributes = $this->getExtraInputAttributes($context)) !== []) {
+            $props['extraInputAttributes'] = $attributes;
+        }
+
+        if (($attributes = $this->getExtraFieldWrapperAttributes($context)) !== []) {
+            $props['extraFieldWrapperAttributes'] = $attributes;
+        }
+
+        if ($this->isMarkedAsRequired !== null) {
+            $props['markedAsRequired'] = $this->evaluateBoolean($this->isMarkedAsRequired, $context, 'markedAsRequired');
+        }
+
+        if ($this->isLabelHidden !== false) {
+            $props['hiddenLabel'] = $this->evaluateBoolean($this->isLabelHidden, $context, 'hiddenLabel');
+        }
+
+        // A schema's `inlineLabel()` applies to the fields inside it that don't set their own.
+        if (($inline = $this->isLabelInline ?? $context->getEntryScope()['inlineLabel'] ?? false) !== false) {
+            $props['inlineLabel'] = $this->evaluateBoolean($inline, $context, 'inlineLabel');
+        }
+
+        if ($this->isAutofocused($context)) {
+            $props['autofocus'] = true;
+        }
+
+        return [...$props, ...$this->getHintProps($context)];
     }
 
-    /** @param string | Expression<string> | Closure(mixed ...): string | null $value */
-    protected function evaluateText(string | Expression | Closure | null $value, Context $context, string $name): ?string
+    public function getSlots(): array
     {
-        $text = $context->prop($name, $value, $this);
+        return [...parent::getSlots(), ...(($slot = $this->getHintActionsSlot()) === null ? [] : [$slot])];
+    }
+
+    /**
+     * @param  string | Expression<string> | Closure(mixed ...): string | null  $value
+     * @param  array<string, mixed>  $parameters
+     */
+    protected function evaluateText(string | Expression | Closure | null $value, Context $context, string $name, array $parameters = []): ?string
+    {
+        $text = $context->prop($name, $value, $this, $parameters);
 
         return $text === '' ? null : $text;
     }

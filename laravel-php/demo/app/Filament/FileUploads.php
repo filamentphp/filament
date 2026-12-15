@@ -51,14 +51,7 @@ class FileUploads extends Page
             ->getDownloadableFileUrlUsing(static fn (string $disk, string $file, string $mimeType): string => $link($disk, $file, $mimeType, 'attachment'));
 
         foreach ([$this->photos, $this->documents] as $upload) {
-            $pathsKey = $this->pathsKey($upload);
-            $upload->disk('local')
-                ->directory($upload->getName())
-                ->resolveExistingUsing(static function (Request $request, string $reference) use ($pathsKey): ?string {
-                    $paths = $request->session()->get($pathsKey);
-
-                    return is_array($paths) && is_string($paths[$reference] ?? null) ? $paths[$reference] : null;
-                });
+            $upload->disk('local')->directory($upload->getName());
         }
     }
 
@@ -67,12 +60,7 @@ class FileUploads extends Page
         return 'File uploads';
     }
 
-    protected function pathsKey(Upload $upload): string
-    {
-        return $upload === $this->photos ? 'photo-paths' : 'document-paths';
-    }
-
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Section::make('Profile photos')
@@ -84,7 +72,6 @@ class FileUploads extends Page
                         ->schema([
                             FileUpload::make('avatar')
                                 ->upload($this->photos)
-                                ->storeFiles(false)
                                 ->withFileNames()
                                 ->avatar()
                                 ->openable()
@@ -94,7 +81,6 @@ class FileUploads extends Page
                                 ->automaticallyResizeImagesToHeight(256),
                             FileUpload::make('gallery')
                                 ->upload($this->photos)
-                                ->storeFiles(false)
                                 ->withFileNames()
                                 ->multiple()
                                 ->maxFiles(4)
@@ -117,7 +103,6 @@ class FileUploads extends Page
                         ->schema([
                             FileUpload::make('documents')
                                 ->upload($this->documents)
-                                ->storeFiles(false)
                                 ->multiple()
                                 ->maxFiles(3)
                                 ->withFileNames()
@@ -134,25 +119,7 @@ class FileUploads extends Page
     /** @param array{avatar?: ?NamedFile, gallery?: list<NamedFile>, documents?: list<NamedFile>} $data */
     protected function saveFiles(Context $context, Form $component, array $data): void
     {
-        $form = $component->getKey();
-        [$upload, $field] = $form === 'profile' ? [$this->photos, 'gallery'] : [$this->documents, 'documents'];
-        $paths = [];
-        $store = static function (string $name, string $source) use ($context, $form, &$paths): string {
-            $path = $context->upload("{$form}.{$name}")->store($source);
-            $reference = basename($path);
-            $paths[$reference] = $path;
-
-            return $reference;
-        };
-
-        if (isset($data['avatar'])) {
-            $data['avatar']['reference'] = $store('avatar', $data['avatar']['reference']);
-        }
-
-        foreach ($data[$field] ?? [] as $index => $file) {
-            $data[$field][$index]['reference'] = $store($field, $file['reference']);
-        }
-
-        $context->request->session()->put([$form => $data, $this->pathsKey($upload) => $paths]);
+        // The form fills these stored paths back, which shows them again in this session only.
+        $context->request->session()->put([$component->getKey() => $data]);
     }
 }

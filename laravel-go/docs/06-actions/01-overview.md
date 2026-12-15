@@ -7,9 +7,9 @@ title: Overview
 Give each action a unique local key. Filament turns `viewProjects` into “View projects” unless you override `Label()`:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go/schemas"
+import "github.com/filamentphp/filament-laravel-go/actions"
 
-schemas.NewAction("viewProjects").
+actions.NewAction("viewProjects").
 	Link().
 	URL("/admin/projects")
 ```
@@ -18,15 +18,15 @@ Choose `Button()` (the default), `Link()` or `IconButton()` independently of the
 
 `Icon()` adds an icon beside the label. Use a Heroicon constant such as `filament.HeroiconTrash` or `filament.HeroiconOutlinedTrash` for the outlined version. `IconButton()` requires an icon and uses the label as its accessible name.
 
-Use `Color()` on a button, link or icon button to choose a semantic color such as `filament.ColorDanger`, a Tailwind palette such as `filament.ColorIndigo`, or a [custom stylesheet color](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces) such as `filament.Color("navy")`. Call `WithoutColor()` to restore the default for that action. Keep the label meaningful without relying on color alone.
+Use `Color()` on a button, link or icon button to choose a semantic color such as `filament.ColorDanger`, a Tailwind palette such as `filament.ColorIndigo`, or a [custom stylesheet color](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces) such as `filament.Color("navy")`. Call `WithoutColor()` to restore the default for that action. Keep the label meaningful without relying on color alone.
 
-Use `Size("sm")`, `Size("md")` or `Size("lg")` and `Outlined(true)` to style a button. Place the icon `"before"` or `"after"` the label with `IconPosition()`. `LabeledFrom("md")` hides the visible label below the breakpoint (`"sm"`, `"md"` or `"lg"`). Keep an informative label and recognizable icon. `Tooltip()` adds a hint and `Badge()` adds short status text.
+Use `Size()` with a `filament.Size` from `SizeExtraSmall` to `SizeExtraLarge`, and `Outlined(true)`, to style a button. `IconSize()` takes `filament.IconSizeSmall`, `IconSizeMedium` or `IconSizeLarge`, and `IconPosition(filament.IconPositionAfter)` places the icon after the label. `LabeledFrom("md")` hides the visible label below a breakpoint, `"sm"` to `"2xl"`, and `HiddenLabel(true)` hides it at every width. Either way the label stays the button's accessible name, so keep it meaningful. `Tooltip()` adds a hint, `Badge()` adds short status text and `BadgeColor()` colors it.
 
 `KeyBindings("alt+h")` assigns a keyboard shortcut. Avoid conflicts with browser and assistive technology shortcuts. Use `ExtraAttributes(map[string]string{"data-topic": "help"})` for additional attributes such as a test selector. The UI filters attributes; don't rely on inline event handlers.
 
 Use `OpenURLInNewTab(true)` with `URL()` to open a new tab. `PostToURL(true)` submits a form to a trusted same-origin destination. Protect and authorize the destination independently, including CSRF validation. The UI includes `_token` when the root view provides a `csrf-token` meta tag.
 
-<DynamicSetting language="go" methods="Label() Icon() Color() URL() Hidden() Disabled() Size() Outlined() IconPosition() LabeledFrom() Tooltip() Badge() OpenURLInNewTab() PostToURL()" expressions="browser" />
+<DynamicSetting language="go" methods="Label() Icon() Color() URL() Hidden() Disabled() Size() Outlined() HiddenLabel() IconSize() IconPosition() LabeledFrom() Tooltip() Badge() BadgeColor() OpenURLInNewTab() PostToURL()" expressions="browser" />
 
 ## Running a server action
 
@@ -35,10 +35,10 @@ Place this action inside a form with a `title` field. A writing method runs afte
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/actions"
 )
 
-schemas.NewAction("reset-title").
+actions.NewAction("reset-title").
 	Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (bool, error) {
 		ctx.Set("title", "Untitled")
 
@@ -52,23 +52,23 @@ Outside a form there is no owner draft or automatic rerender. Use `NewMethod()` 
 
 `Arguments(map[string]any{"mode": "preview"})` supplies browser defaults, not trusted server values. A direct action receives the actual request arguments. A form action receives validated form data instead. In both cases, `ctx.MountArguments()` returns a copy of the untrusted arguments. Check permissions independently of these values.
 
-To show notifications, set `SuccessNotificationTitle()` or `FailureNotificationTitle()`. To redirect after success, pass a trusted URL to `SuccessRedirectURL()`. These settings don't turn a handler result of `false` into an error.
+To show notifications, set `SuccessNotificationTitle()` or `FailureNotificationTitle()`. To redirect after success, pass a trusted URL to `SuccessRedirectURL()`. `FailureRedirectURL()` redirects after a failure, but not after invalid input, so the user can correct it. These settings don't turn a handler result of `false` into an error.
 
-<DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle() SuccessRedirectURL()" expressions="browser" />
+<DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle() SuccessRedirectURL() FailureRedirectURL()" expressions="browser" />
 
-### Controlling execution
+### Authorizing and controlling execution
 
 Use `AuthorizeUsing()` to check access on direct requests and each request to mount or use the action's modal. For example, allow only signed-in users to validate a draft without saving it:
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"go.laravel.com/auth"
 	"go.laravel.com/rate"
 )
 
-schemas.NewAction("validateDraft").
+actions.NewAction("validateDraft").
 	AuthorizeUsing(func(ctx *filament.Context) error {
 		return auth.Allow(auth.ID(ctx.Request()) != "")
 	}).
@@ -84,6 +84,8 @@ Return a Laravel `*auth.Denial`, for example from `auth.Allow(false)` or a polic
 
 Use `ValidateParentForm(true)` only on a writing action (`filament.NewWriteMethod()`) inside a form. Filament runs pending field hooks and fills defaults for any fields they reveal. It then validates and transforms the submission without saving or calling the form's submit handler. Invalid input halts the action and returns field errors to the owning form. Successful validation clears those errors. `ctx.ParentData()` returns a copy of the validated, transformed data. `ctx.Get()` still reads the draft.
 
+For nested actions, `ctx.AncestorDrafts()` returns copies of earlier surface owners' state, outermost first, excluding the current owner. These are **unvalidated drafts**, not submitted data. Use `ctx.Get()` for the immediate owner.
+
 If the action opens a confirmation or another modal, Filament first sends pending changes and validates the owning form. Invalid input keeps the modal closed. This check doesn't run the action's `Before()`, handler or `After()`, or count toward its `RateLimit()`. Filament validates again at execution, so keep submission transformations free of side effects.
 
 `RateLimit()` accepts Laravel rate limits and counts executions per page and action path for each signed-in user or guest IP. For example, `billing.send` and `reports.send` have separate limits, as do actions in different surfaces. All rows of a repeater share the limit for the same action. Call `RateLimit()` without arguments to clear the limits. Use a shared cache store in production. Throttled requests return HTTP 429.
@@ -97,9 +99,9 @@ If the action opens a confirmation or another modal, Filament first sends pendin
 Use `RequiresConfirmation(true)` to ask before running an operation:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go/schemas"
+import "github.com/filamentphp/filament-laravel-go/actions"
 
-schemas.NewAction("leaveEditor").
+actions.NewAction("leaveEditor").
 	URL("/admin/projects").
 	RequiresConfirmation(true)
 ```
@@ -109,33 +111,33 @@ To change the heading, description or button labels, pass a modal to `Modal()`. 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/actions"
 )
 
-schemas.NewAction("leaveEditor").
+actions.NewAction("leaveEditor").
 	Color(filament.ColorDanger).
 	URL("/admin/projects").
-	Modal(schemas.NewModal().
+	Modal(actions.NewModal().
 		Heading("Leave the editor?").
 		Description("Your unsaved changes will be lost.").
 		SubmitActionLabel("Leave").
 		CancelActionLabel("Keep editing"))
 ```
 
-The default Confirm or Apply button inherits the opening action's color, including when the action collects form input. If you [replace the footer](modals#customizing-the-footer), set the color on each footer action separately.
+The default Confirm or Submit button inherits the opening action's color, including when the action collects form input. If you [replace the footer](modals#customizing-the-footer), set the color on each footer action separately.
 
 To ask only in certain cases, pass a condition to `RequiresConfirmation()`. Here the action asks only when the surrounding form's `status` is `draft`. The `Modal()` callback changes just the heading of the current or default dialog:
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/actions"
 )
 
-schemas.NewAction("leaveEditor").
+actions.NewAction("leaveEditor").
 	URL("/admin/projects").
 	RequiresConfirmation(filament.State("status").Is("draft")).
-	Modal(func(modal *schemas.Modal) *schemas.Modal {
+	Modal(func(modal *actions.Modal) *actions.Modal {
 		return modal.Heading("Leave this draft?")
 	})
 ```
@@ -157,11 +159,11 @@ Place this action inside a form with a `title` field. `FillForm()` copies the cu
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
-schemas.NewAction("editTitle").
+actions.NewAction("editTitle").
 	FillForm(map[string]any{"title": filament.State("title")}).
 	Schema([]filament.Component{
 		forms.NewTextInput("title").
@@ -178,20 +180,20 @@ schemas.NewAction("editTitle").
 
 The handler receives validated, transformed data, not the opening arguments. It cannot run as a direct method that skips validation. `ctx.Get()`, `ctx.Set()` and the subject address the immediate owner, not the editor.
 
-To [preview fields](../05-infolists/01-overview.md#showing-a-form-summary) alongside the inputs, pass a `filament.NewSchema()` with `FromState(true)` to `Schema()`. Its entries read the editor's draft and don't add anything to the submitted data.
+To [preview fields](../infolists/overview#showing-entries-alongside-fields) alongside the inputs, pass a `filament.NewSchema()` with `FromState(true)` to `Schema()`. Its entries read the editor's draft and don't add anything to the submitted data.
 
-You can still use `Modal()` to [customize the dialog](modals#configuring-the-dialog) and its footer. Don't combine an action schema with a URL, read method, footer command or the modal's own `Schema()`, `Fill()` or `ApplyUsing()`. For dynamic layouts, multiple forms or persistence, [define explicit forms on the modal instead](modals#editing-an-isolated-draft-in-a-modal).
+You can still use `Modal()` to [customize the dialog](modals#customizing-a-modal) and its footer. Don't combine an action schema with a URL, read method, footer command or the modal's own `Schema()`, `Fill()` or `ApplyUsing()`. For dynamic layouts, multiple forms or persistence, [define explicit forms on the modal instead](modals#editing-an-isolated-draft-in-a-modal).
 
 [Browser bindings](modals#initializing-from-the-current-owner-draft) use the destination field's browser representation and don't rerun field conversions. For server-side initialization, replace the map with a callback. It reads a copy of the opening owner's draft and can access `ctx.MountArguments()`. Its result goes through the normal form fill process, including field defaults and `FillUsing()` conversions. Preparation is lazy by default. Keep this callback read-only and authorize access before returning data:
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
-schemas.NewAction("copyTitle").
+actions.NewAction("copyTitle").
 	FillForm(func(ctx *filament.Context) (any, error) {
 		return map[string]any{"title": "Copy of " + ctx.String("title")}, nil
 	}).
@@ -206,7 +208,7 @@ schemas.NewAction("copyTitle").
 	}))
 ```
 
-`FillForm()` requires both an action schema and a writing method. Each call replaces the previous bindings or callback independently of `Schema()`. Clear them separately with `FillForm(map[string]any(nil))` and `Schema([]filament.Component(nil))`.
+`FillForm()` requires both an action schema and a writing method. Each call replaces the previous bindings or callback independently of `Schema()`.
 
 Return a [validation error](../forms/overview#returning-validation-errors-from-the-submit-handler) to reject an edit, not `false`, which is a successful result. Rejection discards draft writes and subject replacements made by the handoff, but can't undo database writes, other side effects or in-place changes to objects.
 
@@ -219,13 +221,14 @@ Call `ctx.ReplaceAction()` with a sibling action's local key and its opening arg
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
-schemas.NewActionGroup("tools").
-	Schema([]filament.Component{
-		schemas.NewAction("invite").
+actions.NewActionGroup("tools").
+	Actions([]filament.Component{
+		actions.NewAction("invite").
 			Schema([]filament.Component{
 				forms.NewTextInput("email").
 					Email().
@@ -236,14 +239,13 @@ schemas.NewActionGroup("tools").
 
 				return nil, nil
 			})),
-		schemas.NewAction("review").
+		actions.NewAction("review").
 			HiddenTrigger(true).
-			Modal(schemas.NewModal().
+			Modal(actions.NewModal().
 				Heading("Invitation preview").
 				Icon(filament.HeroiconEnvelope)).
 			Schema([]filament.Component{
-				schemas.NewText("").
-					Content(func(ctx *filament.Context) (string, error) {
+				schemas.NewText(func(ctx *filament.Context) (string, error) {
 						email, _ := ctx.MountArguments()["email"].(string)
 
 						return "Prepared for " + email, nil
@@ -263,12 +265,12 @@ Use `ModifyDeleteActionUsing()` to customize the existing delete button. For exa
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 forms.NewRepeater("members").
-	ModifyDeleteActionUsing(func(action *schemas.Action) *schemas.Action {
+	ModifyDeleteActionUsing(func(action *actions.Action) *actions.Action {
 		return action.RequiresConfirmation(true)
 	}).
 	Schema([]filament.Component{forms.NewTextInput("name")})
@@ -281,20 +283,20 @@ You can also customize the other buttons with `ModifyAddActionUsing()`, `ModifyA
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 forms.NewRepeater("members").
-	ModifyAddActionUsing(func(action *schemas.Action) *schemas.Action {
+	ModifyAddActionUsing(func(action *actions.Action) *actions.Action {
 		return action.
 			Label("Invite member").
 			Icon(filament.HeroiconPlus)
 	}).
-	ModifyDeleteActionUsing(func(ctx *filament.Context, action *schemas.Action) (filament.Component, error) {
+	ModifyDeleteActionUsing(func(ctx *filament.Context, action *actions.Action) (filament.Component, error) {
 		return action.
 			Label("Remove").
-			Modal(schemas.NewModal().
+			Modal(actions.NewModal().
 				Heading("Remove " + ctx.String("name") + "?")), nil
 	}).
 	Schema([]filament.Component{forms.NewTextInput("name")})

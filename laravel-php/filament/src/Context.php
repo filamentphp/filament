@@ -69,6 +69,9 @@ class Context
     /** @var Closure(string): Upload | null */
     protected ?Closure $resolveUpload = null;
 
+    /** @var Closure(): FormState | null */
+    protected ?Closure $filledState = null;
+
     /** @var array<string, array<string, mixed>> */
     protected array $expressions = [];
 
@@ -200,6 +203,25 @@ class Context
         return $context;
     }
 
+    /**
+     * @internal
+     *
+     * @param  Closure(): FormState  $state
+     */
+    public function withFilledState(Closure $state): static
+    {
+        $context = clone $this;
+        $context->filledState = $state;
+
+        return $context;
+    }
+
+    /** @internal The form's state as the server fills it, without the browser's input. */
+    public function getFilledState(): ?FormState
+    {
+        return $this->filledState === null ? null : ($this->filledState)();
+    }
+
     public function upload(?string $key = null): Upload
     {
         if ($key !== null && $this->resolveUpload !== null) {
@@ -305,6 +327,50 @@ class Context
     public function getItemIndex(): ?int
     {
         return $this->itemIndex;
+    }
+
+    /** The nearest repeater, or other field with items, whose item holds the current component. */
+    public function getParentRepeater(): ?Field
+    {
+        $field = $this->getParentRepeaterEntries()[0] ?? null;
+
+        return $field?->component instanceof Field ? $field->component : null;
+    }
+
+    /** The absolute state path of the parent repeater, such as `members`. */
+    public function getParentRepeaterStatePath(): ?string
+    {
+        return ($this->getParentRepeaterEntries()[0] ?? null)?->path;
+    }
+
+    /** The key of the parent repeater's item that holds the current component. */
+    public function getParentRepeaterItemKey(): ?string
+    {
+        $item = ($this->getParentRepeaterEntries()[1] ?? null)?->component;
+
+        return $item instanceof Item ? (string) $item->getKey() : null;
+    }
+
+    /** The zero-based position of the parent repeater's item that holds the current component. */
+    public function getParentRepeaterItemIndex(): ?int
+    {
+        $item = ($this->getParentRepeaterEntries()[1] ?? null)?->component;
+
+        return $item instanceof Item ? $item->getIndex() : null;
+    }
+
+    /** @return array{ResolvedComponent, ResolvedComponent} | array{} The repeater and its item. */
+    protected function getParentRepeaterEntries(): array
+    {
+        $ancestors = $this->resolvedComponent->ancestors ?? [];
+
+        for ($index = count($ancestors) - 1; $index > 0; $index--) {
+            if ($ancestors[$index]->component instanceof Item && $ancestors[$index - 1]->component instanceof Field) {
+                return [$ancestors[$index - 1], $ancestors[$index]];
+            }
+        }
+
+        return [];
     }
 
     /** @return class-string | null */
@@ -429,6 +495,28 @@ class Context
     public function old(): mixed
     {
         return $this->previous;
+    }
+
+    /**
+     * Reads a boolean setting, rejecting an expression with a non-boolean branch before it
+     * reaches the browser. With `$prop`, also sends an expression to the browser as that prop.
+     *
+     * @param  bool | Expression<mixed> | Closure(mixed ...): bool  $value
+     * @param  array<string, mixed>  $parameters
+     */
+    public function evaluateBoolean(bool | Expression | Closure $value, ?Component $component = null, ?string $prop = null, array $parameters = []): bool
+    {
+        if ($value instanceof Expression) {
+            $value->assertBooleanResult();
+        }
+
+        $result = $prop === null ? $this->evaluate($value, $component, $parameters) : $this->prop($prop, $value, $component, $parameters);
+
+        if (($value instanceof Expression) && (! is_bool($result))) {
+            throw new LogicException('A boolean setting expression must return a boolean.');
+        }
+
+        return (bool) $result;
     }
 
     /**

@@ -35,7 +35,11 @@ Add that file to the Laravel Vite plugin's `input` array and start it with:
 @import '@filament-hq/ui/theme.css';
 ```
 
-The Filament Vite plugin includes the default theme automatically. Keep CSS in the Blade root, never in React imports. See the [shared theme guide](../../../ui/docs/04-themes.md) for tokens, light and dark styling, and component-only styles.
+The Filament Vite plugin includes the default theme automatically. Keep CSS in the Blade root, never in React imports. See the [shared theme guide](../../../ui/docs/08-themes.md) for tokens, light and dark styling, and component-only styles.
+
+## Replacing the default icons
+
+To replace the icons that Filament draws by default, pass `iconAliases` to the Filament Vite plugin, as the [Icons UI documentation](../../../ui/docs/10-icons.md#replacing-the-default-icons) describes.
 
 ## Supporting dark mode
 

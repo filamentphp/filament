@@ -50,7 +50,7 @@ func TestCustomDisplayItemsUsePrivateScopedSubjectsAndReadOnlyChildren(t *testin
 	page.AssertProp("page.schema.0.schema.0.schema.0.key", key+".name")
 
 	invalid := newDirectory("").Schema([]filament.Component{newGreeter("greeting")})
-	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{invalid})))
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{invalid})))
 	if err == nil || !strings.Contains(err.Error(), "methods") {
 		t.Fatalf("got %v, want an error about methods", err)
 	}

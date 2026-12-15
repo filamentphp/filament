@@ -33,7 +33,7 @@ func (f *formSettings) unstable(key string) error {
 // one source returns for it, or its default, until the fields that appear
 // for the new values have one too. A repeater's value becomes the skeleton of
 // its items, and with convert, every other field's becomes the type its React
-// component sends. Fields with items hold at most their ItemLimit, and
+// component sends. Fields with items hold at most their MaxItemsForProcessing, and
 // together the form's: more from the browser, which sends their item keys
 // as lists, fail with a 422, and more from the server, such as a fill or a
 // hook, fail with an error naming the field. A non-nil browser means the
@@ -41,7 +41,7 @@ func (f *formSettings) unstable(key string) error {
 // total across calls, so a request's passes share the form's limit. It
 // returns the form's components for the final values.
 func (f *formSettings) fillMissing(ctx context.Context, key string, values *FormState, convert bool, browser *int, source fieldSource, convertProtected func(*Context, *formField, string, any) (any, error)) (*tree, error) {
-	formMax, err := f.itemLimit.resolve(ctx, nil)
+	formMax, err := f.maxItemsForProcessing.resolve(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +236,7 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 
 // Fields sharing a list each constrain it. Resolve each limit with its own
 // subject but without the form state the browser sent.
-func (t *tree) itemLimitAt(ctx context.Context, path string) (int, error) {
+func (t *tree) maxItemsForProcessingAt(ctx context.Context, path string) (int, error) {
 	limit := math.MaxInt
 	for _, index := range t.fieldsAt(path) {
 		entry := &t.entries[index]
@@ -244,7 +244,7 @@ func (t *tree) itemLimitAt(ctx context.Context, path string) (int, error) {
 			continue
 		}
 
-		maximum, err := entry.field.itemLimit.resolve(t.contextFor(ctx, index, nil), nil)
+		maximum, err := entry.field.maxItemsForProcessing.resolve(t.contextFor(ctx, index, nil), nil)
 		if err != nil {
 			return 0, err
 		}
@@ -255,20 +255,20 @@ func (t *tree) itemLimitAt(ctx context.Context, path string) (int, error) {
 }
 
 func (t *tree) checkItems(ctx context.Context, path, key string, count, total, formMax int, browser bool) error {
-	itemLimit, err := t.itemLimitAt(ctx, path)
+	maxItemsForProcessing, err := t.maxItemsForProcessingAt(ctx, path)
 	if err != nil {
 		return err
 	}
 
 	switch {
-	case count > itemLimit && browser:
-		return wire.InvalidArguments(path, fmt.Sprintf("The %s field may not have more than %d items.", path, itemLimit))
+	case count > maxItemsForProcessing && browser:
+		return wire.InvalidArguments(path, fmt.Sprintf("The %s field may not have more than %d items.", path, maxItemsForProcessing))
 	case total > formMax && browser:
 		return wire.InvalidArguments("state", fmt.Sprintf("The form may not have more than %d items.", formMax))
-	case count > itemLimit:
-		return fmt.Errorf("filament: the field %q of the form %q holds %d items, more than its ItemLimit of %d", path, key, count, itemLimit)
+	case count > maxItemsForProcessing:
+		return fmt.Errorf("filament: the field %q of the form %q holds %d items, more than its MaxItemsForProcessing of %d", path, key, count, maxItemsForProcessing)
 	case total > formMax:
-		return fmt.Errorf("filament: the fields of the form %q hold %d items, more than its ItemLimit of %d", key, total, formMax)
+		return fmt.Errorf("filament: the fields of the form %q hold %d items, more than its MaxItemsForProcessing of %d", key, total, formMax)
 	}
 
 	return nil

@@ -73,8 +73,8 @@ func uploadPanel(id string, policy *filament.Upload, avatars ...*filament.Upload
 	form := forms.NewForm("form").Schema(fields)
 
 	return filament.NewPanel(id).Pages(
-		filament.NewPage("edit").Schema([]filament.Component{form}),
-		filament.NewPage("other").Schema([]filament.Component{form}),
+		filament.NewPage("edit").Content([]filament.Component{form}),
+		filament.NewPage("other").Content([]filament.Component{form}),
 	)
 }
 
@@ -170,7 +170,7 @@ func uploadStoreClient(t *testing.T, upload *filament.Upload, stored *string) *l
 			return err
 		})
 
-	return newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{form})))
+	return newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{form})))
 }
 
 func assertUploadFiles(t *testing.T, client *laraveltest.Client, disk string, want ...string) {
@@ -199,15 +199,16 @@ func TestUploadsRejectInvalidConfigurationAtStartup(t *testing.T) {
 		{documents().MaxSize(0), "MaxSize"},
 		{documents().MaxSize(math.MaxInt64), "MaxSize"},
 		{documents().MinSize(-1), "MinSize"},
+		{documents().MinSize(0), "MinSize"},
 		{documents().MinSize(2), "MinSize"},
 		{documents().Direct(true).TemporaryDisk("s3").MaxSize((5 << 20) + 1), "ChunkSize"},
 		{multipartDocuments().Direct(false), "ChunkSize"},
 		{multipartDocuments().TemporaryDisk("local"), "Direct"},
 		{multipartDocuments().ChunkSize((5 << 10) - 1), "ChunkSize"},
+		{multipartDocuments().ChunkSize(0), "ChunkSize"},
 		{multipartDocuments().ChunkSize((5 << 20) + 1).MaxSize(6 << 20), "ChunkSize"},
 		{multipartDocuments().ChunkSize(8 << 10), "ChunkSize"},
 		{multipartDocuments().MaxSize(1000*(5<<10) + 1), "ChunkSize"},
-		{documents().AcceptedFileTypes(), "AcceptedFileTypes"},
 		{documents().AcceptedFileTypes("image/*"), "AcceptedFileTypes"},
 		{documents().TemporaryDisk("public"), "TemporaryDisk"},
 		{documents().Direct(true), "Direct"},
@@ -225,7 +226,7 @@ func TestUploadsRejectInvalidConfigurationAtStartup(t *testing.T) {
 	}
 
 	form := forms.NewForm("form").Schema([]filament.Component{receipt(documents())})
-	panel := filament.NewPanel("admin").Pages(filament.NewPage("uploads/documents").Schema([]filament.Component{form}))
+	panel := filament.NewPanel("admin").Pages(filament.NewPage("uploads/documents").Content([]filament.Component{form}))
 	if err := startupError(panel); err != nil {
 		t.Errorf("an upload policy must not reserve a page route: %v", err)
 	}
@@ -262,7 +263,7 @@ func TestUploadsMayOnlyResolveExistingFilesOnDisksThatNeverPromoteReads(t *testi
 		configuration := laraveltest.Config()
 		configuration.Filesystems.Disks["migrating"] = config.ReadThroughDisk{Primary: "local", Fallback: "public", Promotion: config.PromoteRequired}
 		configuration.Filesystems.Disks["receipts"] = config.ReadThroughDisk{Primary: test.primary, Fallback: test.fallback, Promotion: test.promotion}
-		upload := documents().Disk("receipts").ResolveExistingUsing(func(*filament.Context, string, string) (string, error) {
+		upload := documents().Disk("receipts").ResolveExistingUsing(func(*filament.Context, string) (string, error) {
 			return "", nil
 		})
 		app, err := laravel.New(laravel.Options{
@@ -286,7 +287,7 @@ func TestUploadsCheckDynamicDisksBeforeOpeningFallbackFiles(t *testing.T) {
 	configuration.Filesystems.Disks["receipts"] = config.ReadThroughDisk{Primary: "migrating", Fallback: "public", Promotion: config.PromoteNever}
 	disk := "receipts"
 	upload := documents().Disk(func(*filament.Context) (string, error) { return disk, nil }).
-		ResolveExistingUsing(func(*filament.Context, string, string) (string, error) { return "receipt.png", nil })
+		ResolveExistingUsing(func(*filament.Context, string) (string, error) { return "receipt.png", nil })
 	client := laraveltest.New(t, laravel.Options{
 		Config: configuration, Packages: []laravel.Package{uploadPanel("admin", upload)},
 	}, laraveltest.FakeDisk("local", "public"))
@@ -623,7 +624,7 @@ func TestUploadsPublishOnlyTheApprovedBytesFromASignedPut(t *testing.T) {
 
 			return err
 		})
-	client := s3UploadClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{form})))
+	client := s3UploadClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{form})))
 	response := client.WithHeader("X-Filament-Upload", "sign").PostJSON(methodsURL, map[string]any{"component": "form.reference", "size": len(image.Content)}).AssertOK()
 	signed := response.JSON[signedUpload]()
 	response.AssertExactJSON(map[string]any{"ticket": signed.Ticket, "url": signed.URL, "headers": map[string]string{}})
@@ -715,7 +716,7 @@ func TestUploadsReauthorizeAndBindTheDirectTicketToItsScopePanelNameSizeAndExpir
 		return owner, nil
 	}
 	upload := documents().ScopeUsing(authorize).Direct(true).TemporaryDisk("s3").Disk("s3").
-		ResolveExistingUsing(func(*filament.Context, string, string) (string, error) { return existing, nil })
+		ResolveExistingUsing(func(*filament.Context, string) (string, error) { return existing, nil })
 	avatars := filament.NewUpload("avatars").TemporaryDisk("s3").Direct(true).ScopeUsing(authorize).MaxSize(1).AcceptedFileTypes("image/png")
 	client := s3UploadClient(t, uploadPanel("admin", upload, avatars), uploadPanel("staff", upload)).FreezeSecond()
 	sign := client.WithHeader("X-Filament-Upload", "sign")
@@ -914,7 +915,7 @@ func TestUploadsBindReferencesToTheOwnerNameAndExpiry(t *testing.T) {
 func TestUploadsUseTheCurrentPanelForURLsResolutionAndFormHandoff(t *testing.T) {
 	accepted := true
 	upload := documents().AcceptUsing(func(*filament.Context, []byte, string) (bool, error) { return accepted, nil })
-	page := filament.NewPage("edit").Schema([]filament.Component{
+	page := filament.NewPage("edit").Content([]filament.Component{
 		forms.NewForm("form").Schema([]filament.Component{receipt(upload)}).
 			SubmitUsing(func(ctx *filament.Context, values map[string]string) error {
 				_, err := ctx.Upload("form.reference").Temporary(values["reference"])
@@ -972,11 +973,11 @@ func TestUploadsOnlyResolveAndLinkAuthorizedExistingFiles(t *testing.T) {
 	allowed := true
 	links := 0
 	upload := documents().Disk("public").
-		ResolveExistingUsing(func(_ *filament.Context, reference, scope string) (string, error) {
+		ResolveExistingUsing(func(ctx *filament.Context, reference string) (string, error) {
 			if reference == "unavailable" {
 				return "", web.Errorf(http.StatusNotFound, "Could not open %s", name)
 			}
-			if allowed && reference == identifier && scope == "member" {
+			if allowed && reference == identifier && ctx.UploadScope() == "member" {
 				return name, nil
 			}
 
@@ -1016,7 +1017,7 @@ func TestUploadsOnlyResolveAndLinkAuthorizedExistingFiles(t *testing.T) {
 
 			return err
 		})
-	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{form})))
+	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{form})))
 	image := webtest.FakeImage("file", "receipt.png", 8, 8)
 	if err := client.Disk("public").Put(client.Context(), name, image.Content); err != nil {
 		t.Fatal(err)
@@ -1065,7 +1066,7 @@ func TestUploadsRejectNonCanonicalAndReservedExistingPaths(t *testing.T) {
 
 			return "public", nil
 		}).
-		ResolveExistingUsing(func(*filament.Context, string, string) (string, error) { return existing, nil })
+		ResolveExistingUsing(func(*filament.Context, string) (string, error) { return existing, nil })
 	client := uploadStoreClient(t, upload, &stored)
 	image := webtest.FakeImage("file", "receipt.png", 8, 8)
 	image.Name = "private-invoice.php"
@@ -1130,7 +1131,7 @@ func TestUploadsCanBeProcessedAndCopiedAgainAfterAFailedSubmit(t *testing.T) {
 
 			return err
 		})
-	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{form})))
+	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{form})))
 	image := webtest.FakeImage("file", "receipt.png", 8, 8)
 	file := uploadFile(client, methodsURL, "form.reference", image).AssertCreated().JSON[filament.UploadFile]()
 	body := map[string]any{"reference": file.Reference}
@@ -1182,7 +1183,7 @@ func TestUploadsResolveAndValidatePermanentSettingsOnlyWhenNeeded(t *testing.T) 
 	var stored, existing string
 	upload := documents().Disk("local").Disk(setting(&disk)).
 		Directory("uploads").Directory(setting(&directory)).
-		ResolveExistingUsing(func(*filament.Context, string, string) (string, error) { return existing, nil })
+		ResolveExistingUsing(func(*filament.Context, string) (string, error) { return existing, nil })
 	client := uploadStoreClient(t, upload, &stored)
 	image := webtest.FakeImage("file", "receipt.png", 8, 8)
 	file := uploadFile(client, methodsURL, "form.reference", image).AssertCreated().JSON[filament.UploadFile]()
@@ -1231,7 +1232,7 @@ func TestUploadsApplyCustomChecksBeforeWritingAndOnEveryRead(t *testing.T) {
 		clear(contents)
 
 		return accepted, nil
-	}).ResolveExistingUsing(func(*filament.Context, string, string) (string, error) { return "receipt.txt", nil })
+	}).ResolveExistingUsing(func(*filament.Context, string) (string, error) { return "receipt.txt", nil })
 	var stored string
 	client := uploadStoreClient(t, upload, &stored)
 	uploadFile(client, methodsURL, "form.reference", webtest.File{Field: "file", Name: "fake.png", Content: []byte("text")}).AssertUnprocessable()
@@ -1333,8 +1334,8 @@ func TestUploadsAcceptOnlySimpleUniqueStemsForNewCheckedCopies(t *testing.T) {
 	var failure error
 	calls := 0
 	policy := documents().Disk("public").Directory("receipts").
-		ResolveExistingUsing(func(_ *filament.Context, reference, scope string) (string, error) {
-			if reference == "saved" && scope == "member" {
+		ResolveExistingUsing(func(ctx *filament.Context, reference string) (string, error) {
+			if reference == "saved" && ctx.UploadScope() == "member" {
 				return "receipts/A.png", nil
 			}
 

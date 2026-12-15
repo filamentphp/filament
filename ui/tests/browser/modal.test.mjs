@@ -7,6 +7,7 @@ import { expect } from 'playwright/test'
 
 import { addTheme, assertAccessible } from './fixtures/accessibility.mjs'
 import {
+    confirmedButton,
     modalButton,
     renderRepeater,
     surfaceContent,
@@ -200,6 +201,34 @@ test('a prepared modal focuses its first field without stealing focus from the c
     preparing.resolve()
     await expect(dialog.getByRole('textbox')).toBeVisible()
     await expect(close).toBeFocused()
+})
+
+test('a blank heading or footer label renders nothing and keeps an accessible name', async (context) => {
+    const component = confirmedButton(
+        'settings.archive',
+        { label: 'Archive' },
+        {
+            props: {
+                heading: ' ',
+                description: null,
+                submitActionLabel: '',
+                cancelActionLabel: 'Cancel',
+            },
+            expressions: {},
+        },
+    )
+    const page = await renderRepeater(context, () => {}, {
+        component,
+        state: {},
+    })
+    await addTheme(page)
+    await page.getByRole('button', { name: 'Archive' }).click()
+    const dialog = page.getByRole('alertdialog', { name: 'Details' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator('.fi-modal-heading')).toHaveCount(0)
+    const submit = dialog.getByRole('button', { name: 'Continue' })
+    await expect(submit).toHaveText('')
+    await assertAccessible(page)
 })
 
 test('a controlled confirmation keeps long actions fully reachable at a narrow viewport', async (context) => {

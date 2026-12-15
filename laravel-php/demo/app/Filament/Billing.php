@@ -19,7 +19,7 @@ class Billing extends Page
         return 'Billing';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Form::make('billing')
@@ -32,7 +32,7 @@ class Billing extends Page
                     Section::make('Subscription')
                         ->key('subscription')
                         ->description('Manage your plan and invoice details.')
-                        ->header([
+                        ->afterHeader([
                             Text::make(Expression::when(
                                 Expression::state('../plan')->is('annual'),
                                 then: 'Annual plan · £240 per year',

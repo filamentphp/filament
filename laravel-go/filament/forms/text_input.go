@@ -1,16 +1,21 @@
 package forms
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
+	"go.laravel.com/auth"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 )
@@ -58,25 +63,40 @@ func (t InputType) isNumber() bool {
 	return t == InputTypeNumeric || t == InputTypeInteger
 }
 
-// telCheck accepts a phone number: an optional `+`, an optional bracketed
-// area code, then digits, spaces, `-`, `.` and `/`.
-var telCheck = rule.Regex(`^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$`)
+const (
+	// DefaultCopyMessage is the message shown after copying unless
+	// [TextInput.CopyMessage] sets another.
+	DefaultCopyMessage = "Copied"
+	// DefaultTelRegex is the pattern an [InputTypeTel] input's value must
+	// match unless [TextInput.TelRegex] replaces it: an optional `+`, an
+	// optional bracketed area code, then digits, spaces, `-`, `.` and `/`.
+	DefaultTelRegex = `^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$`
+)
+
+var defaultTelPattern = regexp.MustCompile(DefaultTelRegex)
 
 // TextInput is a single-line text field.
 type TextInput struct {
 	filament.FieldBase[*TextInput]
+	Affixes[*TextInput]
 
 	inputType           filament.Prop[InputType]
 	value               filament.Prop[string]
 	placeholder         filament.Prop[string]
-	prefix              filament.Prop[string]
-	suffix              filament.Prop[string]
+	length              filament.Prop[int]
 	maxLength           filament.Prop[int]
+	minLength           filament.Prop[int]
+	inputMode           filament.Prop[string]
+	autocomplete        filament.Prop[string]
+	autocapitalize      filament.Prop[string]
+	readOnly            filament.Prop[bool]
+	telRegex            filament.Prop[string]
+	trim                filament.Prop[bool]
 	datalist            filament.Prop[[]string]
 	revealable          filament.Prop[bool]
 	copyable            filament.Prop[bool]
 	copyMessage         filament.Prop[string]
-	copyMessageDuration filament.Prop[float64]
+	copyMessageDuration filament.Prop[int]
 	minValue            filament.Prop[*float64]
 	maxValue            filament.Prop[*float64]
 	step                filament.Prop[float64]
@@ -90,16 +110,16 @@ var _ filament.Field = (*TextInput)(nil)
 func NewTextInput(name string) *TextInput {
 	input := &TextInput{
 		inputType:           filament.NewProp[InputType](InputTypeText),
-		step:                filament.NewProp[float64](1.0),
-		copyMessage:         filament.NewProp[string]("Copied!"),
-		copyMessageDuration: filament.NewProp[float64](2000.0),
+		copyMessage:         filament.NewProp[string](DefaultCopyMessage),
+		copyMessageDuration: filament.NewProp[int](2000),
 	}
 	input.FieldBase = filament.NewFieldBase(input, "text-input", name)
+	input.Affixes = NewAffixes(input)
 
 	return input
 }
 
-// InputType sets what the input holds, as [InputType] describes: an
+// Type sets what the input holds, as [InputType] describes: an
 // InputType, a callback that works it out from ctx each time the form renders
 // and validates, or an [filament.Expression] the browser follows as the user changes the
 // form, such as an email address or a phone number that another field
@@ -111,25 +131,47 @@ func NewTextInput(name string) *TextInput {
 //	)
 //
 //	forms.NewTextInput("contact").
-//		InputType(filament.Switch(
+//		Type(filament.Switch(
 //			filament.State("contact_by"),
 //			forms.InputTypeEmail,
 //			filament.Case("phone", forms.InputTypeTel),
 //		))
-func (t *TextInput) InputType[V InputType | func(ctx *filament.Context) (InputType, error) | filament.Expression[InputType]](inputType V) *TextInput {
+func (t *TextInput) Type[V InputType | func(ctx *filament.Context) (InputType, error) | filament.Expression[InputType]](inputType V) *TextInput {
 	t.inputType = filament.NewProp[InputType](inputType)
 
 	return t
 }
 
 // Email accepts only email addresses, as [InputTypeEmail] does.
-func (t *TextInput) Email() *TextInput { return t.InputType(InputTypeEmail) }
+func (t *TextInput) Email() *TextInput { return t.Type(InputTypeEmail) }
 
 // Password hides what the user types, as [InputTypePassword] does. Its value
 // still reaches the browser when the form fills or a hook sets it, so leave
 // passwords out of [Form.FillUsing], and hash them with
 // SubmitUsing or in the submit handler.
-func (t *TextInput) Password() *TextInput { return t.InputType(InputTypePassword) }
+func (t *TextInput) Password() *TextInput { return t.Type(InputTypePassword) }
+
+// CurrentPassword requires the authenticated user's password, as
+// auth.CurrentPassword does, such as to confirm a change to their email
+// address. Without a signed-in user, it fails.
+func (t *TextInput) CurrentPassword() *TextInput {
+	return t.Rule(rule.Func(func(ctx context.Context, field validation.Field) error {
+		// Without a signed-in user, or authentication on the route, no
+		// password is correct.
+		if auth.ID(ctx) == "" {
+			return &validation.Failure{Rule: "current_password"}
+		}
+
+		return auth.CurrentPassword.Validate(ctx, field)
+	}))
+}
+
+// IsNumeric reports whether the input is a numeric or integer input.
+func (t *TextInput) IsNumeric(ctx *filament.Context) (bool, error) {
+	inputType, err := t.inputType.Resolve(ctx)
+
+	return inputType.isNumber(), err
+}
 
 // Revealable shows a button that reveals and hides what the user types while
 // the input is an [InputTypePassword], which a disabled field disables: a
@@ -150,7 +192,9 @@ func (t *TextInput) Copyable[V bool | func(ctx *filament.Context) (bool, error) 
 	return t
 }
 
-// CopyMessage sets the visible, politely announced success message, "Copied!" by default.
+// CopyMessage sets the visible, politely announced success message,
+// [DefaultCopyMessage] by default or when it's empty: a string, a callback,
+// or an [filament.Expression].
 func (t *TextInput) CopyMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *TextInput {
 	t.copyMessage = filament.NewProp[string](message)
 
@@ -159,35 +203,30 @@ func (t *TextInput) CopyMessage[V string | func(ctx *filament.Context) (string, 
 
 // CopyMessageDuration sets how long the success message remains visible in
 // milliseconds, 2000 by default: a number, a callback, or an [filament.Expression].
-func (t *TextInput) CopyMessageDuration[V int | float64 | func(ctx *filament.Context) (float64, error) | filament.Expression[float64]](duration V) *TextInput {
-	switch duration := any(duration).(type) {
-	case int:
-		t.copyMessageDuration = filament.NewProp[float64](float64(duration))
-	default:
-		t.copyMessageDuration = filament.NewProp[float64](duration)
-	}
+func (t *TextInput) CopyMessageDuration[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](milliseconds V) *TextInput {
+	t.copyMessageDuration = filament.NewProp[int](milliseconds)
 
 	return t
 }
 
 // Tel accepts only phone numbers, as [InputTypeTel] does.
-func (t *TextInput) Tel() *TextInput { return t.InputType(InputTypeTel) }
+func (t *TextInput) Tel() *TextInput { return t.Type(InputTypeTel) }
 
 // URL accepts only http and https URLs, as [InputTypeURL] does.
-func (t *TextInput) URL() *TextInput { return t.InputType(InputTypeURL) }
+func (t *TextInput) URL() *TextInput { return t.Type(InputTypeURL) }
 
-// Numeric accepts only numbers, as [InputTypeNumeric] does. The browser
-// steps by Step, which is 1 until you set it, so set it for decimals, such
-// as Step(0.01) for an amount of money.
-func (t *TextInput) Numeric() *TextInput { return t.InputType(InputTypeNumeric) }
+// Numeric accepts only numbers, as [InputTypeNumeric] does, including any
+// decimal until Step sets how far it steps, such as Step(0.01) for an amount
+// of money.
+func (t *TextInput) Numeric() *TextInput { return t.Type(InputTypeNumeric) }
 
 // Integer accepts only whole numbers, as [InputTypeInteger] does.
-func (t *TextInput) Integer() *TextInput { return t.InputType(InputTypeInteger) }
+func (t *TextInput) Integer() *TextInput { return t.Type(InputTypeInteger) }
 
 // MinValue sets the lowest number a numeric or integer input accepts, which
-// it also validates: a number, a callback that returns a number or nil for no
-// minimum, or an [filament.Expression] the browser follows. Steps count from it.
-func (t *TextInput) MinValue[V int | float64 | func(ctx *filament.Context) (*float64, error) | filament.Expression[float64]](min V) *TextInput {
+// it also validates: a number, a callback, or an [filament.Expression] the
+// browser follows. Steps count from it.
+func (t *TextInput) MinValue[V int | float64 | func(ctx *filament.Context) (float64, error) | filament.Expression[float64]](min V) *TextInput {
 	t.minValue = optionalNumber(min)
 
 	return t
@@ -195,16 +234,17 @@ func (t *TextInput) MinValue[V int | float64 | func(ctx *filament.Context) (*flo
 
 // MaxValue sets the highest number a numeric or integer input accepts, and
 // takes what MinValue takes.
-func (t *TextInput) MaxValue[V int | float64 | func(ctx *filament.Context) (*float64, error) | filament.Expression[float64]](max V) *TextInput {
+func (t *TextInput) MaxValue[V int | float64 | func(ctx *filament.Context) (float64, error) | filament.Expression[float64]](max V) *TextInput {
 	t.maxValue = optionalNumber(max)
 
 	return t
 }
 
-// Step sets how far a numeric or integer input steps, 1 by default, counted
-// from MinValue, or from 0 without one: a number, a callback, or an [filament.Expression]
-// the browser follows. The value must land on a step, and a step that isn't
-// positive counts as 1.
+// Step sets how far a numeric or integer input steps, counted from MinValue,
+// or from 0 without one: a number, a callback, or an [filament.Expression]
+// the browser follows. The value must land on a step. Without one, or with
+// one that isn't positive, a numeric input takes any decimal and an integer
+// input any integer.
 func (t *TextInput) Step[V int | float64 | func(ctx *filament.Context) (float64, error) | filament.Expression[float64]](step V) *TextInput {
 	switch step := any(step).(type) {
 	case int:
@@ -225,8 +265,12 @@ func optionalNumber(value any) filament.Prop[*float64] {
 		return filament.NewProp[*float64](&number)
 	case float64:
 		return filament.NewProp[*float64](&value)
-	case func(ctx *filament.Context) (*float64, error):
-		return filament.NewProp[*float64](value)
+	case func(ctx *filament.Context) (float64, error):
+		return filament.NewProp[*float64](func(ctx *filament.Context) (*float64, error) {
+			number, err := value(ctx)
+
+			return &number, err
+		})
 	case filament.Expression[float64]:
 		return filament.NewProp[*float64](filament.Expression[*float64](value))
 	}
@@ -253,29 +297,103 @@ func (t *TextInput) Placeholder[V string | func(ctx *filament.Context) (string, 
 	return t
 }
 
-// Prefix shows text before the input, such as https://, and takes what
-// Placeholder takes.
-func (t *TextInput) Prefix[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](prefix V) *TextInput {
-	t.prefix = filament.NewProp[string](prefix)
-
-	return t
-}
-
-// Suffix shows text after the input, such as a unit, and takes what
-// Placeholder takes.
-func (t *TextInput) Suffix[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](suffix V) *TextInput {
-	t.suffix = filament.NewProp[string](suffix)
+// Length sets the exact number of characters the input needs, which it also
+// validates, or of digits for a numeric or integer input: an int, a callback,
+// or an [filament.Expression] the browser follows. It sets MaxLength and
+// MinLength too, and a length that isn't positive sets no limit.
+func (t *TextInput) Length[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](length V) *TextInput {
+	t.length = filament.NewProp[int](length)
+	t.maxLength = t.length
+	t.minLength = t.length
 
 	return t
 }
 
 // MaxLength sets the most characters the input accepts, which it also
-// validates: an int, a callback, or an [filament.Expression] the browser follows. 0 means
-// no limit.
+// validates, or the most digits for a numeric or integer input: an int, a
+// callback, or an [filament.Expression] the browser follows. A length that
+// isn't positive sets no limit.
 func (t *TextInput) MaxLength[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](length V) *TextInput {
 	t.maxLength = filament.NewProp[int](length)
 
 	return t
+}
+
+// MinLength sets the fewest characters the input needs, which it also
+// validates, or the fewest digits for a numeric or integer input, and takes
+// what MaxLength takes.
+func (t *TextInput) MinLength[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](length V) *TextInput {
+	t.minLength = filament.NewProp[int](length)
+
+	return t
+}
+
+// InputMode sets the input's `inputmode` attribute, which chooses the
+// keyboard on phones, such as "decimal": a string, a callback, or an
+// [filament.Expression] the browser follows. An empty text leaves the type's
+// own keyboard.
+func (t *TextInput) InputMode[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](mode V) *TextInput {
+	t.inputMode = filament.NewProp[string](mode)
+
+	return t
+}
+
+// Autocomplete sets the input's `autocomplete` attribute, such as "off",
+// "on" or "one-time-code": a string, a callback, or an
+// [filament.Expression] the browser follows. An empty text leaves it to the
+// browser.
+func (t *TextInput) Autocomplete[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](autocomplete V) *TextInput {
+	t.autocomplete = filament.NewProp[string](autocomplete)
+
+	return t
+}
+
+// Autocapitalize sets the input's `autocapitalize` attribute, such as "off",
+// "on" or "words", and takes what Autocomplete takes.
+func (t *TextInput) Autocapitalize[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](autocapitalize V) *TextInput {
+	t.autocapitalize = filament.NewProp[string](autocapitalize)
+
+	return t
+}
+
+// ReadOnly lets the user focus and copy the value but not change it, which
+// the form still submits: a bool, a callback, or an [filament.Expression]
+// the browser follows.
+func (t *TextInput) ReadOnly[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](readOnly V) *TextInput {
+	t.readOnly = filament.NewProp[bool](readOnly)
+
+	return t
+}
+
+// TelRegex replaces the pattern an [InputTypeTel] input's value must match,
+// [DefaultTelRegex] by default or when it's empty, which the server checks:
+// an RE2 pattern, such as `^[0-9]+$`, or a callback that works it out from
+// ctx each time the form submits. An invalid fixed pattern fails the
+// panel's startup check, and one from a callback fails the request.
+func (t *TextInput) TelRegex[V string | func(ctx *filament.Context) (string, error)](regex V) *TextInput {
+	t.telRegex = filament.NewProp[string](regex)
+
+	return t
+}
+
+// Trim removes the whitespace around a text value before it's validated and
+// submitted, so a value of only whitespace submits as nil: a bool, or a
+// callback that works it out from ctx each time the form submits.
+func (t *TextInput) Trim[V bool | func(ctx *filament.Context) (bool, error)](trim V) *TextInput {
+	t.trim = filament.NewProp[bool](trim)
+
+	return t
+}
+
+// Validate reports a fixed TelRegex that isn't a valid RE2 pattern.
+func (t *TextInput) Validate() error {
+	if regex, fixed := t.telRegex.Value(); fixed && regex != "" {
+		if _, err := regexp.Compile(regex); err != nil {
+			return joinProblems([]string{fmt.Sprintf("its TelRegex isn't a valid RE2 pattern: %v", err)})
+		}
+	}
+
+	return nil
 }
 
 // Datalist suggests values as the user types, such as
@@ -294,8 +412,8 @@ func (t *TextInput) Datalist[V []string | func(ctx *filament.Context) ([]string,
 
 // LocalItemSupport requires a fixed conversion and default for new items.
 func (t *TextInput) LocalItemSupport() filament.LocalItemSupport {
-	if filament.HasCallbacks(t.inputType, t.placeholder, t.prefix, t.suffix, t.maxLength, t.datalist,
-		t.revealable, t.copyable, t.copyMessage, t.copyMessageDuration, t.minValue, t.maxValue, t.step) {
+	if filament.HasCallbacks(t.inputType, t.placeholder, t.length, t.maxLength, t.minLength, t.inputMode, t.autocomplete,
+		t.autocapitalize, t.readOnly, t.telRegex, t.trim, t.datalist, t.revealable, t.copyable, t.copyMessage, t.copyMessageDuration, t.minValue, t.maxValue, t.step) || t.HasAffixCallbacks() {
 		return filament.LocalItemSupport{}
 	}
 	_, fixedType := t.inputType.Value()
@@ -335,11 +453,16 @@ func (t *TextInput) browserValue(ctx *filament.Context, value any) (any, error) 
 }
 
 // SubmittedState submits an empty value as nil, whether or not the app
-// converts empty strings itself. A numeric input submits its number as
-// decimal text, such as "19.99", and an integer input as an int64.
+// converts empty strings itself, after Trim trims it. A numeric input
+// submits its number as decimal text, such as "19.99", and an integer input
+// as an int64.
 func (t *TextInput) SubmittedState(ctx *filament.Context, value any) (any, error) {
 	inputType, err := t.inputType.Resolve(ctx)
 	if err != nil {
+		return nil, err
+	}
+
+	if value, err = t.trimmed(ctx, value); err != nil {
 		return nil, err
 	}
 
@@ -358,8 +481,9 @@ func (t *TextInput) SubmittedState(ctx *filament.Context, value any) (any, error
 	return value, nil
 }
 
-// ValidateState checks the value is text within MaxLength, and an email
-// address, phone number or URL for those input types.
+// ValidateState checks the value, after Trim trims it, is text within the
+// length settings, and an email address, phone number or URL for those input
+// types.
 func (t *TextInput) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
 	inputType, err := t.inputType.Resolve(ctx)
 	if err != nil {
@@ -368,6 +492,10 @@ func (t *TextInput) ValidateState(ctx *filament.Context, value any, field filame
 
 	if inputType.isNumber() {
 		return t.validateNumber(ctx, value, field, inputType)
+	}
+
+	if value, err = t.trimmed(ctx, value); err != nil {
+		return "", err
 	}
 
 	text, ok := value.(string)
@@ -379,60 +507,62 @@ func (t *TextInput) ValidateState(ctx *filament.Context, value any, field filame
 		return field.RequiredError(nil), nil
 	}
 
-	maxLength, err := t.maxLength.Resolve(ctx)
-	if err != nil {
-		return "", err
+	if message, err := t.validateLength(ctx, field, len([]rune(text)), true, false); message != "" || err != nil {
+		return message, err
 	}
 
-	if maxLength > 0 && len([]rune(text)) > maxLength {
-		message := field.ValidationMessage("max_length", "The :attribute field must not be greater than :max characters.")
-
-		return strings.ReplaceAll(message, ":max", strconv.Itoa(maxLength)), nil
+	if inputType == InputTypeTel {
+		return t.validateTel(ctx, text, field)
 	}
 
 	// Laravel's own rules, so Filament accepts the values an app's rules do.
 	var (
-		check   rule.Check
-		message string
+		check      rule.Check
+		constraint string
+		message    string
 	)
 
 	switch inputType {
 	case InputTypeEmail:
-		check, message = rule.Email, "must be a valid email address"
+		check, constraint, message = rule.Email, "email", "must be a valid email address"
 	case InputTypeURL:
-		check, message = rule.URLSchemes("http", "https"), "must be a valid URL"
-	case InputTypeTel:
-		check, message = telCheck, "must be a valid phone number"
+		check, constraint, message = rule.URLSchemes("http", "https"), "url", "must be a valid URL"
 	default:
 		return "", nil
 	}
 
 	if check.Validate(ctx, validation.Field{Value: text}) != nil {
-		return field.ValidationMessage(string(inputType), "The :attribute field "+message+"."), nil
+		return field.ValidationMessage(constraint, "The :attribute field "+message+"."), nil
 	}
 
 	return "", nil
 }
 
-// Props returns the input's type, placeholder, prefix, suffix, maximum
-// length, datalist and whether it's revealable, which the form resolves for
-// its state.
+// Props returns the input's type, placeholder, prefix, suffix, lengths,
+// keyboard and autofill attributes, datalist and whether it's read-only or
+// revealable, which the form resolves for its state.
 func (t *TextInput) Props(*filament.Context, filament.ResolvedField) (any, error) {
-	return map[string]any{
+	props := map[string]any{
 		"type":                filament.MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
 		"placeholder":         filament.MapProp(t.placeholder, wire.TextOrNull),
-		"prefix":              filament.MapProp(t.prefix, wire.TextOrNull),
-		"suffix":              filament.MapProp(t.suffix, wire.TextOrNull),
 		"maxLength":           filament.MapProp(t.maxLength, positiveOrNull),
+		"minLength":           filament.MapProp(t.minLength, positiveOrNull),
+		"inputMode":           filament.MapProp(t.inputMode, wire.TextOrNull),
+		"autocomplete":        filament.MapProp(t.autocomplete, wire.TextOrNull),
+		"autocapitalize":      filament.MapProp(t.autocapitalize, wire.TextOrNull),
+		"readOnly":            t.readOnly,
 		"datalist":            filament.MapProp(t.datalist, listOrEmpty),
 		"revealable":          t.revealable,
 		"copyable":            t.copyable,
-		"copyMessage":         t.copyMessage,
+		"copyMessage":         filament.MapProp(t.copyMessage, func(message string) any { return cmp.Or(message, DefaultCopyMessage) }),
 		"copyMessageDuration": t.copyMessageDuration,
 		"minValue":            t.minValue,
 		"maxValue":            t.maxValue,
-		"step":                filament.MapProp(t.step, func(step float64) any { return stepOrOne(step) }),
-	}, nil
+		"step":                filament.MapProp(t.step, positiveStepOrNull),
+	}
+	maps.Copy(props, t.AffixProps())
+
+	return props, nil
 }
 
 // listOrEmpty returns values, or an empty list for nil, as the browser
@@ -479,7 +609,7 @@ func (t *TextInput) validateNumber(ctx *filament.Context, value any, field filam
 	}
 
 	if min != nil && float < *min {
-		return strings.ReplaceAll(field.ValidationMessage("min_value", "The :attribute field must be at least :min."), ":min", formatNumber(*min)), nil
+		return strings.ReplaceAll(field.ValidationMessage("min", "The :attribute field must be at least :min."), ":min", formatNumber(*min)), nil
 	}
 
 	max, err := t.maxValue.Resolve(ctx)
@@ -488,7 +618,7 @@ func (t *TextInput) validateNumber(ctx *filament.Context, value any, field filam
 	}
 
 	if max != nil && float > *max {
-		return strings.ReplaceAll(field.ValidationMessage("max_value", "The :attribute field must not be greater than :max."), ":max", formatNumber(*max)), nil
+		return strings.ReplaceAll(field.ValidationMessage("max", "The :attribute field must not be greater than :max."), ":max", formatNumber(*max)), nil
 	}
 
 	step, err := t.step.Resolve(ctx)
@@ -496,24 +626,120 @@ func (t *TextInput) validateNumber(ctx *filament.Context, value any, field filam
 		return "", err
 	}
 
-	step = stepOrOne(step)
-
 	base := 0.0
 	if min != nil {
 		base = *min
 	}
 
-	if !onStep(float, base, step) {
-		fallback := "The :attribute field must be a multiple of :step."
+	if positiveStepOrNull(step) != nil && !onStep(float, base, step) {
+		fallback := "The :attribute field must be a multiple of :value."
 		if base != 0 {
-			fallback = "The :attribute field must be :min plus a multiple of :step."
+			fallback = "The :attribute field must be :min plus a multiple of :value."
 		}
 
-		return strings.NewReplacer(":step", formatNumber(step), ":min", formatNumber(base)).
-			Replace(field.ValidationMessage("step", fallback)), nil
+		// `:value` is the step, as in Laravel's `multiple_of` message, so one
+		// message suits MultipleOf too.
+		return strings.NewReplacer(":value", formatNumber(step), ":step", formatNumber(step), ":min", formatNumber(base)).
+			Replace(field.ValidationMessage("multiple_of", fallback)), nil
+	}
+
+	// Laravel's digits rules accept only a number written with digits alone.
+	digits := formatNumber(float)
+	if !isDecimal(digits) || strings.ContainsAny(digits, "-.") {
+		digits = ""
+	}
+
+	return t.validateLength(ctx, field, len(digits), digits != "", true)
+}
+
+// validateLength returns the validation message for a value of count
+// characters, or of count digits for a number, which counts only when
+// counted is true, or "". Length checks the exact length, and otherwise
+// MaxLength and MinLength each check theirs.
+func (t *TextInput) validateLength(ctx *filament.Context, field filament.ResolvedField, count int, counted, isNumber bool) (string, error) {
+	length, err := t.length.Resolve(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	if length > 0 {
+		if counted && count == length {
+			return "", nil
+		}
+
+		if isNumber {
+			return strings.ReplaceAll(field.ValidationMessage("digits", "The :attribute field must be :digits digits."), ":digits", strconv.Itoa(length)), nil
+		}
+
+		return strings.ReplaceAll(field.ValidationMessage("size", "The :attribute field must be :size characters."), ":size", strconv.Itoa(length)), nil
+	}
+
+	maxLength, err := t.maxLength.Resolve(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	if maxLength > 0 && (!counted || count > maxLength) {
+		message := field.ValidationMessage("max", "The :attribute field must not be greater than :max characters.")
+		if isNumber {
+			message = field.ValidationMessage("max_digits", "The :attribute field must not have more than :max digits.")
+		}
+
+		return strings.ReplaceAll(message, ":max", strconv.Itoa(maxLength)), nil
+	}
+
+	minLength, err := t.minLength.Resolve(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	if minLength > 0 && (!counted || count < minLength) {
+		message := field.ValidationMessage("min", "The :attribute field must be at least :min characters.")
+		if isNumber {
+			message = field.ValidationMessage("min_digits", "The :attribute field must have at least :min digits.")
+		}
+
+		return strings.ReplaceAll(message, ":min", strconv.Itoa(minLength)), nil
 	}
 
 	return "", nil
+}
+
+// validateTel returns the validation message for a phone number that doesn't
+// match TelRegex, or "".
+func (t *TextInput) validateTel(ctx *filament.Context, text string, field filament.ResolvedField) (string, error) {
+	regex, err := t.telRegex.Resolve(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	pattern := defaultTelPattern
+	if regex != "" {
+		if pattern, err = regexp.Compile(regex); err != nil {
+			return "", fmt.Errorf("filament: the TelRegex of the field %q isn't a valid RE2 pattern: %w", field.StatePath(), err)
+		}
+	}
+
+	if !pattern.MatchString(text) {
+		return field.ValidationMessage("regex", "The :attribute field must be a valid phone number."), nil
+	}
+
+	return "", nil
+}
+
+// trimmed returns value without the whitespace around it when it's text and
+// Trim is on.
+func (t *TextInput) trimmed(ctx *filament.Context, value any) (any, error) {
+	trim, err := t.trim.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if text, ok := value.(string); ok && trim {
+		return strings.TrimSpace(text), nil
+	}
+
+	return value, nil
 }
 
 // numberValue returns the value of a JSON number, which a request holds as a
@@ -561,13 +787,14 @@ func onStep(number, base, step float64) bool {
 	return value.Quo(value.Sub(value, minimum), increment).IsInt()
 }
 
-// stepOrOne returns step, or 1 when it isn't positive.
-func stepOrOne(step float64) float64 {
+// positiveStepOrNull returns step, or nil when it isn't positive, as the
+// input then has no step.
+func positiveStepOrNull(step float64) any {
 	if step > 0 && !math.IsInf(step, 0) {
 		return step
 	}
 
-	return 1
+	return nil
 }
 
 // numberOf returns a filled value as the number a numeric or integer input

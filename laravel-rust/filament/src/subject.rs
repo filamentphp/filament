@@ -29,7 +29,8 @@ impl Subject {
         }))
     }
 
-    /// Explicitly stops inheritance of both type and instance.
+    /// Stops inheritance of both type and instance, for `without_subject()`.
+    #[doc(hidden)]
     #[must_use]
     pub fn none() -> Self {
         Self(Arc::new(Configuration {

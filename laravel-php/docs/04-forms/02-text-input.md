@@ -4,96 +4,95 @@ title: Text input
 
 ## Introduction
 
-A text input holds a string and submits `null` when empty:
+The text input allows you to interact with a string. It submits `null` when empty:
 
 ```php
 use Filament\Forms\Components\TextInput;
 
-TextInput::make('site_name')
-    ->required()
-    ->default('Acme Studio');
+TextInput::make('site_name');
 ```
 
 See [forms](01-overview.md) for filling, submitting, visibility, labels and callbacks.
 
-## Setting the input type
+## Setting the HTML input type
 
-`inputType()` accepts `text`, `email`, `password`, `tel`, `url`, `numeric` or `integer`. Use `email()`, `password()`, `tel()` or `url()` for a fixed type, or the [number methods](#accepting-numbers) for numeric values. Email and HTTP/HTTPS URLs use Laravel's native validation rules:
+You may set the type of string using a set of methods. Some, such as `email()`, also provide validation:
 
 ```php
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('support_email')
-    ->email();
+    ->email(); // or
+    // ->numeric()
+    // ->integer()
+    // ->password()
+    // ->tel()
+    // ->url()
 ```
 
-<DynamicSetting language="php" methods="inputType()" expressions="browser" />
+Email and HTTP/HTTPS URLs use Laravel's native validation rules. [Numeric and integer inputs](#accepting-numbers) hold a number instead of text.
 
-Switching between text and numbers converts the existing value. Invalid decimal text stays editable, and dynamic types must settle after conversion. See [changing input representations](../../../ui/docs/05-forms.md#changing-input-representations).
+You may instead use the `type()` method, which accepts `text`, `email`, `password`, `tel`, `url`, `numeric` or `integer`:
 
-The `email()`, `password()`, `tel()` and `url()` shortcuts take no arguments. Configure a dynamic type with `inputType()` instead.
+```php
+use Filament\Expression;
+use Filament\Forms\Components\TextInput;
 
-Phone validation accepts leading `+` characters, an optional pair of brackets around the first group of one to four digits, then digits, whitespace, `-`, `.` or `/`. For example, `+44 20 1234-5678` and `(020) 1234-5678` pass, but `+44 (20) 1234-5678` does not. This checks syntax, not whether the number exists.
+TextInput::make('contact')
+    ->type(Expression::when(Expression::state('contact_by')->is('phone'), then: 'tel', otherwise: 'email'));
+```
 
-### Hiding what the user types
+<DynamicSetting language="php" methods="type()" expressions="browser" />
 
-`password()` masks text on screen. `revealable()` adds a button to show or hide it. Neither protects a value sent to the browser: leave existing passwords out of the fill and hash new ones in your submit handler or with the field's `submitUsing()`.
+The individual type methods also accept a condition. While it's true, the input has that type, and otherwise it's `text`:
 
-<DynamicSetting language="php" methods="revealable()" expressions="browser" />
+```php
+use Filament\Expression;
+use Filament\Forms\Components\TextInput;
 
-## Copying the input value
+TextInput::make('contact')
+    ->email(Expression::state('contact_by')->is('email'));
+```
 
-Use `copyable()` to show a copy button. Copying requires a secure context, such as HTTPS, a user gesture and browser Clipboard API support. Enable it only for values the user may copy. The button copies the displayed text, including unsaved edits, without the prefix or suffix. Disabled inputs cannot be copied. Users must first reveal a password using the toggle enabled by `revealable()`.
+<DynamicSetting language="php" methods="email() numeric() integer() password() tel() url()" expressions="browser" />
+
+Switching between text and numbers converts the existing value. Invalid decimal text stays editable.
+
+## Setting the HTML input mode
+
+You may set the [`inputmode` attribute](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/input#inputmode) of the input using the `inputMode()` method:
 
 ```php
 use Filament\Forms\Components\TextInput;
 
-TextInput::make('reference')
-    ->copyable(copyMessage: 'Reference copied', copyMessageDuration: 3000);
+TextInput::make('verification_code')
+    ->inputMode('numeric');
 ```
 
-Copying is off by default. The success message defaults to `Copied!` and remains visible for `2000` milliseconds. It is announced politely to assistive technology. If copying is unavailable or fails, the field shows guidance to copy manually; it does not report success. Copying does not call a server action, retrieve another value or send a notification.
+Without one, numeric and integer inputs choose a number keyboard that suits their step and minimum value.
 
-<DynamicSetting language="php" methods="copyable()" expressions="browser" />
-
-Each argument (`condition`, `copyMessage` and `copyMessageDuration`) accepts a fixed value, contextual callback or expression. Each `copyable()` call replaces all three settings, including omitted defaults: `copyable(false)` disables copying and resets the message and duration; a later `copyable()` enables it with the defaults. Replaced callbacks do not run.
-
-## Setting the default value
-
-Use `default('Acme Studio')` when the form's fill has no value for the field, such as in a new repeater item. On an [Eloquent edit form](08-persistence.md#mapping-allowed-attributes), the stored attribute takes precedence over the default, even if it's `null` or the input appears later.
-
-<DynamicSetting language="php" methods="default()" expressions="server" />
-
-Defaults read earlier fields as already filled; they do not keep replacing the user's edits.
+<DynamicSetting language="php" methods="inputMode()" expressions="browser" />
 
 ## Accepting numbers
 
-`numeric()` accepts only numbers and `integer()` only whole numbers. The input then holds a number instead of text, with buttons and arrow keys that step it up and down:
+`numeric()` accepts only numbers and `integer()` only whole numbers:
 
 ```php
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('quantity')
-    ->integer()
-    ->minValue(1)
-    ->maxValue(100);
+    ->integer();
 ```
 
 A numeric input submits its number as decimal text, such as `'19.99'`. Store it in a `decimal` column or pass it to a decimal library. An integer input submits an `int`. Either submits `null` when empty. A filled number or decimal text, such as `'19.90'`, becomes the number the input holds; other values stay as they are and fail validation.
 
-The browser holds the value as a JavaScript number. Filament rejects a numeric value whose shortest decimal representation has more than 15 significant digits and an integer beyond ±9007199254740991. Conversion to a number happens before validation, so filled or typed decimal text can already have rounded. Do not use a numeric input when you need to preserve arbitrary-precision decimal text. A numeric value submits as the shortest text that reads back as its number, so `19.90` submits `'19.9'`.
+The browser holds the value as a JavaScript number. Filament rejects a numeric value whose shortest decimal representation has more than 15 significant digits and an integer beyond ±9007199254740991, so don't use a numeric input when you need arbitrary-precision decimal text. A numeric value submits as the shortest text that reads back as its number, so `19.90` submits `'19.9'`.
 
-These checks use Laravel's translated `numeric`, `integer`, `between`, `min`, `max` and `multiple_of` messages, and [`validationMessages()`](01-overview.md#adding-validation-rules) replaces them by those rule names. Two messages are in English only: `significant_digits` for too many digits, with `:max`, and the step message when `minValue()` isn't 0, "The :attribute field must be :min plus a multiple of :value.", which `multiple_of` replaces too.
+These checks use Laravel's translated `numeric`, `integer`, `between`, `min`, `max` and `multiple_of` messages, and [`validationMessages()`](11-validation.md#validation-messages) replaces them by those rule names. Two messages are in English only: `significant_digits` for too many digits, with `:max`, and the step message when `minValue()` isn't 0, "The :attribute field must be :min plus a multiple of :value.", which `multiple_of` replaces too.
 
-### Setting the minimum and maximum value
+## Setting the numeric step
 
-`minValue()` and `maxValue()` set the lowest and highest number the input accepts. The step buttons stop at them, a typed number outside them moves to the nearest one when the user leaves the input, and Filament validates them on submit. `null` removes a limit.
-
-<DynamicSetting language="php" methods="minValue() maxValue()" expressions="browser" />
-
-### Setting the step
-
-The input steps by `1` until you set another step with `step()`. The value must land on a step, counted from `minValue()`, or from 0 without one, so a numeric input accepts only whole numbers until you set a smaller step:
+You may set the step of a numeric or integer input using the `step()` method:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -104,51 +103,264 @@ TextInput::make('price')
     ->step(0.01);
 ```
 
-A typed number snaps to the nearest step when the user leaves the input. A step that isn't positive counts as `1`.
+With a step, the input has buttons and arrow keys that step the value up and down, a typed number snaps to the nearest step when the user leaves the input, and Filament validates that the value lands on a step, counted from `minValue()`, or from 0 without one. Without a step, a numeric input accepts any decimal and has no step buttons, and an integer input steps by `1`. `'any'`, `null` or a step that isn't positive removes it.
 
 <DynamicSetting language="php" methods="step()" expressions="browser" />
 
+## Autocompleting text
+
+You may allow the text to be [autocompleted by the browser](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/input#autocomplete) using the `autocomplete()` method:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('password')
+    ->password()
+    ->autocomplete('new-password');
+```
+
+As a shortcut for `autocomplete="off"`, you may use `autocomplete(false)`:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('password')
+    ->password()
+    ->autocomplete(false);
+```
+
+<DynamicSetting language="php" methods="autocomplete()" expressions="browser" />
+
+### Autocompleting text with a datalist
+
+You may suggest values as the user types using the `datalist()` method. An empty array or `null` suggests nothing:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('manufacturer')
+    ->datalist([
+        'BMW',
+        'Ford',
+        'Mercedes-Benz',
+        'Porsche',
+        'Toyota',
+        'Volkswagen',
+    ]);
+```
+
+Suggestions don't limit the value: the user can still type anything, and Filament doesn't validate the value against them. Use a [select](03-select.md) if the value must be one of a list. The whole list is sent to the browser, so only include values the user may see.
+
+Browsers decide how suggestions look and which of them match, and password inputs show none. Some screen reader and browser pairs, such as NVDA with Firefox, don't announce them, so use a placeholder or helper text to tell users what to type.
+
+<DynamicSetting language="php" methods="datalist()" expressions="browser" />
+
+## Autocapitalizing text
+
+You may allow the text to be [autocapitalized by the browser](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/input#autocapitalize) using the `autocapitalize()` method:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('name')
+    ->autocapitalize('words');
+```
+
+`autocapitalize(false)` sets `off`.
+
+<DynamicSetting language="php" methods="autocapitalize()" expressions="browser" />
+
 ## Setting a placeholder
 
-`placeholder('Acme Studio')` shows text while the input is empty. Empty text or `null` removes it.
+You may show text while the input is empty using the `placeholder()` method. Empty text or `null` removes it:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('site_name')
+    ->placeholder('Acme Studio');
+```
 
 <DynamicSetting language="php" methods="placeholder()" expressions="browser" />
 
 ## Adding affix text aside the field
 
-`prefix()` and `suffix()` display text before and after the input, without adding it to the value:
+You may place text before and after the input using the `prefix()` and `suffix()` methods, without adding it to the value:
 
 ```php
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('domain')
     ->prefix('https://')
-    ->suffix('.example.com');
+    ->suffix('.com');
 ```
 
-<DynamicSetting language="php" methods="prefix() suffix()" expressions="browser" />
-
-## Limiting the length of the text
-
-`maxLength(255)` limits typing and validates the number of characters using Laravel's native rule. Passing `0` removes the limit. Required values cannot be empty or whitespace-only, and submitted text input values must be strings or `null`, or numbers for a [numeric or integer input](#accepting-numbers); values are not silently converted before validation.
-
-<DynamicSetting language="php" methods="maxLength()" expressions="browser" />
-
-## Suggesting values with a datalist
-
-`datalist()` suggests values as the user types, such as manufacturers or recently used tags. An empty array or `null` suggests nothing:
+Pass `isInline: true`, or use `inlinePrefix()` and `inlineSuffix()`, to show an affix inside the input instead of beside it:
 
 ```php
 use Filament\Forms\Components\TextInput;
 
-TextInput::make('manufacturer')
-    ->datalist(['BMW', 'Ford', 'Mercedes-Benz', 'Toyota']);
+TextInput::make('price')
+    ->numeric()
+    ->prefix('€', isInline: true);
 ```
 
-<DynamicSetting language="php" methods="datalist()" expressions="browser" />
+<DynamicSetting language="php" methods="prefix() suffix() inlinePrefix() inlineSuffix()" expressions="browser" />
 
-Suggestions don't limit the value: the user can still type anything, and Filament doesn't validate the value against them. Use a [select](03-select.md) if the value must be one of a list.
+### Using icons as affixes
 
-The whole list is sent to the browser, so only include values the user may see, and keep it short.
+You may place an icon before and after the input using the `prefixIcon()` and `suffixIcon()` methods:
 
-Browsers decide how suggestions look and which of them match what the user has typed, so they differ between browsers and devices. Password inputs show no suggestions. The list doesn't zoom with the page or follow high-contrast mode, and some screen reader and browser pairs, such as NVDA with Firefox, don't announce it, so don't rely on suggestions to tell users what to type: use a placeholder or helper text for that.
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Heroicon;
+
+TextInput::make('domain')
+    ->url()
+    ->suffixIcon(Heroicon::GlobeAlt);
+```
+
+<DynamicSetting language="php" methods="prefixIcon() suffixIcon()" expressions="browser" />
+
+#### Setting the affix icon's color
+
+Affix icons are gray by default, but you may set a different color using the `prefixIconColor()` and `suffixIconColor()` methods:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Heroicon;
+
+TextInput::make('domain')
+    ->url()
+    ->suffixIcon(Heroicon::CheckCircle)
+    ->suffixIconColor('success');
+```
+
+<DynamicSetting language="php" methods="prefixIconColor() suffixIconColor()" expressions="browser" />
+
+## Revealable password inputs
+
+When using `password()`, you can also make the input `revealable()`, so that the user can see a plain text version of the password they're typing by clicking a button:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('password')
+    ->password()
+    ->revealable();
+```
+
+Masking doesn't protect a value sent to the browser: leave existing passwords out of the fill and hash new ones in your submit handler or with the field's `submitUsing()`.
+
+<DynamicSetting language="php" methods="revealable()" expressions="browser" />
+
+## Allowing the text to be copied to the clipboard
+
+You may make the text copyable, such that clicking on a button next to the input copies the text to the clipboard, and optionally specify a custom confirmation message and duration in milliseconds:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('api_key')
+    ->label('API key')
+    ->copyable(copyMessage: 'Copied!', copyMessageDuration: 1500);
+```
+
+The message defaults to "Copied" and shows for 2000 milliseconds, and is announced to assistive technology. The button copies the displayed text, including unsaved edits, without the prefix or suffix. Disabled inputs can't be copied, and a password must be revealed first. Each `copyable()` call replaces all three settings, including omitted defaults.
+
+<DynamicSetting language="php" methods="copyable()" expressions="browser" />
+
+> [!WARNING]
+> Copying only works in a secure context, such as HTTPS.
+
+## Trimming whitespace
+
+You can automatically trim whitespace from the beginning and end of the input value using the `trim()` method:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('name')
+    ->trim();
+```
+
+Trimming applies to validation and the submitted value, without changing the browser value.
+
+<DynamicSetting language="php" methods="trim()" expressions="none" />
+
+## Making the field read-only
+
+Not to be confused with [disabling the field](01-overview.md#disabling-a-field), you may make the field "read-only" using the `readOnly()` method:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('reference')
+    ->readOnly();
+```
+
+A read-only field is still focusable and can be copied, has no disabled styling, and is still submitted, so the browser can change its value. Use [`submitted(false)`](01-overview.md#leaving-a-field-out-of-the-submission) to leave it out.
+
+<DynamicSetting language="php" methods="readOnly()" expressions="browser" />
+
+## Text input validation
+
+As well as all rules listed in [validating fields](01-overview.md#validating-fields), there are additional rules that are specific to text inputs.
+
+### Length validation
+
+You may limit the length of the input by setting the `minLength()` and `maxLength()` methods. They're validated when the form submits, and the maximum also stops the user typing past it:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('name')
+    ->minLength(2)
+    ->maxLength(255);
+```
+
+You can also specify the exact length of the input by setting the `length()`:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('code')
+    ->length(8);
+```
+
+On a numeric or integer input, these count digits instead of characters. `null` removes a limit.
+
+<DynamicSetting language="php" methods="minLength() maxLength() length()" expressions="browser" />
+
+### Size validation
+
+You may validate the minimum and maximum value of a numeric input by setting the `minValue()` and `maxValue()` methods:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('quantity')
+    ->integer()
+    ->minValue(1)
+    ->maxValue(100);
+```
+
+On an integer input, or a numeric input with a step, the step buttons stop at them, and a typed number outside them moves to the nearest one when the user leaves the input. `null` removes a limit.
+
+<DynamicSetting language="php" methods="minValue() maxValue()" expressions="browser" />
+
+### Phone number validation
+
+When using a `tel()` field, the value will be validated using `/^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r .\/0-9]*$/D`. This checks syntax, not whether the number exists.
+
+If you wish to change that, then you can use the `telRegex()` method:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('phone')
+    ->tel()
+    ->telRegex('/^\+[0-9]{8,15}$/D');
+```
+
+<DynamicSetting language="php" methods="telRegex()" expressions="none" />

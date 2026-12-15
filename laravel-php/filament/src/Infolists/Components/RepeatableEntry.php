@@ -8,7 +8,7 @@ use Filament\Expression;
 use Filament\Infolists\Concerns\HasEntryName;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Components\Component;
-use Filament\Schemas\Concerns\HasItemLimit;
+use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
 use Filament\Schemas\Concerns\HasTable;
 use Filament\Schemas\Contracts\PreviewsLocalItems;
 use Filament\Schemas\DisplayItems;
@@ -23,11 +23,11 @@ use LogicException;
  */
 class RepeatableEntry extends Component implements PreviewsLocalItems
 {
+    use CanLimitItemsForProcessing;
     use HasEntryName;
-    use HasItemLimit;
     use HasTable;
 
-    public const DEFAULT_ITEM_LIMIT = DisplayItems::DEFAULT_ITEM_LIMIT;
+    public const DEFAULT_MAX_ITEMS_FOR_PROCESSING = DisplayItems::DEFAULT_MAX_ITEMS_FOR_PROCESSING;
 
     protected bool $hasState = false;
 
@@ -115,7 +115,7 @@ class RepeatableEntry extends Component implements PreviewsLocalItems
 
     protected function resolveState(Context $context): DisplayItems
     {
-        $limit = $this->getItemLimit($context);
+        $limit = $this->getMaxItemsForProcessing($context);
 
         if (! $this->hasState && ($context->getEntryScope()['fromState'] ?? false)) {
             $display = DisplayItems::fromState($context, $this->getName(), $limit);

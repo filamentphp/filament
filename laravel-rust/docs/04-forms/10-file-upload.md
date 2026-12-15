@@ -12,7 +12,7 @@ use filament::forms::FileUpload;
 FileUpload::new("attachment")
 ```
 
-By default, only signed-in users can upload JPEG and PNG files of up to 12 MB. To authorize uploads differently, for example for a tenant or a record, pass an [upload policy](uploads) to `upload()`. Transfers inside modals and slide-overs aren't supported.
+By default, only signed-in users can upload JPEG and PNG files of up to 12 MB. To authorize uploads differently, for example for a tenant or a record, pass an [upload policy](upload-policies) to `upload()`. Transfers inside modals and slide-overs aren't supported.
 
 > [!CAUTION]
 > Restrict [accepted file types](#file-type-validation) to what you need, and configure your web server so uploaded files can't execute as code. The browser submits an opaque reference, and Filament denies any existing file you haven't [authorized](#showing-existing-files).
@@ -98,7 +98,7 @@ Names come from the browser. Escape them when you display them, and never use th
 
 ## Showing existing files
 
-Filament denies existing files by default, even real paths on your disk. To show saved files, fill the field with the values it submitted and authorize each one with the policy's `resolve_existing_using()` method, as described in [resolving existing files](uploads#resolving-existing-files). Existing values are submitted unchanged.
+Stored paths the form is filled with, from its record, `fill_using()` or `default()`, are shown and submitted unchanged without a policy. Filament never trusts file values from the browser, so these callbacks must not copy them from the request. IDs returned by `save_uploaded_file_using()` are also submitted unchanged, but like any other value, they only show once the policy's [`resolve_existing_using()` method](upload-policies#resolving-existing-files) authorizes them.
 
 ## Avatar mode
 
@@ -133,7 +133,7 @@ You can open the editor once you upload an image by clicking the pencil icon. Im
 
 ### Allowing users to crop images to aspect ratios
 
-You can allow users to crop images to a set of specific aspect ratios using the `image_editor_aspect_ratio_options()` method. Pass `None` as an option to allow free cropping:
+You can allow users to crop images to a set of specific aspect ratios using the `image_editor_aspect_ratio_options()` method. Use `image_editor_free_aspect_ratio()` to also allow free cropping, which is listed first:
 
 ```rust
 use filament::forms::FileUpload;
@@ -141,15 +141,11 @@ use filament::forms::FileUpload;
 FileUpload::new("image")
     .image()
     .image_editor(true)
-    .image_editor_aspect_ratio_options([
-        None,
-        Some("16:9"),
-        Some("4:3"),
-        Some("1:1"),
-    ])
+    .image_editor_aspect_ratio_options(["16:9", "4:3", "1:1"])
+    .image_editor_free_aspect_ratio(true)
 ```
 
-<DynamicSetting language="rust" methods="image_editor_aspect_ratio_options()" expressions="none" />
+<DynamicSetting language="rust" methods="image_editor_aspect_ratio_options() image_editor_free_aspect_ratio()" expressions="none" />
 
 ### Customizing the image editor's empty fill color
 
@@ -356,7 +352,7 @@ FileUpload::new("attachments")
 
 ## Previewing files
 
-By default, images, audio and video are previewed using the policy's [preview URLs](uploads#providing-preview-and-thumbnail-urls). If you wish to disable the preview for all files, you can use the `previewable(false)` method:
+By default, images, audio and video are previewed using the policy's [preview URLs](upload-policies#providing-preview-and-thumbnail-urls). If you wish to disable the preview for all files, you can use the `previewable(false)` method:
 
 ```rust
 use filament::forms::FileUpload;
@@ -392,7 +388,7 @@ FileUpload::new("attachment")
     .store_files(false)
 ```
 
-When the form is submitted, the temporary reference is submitted instead of a stored path. You can then [process the temporary file](uploads#processing-temporary-files) yourself. This is perfect for temporary files like imported spreadsheets.
+When the form is submitted, the temporary reference is submitted instead of a stored path. You can then [process the temporary file](upload-policies#processing-temporary-files) yourself. This is perfect for temporary files like imported spreadsheets.
 
 <DynamicSetting language="rust" methods="store_files()" expressions="none" />
 
@@ -489,11 +485,13 @@ FileUpload::new("attachment")
     .upload_failed_message("The attachment could not be uploaded.")
 ```
 
+The placeholder defaults to "Choose file", or "Choose files" for a field that accepts multiple files. The messages default to "Uploading file..." and "Upload failed.". An empty value from the server uses the default, so a browser expression should return the text itself. Image editing errors and size limits keep their own messages.
+
 <DynamicSetting language="rust" methods="placeholder() uploading_message() upload_failed_message()" expressions="browser" />
 
 ## File upload validation
 
-As well as all rules listed on the [forms](overview) page, there are additional rules that are specific to file uploads. Filament checks each file's contents again when the form is submitted, including existing files.
+As well as all rules listed on the [forms](overview) page, there are additional rules that are specific to file uploads. Filament checks each new file's contents again when the form is submitted, and each existing file that `resolve_existing_using()` authorizes. Stored paths the form fills are accepted without being read.
 
 ### File type validation
 
@@ -542,7 +540,7 @@ FileUpload::new("attachment")
     .max_size(1024)
 ```
 
-The maximum defaults to 12 MB. Check your proxy limits before raising it, or [upload directly to S3](uploads#uploading-directly-to-s3).
+The maximum defaults to 12 MB. Check your proxy limits before raising it, or [upload directly to S3](upload-policies#uploading-directly-to-s3).
 
 ### Image dimension validation
 
@@ -592,4 +590,4 @@ FileUpload::new("attachments")
 
 <DynamicSetting language="rust" methods="min_files() max_files()" expressions="none" />
 
-You can customize the error messages with `validation_messages()`, using the `file`, `min_files`, `max_files` and `dimensions` keys.
+You can customize the error messages with `validation_messages()`, using the `file`, `min`, `max` and `dimensions` keys.

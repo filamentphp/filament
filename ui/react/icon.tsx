@@ -1,14 +1,31 @@
 import { type ReactNode, useId, useSyncExternalStore } from 'react'
 
+import { type IconAlias, iconAliases } from '../core/icon-aliases'
 import { ownValue } from '../core/object'
-import { customIcons, type IconLoader } from './custom-icons'
-import { controls, names, packs, packSize, withoutMicro } from './heroicons'
+import {
+    bundledIcons,
+    customIcons,
+    iconReplacements,
+    type IconLoader,
+    packageIconAliases,
+} from './custom-icons'
+import { names, packs, packSize, withoutMicro } from './heroicons'
 
 // Both Vite and esbuild replace `process.env.NODE_ENV` without requiring Node types.
 declare const process: { env: { NODE_ENV: string } }
 
-export interface IconProps {
-    name: string
+export type IconProps = (
+    | {
+          /** An icon name, or a built-in icon's alias. */
+          name: string
+          alias?: never
+      }
+    | {
+          /** An icon alias, which draws its default icon unless the app replaces it. */
+          alias: IconAlias
+          name?: never
+      }
+) & {
     size?: 'sm' | 'md' | 'lg'
     className?: string
     /** Shown while loading, for an unknown name or if the icon pack couldn't load. */
@@ -26,14 +43,29 @@ for (const [keys, load] of customIcons) {
 const dimensions = { c: 16, m: 20, s: 24, o: 24 }
 type Variant = keyof typeof dimensions
 
-function resolve(name: string, size: IconProps['size']) {
-    if (!name || typeof name !== 'string') return
+// The icon each alias draws, after the app's replacements.
+function aliasedIcon(alias: string) {
+    return (
+        ownValue(iconReplacements, alias) ??
+        ownValue(packageIconAliases, alias) ??
+        ownValue(iconAliases, alias)
+    )
+}
+
+/** Whether the value is an icon alias, such as `modal.close-button`, rather than an icon name. */
+export function isIconAlias(value?: string | null): value is IconAlias {
+    return !!value && aliasedIcon(value) !== undefined
+}
+
+function resolve(value: string, size: IconProps['size']) {
+    if (!value || typeof value !== 'string') return
+    const name = aliasedIcon(value) ?? value
     const match = /^heroicon-(?:([cmso])-)?(.+)$/.exec(name)
     const key = match?.[2]
     const pack = key && heroicons.get(key)
     if (!key || typeof pack !== 'number') {
         const load = custom.get(name)
-        if (load) return { key: name, load }
+        if (load) return { key: name, load, body: ownValue(bundledIcons, name) }
 
         if (process.env.NODE_ENV !== 'production') {
             console.warn(`Filament couldn't find the icon "${name}".`)
@@ -49,11 +81,11 @@ function resolve(name: string, size: IconProps['size']) {
         key,
         variant,
         load: packs[variant][pack],
-        body: ownValue(controls, `${variant}-${key}`),
+        body: ownValue(bundledIcons, `heroicon-${variant}-${key}`),
     }
 }
 
-/** Checks a key synchronously, without downloading the icon. */
+/** Checks an icon name or alias synchronously, without downloading the icon. */
 export function hasIcon(name?: string | null): name is string {
     return !!name && !!resolve(name, 'md')
 }
@@ -93,12 +125,14 @@ const skip = () => empty
 /** A decorative icon. Give the surrounding control an accessible name. */
 export function Icon({
     name,
+    alias,
     size = 'md',
     className,
     fallback = null,
 }: IconProps) {
     const id = useId()
-    const icon = resolve(name, size)
+    // A name from the server or a button's `icon` may also be an alias.
+    const icon = resolve(alias ?? name ?? '', size)
     let pack
     if (icon && !icon.body) {
         pack = cache.get(icon.load)

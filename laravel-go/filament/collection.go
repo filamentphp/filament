@@ -1,11 +1,19 @@
 package filament
 
+import "errors"
+
 // ItemSchemaValidator checks the number of immediate components, including
 // hidden ones, in a collection or display item. Fixed schemas are checked at
 // startup when available and when rendering the collection, even if empty.
 // Dynamic schemas are checked when each item renders.
 type ItemSchemaValidator interface {
 	ValidateItemSchema(componentCount int) error
+}
+
+// RequestItemSchemaValidator checks each displayed item's schema against
+// settings resolved for the request, such as table columns from a callback.
+type RequestItemSchemaValidator interface {
+	ValidateRequestItemSchema(ctx *Context, componentCount int) error
 }
 
 func validateFixedItemSchema(component Component, setting *Prop[*Schema]) error {
@@ -47,8 +55,15 @@ func (r *CollectionBase[Self]) Columns[V int | Columns](columns V) Self {
 }
 
 // Gap overrides [Schema.Gap] inside each item, independently of Columns.
-func (r *CollectionBase[Self]) Gap(gap Gap) Self {
-	r.itemLayout.gap = new(checkedGap(gap))
+func (r *CollectionBase[Self]) Gap(gap bool) Self {
+	r.itemLayout.gap = &gap
+
+	return r.self
+}
+
+// Dense overrides [Schema.Dense] inside each item.
+func (r *CollectionBase[Self]) Dense(dense bool) Self {
+	r.itemLayout.dense = &dense
 
 	return r.self
 }
@@ -61,6 +76,28 @@ func (r *CollectionBase[Self]) Schema[V []Component | *Schema | func(ctx *Contex
 	r.simpleItem = ""
 
 	return r.self
+}
+
+// OrderColumn stores each item's position, starting at 1, in an integer
+// column of the related model, such as "position", when [FieldBase.Relationship]
+// saves, and loads the items in that order. No field is needed for the column.
+// An empty string clears it.
+func (r *CollectionBase[Self]) OrderColumn(column string) Self {
+	r.orderColumn = column
+	if r.relationship != nil {
+		r.relationship.orderColumn = column
+	}
+
+	return r.self
+}
+
+// Validate reports an OrderColumn without a Relationship to save it.
+func (r *CollectionBase[Self]) Validate() error {
+	if r.orderColumn != "" && r.relationship == nil {
+		return errors.New("it has OrderColumn without Relationship")
+	}
+
+	return nil
 }
 
 // Simple makes each item hold one field, so the collection's value is a flat
@@ -99,9 +136,9 @@ func (r *CollectionBase[Self]) SetItems(ctx *Context, items Items) {
 
 // ItemsFull checks the item limit in a collection's write method.
 func (r *CollectionBase[Self]) ItemsFull(ctx *Context, items Items) (bool, error) {
-	itemLimit, err := ctx.where.tree.itemLimitAt(ctx, ctx.where.path)
+	maxItemsForProcessing, err := ctx.where.tree.maxItemsForProcessingAt(ctx, ctx.where.path)
 
-	return len(items) >= itemLimit, err
+	return len(items) >= maxItemsForProcessing, err
 }
 
 // ItemContext scopes settings to an item present when the method started.

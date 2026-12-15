@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,7 +56,10 @@ func TestSavedDocumentsKeepTheirNamesAndLinksSeparateFromPhotosAndOtherSessions(
 		AssertProp("page.schema.1.schema.0.props.state.documents.0.name", "agreement.pdf").
 		Prop[[]map[string]string]("page.schema.1.schema.0.props.state.documents")
 	reference := files[0]["reference"]
-	client.Disk("local").AssertContents("documents/"+reference, string(document))
+	if !strings.HasPrefix(reference, "documents/") {
+		t.Fatalf("got %q, want a stored path under documents/", reference)
+	}
+	client.Disk("local").AssertContents(reference, string(document))
 	metadata := map[string]string{"component": "documents.documents", "reference": reference}
 	lookup := client.WithHeader("X-Filament-Upload", "metadata")
 	saved := lookup.PostJSON(endpoint, metadata).AssertOK().JSON[filament.UploadFile]()

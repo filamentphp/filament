@@ -101,7 +101,7 @@ class LocalItems
         }
 
         // Render once through the ordinary tree, without loaded rows, root values or the combined budget.
-        $tree = new Tree($projection, $context, $state, $key, itemLimit: PHP_INT_MAX, templateFields: $this->scalars);
+        $tree = new Tree($projection, $context, $state, $key, maxItemsForProcessing: PHP_INT_MAX, templateFields: $this->scalars);
         $defaults = [];
 
         foreach ($tree->fields() as $entry) {
@@ -175,7 +175,7 @@ class LocalItems
                 }
 
                 if ($items !== null) {
-                    if (! $component->hasVisibleItemState() || ! $component->hasFixedItemLimit() || ($limit = $component->getItemLimit($context)) === 0) {
+                    if (! $component->hasVisibleItemState() || ! $component->hasFixedMaxItemsForProcessing() || ($limit = $component->getMaxItemsForProcessing($context)) === 0) {
                         return null;
                     }
 
@@ -209,7 +209,7 @@ class LocalItems
                 }
 
                 $path = FormState::relative($container, $name);
-                $this->previews[] = [$path, $component->getItemLimit($context), $root];
+                $this->previews[] = [$path, $component->getMaxItemsForProcessing($context), $root];
 
                 if ($this->project($component->getSchema(), $context, null, $path . '.' . self::ITEM, $owner, preview: true) === null) {
                     return null;

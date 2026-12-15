@@ -7,9 +7,9 @@ title: Modals
 An action can open a modal to ask for confirmation, show content or edit a draft. Pass a `Modal` to `modal()` to customize it:
 
 ```php
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Modal;
+use Filament\Actions\Modal;
 
 Action::make('view-terms')
     ->modal(Modal::make()->heading('Terms'))
@@ -21,8 +21,8 @@ Action::make('view-terms')
 Keep the operation and its input on `Action`. Pass a `Modal` to change the dialog's appearance or buttons. Configuring a modal already opens it before the operation, so you only need `requiresConfirmation()` alongside it for a condition:
 
 ```php
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Action::make('leaveEditor')
     ->color('danger')
@@ -37,8 +37,8 @@ Action::make('leaveEditor')
 To customize an existing action, pass a callback instead. Each call builds on the previous one. Here the second callback changes the submit label without losing the heading:
 
 ```php
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 $action = Action::make('leaveEditor')
     ->url('/admin/projects')
@@ -56,7 +56,7 @@ For text that depends on the opening action's draft, pass a callback or expressi
 
 <DynamicSetting language="php" methods="requiresConfirmation() heading() description() submitActionLabel() cancelActionLabel()" expressions="browser" />
 
-The default Confirm or Apply button inherits the action's color. If you [replace the footer](#customizing-the-footer), set the color on each footer action separately.
+The default Confirm or Submit button inherits the action's color. If you [replace the footer](#customizing-the-footer), set the color on each footer action separately.
 
 On `Modal`, use `width()` (`sm`, `md`, `lg`, `xl`, `2xl`, `4xl` or `full`), `alignment()` (`Alignment::Start`, `Alignment::Center` or `Alignment::End`), `icon()` and `eyebrow()` to customize the presentation. `slideOverPosition('start')` changes the edge of a slideover. Use `stickyHeader()` or `stickyFooter()` for long content. `closeButton()`, `closeByClickingAway(false)`, `closeByEscaping(false)` and `autofocus(false)` control dismissal and initial focus. Always provide a keyboard-accessible way to dismiss the dialog.
 
@@ -71,9 +71,9 @@ Use `Modal::schema()` to add read-only content before running the original opera
 ```php
 use Filament\Alignment;
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Modal;
+use Filament\Actions\Modal;
 
 Action::make('reset-title')
     ->action(static function (Set $set): void {
@@ -84,13 +84,13 @@ Action::make('reset-title')
         ->alignment(Alignment::Center)
         ->lazy(false)
         ->schema([Text::make('Your other unsaved fields will remain unchanged.')])
-        ->footer([
+        ->footerActions([
             Action::make('keep-title')->close(),
             Action::make('reset-title')->submit(),
         ]));
 ```
 
-In the body of a form, `submit()` submits the enclosing form. In a modal footer, `submit()` runs the opening operation for a confirmation or submits the primary form configured by `Action::schema()` or `Modal::applyUsing()` for an editor. It never guesses which of several forms to submit. Custom React views can use the shared frontend's [Confirmation or Modal components](../../../ui/docs/05-forms.md#using-dialogs-in-custom-views).
+In the body of a form, `submit()` submits the enclosing form. In a modal footer, `submit()` runs the opening operation for a confirmation or submits the primary form configured by `Action::schema()` or `Modal::applyUsing()` for an editor. It never guesses which of several forms to submit. Custom React views can use the shared frontend's [Confirmation or Modal components](../../../ui/docs/06-actions-and-modals.md#using-modals-in-custom-views).
 
 ## Editing an isolated draft in a modal
 
@@ -101,8 +101,8 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Action::make('edit-title')
     ->modal(Modal::make()
@@ -148,29 +148,29 @@ Cancel, Escape and outside dismissal discard the draft; reopening creates a fres
 
 The default footer reserves the `submit` key for the primary action, even if you remove it. Give extra actions distinct keys so pressing Enter never triggers an alternative submission.
 
-The default footer contains Cancel and Confirm for a confirmation, Cancel and Apply with an action form or `applyUsing()`, otherwise Close. On `Modal`, `submitActionLabel()` and `cancelActionLabel()` customize these labels in the opening component's state scope. Pass `null` to restore the default.
+The default footer contains Cancel and Confirm for a confirmation, Cancel and Submit with an action form or `applyUsing()`, otherwise Close. On `Modal`, `submitActionLabel()` and `cancelActionLabel()` customize these labels in the opening component's state scope. Pass `null` to restore the default.
 
-Use `modifyCancelActionUsing()` and `modifySubmitActionUsing()` to customize the default actions. `extraFooterActions()` inserts actions after Cancel or Close and before any submit action:
+Use `cancelAction()` and `submitAction()` to customize the default actions. `extraFooterActions()` inserts actions after Cancel or Close and before any submit action:
 
 ```php
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Modal::make()
-    ->modifyCancelActionUsing(static fn (Action $action): Action => $action->link())
+    ->cancelAction(static fn (Action $action): Action => $action->link())
     ->extraFooterActions([
         Action::make('preview')
             ->submit('previewForm'),
     ])
-    ->modifySubmitActionUsing(static fn (Action $action): Action => $action->color('success'));
+    ->submitAction(static fn (Action $action): Action => $action->color('success'));
 ```
 
-Use this example with a primary form and a separate `previewForm` in the same modal. Each callback receives a fresh `Action`. Modify it without returning anything, return it fluently, return a replacement `Action` or return `false` to remove it. The keys stay `cancel` and `submit`. Calling `label()` on the action overrides the modal's label. A replacement action supplies its own operation. Pass `null` to either customization method to restore the default. These callbacks can run during schema validation and again when mounting, so keep them free of side effects. A modal without a submit action skips its callback.
+Use this example with a primary form and a separate `previewForm` in the same modal. Each callback receives a fresh `Action`. Modify it without returning anything, return it fluently or return a replacement `Action`. The keys stay `cancel` and `submit`. Calling `label()` on the action overrides the modal's label. A replacement action supplies its own operation. Pass `false` to remove the action, or `null` to restore the default. These callbacks can run during schema validation and again when mounting, so keep them free of side effects. A modal without a submit action skips its callback.
 
 To keep an editor open for another submission, call `resetFormAfterSubmit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, or `null` to disable the reset. For example, keep the selected role for the next invitation:
 
 ```php
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 
 Action::make('another')
     ->label('Invite and add another')
@@ -179,14 +179,14 @@ Action::make('another')
     ->resetFormAfterSubmit(retain: ['role']);
 ```
 
-To replace the whole footer, pass an array or `Schema` to `footer()`. This skips the default action callbacks and ignores extra footer actions, regardless of call order:
+To replace the whole footer, pass an array or `Schema` to `footerActions()`. This skips the default action callbacks and ignores extra footer actions, regardless of call order:
 
 ```php
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Modal::make()
-    ->footer([
+    ->footerActions([
         Action::make('submit')
             ->label('Use title')
             ->requiresConfirmation()
@@ -210,8 +210,8 @@ An action or group placed directly in the footer uses the modal's primary form. 
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Action::make('editTitle')
     ->schema([TextInput::make('title')->required()])
@@ -230,7 +230,7 @@ Place this editor inside a form with a `title` field. Trimming changes only the 
 
 Use `parentForm('details.editor')` to select a local form by its absolute key, or `parentForm(false)` to run independently of the draft. `parentForm()` restores automatic selection. Choose the form on the group for a whole menu. Without a primary form, footer actions run independently unless you name one. Actions inside a custom layout follow that layout's scope. `submit()` and `close()` keep their own targets.
 
-Reserve the `modalFooter` key in forms with footer actions. The example above uses `form.modalFooter.trimTitle` on the server. To open a footer dialog from the browser, use its [footer key](../../../ui/docs/05-forms.md#managing-footers-and-lifetime), such as `footer.rename`.
+Reserve the `modalFooter` key in forms with footer actions. The example above uses `form.modalFooter.trimTitle` on the server. To open a footer dialog from the browser, use its [footer key](../../../ui/docs/06-actions-and-modals.md#opening-an-action-by-its-key), such as `footer.rename`.
 
 Draft access does not validate the parent. Add `validateParentForm()` only when the child needs a valid parent. This adds a request before opening even a preloaded confirmation. Leave it off for actions such as discarding an incomplete draft.
 
@@ -241,8 +241,8 @@ Call `cancelParentActions()` on a nested action to close all ancestor action mod
 For example, add a Delete button to an editor for a draft stored in the session. Cancelling the confirmation leaves the editor untouched. Deleting the draft closes both dialogs without running the editor's save handler:
 
 ```php
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 use Illuminate\Http\Request;
 
 Modal::make()
@@ -268,9 +268,9 @@ Both methods accept `true` (the default) for all ancestors, `false` to disable t
 With no operation, `schema()` opens a read-only modal without a submit action:
 
 ```php
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Modal;
+use Filament\Actions\Modal;
 
 $action = Action::make('view-terms')
     ->modal(Modal::make()->heading('Terms'))
@@ -296,8 +296,8 @@ use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Action::make('edit-title')
     ->modal(Modal::make()
@@ -316,16 +316,16 @@ Action::make('edit-title')
 
 The outer keys address exact local form component keys, including any keyed layout prefix. Inner keys are destination field state paths. Values accept expressions or literal JSON, including explicit `null`. Unmapped fields retain the ordinary PHP-prepared baseline. Expressions resolve relative to the owning component's state container, so a repeater item can copy its own fields without constructing absolute paths.
 
-Bindings overlay **browser representations** after normal PHP preparation. They do not rerun PHP fill callbacks, representation conversions, hooks or schema callbacks. Unmapped fields still use the normal browser conversion when an overlay changes their effective input type; explicitly supplied values are already in the destination representation and are not converted again. Bindings can target existing editable leaf fields, including prepared collection descendants, but cannot create rows, replace collections, change item identities or populate protected fields. A binding that makes a destination hidden or disabled rejects opening instead of silently changing a protected value. Use lazy preparation and `Form::fillUsing()` when initialization needs PHP transformations or argument-dependent schema. These bindings initialize untrusted input, not authorization; submission still validates and restores protected data on the server. Opening and local editing can be request-free; Apply, submit, live fields and remote searches retain their ordinary requests.
+Bindings overlay **browser representations** after normal PHP preparation. They do not rerun PHP fill callbacks, representation conversions, hooks or schema callbacks. Unmapped fields still use the normal browser conversion when an overlay changes their effective input type; explicitly supplied values are already in the destination representation and are not converted again. Bindings can target existing editable leaf fields, including prepared collection descendants, but cannot create rows, replace collections, change item identities or populate protected fields. A binding that makes a destination hidden or disabled rejects opening instead of silently changing a protected value. Use lazy preparation and `Form::fillUsing()` when initialization needs PHP transformations or argument-dependent schema. These bindings initialize untrusted input, not authorization; submission still validates and restores protected data on the server. Opening and local editing can be request-free; submissions, live fields and remote searches retain their ordinary requests.
 
 ### Presenting a slideover
 
 Call `slideOver()` on the modal to present it on the right in left-to-right layouts and on the left in right-to-left layouts:
 
 ```php
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Modal;
+use Filament\Actions\Modal;
 
 Action::make('delivery-details')
     ->label('View delivery details')

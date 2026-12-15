@@ -27,9 +27,9 @@ func NewFormBase[Self any](self Self, key string) FormBase[Self] {
 	return FormBase[Self]{
 		self: self,
 		formSettings: formSettings{
-			key:               key,
-			submitActionLabel: fixed("Save"),
-			itemLimit:         fixed(DefaultFormItemLimit),
+			key:                   key,
+			submitActionLabel:     fixed("Save"),
+			maxItemsForProcessing: fixed(DefaultFormMaxItemsForProcessing),
 		},
 	}
 }
@@ -42,17 +42,17 @@ type formComponent interface {
 func (f *FormBase[Self]) formBase() *formSettings { return &f.formSettings }
 
 type formSettings struct {
-	surfaces          surfaceSet
-	key               string
-	columnSpan        wireColumnSpan
-	schema            *Schema
-	childLayout       schemaLayoutOverrides
-	submitActionLabel Prop[string]
-	fillUsing         func(ctx *Context) (any, error)
-	submitUsing       func(ctx *Context) (any, error)
-	itemLimit         Prop[int]
-	subject           subjectSetting
-	persistence       *persistentForm
+	surfaces              surfaceSet
+	key                   string
+	columnSpan            wireColumnSpan
+	schema                *Schema
+	childLayout           schemaLayoutOverrides
+	submitActionLabel     Prop[string]
+	fillUsing             func(ctx *Context) (any, error)
+	submitUsing           func(ctx *Context) (any, error)
+	maxItemsForProcessing Prop[int]
+	subject               subjectSetting
+	persistence           *persistentForm
 }
 
 // Surface registers a surface owned by the whole form's draft.
@@ -64,14 +64,16 @@ func (f *FormBase[Self]) Surface(name string, modal Surface) Self {
 // Subject binds a trusted subject without filling or persisting values.
 // Every form starts a fresh boundary, even inside another bound component.
 func (f *FormBase[Self]) Subject(subject *Subject) Self {
-	f.subject = subjectSetting{set: true, value: subject}
+	f.subject = subjectSetting{set: true, value: requireSubject(subject)}
 
 	return f.self
 }
 
 // Persistence loads and saves the mapped root and owned related records in
-// one transaction. Each form remains independent. Use it instead of Subject,
-// FillUsing and SubmitUsing, which remain available for manual and data-only forms.
+// one transaction. Each form remains independent. The form's Subject supplies
+// an existing root record, whose read access the persistence authorizes;
+// without one, or with a type-only subject, the form creates a record.
+// FillUsing and SubmitUsing remain available for manual and data-only forms.
 func (f *FormBase[Self]) Persistence[T any](persistence *ModelPersistence[T]) Self {
 	f.persistence = persistence.form()
 
@@ -81,14 +83,23 @@ func (f *FormBase[Self]) Persistence[T any](persistence *ModelPersistence[T]) Se
 func (f *formSettings) bound(ctx context.Context, key string) (*Context, error) {
 	here := rootPersistenceContext(newContext(ctx, nil))
 	if f.persistence != nil {
-		if f.subject.set || f.fillUsing != nil || f.submitUsing != nil {
-			return nil, errors.New("filament: persistence cannot be combined with a form's subject, fill or submit handler")
+		if f.fillUsing != nil || f.submitUsing != nil {
+			return nil, errors.New("filament: persistence cannot be combined with a form's fill or submit handler")
 		}
 		if err := f.persistence.check(); err != nil {
 			return nil, err
 		}
 
-		return (subjectSetting{set: true, value: f.persistence.subject}).context(here, key)
+		setting := subjectSetting{set: true, value: f.persistence.subject}
+		if f.subject.set {
+			if f.subject.value == nil || f.subject.value.subjectType != f.persistence.subject.subjectType {
+				return nil, errors.New("filament: a persistent form's subject must have the persistence model's type")
+			}
+			setting = f.subject
+		}
+		setting.authorize = f.persistence.authorizeRead
+
+		return setting.context(here, key)
 	}
 
 	return f.subject.context(here, key)
@@ -115,8 +126,15 @@ func (f *FormBase[Self]) Columns[V int | Columns](columns V) Self {
 }
 
 // Gap overrides [Schema.Gap] inside the form, independently of Columns.
-func (f *FormBase[Self]) Gap(gap Gap) Self {
-	f.childLayout.gap = new(checkedGap(gap))
+func (f *FormBase[Self]) Gap(gap bool) Self {
+	f.childLayout.gap = &gap
+
+	return f.self
+}
+
+// Dense overrides [Schema.Dense] inside the form.
+func (f *FormBase[Self]) Dense(dense bool) Self {
+	f.childLayout.dense = &dense
 
 	return f.self
 }
@@ -128,18 +146,18 @@ func (f *FormBase[Self]) Schema[V []Component | *Schema](components V) Self {
 	return f.self
 }
 
-// DefaultFormItemLimit is the most items a form's fields with items hold
-// together from a request, unless [FormBase.ItemLimit] sets another.
-const DefaultFormItemLimit = 500
+// DefaultFormMaxItemsForProcessing is the most items a form's fields with items hold
+// together from a request, unless [FormBase.MaxItemsForProcessing] sets another.
+const DefaultFormMaxItemsForProcessing = 500
 
-// ItemLimit sets the most items the form's fields with items, such as
-// nested repeaters, hold together from a request, [DefaultFormItemLimit] until
+// MaxItemsForProcessing sets the most items the form's fields with items, such as
+// nested repeaters, hold together from a request, [DefaultFormMaxItemsForProcessing] until
 // it's set: an int, or a callback that works it out from ctx each time a
 // request needs it. The callback gets the request but no form state, since
 // the limit applies while the browser's values are read. A request with
-// more fails with a 422. Each field's own [FieldBase.ItemLimit] applies too.
-func (f *FormBase[Self]) ItemLimit[V int | func(ctx *Context) (int, error)](itemLimit V) Self {
-	f.itemLimit = NewProp[int](itemLimit)
+// more fails with a 422. Each field's own [FieldBase.MaxItemsForProcessing] applies too.
+func (f *FormBase[Self]) MaxItemsForProcessing[V int | func(ctx *Context) (int, error)](count V) Self {
+	f.maxItemsForProcessing = NewProp[int](count)
 
 	return f.self
 }
@@ -341,7 +359,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 				return err
 			}
 			if store {
-				value, err = here.Upload("").storeSubmitted(value, move, save)
+				value, err = here.CurrentUpload().storeSubmitted(value, move, save)
 				if err != nil {
 					return err
 				}
@@ -697,6 +715,12 @@ func (f *formSettings) requestTree(ctx context.Context, key string, input fieldS
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// Uploads trust existing files the server fills, never values only the
+	// browser sent. A surface's forms can fill from its mount arguments or a
+	// parent's draft, so they trust nothing.
+	if memo := memoOf(bound); memo != nil && memo.owner == nil {
+		memo.filling[key] = func() (*FormState, error) { return f.filled(bound, key) }
+	}
 	resolved, err := f.tree(bound, key, state)
 
 	return bound, state, resolved, err
@@ -872,7 +896,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 				}
 			}
 
-			keys, err := resolved.entries[index].field.rendersOnly(resolved.contextFor(called, index, called.State))
+			keys, err := resolved.entries[index].field.partiallyRendered(resolved.contextFor(called, index, called.State))
 			if err != nil {
 				return applied{}, true, err
 			}
@@ -1218,10 +1242,10 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	// Preserve the writing scope while the item check resolves the changed state.
 	rollback := writing.publishSubjects()
 
-	// A method that adds items past the form's ItemLimit, such as a
+	// A method that adds items past the form's MaxItemsForProcessing, such as a
 	// repeater's add when the form holds its most items, changes nothing,
-	// as one at the field's ItemLimit does.
-	if over, err := f.overItemLimit(ctx, key, ctx.State, nested != nil); err != nil || over {
+	// as one at the field's MaxItemsForProcessing does.
+	if over, err := f.overMaxItemsForProcessing(ctx, key, ctx.State, nested != nil); err != nil || over {
 		if rollback != nil {
 			rollback()
 		}
@@ -1276,8 +1300,8 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 
 // A handoff can replace an entire collection without going through the
 // repeater's own add or duplicate checks.
-func (f *formSettings) overItemLimit(ctx context.Context, key string, state *FormState, handoff bool) (bool, error) {
-	formMax, err := f.itemLimit.resolve(ctx, nil)
+func (f *formSettings) overMaxItemsForProcessing(ctx context.Context, key string, state *FormState, handoff bool) (bool, error) {
+	formMax, err := f.maxItemsForProcessing.resolve(ctx, nil)
 	if err != nil {
 		return false, err
 	}
@@ -1294,7 +1318,7 @@ func (f *formSettings) overItemLimit(ctx context.Context, key string, state *For
 			return true, nil
 		}
 		if handoff {
-			maximum, err := resolved.itemLimitAt(ctx, path)
+			maximum, err := resolved.maxItemsForProcessingAt(ctx, path)
 			if err != nil || count > maximum {
 				return count > maximum, err
 			}

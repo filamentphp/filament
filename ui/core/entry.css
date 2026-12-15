@@ -1,4 +1,4 @@
-.fi-repeatable {
+.fi-in-repeatable {
     @apply gap-fi-group m-0 list-none p-0;
 
     &.fi-contained > li {
@@ -9,22 +9,23 @@
     }
 }
 
-.fi-entry {
+.fi-in-entry {
     @apply gap-fi-field text-fi-body text-fi-text grid min-w-0 grid-cols-1 items-start wrap-anywhere;
 
-    &[data-inline] {
+    &.fi-in-entry-has-inline-label {
         @apply gap-x-4;
 
         grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
     }
 }
 
-.fi-entry-label,
-.fi-entry-content {
+.fi-in-entry-label-col,
+.fi-in-entry-content-col {
     @apply gap-fi-field grid min-w-0 grid-cols-1;
 }
 
-.fi-entry-row {
+.fi-in-entry-label-ctn,
+.fi-in-entry-content-ctn {
     @apply flex min-w-0 items-start gap-3;
 
     & > .fi-sc {
@@ -32,28 +33,42 @@
     }
 }
 
-.fi-entry-label > .fi-entry-row > span {
+.fi-in-entry-label {
     @apply text-fi-label grow;
 
     font-weight: var(--font-weight-medium, 500);
 }
 
-.fi-entry-value {
+.fi-in-entry-content {
     @apply min-w-0 grow text-start;
 
-    &[data-alignment='center'] {
+    &.fi-align-center {
         @apply text-center;
+
+        & ul {
+            @apply justify-center;
+        }
     }
 
-    &[data-alignment='end'] {
+    &.fi-align-end,
+    &.fi-align-right {
         @apply text-end;
+
+        & ul {
+            @apply justify-end;
+        }
     }
 
-    &[data-placeholder] {
-        color: var(--fi-placeholder-color);
+    &.fi-align-justify,
+    &.fi-align-between {
+        @apply text-justify;
+
+        & ul {
+            @apply justify-between;
+        }
     }
 
-    & > a {
+    & a {
         @apply underline underline-offset-4;
 
         color: var(--fi-selected-indicator-color);
@@ -63,14 +78,259 @@
         }
     }
 
-    & > span[tabindex] {
+    & .fi-in-entry-action {
+        @apply cursor-pointer border-0 bg-transparent p-0 text-start;
+
+        color: inherit;
+        font: inherit;
+
+        &:hover {
+            @apply underline underline-offset-4;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+
+        &:disabled {
+            @apply cursor-default no-underline;
+        }
+    }
+
+    & span[tabindex] {
         @apply cursor-help underline decoration-dotted underline-offset-4;
     }
 
-    & > :focus-visible {
+    & :is(a, button, span[tabindex]):focus-visible {
         outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
         outline-offset: var(--fi-focus-offset);
     }
+}
+
+.fi-in-placeholder {
+    color: var(--fi-placeholder-color);
+}
+
+.fi-in-text {
+    @apply min-w-0;
+
+    &:not(.fi-wrapped) {
+        @apply truncate;
+    }
+
+    &.fi-size-xs {
+        @apply text-fi-caption;
+    }
+
+    &.fi-size-md {
+        @apply text-fi-title;
+    }
+
+    &.fi-size-lg {
+        font-size: var(--fi-font-size-lg);
+        line-height: var(--fi-line-height-lg);
+    }
+
+    &.fi-size-xl {
+        font-size: var(--fi-font-size-xl);
+        line-height: var(--fi-line-height-xl);
+    }
+
+    &.fi-font-thin {
+        font-weight: var(--font-weight-thin, 100);
+    }
+
+    &.fi-font-extralight {
+        font-weight: var(--font-weight-extralight, 200);
+    }
+
+    &.fi-font-light {
+        font-weight: var(--font-weight-light, 300);
+    }
+
+    &.fi-font-normal {
+        font-weight: var(--font-weight-normal, 400);
+    }
+
+    &.fi-font-medium {
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    &.fi-font-semibold {
+        font-weight: var(--font-weight-semibold, 600);
+    }
+
+    &.fi-font-bold {
+        font-weight: var(--font-weight-bold, 700);
+    }
+
+    &.fi-font-extrabold {
+        font-weight: var(--font-weight-extrabold, 800);
+    }
+
+    &.fi-font-black {
+        font-weight: var(--font-weight-black, 900);
+    }
+
+    &.fi-font-sans {
+        font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+    }
+
+    &.fi-font-serif {
+        font-family: var(
+            --font-serif,
+            ui-serif,
+            Georgia,
+            Cambria,
+            'Times New Roman',
+            Times,
+            serif
+        );
+    }
+
+    &.fi-font-mono {
+        font-family: var(
+            --font-mono,
+            ui-monospace,
+            SFMono-Regular,
+            Menlo,
+            Monaco,
+            Consolas,
+            'Liberation Mono',
+            'Courier New',
+            monospace
+        );
+    }
+
+    &.fi-in-text-line-clamped {
+        @apply overflow-hidden;
+
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: var(--line-clamp);
+    }
+
+    & ul {
+        @apply m-0 list-none p-0;
+    }
+
+    &.fi-in-text-has-line-breaks ul {
+        @apply grid gap-1;
+    }
+
+    &.fi-in-text-has-badges ul {
+        @apply flex flex-wrap gap-1.5;
+    }
+
+    &.fi-in-text-has-badges.fi-in-text-has-line-breaks ul {
+        @apply flex-col items-start;
+    }
+
+    &.fi-bulleted ul {
+        @apply list-disc ps-5;
+    }
+
+    & .fi-badge {
+        font-size: inherit;
+        line-height: inherit;
+    }
+
+    &.fi-prose .fi-in-text-html {
+        @apply grid gap-3;
+
+        & :is(h1, h2, h3, h4, h5, h6, p, ul, ol, pre, blockquote) {
+            @apply m-0;
+        }
+
+        & :is(ul, ol) {
+            @apply ps-5;
+        }
+
+        & ul {
+            @apply list-disc;
+        }
+
+        & ol {
+            @apply list-decimal;
+        }
+
+        & :is(h1, h2, h3, h4, h5, h6) {
+            font-weight: var(--font-weight-semibold, 600);
+        }
+
+        & code {
+            font-family: var(
+                --font-mono,
+                ui-monospace,
+                SFMono-Regular,
+                Menlo,
+                Monaco,
+                Consolas,
+                'Liberation Mono',
+                'Courier New',
+                monospace
+            );
+        }
+    }
+}
+
+.fi-in-text-item {
+    @apply inline-flex max-w-full items-center gap-1.5 align-top;
+
+    /* A colored value keeps its color as a link, as in Classic. */
+    .fi-in-entry-content &.fi-color a {
+        color: inherit;
+    }
+
+    .fi-in-text:not(.fi-wrapped) > & {
+        @apply inline;
+    }
+
+    .fi-prose & {
+        @apply block;
+    }
+}
+
+.fi-in-text-item-icon {
+    @apply inline-flex shrink-0;
+}
+
+.fi-in-text-list-limited-message {
+    @apply text-fi-caption mt-1;
+
+    color: var(--fi-placeholder-color);
+
+    & > button {
+        @apply m-0 cursor-pointer border-0 bg-transparent p-0 underline underline-offset-4;
+
+        font: inherit;
+        color: var(--fi-selected-indicator-color);
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+    }
+}
+
+.fi-in-text-affixed {
+    @apply flex min-w-0 items-center gap-3;
+}
+
+.fi-in-text-affixed-content {
+    @apply min-w-0 grow;
+}
+
+.fi-in-text-affix {
+    @apply flex shrink-0 items-center gap-3;
+}
+
+.fi-copyable {
+    @apply m-0 cursor-pointer border-0 bg-transparent p-0 text-start;
+
+    font: inherit;
+    color: inherit;
 }
 
 .fi-tooltip {

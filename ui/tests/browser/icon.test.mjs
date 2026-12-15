@@ -171,3 +171,104 @@ test('`Icon` shows its fallback until the pack loads and scopes shared SVG IDs t
         assert.equal(href, `#${shape}`)
     }
 })
+
+test('`Icon` draws the build’s alias replacements, defaults and bundled icons without loading a pack', async (context) => {
+    const root = mkdtempSync(join(tmpdir(), 'filament-icon-alias-'))
+    context.after(() => rmSync(root, { recursive: true, force: true }))
+    writeFileSync(
+        join(root, 'chevron-up.svg'),
+        '<svg viewBox="0 0 16 16"><path d="M2 10l6-6 6 6" /></svg>',
+    )
+    const { index, modules } = iconModules(
+        root,
+        [],
+        { brand: root },
+        {
+            ui: resolve('ui'),
+            aliases: { 'modal.close-button': 'heroicon-o-x-circle' },
+            bundled: ['brand-chevron-up'],
+        },
+    )
+    const bundle = await build({
+        stdin: {
+            resolveDir: resolve('ui'),
+            loader: 'tsx',
+            contents: `import { createRoot } from 'react-dom/client'
+                import { Icon } from './react/icon'
+                createRoot(document.querySelector('main')).render(<>
+                    <Icon alias="modal.close-button" />
+                    <Icon alias="section.collapse-button" />
+                    <Icon name="section.collapse-button" />
+                    <Icon name="brand-chevron-up" />
+                </>)`,
+        },
+        plugins: [
+            {
+                name: 'filament-icons',
+                setup(builder) {
+                    builder.onLoad({ filter: /custom-icons\.ts$/ }, () => ({
+                        contents: index,
+                    }))
+                    builder.onResolve(
+                        { filter: /^virtual:filament/ },
+                        ({ path }) => ({ path, namespace: 'icons' }),
+                    )
+                    builder.onLoad(
+                        { filter: /.*/, namespace: 'icons' },
+                        ({ path }) => ({ contents: modules.get(path) }),
+                    )
+                },
+            },
+        ],
+        nodePaths: [resolve('laravel-php/demo/node_modules')],
+        outdir: root,
+        format: 'esm',
+        splitting: true,
+        jsx: 'automatic',
+        write: false,
+        bundle: true,
+    })
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage()
+    const packs = []
+    await page.route('http://filament.test/**', async (route) => {
+        const file = new URL(route.request().url()).pathname.slice(1)
+        if (!file)
+            return route.fulfill({
+                contentType: 'text/html',
+                body: '<main></main><script type="module" src="/stdin.js"></script>',
+            })
+        const source = bundle.outputFiles.find(
+            (output) => output.path === join(root, file),
+        ).text
+        // Never serve a lazy pack, so every icon must come from the entry.
+        if (file !== 'stdin.js' && /\bicons = \{/.test(source)) {
+            packs.push(file)
+            return route.abort()
+        }
+        return route.fulfill({ contentType: 'text/javascript', body: source })
+    })
+    await page.goto('http://filament.test/')
+    const icons = page.locator('main > svg')
+    await expect(icons).toHaveCount(4)
+    const artwork = (file) =>
+        readFileSync(`ui/node_modules/heroicons/${file}.svg`, 'utf8').match(
+            / d="([^"]+)"/,
+        )[1]
+
+    assert.deepEqual(
+        await icons.evaluateAll((elements) =>
+            elements.map((icon) =>
+                icon.querySelector('path').getAttribute('d'),
+            ),
+        ),
+        [
+            artwork('24/outline/x-circle'),
+            artwork('20/solid/chevron-down'),
+            artwork('20/solid/chevron-down'),
+            'M2 10l6-6 6 6',
+        ],
+    )
+    assert.deepEqual(packs, [])
+})

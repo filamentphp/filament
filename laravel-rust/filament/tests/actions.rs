@@ -2,13 +2,12 @@
 
 mod common;
 
+use filament::actions::{Action, ActionGroup, ActionGroupItem, Modal, ModalWidth};
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, RepeaterAction, Select, TextInput};
-use filament::schemas::{
-    Action, ActionGroup, ActionGroupItem, ActionSize, Component, CustomComponent, Gap,
-    IconPosition, Method, Modal, ModalWidth, Section, Text,
-};
-use filament::{Color, Context, Heroicon, Page, Panel, Schema, Subject};
+use filament::schemas::{Breakpoint, Component, CustomComponent, Method, Section, Text};
+use filament::{Color, Context, Heroicon, Page, Panel, Schema, Size, Subject};
+use filament::{IconPosition, IconSize};
 #[cfg(feature = "database")]
 use laravel::db;
 use laravel::rate_limit::Limit;
@@ -63,6 +62,23 @@ async fn action_colors_resolve_on_the_opening_action_and_can_be_cleared() {
 }
 
 #[laravel::test]
+async fn actions_reject_sizes_and_breakpoints_the_ui_cannot_draw() {
+    for action in [
+        Action::new("filter")
+            .icon("heroicon-funnel")
+            .icon_size(IconSize::ExtraLarge),
+        Action::new("filter").labeled_from(when(
+            state("compact").is(true),
+            Breakpoint::Default,
+            Breakpoint::Md,
+        )),
+    ] {
+        let app = common::form_app(Form::new("form").schema([action]));
+        app.get(PAGE).await.assert_status(500);
+    }
+}
+
+#[laravel::test]
 async fn actions_groups_and_dialogs_accept_heroicons_and_icon_expressions() {
     let icon = when(
         state("title").is("Draft"),
@@ -70,7 +86,7 @@ async fn actions_groups_and_dialogs_accept_heroicons_and_icon_expressions() {
         Heroicon::OutlinedTrash,
     );
     let app = common::form_app(
-        Form::new("settings").schema([ActionGroup::new("tools").icon(Heroicon::Plus).schema([
+        Form::new("settings").schema([ActionGroup::new("tools").icon(Heroicon::Plus).actions([
             Action::new("remove")
                 .icon(icon.clone())
                 .modal(Modal::new().icon(icon)),
@@ -106,7 +122,7 @@ async fn nested_groups_render_optional_settings_and_address_their_actions() {
         .open_from_url(true)
         .icon("heroicon-plus")
         .icon_position(IconPosition::After)
-        .size(ActionSize::Sm)
+        .size(Size::Small)
         .outlined(true)
         .outlined(false)
         .success_notification_title("Prepared")
@@ -128,8 +144,9 @@ async fn nested_groups_render_optional_settings_and_address_their_actions() {
             Ok(context.arguments().clone())
         }));
     let app = common::form_app(
-        Form::new("form").schema([ActionGroup::new("tools")
-            .schema([ActionGroup::new("more").button_group(true).schema([action])])]),
+        Form::new("form").schema([ActionGroup::new("tools").actions([ActionGroup::new("more")
+            .button_group(true)
+            .actions([action])])]),
     );
     let response = app.get(PAGE).await;
     let page = response.assert_inertia();
@@ -253,8 +270,8 @@ async fn modal_callbacks_edit_the_default_confirmation_once_in_declaration_order
     let modal = &action["surfaces"]["modal"]["props"];
     assert_eq!(modal["heading"], "Leave?");
     assert_eq!(modal["description"], "Exit the editor");
-    assert_eq!(modal["submitActionLabel"], "Confirm");
-    assert_eq!(modal["cancelActionLabel"], "Cancel");
+    assert_eq!(modal.get("submitActionLabel"), Some(&json!("Confirm")));
+    assert_eq!(modal.get("cancelActionLabel"), Some(&json!("Cancel")));
 }
 
 #[laravel::test]
@@ -274,9 +291,9 @@ async fn replacing_and_customizing_the_modal_keeps_the_confirmation_condition() 
                 .slide_over(true)
                 .submit_action_label("Leave")
                 .cancel_action_label("Stay")
-                .modify_cancel_action_using(|action| Some(action.link()))
+                .cancel_action(|action: Action| action.link())
                 .extra_footer_actions([Action::new("help").url("/help")])
-                .modify_submit_action_using(|_| None)
+                .submit_action(false)
         });
     let app = common::form_app(Form::new("settings").schema([action]));
     let response = app.get(PAGE).await;
@@ -306,12 +323,12 @@ async fn a_callback_can_replace_the_modal_and_clearing_it_keeps_the_operation_an
             Action::new("direct")
                 .url("/admin")
                 .modal(|modal: Modal| modal.heading("Old"))
-                .modal(None),
+                .without_modal(),
             Action::new("confirm")
                 .url("/admin")
                 .requires_confirmation(true)
                 .modal(|modal: Modal| modal.heading("Old"))
-                .modal(None),
+                .without_modal(),
         ]),
     );
     let response = app.get(PAGE).await;
@@ -326,7 +343,7 @@ async fn a_callback_can_replace_the_modal_and_clearing_it_keeps_the_operation_an
     assert_eq!(actions[2]["props"]["url"], "/admin");
     assert_eq!(
         actions[2]["surfaces"]["modal"]["props"]["heading"],
-        "Are you sure?"
+        "Confirm"
     );
 }
 
@@ -338,11 +355,7 @@ async fn mandatory_modals_never_evaluate_or_advertise_a_confirmation_condition()
             Action::new("info")
                 .column_span(2)
                 .column_span_full()
-                .schema(
-                    Schema::new([Text::new("Details")])
-                        .columns(2)
-                        .gap(Gap::Compact),
-                )
+                .schema(Schema::new([Text::new("Details")]).columns(2).dense(true))
                 .modal(Modal::new().lazy(false))
                 .requires_confirmation(unused),
             Action::new("visit")
@@ -391,7 +404,7 @@ async fn mandatory_modals_never_evaluate_or_advertise_a_confirmation_condition()
 async fn an_action_form_loads_from_the_opening_owner_before_field_transforms() {
     let action = Action::new("rename")
         .fill_form([("other", state("title"))])
-        .fill_form_using(|context| async move {
+        .fill_form(|context: Context| async move {
             assert_eq!(context.arguments()["suffix"], "copy");
             let title = context.get_string("title").unwrap();
             context.set("title", "Private");
@@ -406,15 +419,12 @@ async fn an_action_form_loads_from_the_opening_owner_before_field_transforms() {
         .action(Method::write(|_, _: IgnoredAny| async { Ok(()) }));
     let browser = Action::new("copy")
         .schema([TextInput::new("title")])
-        .fill_form_using::<(), _, _>(|_| async { panic!("replaced loader") })
+        .fill_form::<(_, ())>(|_: Context| async { panic!("replaced loader") })
         .fill_form([("title", state("title"))])
         .modal(Modal::new().lazy(false))
         .action(Method::write(|_, _: Rename| async { Ok(()) }));
-    let app = common::form_app(Form::new("settings").schema([
-        Component::from(TextInput::new("title")),
-        action.into(),
-        browser.into(),
-    ]));
+    let app =
+        common::form_app(Form::new("settings").schema((TextInput::new("title"), action, browser)));
     let response = app.get(PAGE).await;
     let page = response.assert_inertia();
     assert!(
@@ -449,22 +459,25 @@ async fn default_footer_customizations_keep_local_keys_and_skip_unused_callbacks
         Form::new("settings").schema([
             Action::new("visit").url("/admin").modal(
                 Modal::new()
-                    .modify_cancel_action_using(|_| panic!("replaced callback"))
-                    .modify_cancel_action_using(|_| None)
-                    .modify_submit_action_using(|action| Some(action.label("Leave").link())),
+                    .cancel_action(|_: Action| -> Action { panic!("replaced callback") })
+                    .cancel_action(false)
+                    .submit_action(|action: Action| action.label("Leave").link()),
             ),
             Action::new("details").modal(
                 Modal::new()
-                    .modify_submit_action_using(|_| panic!("no operation"))
-                    .modify_cancel_action_using(|_| Some(Action::new("back").close())),
+                    .submit_action(|_: Action| -> Action { panic!("no operation") })
+                    .cancel_action(|_: Action| Action::new("back").close()),
             ),
             Action::new("save").submit().modal(
                 Modal::new()
-                    .modify_submit_action_using(|_| panic!("custom footer"))
-                    .footer([Action::new("finish").submit()])
+                    .submit_action(|_: Action| -> Action { panic!("custom footer") })
+                    .footer_actions([Action::new("finish").submit()])
                     .extra_footer_actions([Action::new("finish")])
-                    .modify_cancel_action_using(|_| panic!("custom footer")),
+                    .cancel_action(|_: Action| -> Action { panic!("custom footer") }),
             ),
+            Action::new("restore")
+                .url("/admin")
+                .modal(Modal::new().cancel_action(false).cancel_action(true)),
         ]),
     );
     let response = app.get(PAGE).await;
@@ -483,6 +496,8 @@ async fn default_footer_customizations_keep_local_keys_and_skip_unused_callbacks
     assert_eq!(footer(1)[0]["key"], "footer.cancel");
     assert_eq!(footer(2).len(), 1);
     assert_eq!(footer(2)[0]["key"], "footer.finish");
+    assert_eq!(footer(3).len(), 2);
+    assert_eq!(footer(3)[0]["key"], "footer.cancel");
 }
 
 #[laravel::test]
@@ -494,7 +509,7 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
         .column_span_full()
         .hidden(state("title").is("Hidden"))
         .disabled(state("title").is("Locked"))
-        .schema([Action::new("reset")
+        .actions([Action::new("reset")
             .parent_form(false)
             .label(|context: Context| async move { Ok(context.get_string("title").unwrap()) })
             .action(Method::write(|context, _: IgnoredAny| async move {
@@ -515,7 +530,7 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
     let edit = Action::new("edit").modal(
         Modal::new()
             .lazy(false)
-            .schema([Component::from(editor.clone()), details.into()])
+            .schema((editor.clone(), details))
             .apply_using("editor", |_, _: Rename| async { Ok(()) })
             .extra_footer_actions([
                 ActionGroupItem::from(
@@ -534,7 +549,7 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
                 Modal::new()
                     .lazy(false)
                     .schema([editor])
-                    .footer([Action::new("check")]),
+                    .footer_actions([Action::new("check")]),
             ),
         ]),
     );
@@ -634,14 +649,12 @@ async fn an_action_decodes_transformed_input_separately_from_mount_and_method_ar
             .submit_using(|_, value| async move {
                 Ok(json!(value.as_str().unwrap_or_default().to_uppercase()))
             })])
-        .modal(None)
+        .without_modal()
         .action(Method::write(|context: Context, data: Rename| async move {
             context.set("title", data.title);
             Ok(context.arguments().get("title").cloned())
         }));
-    let app = common::form_app(
-        Form::new("form").schema([Component::from(action), TextInput::new("title").into()]),
-    );
+    let app = common::form_app(Form::new("form").schema((action, TextInput::new("title"))));
     let response = app.post(METHODS).json(common::call("form.rename", "applySurface", json!({
         "surface":"modal", "key":"modal", "mount":{"title":"mount"},
         "request":common::call("form", "submit", json!({"title":"arguments"}), json!({"title":"edited", "extra":"drop"}))
@@ -724,10 +737,11 @@ async fn actions_validate_without_saving_the_parent_and_limit_executions_after_v
             context.set("title", "after");
             Ok(())
         });
-    let app = common::form_app(submitted.form().schema([
-        Component::from(TextInput::new("title").required(true)),
-        action.into(),
-    ]));
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema((TextInput::new("title").required(true), action)),
+    );
     let preview = |title: &str| {
         common::call(
             "settings.preview",
@@ -764,18 +778,14 @@ async fn opening_an_action_form_validates_pending_changes_without_executing_the_
             context.set("title", data.title);
             Ok(context.parent_data().unwrap()["title"].clone())
         }));
-    let app = common::form_app(
-        submitted.form().schema([
-            Component::from(TextInput::new("title").required(true)),
-            TextInput::new("name")
-                .after_state_updated(|context| async move {
-                    context.set("title", context.get("name"));
-                    Ok(())
-                })
-                .into(),
-            edit.into(),
-        ]),
-    );
+    let app = common::form_app(submitted.form().schema((
+        TextInput::new("title").required(true),
+        TextInput::new("name").after_state_updated(|context| async move {
+            context.set("title", context.get("name"));
+            Ok(())
+        }),
+        edit,
+    )));
     let open = |name: &str| {
         json!({
             "component":"settings.edit", "method":"validateParentForm", "arguments":{},
@@ -812,6 +822,48 @@ async fn opening_an_action_form_validates_pending_changes_without_executing_the_
 }
 
 #[laravel::test]
+async fn nested_actions_read_ancestor_drafts_outermost_first() {
+    let probe = Action::new("probe").action(Method::write(|context, _: IgnoredAny| async move {
+        Ok(context.ancestor_drafts())
+    }));
+    let inspect = Action::new("inspect")
+        .schema((TextInput::new("comment"), probe))
+        .action(Method::write(|_, _: IgnoredAny| async { Ok(()) }));
+    let edit = Action::new("edit")
+        .schema((TextInput::new("note"), inspect))
+        .action(Method::write(|_, _: IgnoredAny| async { Ok(()) }));
+    let app = common::form_app(Form::new("settings").schema((TextInput::new("title"), edit)));
+    let surface =
+        |request: serde_json::Value| json!({"surface":"modal", "key":"modal", "request":request});
+    let probe = common::call(
+        "form.probe",
+        "action",
+        json!({}),
+        json!({"comment":"Draft"}),
+    );
+    let inspect = common::call(
+        "form.inspect",
+        "surface",
+        surface(probe),
+        json!({"note":"Inner"}),
+    );
+    let response = app
+        .post(METHODS)
+        .json(common::call(
+            "settings.edit",
+            "surface",
+            surface(inspect),
+            json!({"title":"Outer"}),
+        ))
+        .await;
+    let body = response.assert_ok().json();
+    assert_eq!(
+        body["result"]["result"]["result"],
+        json!([{"title":"Outer"}, {"note":"Inner"}])
+    );
+}
+
+#[laravel::test]
 async fn validating_actions_resolve_after_pending_ancestor_hooks_and_bubble_only_once() {
     let review = Action::new("review")
         .requires_confirmation(true)
@@ -824,22 +876,20 @@ async fn validating_actions_resolve_after_pending_ancestor_hooks_and_bubble_only
         }));
     let app = common::form_app(
         Form::new("settings").schema([Section::new("Location")
-            .schema([
-                Component::from(TextInput::new("country")),
-                TextInput::new("city").required(true).into(),
+            .schema((
+                TextInput::new("country"),
+                TextInput::new("city").required(true),
                 Section::new("Tools")
                     .disabled(state("status").is("Locked"))
                     .schema([review])
                     .after_state_updated(|context| async move {
                         context.set("status", "Done");
                         Ok(())
-                    })
-                    .into(),
+                    }),
                 TextInput::new("status")
                     .default("Locked")
-                    .disabled(state("city").is("Protected"))
-                    .into(),
-            ])
+                    .disabled(state("city").is("Protected")),
+            ))
             .after_state_updated(|context| async move {
                 context.set("city", context.get("country"));
                 Ok(())
@@ -886,41 +936,34 @@ fn company_details() -> Section {
 #[laravel::test]
 async fn actions_normalize_fields_when_their_mode_changes_even_after_pending_hooks() {
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(
-                TextInput::new("mode").after_state_updated(|context| async move {
-                    context.set("mode", "one");
-                    Ok(())
-                }),
-            ),
-            Section::new("Options")
-                .schema(|context: Context| async move {
-                    if context.get("mode") == "none" {
-                        return Ok(Vec::new());
-                    }
-                    Ok(vec![Component::from(
-                        Select::new("choice")
-                            .options([("a", "A")])
-                            .default("a")
-                            .multiple(state("mode").is("many")),
-                    )])
-                })
-                .into(),
-            company_details().into(),
-            Action::new("expandDraft")
-                .action(Method::write(|context, _: IgnoredAny| async move {
-                    context.set("mode", "many");
-                    Ok(context.get("choice"))
-                }))
-                .into(),
+        Form::new("settings").schema((
+            TextInput::new("mode").after_state_updated(|context| async move {
+                context.set("mode", "one");
+                Ok(())
+            }),
+            Section::new("Options").schema(|context: Context| async move {
+                if context.get("mode") == "none" {
+                    return Ok(Vec::new());
+                }
+                Ok(vec![Component::from(
+                    Select::new("choice")
+                        .options([("a", "A")])
+                        .default("a")
+                        .multiple(state("mode").is("many")),
+                )])
+            }),
+            company_details(),
+            Action::new("expandDraft").action(Method::write(|context, _: IgnoredAny| async move {
+                context.set("mode", "many");
+                Ok(context.get("choice"))
+            })),
             Action::new("expand")
                 .validate_parent_form(true)
                 .action(Method::write(|context, _: IgnoredAny| async move {
                     context.set("mode", "many");
                     Ok(context.parent_data().unwrap()["choice"].clone())
-                }))
-                .into(),
-        ]),
+                })),
+        )),
     );
 
     for request in [
@@ -962,22 +1005,21 @@ async fn actions_can_change_the_select_mode_by_replacing_only_the_subject() {
         common::form_app(
             Form::new("settings")
                 .subject(Subject::of::<bool>().resolve_using(|_| async { Ok(false) }))
-                .schema([
-                    Component::from(
+                .schema(
+                    (
                         Select::new("choice").options([("a", "A")]).multiple(
                             |context: Context| async move {
                                 Ok(*context.subject::<bool>()?.expect("mode"))
                             },
                         ),
+                        company_details(),
+                        Section::new("Tools")
+                            .schema([expand("expand", true), expand("expandDraft", false)])
+                            .after_state_updated(|_| async {
+                                panic!("replacing the subject is not a field edit")
+                            }),
                     ),
-                    company_details().into(),
-                    Section::new("Tools")
-                        .schema([expand("expand", true), expand("expandDraft", false)])
-                        .after_state_updated(|_| async {
-                            panic!("replacing the subject is not a field edit")
-                        })
-                        .into(),
-                ]),
+                ),
         );
     for component in ["settings.expand", "settings.expandDraft"] {
         let request = |cancel: bool| {
@@ -1087,8 +1129,8 @@ async fn a_nested_editor_only_replaces_the_action_that_succeeded() {
 #[laravel::test]
 async fn stopped_actions_discard_changes_and_signal_the_executing_surface_only() {
     let app = common::form_app(
-        Form::new("form").schema([
-            Component::from(TextInput::new("title").required(true)),
+        Form::new("form").schema((
+            TextInput::new("title").required(true),
             Action::new("stop")
                 .before(|context| async move {
                     context.replace_action("review", json!({}))?;
@@ -1096,8 +1138,7 @@ async fn stopped_actions_discard_changes_and_signal_the_executing_surface_only()
                 })
                 .action(Method::write::<_, (), _, _>(|_, _: IgnoredAny| async {
                     panic!("halted action ran")
-                }))
-                .into(),
+                })),
             Action::new("rename")
                 .schema([TextInput::new("title").required(true)])
                 .validate_parent_form(true)
@@ -1106,9 +1147,8 @@ async fn stopped_actions_discard_changes_and_signal_the_executing_surface_only()
                     context.set("title", data.title);
                     context.replace_action("review", json!({}))
                 }))
-                .after(|context| async move { Err(context.cancel()) })
-                .into(),
-        ]),
+                .after(|context| async move { Err(context.cancel()) }),
+        )),
     );
     let response = app
         .post(METHODS)
@@ -1173,7 +1213,7 @@ async fn a_transaction_commits_the_action_and_hooks_together_unless_stopped() {
             context.replace_action("summary", json!({}))
         });
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([publish])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([publish])])])
             .with_migrations(migrations())
             .create();
     let request =
@@ -1222,18 +1262,16 @@ async fn same_key_forms_have_distinct_subjects_and_failed_handoffs_discard_owner
             .subject(Subject::of::<String>().resolve_using(|_| async { Ok("owner".to_owned()) }))
             .surface("draft", modal.clone().schema([editor]))
             .surface("editor", modal.schema([saving]))
-            .schema([
-                Component::from(TextInput::new("title")),
-                Text::new("")
-                    .content(|context: Context| async move {
-                        Ok(context
-                            .subject::<String>()?
-                            .as_deref()
-                            .cloned()
-                            .unwrap_or_default())
-                    })
-                    .into(),
-            ]),
+            .schema((
+                TextInput::new("title"),
+                Text::new(|context: Context| async move {
+                    Ok(context
+                        .subject::<String>()?
+                        .as_deref()
+                        .cloned()
+                        .unwrap_or_default())
+                }),
+            )),
     );
     for (surface, title) in [
         ("draft", "Rejected"),
@@ -1318,7 +1356,7 @@ async fn failures_after_a_successful_submission_stop_further_writes_at_the_submi
 }
 
 #[laravel::test]
-async fn an_owner_item_limit_rejection_allows_retry_only_for_a_draft_handoff() {
+async fn an_owner_max_items_for_processing_rejection_allows_retry_only_for_a_draft_handoff() {
     let editor = Form::new("editor").schema([TextInput::new("title")]);
     let modal = Modal::new().apply_using("editor", |context, _: Rename| async move {
         context.set("members", json!({"first":{}, "second":{}}));
@@ -1326,7 +1364,7 @@ async fn an_owner_item_limit_rejection_allows_retry_only_for_a_draft_handoff() {
     });
     let app = common::form_app(
         Form::new("settings")
-            .item_limit(1)
+            .max_items_for_processing(1)
             .schema([Repeater::new("members").schema([TextInput::new("name")])])
             .surface("draft", modal.clone().schema([editor.clone()]))
             .surface(
@@ -1370,18 +1408,16 @@ async fn a_failed_owner_render_after_apply_marks_only_the_nested_editor_as_saved
             context.set("title", data.title);
             Ok(())
         }));
-    let owner = Form::new("owner").schema([
-        Component::from(editor),
-        TextInput::new("title").into(),
-        Text::new("")
-            .content(|context: Context| async move {
-                if context.get("title") == "Updated" {
-                    return Err(laravel::abort(403));
-                }
-                Ok("Draft".to_owned())
-            })
-            .into(),
-    ]);
+    let owner = Form::new("owner").schema((
+        editor,
+        TextInput::new("title"),
+        Text::new(|context: Context| async move {
+            if context.get("title") == "Updated" {
+                return Err(laravel::abort(403));
+            }
+            Ok("Draft".to_owned())
+        }),
+    ));
     let app =
         common::form_app(Form::new("settings").surface("details", Modal::new().schema([owner])));
     let apply = common::call(
@@ -1418,17 +1454,13 @@ async fn a_field_owned_handoff_renders_siblings_with_the_changed_draft() {
             context.set("title", data.title);
             Ok(())
         });
-    let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("owner").surface("details", editor)),
-            TextInput::new("title").into(),
-            Text::new("")
-                .content(|context: Context| async move {
-                    Ok(context.get_string("title").unwrap_or_default())
-                })
-                .into(),
-        ]),
-    );
+    let app = common::form_app(Form::new("settings").schema((
+        TextInput::new("owner").surface("details", editor),
+        TextInput::new("title"),
+        Text::new(
+            |context: Context| async move { Ok(context.get_string("title").unwrap_or_default()) },
+        ),
+    )));
     let response = app
         .post(METHODS)
         .json(common::call(
@@ -1458,7 +1490,7 @@ async fn a_repeater_add_button_reads_its_parent_through_the_collection_scope() {
             .fill_using(|_| async { Ok(json!({"team":{"title":"Add a teammate"}})) })
             .schema([Section::new("Team")
                 .state_path("team")
-                .schema([Component::from(TextInput::new("title")), members.into()])]),
+                .schema((TextInput::new("title"), members))]),
     );
     app.get(PAGE).await.assert_inertia().equals(
         "page.schema.0.schema.0.schema.1.schema.0.schema.0.props.label",
@@ -1687,7 +1719,7 @@ async fn invalid_actions_and_fixed_surface_schemas_fail_startup() {
             .into(),
         Action::new("bad")
             .schema([Text::new("Body")])
-            .modal(Modal::new().fill([("form", [("title", state("title"))])]))
+            .modal(Modal::new().fill("form", [("title", state("title"))]))
             .into(),
         Action::new("bad")
             .schema([Text::new("Body")])
@@ -1699,7 +1731,7 @@ async fn invalid_actions_and_fixed_surface_schemas_fail_startup() {
             .into(),
         Action::new("bad")
             .schema([Text::new("Body")])
-            .fill_form_using(|_| async { Ok(()) })
+            .fill_form(|_: Context| async { Ok(()) })
             .into(),
         Action::new("bad").cancel_parent_actions("").into(),
         Action::new("bad").cancel_parent_actions_on_close("").into(),
@@ -1719,7 +1751,7 @@ async fn invalid_actions_and_fixed_surface_schemas_fail_startup() {
             .submit()
             .modal(
                 Modal::new()
-                    .modify_submit_action_using(|_| None)
+                    .submit_action(false)
                     .extra_footer_actions([Action::new("submit").submit()]),
             )
             .into(),
@@ -1738,7 +1770,7 @@ async fn invalid_actions_and_fixed_surface_schemas_fail_startup() {
             .modal(
                 Modal::new()
                     .schema([Action::new("footer.cancel")])
-                    .footer([Action::new("cancel").close()]),
+                    .footer_actions([Action::new("cancel").close()]),
             )
             .into(),
         CustomComponent::new("test", ())
@@ -1751,7 +1783,7 @@ async fn invalid_actions_and_fixed_surface_schemas_fail_startup() {
             .into(),
     ] {
         let app =
-            common::app([Panel::new("admin").pages([Page::new("settings").schema([component])])]);
+            common::app([Panel::new("admin").pages([Page::new("settings").content([component])])]);
         let _ = app.boot().await.expect_err("invalid configuration");
     }
 }
@@ -1761,7 +1793,7 @@ async fn footer_targets_must_resolve_to_local_forms() {
     for key in ["", "settings", "heading"] {
         let modal = Modal::new()
             .schema([Section::new("Heading").key("heading")])
-            .footer([ActionGroup::new("tools").parent_form(key)]);
+            .footer_actions([ActionGroup::new("tools").parent_form(key)]);
         let app = common::form_app(Form::new("settings").surface("editor", modal));
         let error = app.boot().await.expect_err("invalid footer target");
         assert!(error.to_string().contains("parent_form()"));
@@ -1774,7 +1806,7 @@ async fn footer_targets_must_resolve_to_local_forms() {
             }
             Ok(vec![])
         })
-        .footer([Action::new("reset").parent_form("draft")]);
+        .footer_actions([Action::new("reset").parent_form("draft")]);
     let app = common::form_app(Form::new("settings").surface("editor", modal));
     let prepare = |mount| {
         common::call(
@@ -1804,19 +1836,21 @@ async fn validating_footer_actions_need_a_form_even_in_groups_and_dynamic_layout
         .schema([Form::new("editor")])
         .apply_using("editor", |_, _: IgnoredAny| async { Ok(()) });
     for invalid in [
-        Modal::new().footer([review.clone()]),
-        modal.clone().footer([review.clone().parent_form(false)]),
+        Modal::new().footer_actions([review.clone()]),
+        modal
+            .clone()
+            .footer_actions([review.clone().parent_form(false)]),
         modal
             .clone()
             .extra_footer_actions([ActionGroup::new("tools")
                 .parent_form(false)
-                .schema([review.clone()])]),
+                .actions([review.clone()])]),
     ] {
         let app = common::form_app(Form::new("settings").surface("edit", invalid));
         let error = app.boot().await.expect_err("missing footer form");
         assert!(error.to_string().contains("validate_parent_form()"));
     }
-    let dynamic = modal.footer([Section::new("Tools").schema(move |_: Context| {
+    let dynamic = modal.footer_actions([Section::new("Tools").schema(move |_: Context| {
         let review = review.clone();
         async move { Ok(vec![Component::from(review)]) }
     })]);

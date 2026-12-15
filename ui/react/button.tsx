@@ -8,7 +8,7 @@ import { useComponentColor } from './colors'
 export type ButtonProps = Omit<ComponentProps<typeof ButtonRoot>, 'color'> & {
     color?: string
     variant?: 'solid' | 'outlined'
-    size?: 'sm' | 'md' | 'lg'
+    size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 }
 
 function combination(

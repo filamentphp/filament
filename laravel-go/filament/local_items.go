@@ -54,7 +54,7 @@ type itemBranch struct {
 }
 
 func (f *formSettings) localItems(ctx context.Context, resolved *tree, rendered []wireNode) *localItems {
-	limit, fixed := f.itemLimit.Value()
+	limit, fixed := f.maxItemsForProcessing.Value()
 	if !fixed || limit <= 0 || whereOf(ctx).disabled ||
 		!slices.ContainsFunc(resolved.fields(), func(index int) bool { return resolved.entries[index].itemSchema() != nil }) {
 		return nil
@@ -238,23 +238,27 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 		return true
 	}
 
+	if len(base.contentSlots) > 0 || len(base.hints.hintSlots("")) > 0 {
+		return false
+	}
+
 	support := itemSupport(field)
 	// Modified buttons can depend on position, including the last item's.
 	if len(base.buttons) > 0 || len(base.surfaces) > 0 || !localVisibility(base.hidden, base.disabled) {
 		branch.protected = true
 	}
-	if support.Component == nil || base.subject.set || base.relationship != nil || HasCallbacks(base.label, base.helperText, base.required, base.live) {
+	if support.Component == nil || base.subject.set || base.relationship != nil || HasCallbacks(base.label, base.helperText, base.required, base.live, base.liveOnBlur, base.liveDebounce) || base.hasCallbacks() || base.hints.hasCallbacks() || slices.ContainsFunc(base.extraInput, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
 		branch.existingOnly = true
 	}
 	if setting == nil {
-		if !support.FixedDefault || base.fillUsing != nil {
+		if !support.FixedDefault || base.fillUsing != nil || base.fieldDefault.dynamic() {
 			t.paths[path], owner.Mode = false, "copy"
 		}
 
 		return true
 	}
 
-	limit, fixed := base.itemLimit.Value()
+	limit, fixed := base.maxItemsForProcessing.Value()
 	if !fixed || limit <= 0 || setting.dynamic() || base.hidden.using != nil || base.hidden.value {
 		return false
 	}
@@ -295,14 +299,14 @@ func (t *itemTemplate) content(branch *itemBranch, component Component, parent s
 	if support.Component == nil {
 		branch.existingOnly = true
 	}
-	if _, action := component.(FooterAction); action {
+	if _, action := component.(ActionGroupItem); action {
 		branch.protected = true
 	}
 	settings := settingsOf(component)
 	if settings == nil {
 		return true
 	}
-	if settings.schema.dynamic() || len(settings.slots) > 0 || hasTemplateItem(settings.key) || hasTemplateItem(settings.statePath) {
+	if settings.schema.dynamic() || len(slotsOf(component, settings)) > 0 || hasTemplateItem(settings.key) || hasTemplateItem(settings.statePath) {
 		return false
 	}
 	if settings.hidden.using != nil || settings.hidden.value {
@@ -311,6 +315,9 @@ func (t *itemTemplate) content(branch *itemBranch, component Component, parent s
 	}
 	if settings.subject.set || settings.relationship != nil || len(settings.surfaces) > 0 || settings.disabled.dynamic() || settings.disabled.value {
 		branch.protected = true
+	}
+	if slices.ContainsFunc(settings.extraAttributes, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
+		branch.existingOnly = true
 	}
 	if display, ok := component.(DisplayItemComponent); ok {
 		branch.preview = true

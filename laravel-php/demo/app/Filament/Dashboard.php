@@ -3,12 +3,14 @@
 namespace App\Filament;
 
 use Filament\Expression;
+use Filament\FontWeight;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
 use Filament\Page;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\TextSize;
 use Illuminate\Http\Request;
 
 class Dashboard extends Page
@@ -18,7 +20,7 @@ class Dashboard extends Page
         return 'Dashboard';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Section::make('Welcome')
@@ -46,8 +48,8 @@ class Dashboard extends Page
                                     then: 'success',
                                     otherwise: 'warning',
                                 ))
-                                ->size(Expression::when(Expression::state('status')->is('published'), then: 'lg', otherwise: 'sm'))
-                                ->weight(Expression::when(Expression::state('status')->is('published'), then: 'semibold', otherwise: 'normal'))
+                                ->size(Expression::when(Expression::state('status')->is('published'), then: TextSize::Large, otherwise: TextSize::Small))
+                                ->weight(Expression::when(Expression::state('status')->is('published'), then: FontWeight::SemiBold, otherwise: FontWeight::Normal))
                                 ->badge(Expression::state('status')->is('published'))
                                 ->hidden(Expression::state('status')->is('hidden')),
                         ]),
@@ -61,11 +63,11 @@ class Dashboard extends Page
                     Text::make('Information')->color('info')->badge(),
                     Text::make('Needs review')->color('warning')->badge(),
                     Text::make('Changes required')->color('danger')->badge(),
-                    Text::make('Extra small')->size('xs'),
-                    Text::make('Small (default)')->size('sm'),
-                    Text::make('Medium')->size('md')->weight('medium'),
-                    Text::make('Large')->size('lg')->weight('semibold'),
-                    Text::make('Extra large')->size('xl')->weight('bold'),
+                    Text::make('Extra small')->size(TextSize::ExtraSmall),
+                    Text::make('Small (default)')->size(TextSize::Small),
+                    Text::make('Medium')->size(TextSize::Medium)->weight(FontWeight::Medium),
+                    Text::make('Large')->size(TextSize::Large)->weight(FontWeight::SemiBold),
+                    Text::make('Extra large')->size(TextSize::ExtraLarge)->weight(FontWeight::Bold),
                     Text::make('Awaiting editorial approval before this article is published to all readers.')->color('warning')->badge(),
                 ]),
         ]);

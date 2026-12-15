@@ -1,3 +1,4 @@
+import { Button as ButtonRoot } from '@ui-sdk/react/button'
 import { ToolbarButton, ToolbarLink } from '@ui-sdk/react/toolbar'
 import { useShortcut, useShortcutHint } from '@ui-sdk/react/shortcuts'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
@@ -24,7 +25,7 @@ import { sameValue } from '../core/expression'
 import { navigate, navigationUrl, NotificationsContext } from './action-effects'
 import { useActionGroup } from './action-group'
 import { Badge } from './badge'
-import { Button } from './button'
+import { Button, type ButtonProps } from './button'
 import { useComponentMethod } from './component-methods'
 import { FormContext } from './form'
 import { failureMessage, hasValidationErrors } from './form-updates'
@@ -55,6 +56,8 @@ interface ButtonScope {
         ref?: (element: HTMLElement | null) => void
     }
     componentKey?: string
+    /** Replaces the button's label and styling, such as with an entry's value that runs the action. */
+    content?: ReactNode
 }
 
 /** Lets a component arrange schema buttons without replacing their renderers or operations. */
@@ -104,9 +107,12 @@ export function Action({
     arguments: defaults,
     size,
     outlined,
+    hiddenLabel,
     iconPosition,
+    iconSize,
     labeledFrom,
     badge,
+    badgeColor,
     tooltip,
     keyBindings,
     extraAttributes,
@@ -117,6 +123,7 @@ export function Action({
     successNotificationTitle,
     failureNotificationTitle,
     successRedirectUrl,
+    failureRedirectUrl,
     label,
     actionName,
     modalLabel,
@@ -196,7 +203,8 @@ export function Action({
         Boolean(formKey && targets?.saved.has(formKey))
     const modalText =
         modalLabel && scope.modalLabels?.[`${modalLabel}ActionLabel`]
-    const text = (modalText ?? label).trim() || 'Continue'
+    const text = (modalText ?? label).trim()
+    const accessibleText = text || 'Continue'
     const buttonColor =
         color ??
         (primary && scope.defaultFooter
@@ -204,12 +212,14 @@ export function Action({
             : undefined) ??
         scope.color ??
         (close ? 'gray' : 'primary')
-    const name = scope.labelSuffix ? `${text} ${scope.labelSuffix}` : text
+    const name = scope.labelSuffix
+        ? `${accessibleText} ${scope.labelSuffix}`
+        : accessibleText
     const safeUrl = navigationUrl(url)
     const keys = hiddenTrigger ? undefined : keyBindings?.join(' ')
     const hint = useShortcutHint(keys ?? '')
     useShortcut(unavailable ? null : keys, () => element.current?.click(), {
-        description: text,
+        description: accessibleText,
         layer: activity ? element : undefined,
     })
     const succeeded = (skipRedirect: boolean) => {
@@ -217,8 +227,11 @@ export function Action({
         const redirect = navigationUrl(successRedirectUrl)
         if (redirect && !skipRedirect) window.location.assign(redirect)
     }
-    const failed = () => {
+    const failed = (invalid: boolean) => {
         if (failureNotificationTitle) notify?.error(failureNotificationTitle)
+        const redirect = navigationUrl(failureRedirectUrl)
+        // Leave the page alone, so the user can correct invalid input.
+        if (redirect && !invalid) window.location.assign(redirect)
     }
 
     const identity = JSON.stringify([
@@ -308,6 +321,7 @@ export function Action({
         setError(null)
         let reportedByForm = false
         let detached = false
+        let invalid = false
 
         try {
             const invoke = async (): Promise<MethodResponse> => {
@@ -398,6 +412,7 @@ export function Action({
             if (!detached) executionSignal.throwIfAborted()
             if (hasValidationErrors(response)) {
                 if (!signal || detached) return
+                invalid = true
                 throw new Error(
                     'Correct the errors in the surrounding form before continuing.',
                 )
@@ -413,7 +428,7 @@ export function Action({
                 transition(response.replacement)
         } catch (failure) {
             if (!detached) executionSignal.throwIfAborted()
-            failed()
+            failed(invalid)
             const message =
                 failure instanceof Error
                     ? failure.message
@@ -522,7 +537,7 @@ export function Action({
                     dialogs?.get(address)?.canApply() ??
                     !latest.current.blocked,
                 succeeded,
-                failed,
+                failed: () => failed(false),
                 action:
                     action || safeUrl || submit || close
                         ? (signal, confirmation, submitArguments) =>
@@ -587,20 +602,21 @@ export function Action({
 
     if (hiddenTrigger) return null
 
+    const iconOnly = presentation === 'icon' || hiddenLabel
     const graphic = hasIcon(icon) ? (
         <Icon
             name={icon}
-            size={size}
-            className="fi-btn-icon"
-            fallback={
-                !group && (presentation === 'icon' || labeledFrom) ? text : null
+            size={
+                iconSize ?? (size === 'xs' ? 'sm' : size === 'xl' ? 'lg' : size)
             }
+            className="fi-btn-icon"
+            fallback={!group && (iconOnly || labeledFrom) ? text : null}
         />
     ) : null
     const content = (
         <>
             {iconPosition !== 'after' && graphic}
-            {(presentation !== 'icon' || !graphic || group) &&
+            {(!iconOnly || !graphic || group) &&
                 (labeledFrom && graphic && !group ? (
                     <span className="fi-btn-label" data-from={labeledFrom}>
                         {text}
@@ -609,7 +625,9 @@ export function Action({
                     text
                 ))}
             {iconPosition === 'after' && graphic}
-            {badge && <Badge color={buttonColor}>{badge}</Badge>}
+            {badge != null && badge !== '' && (
+                <Badge color={badgeColor ?? buttonColor}>{badge}</Badge>
+            )}
         </>
     )
     const scoped =
@@ -618,9 +636,14 @@ export function Action({
             : undefined
     const attributes = {
         ...Object.fromEntries(
-            Object.entries(extraAttributes ?? {}).filter(([key]) =>
-                /^(?:id|title|aria-describedby|data-(?!fi-)[\w-]+)$/.test(key),
-            ),
+            Object.entries(extraAttributes ?? {})
+                .filter(([key]) =>
+                    /^(?:id|title|aria-describedby|data-(?!fi-)[\w-]+)$/.test(
+                        key,
+                    ),
+                )
+                // An attribute without a value, as other components render it.
+                .map(([key, value]) => [key, value === true ? '' : value]),
         ),
         ...scoped,
         ref: (node: HTMLElement | null) => {
@@ -640,7 +663,7 @@ export function Action({
                 : ('solid' as const),
         className: [
             presentation === 'link' && 'fi-btn-link',
-            presentation === 'icon' && graphic && !group && 'fi-btn-icon-only',
+            iconOnly && graphic && !group && 'fi-btn-icon-only',
             extraAttributes?.class,
             scope.className,
         ]
@@ -652,7 +675,7 @@ export function Action({
             validating ||
             Boolean(operation.busy) ||
             Boolean(scope.toolbar),
-        'aria-label': name,
+        'aria-label': scope.content === undefined ? name : undefined,
         'aria-busy': pending || validating || undefined,
         'aria-haspopup': surface ? ('dialog' as const) : undefined,
         'data-fi-action': address || undefined,
@@ -671,9 +694,10 @@ export function Action({
             </Tooltip>
         )
     }
+    const Control = scope.content === undefined ? Button : UnstyledButton
     if (safeUrl && !surface && !postToUrl) {
         const link = (
-            <Button
+            <Control
                 {...attributes}
                 render={
                     <a
@@ -683,15 +707,15 @@ export function Action({
                     />
                 }
             >
-                {content}
-            </Button>
+                {scope.content ?? content}
+            </Control>
         )
 
         return wrap(scope.toolbar ? <ToolbarLink render={link} /> : link, true)
     }
 
     const trigger = (
-        <Button
+        <Control
             {...attributes}
             type="button"
             onClick={(event) => {
@@ -702,8 +726,8 @@ export function Action({
                 open(group?.trigger() ?? event.currentTarget)
             }}
         >
-            {content}
-        </Button>
+            {scope.content ?? content}
+        </Control>
     )
 
     return (
@@ -723,4 +747,13 @@ export function Action({
             )}
         </>
     )
+}
+
+function UnstyledButton({
+    color: _color,
+    variant: _variant,
+    size: _size,
+    ...props
+}: ButtonProps) {
+    return <ButtonRoot {...props} />
 }

@@ -1,11 +1,5 @@
-.fi-fo-repeater {
-    @apply gap-fi-action m-0 grid min-w-0 p-0;
-
-    border: 0;
-
-    & > legend {
-        @apply mb-fi-field p-0;
-    }
+.fi-fo-repeater > .fi-fo-field-content-col {
+    @apply gap-fi-action;
 }
 
 .fi-fo-repeater-items {
@@ -40,7 +34,7 @@
         min-height: var(--fi-control-min-height);
     }
 
-    & > .fi-sc > .fi-sc-item > * > .fi-fo-field-label {
+    & > .fi-sc > .fi-sc-item > * > .fi-fo-field-label-col {
         @apply sr-only;
     }
 }

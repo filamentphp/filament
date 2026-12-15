@@ -3,17 +3,23 @@
 namespace Filament\Infolists\Components;
 
 use Closure;
+use Filament\Actions\Action;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Infolists\Concerns\HasEntryName;
+use Filament\Infolists\Concerns\HasEntrySlots;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Slot;
 use LogicException;
 use ReflectionMethod;
 
 abstract class Entry extends Component
 {
-    use HasEntryName;
+    use HasEntryName {
+        getSlots as getEntrySlots;
+    }
+    use HasEntrySlots;
 
     protected bool $hasState = false;
 
@@ -31,6 +37,11 @@ abstract class Entry extends Component
     protected string | Expression | Closure | null $tooltip = null;
 
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
+    protected string | Expression | Closure | null $emptyTooltip = null;
+
+    protected ?Action $action = null;
+
+    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $url = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
@@ -45,10 +56,10 @@ abstract class Entry extends Component
         return $this;
     }
 
-    /** @param string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null $value */
-    public function default(mixed $value): static
+    /** @param string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null $state */
+    public function default(mixed $state): static
     {
-        $this->default = $value;
+        $this->default = $state;
 
         return $this;
     }
@@ -61,6 +72,48 @@ abstract class Entry extends Component
         return $this;
     }
 
+    public function alignStart(bool | Closure $condition = true): static
+    {
+        return $this->alignWhen(Alignment::Start, $condition);
+    }
+
+    public function alignCenter(bool | Closure $condition = true): static
+    {
+        return $this->alignWhen(Alignment::Center, $condition);
+    }
+
+    public function alignEnd(bool | Closure $condition = true): static
+    {
+        return $this->alignWhen(Alignment::End, $condition);
+    }
+
+    public function alignLeft(bool | Closure $condition = true): static
+    {
+        return $this->alignWhen(Alignment::Left, $condition);
+    }
+
+    public function alignRight(bool | Closure $condition = true): static
+    {
+        return $this->alignWhen(Alignment::Right, $condition);
+    }
+
+    public function alignJustify(bool | Closure $condition = true): static
+    {
+        return $this->alignWhen(Alignment::Justify, $condition);
+    }
+
+    public function alignBetween(bool | Closure $condition = true): static
+    {
+        return $this->alignWhen(Alignment::Between, $condition);
+    }
+
+    protected function alignWhen(Alignment $alignment, bool | Closure $condition): static
+    {
+        return $this->alignment($condition instanceof Closure
+            ? static fn (Context $context, Entry $component, mixed $state): Alignment => $component->evaluate($condition, $context, ['state' => $state]) ? $alignment : Alignment::Start
+            : ($condition ? $alignment : Alignment::Start));
+    }
+
     /** @param string | Expression<string | null> | Closure | null $tooltip */
     public function tooltip(string | Expression | Closure | null $tooltip): static
     {
@@ -69,9 +122,44 @@ abstract class Entry extends Component
         return $this;
     }
 
-    /** @param string | Expression<string | null> | Closure | null $url */
-    public function url(string | Expression | Closure | null $url): static
+    /** @param string | Expression<string | null> | Closure | null $tooltip */
+    public function emptyTooltip(string | Expression | Closure | null $tooltip): static
     {
+        $this->emptyTooltip = $tooltip;
+
+        return $this;
+    }
+
+    /** Runs the action when the entry's value is clicked. A URL takes precedence. */
+    public function action(?Action $action): static
+    {
+        $this->action = $action;
+
+        return $this;
+    }
+
+    public function getSlots(): array
+    {
+        if ($this->action === null) {
+            return $this->getEntrySlots();
+        }
+
+        return [
+            ...$this->getEntrySlots(),
+            app(Slot::class, ['name' => 'action', 'owner' => $this])->key($this->getActionSlotKey('action'))->statePath('')->schema([$this->action]),
+        ];
+    }
+
+    /**
+     * @param  string | Expression<string | null> | Closure | null  $url
+     * @param  bool | Expression<bool> | Closure | null  $shouldOpenInNewTab
+     */
+    public function url(string | Expression | Closure | null $url, bool | Expression | Closure | null $shouldOpenInNewTab = null): static
+    {
+        if ($shouldOpenInNewTab !== null) {
+            $this->openUrlInNewTab($shouldOpenInNewTab);
+        }
+
         $this->url = $url;
 
         return $this;
@@ -85,12 +173,12 @@ abstract class Entry extends Component
         return $this;
     }
 
-    public function getState(Context $context): string | int | float | bool | null
+    public function getState(Context $context): mixed
     {
         return $this->resolveState($context)[0];
     }
 
-    /** @return array{string | int | float | bool | null, bool, ?string} */
+    /** @return array{mixed, bool, ?string} */
     protected function resolveState(Context $context): array
     {
         $scope = $context->getEntryScope();
@@ -107,10 +195,10 @@ abstract class Entry extends Component
             $state = $this->getSubjectState($context);
         }
 
-        $state = static::normalizeState($state);
+        $state = $this->normalizeResolvedState($state, $context);
 
         return [
-            $state ?? static::normalizeState($this->evaluate($this->default, $context->inside(''))),
+            $state ?? $this->normalizeResolvedState($this->evaluate($this->default, $context->inside('')), $context),
             $state === null,
             $statePath,
         ];
@@ -125,8 +213,24 @@ abstract class Entry extends Component
         return is_string($state) && static::isBlank($state) ? null : $state;
     }
 
-    protected static function browserState(string | int | float | bool | null $state): string | int | float | bool | null
+    /** Normalizes the state and the default before rendering. */
+    protected function normalizeResolvedState(mixed $state, Context $context): mixed
     {
+        return static::normalizeState($state);
+    }
+
+    /** Whether the browser can display the state itself, so it can follow a state expression. */
+    protected function canDisplayStateInBrowser(): bool
+    {
+        return true;
+    }
+
+    protected static function browserState(mixed $state): string | int | float | bool | null
+    {
+        if ($state !== null && ! is_scalar($state)) {
+            return null;
+        }
+
         return is_int($state) && abs($state) > 9_007_199_254_740_991 ? (string) $state : $state;
     }
 
@@ -159,7 +263,7 @@ abstract class Entry extends Component
         // A browser rule can't reproduce a custom `getState()` projection.
         if (new ReflectionMethod($this, 'getState')->getDeclaringClass()->name === self::class) {
             [$state, $usesDefault, $statePath] = $this->resolveState($context);
-            $context->setEntryStateExpression($this->getStateExpression($context, $usesDefault, $statePath));
+            $context->setEntryStateExpression($this->canDisplayStateInBrowser() ? $this->getStateExpression($context, $usesDefault, $statePath) : null);
         } else {
             $state = $this->getState($context);
             $context->setEntryStateExpression(null);
@@ -170,7 +274,19 @@ abstract class Entry extends Component
         return [
             ...$this->getEntryProps($context, $parameters, ['state' => static::browserState($state)]),
             'alignment' => Alignment::resolve($this->alignment, $context, 'alignment', $this, $parameters),
+            ...$this->getValueProps($context, $state, $parameters),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $parameters
+     * @return array<string, mixed>
+     */
+    protected function getValueProps(Context $context, mixed $state, array $parameters): array
+    {
+        return [
             'tooltip' => $this->evaluateText($this->tooltip, $context, 'tooltip', $parameters),
+            ...($this->emptyTooltip === null ? [] : ['emptyTooltip' => $this->evaluateText($this->emptyTooltip, $context, 'emptyTooltip', $parameters)]),
             'url' => $this->evaluateText($this->url, $context, 'url', $parameters),
             'openUrlInNewTab' => $this->evaluateBoolean($this->shouldOpenUrlInNewTab, $context, 'openUrlInNewTab', $parameters),
         ];

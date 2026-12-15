@@ -9,6 +9,7 @@ use std::iter;
 use std::mem;
 use std::sync::Arc;
 
+use laravel::str::Str;
 use laravel::validation::{InvalidInput, Rule, Rules, ValidationError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -19,6 +20,8 @@ use super::{
     CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys, join, relative,
     set_path,
 };
+use crate::actions::Modal;
+use crate::context::FilledState;
 use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
@@ -26,8 +29,8 @@ use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
 use crate::props::{Prop, non_empty};
 use crate::schemas::{
-    Breakpoint, Component, Dispatch, Gap, Inner, Method, MethodMode, MethodResponse, Modal, Node,
-    Responsive, ResultSerializationError, Span, Surfaces,
+    Breakpoint, Component, Dispatch, Inner, Method, MethodMode, MethodResponse, Node, Responsive,
+    ResultSerializationError, Span, Surfaces,
 };
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
@@ -41,8 +44,8 @@ type SubmitUsingFn =
     Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
 
 /// The most items a form's fields with items hold together from a request, unless
-/// [`Form::item_limit`] sets another.
-pub const DEFAULT_FORM_ITEM_LIMIT: usize = 500;
+/// [`Form::max_items_for_processing`] sets another.
+pub const DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING: usize = 500;
 
 /// The most fields with hooks, their own or those of the components around them, that one
 /// request may say the user changed. A request with more fails with a `422` before any hook runs.
@@ -64,10 +67,10 @@ pub struct Form {
     pub(crate) schema: Schema,
     pub(crate) surfaces: Surfaces,
     columns: Option<Responsive<usize>>,
-    gap: Option<Gap>,
+    spacing: crate::schemas::Spacing,
     column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
-    pub(crate) item_limit: Limit,
+    pub(crate) max_items_for_processing: Limit,
     fill_using: Option<FillUsingFn>,
     submit_using: Option<SubmitUsingFn>,
     subject: Option<Subject>,
@@ -84,10 +87,10 @@ impl Form {
             schema: Schema::default(),
             surfaces: Surfaces::default(),
             columns: None,
-            gap: None,
+            spacing: crate::schemas::Spacing::default(),
             column_span: Responsive::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
-            item_limit: Limit::from(DEFAULT_FORM_ITEM_LIMIT),
+            max_items_for_processing: Limit::from(DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING),
             fill_using: None,
             submit_using: None,
             subject: None,
@@ -102,7 +105,8 @@ impl Form {
         self
     }
 
-    /// Binds a trusted subject without filling or persisting values.
+    /// Binds a trusted subject. With `persistence()`, it supplies the root record:
+    /// a resolver selects the record to edit, and a type alone creates one.
     /// Every form starts a fresh boundary, even inside a bound component.
     #[must_use]
     pub fn subject(mut self, subject: impl Into<Subject>) -> Self {
@@ -110,9 +114,10 @@ impl Form {
         self
     }
 
-    /// Loads and saves the mapped root and related records in one transaction.
-    /// This form remains independent of sibling forms. Use this instead of
-    /// `subject()`, `fill_using()` and `submit_using()`, which remain data-only/manual APIs.
+    /// Loads and saves the mapped root and related records in one transaction, for the record
+    /// that [`Self::subject`] resolves, or a new one without it. It authorizes reading the
+    /// record with its `authorize_using()`. This form remains independent of sibling forms.
+    /// Use this instead of `fill_using()` and `submit_using()`.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn persistence<M: laravel::model::Model>(
@@ -130,14 +135,21 @@ impl Form {
         context.form_key = Some(Arc::from(key));
 
         if let Some(persistence) = &self.persistence {
-            if self.subject.is_some() || self.fill_using.is_some() || self.submit_using.is_some() {
+            if self.fill_using.is_some() || self.submit_using.is_some() {
                 return Err(laravel::Error::msg(
-                    "persistence cannot be combined with a form's subject, fill or submit handler",
+                    "persistence cannot be combined with a form's fill or submit handler",
                 ));
             }
 
             (persistence.check)()?;
-            let mut bound = persistence.subject.context(&context, key).await?;
+            let subject = self.subject.as_ref().unwrap_or(&persistence.subject);
+            let mut bound = subject.context(&context, key).await?;
+            if bound.subject_type() != Some(persistence.model) {
+                return Err(laravel::Error::msg(
+                    "a persistent form's subject must be its persistence's model",
+                ));
+            }
+            (persistence.authorize_read)(bound.clone()).await?;
             bound.persistent = true;
             return Ok(bound);
         }
@@ -148,8 +160,8 @@ impl Form {
         }
     }
 
-    /// Sets the fields and other components inside the form. Components of different types need
-    /// `.into()`.
+    /// Sets the fields and other components inside the form. Components of different types go in
+    /// a tuple.
     #[must_use]
     pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
         self.schema = schema.into();
@@ -164,14 +176,22 @@ impl Form {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.columns = Some(columns.into());
+        self.columns = Some(columns.into().checked());
         self
     }
 
-    /// Overrides the spacing between the form schema's immediate children.
+    /// Overrides whether the form schema's immediate children have space between them:
+    /// `false` removes it.
     #[must_use]
-    pub fn gap(mut self, gap: Gap) -> Self {
-        self.gap = Some(gap);
+    pub fn gap(mut self, gap: bool) -> Self {
+        self.spacing.gap = Some(gap);
+        self
+    }
+
+    /// Overrides whether the space between the form schema's immediate children is halved.
+    #[must_use]
+    pub fn dense(mut self, dense: bool) -> Self {
+        self.spacing.dense = Some(dense);
         self
     }
 
@@ -194,13 +214,13 @@ impl Form {
     }
 
     /// Sets the most items the form's fields with items, such as nested repeaters, hold together
-    /// from a request, [`DEFAULT_FORM_ITEM_LIMIT`] until it's set: a number, or a closure that
+    /// from a request, [`DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING`] until it's set: a number, or a closure that
     /// works it out from the [`Context`] each time a request needs it, which gets the request but
     /// no form state, as a [`Limit`] says. A request with more fails with a `422`. Each field's
-    /// own `item_limit()` applies too.
+    /// own `max_items_for_processing()` applies too.
     #[must_use]
-    pub fn item_limit(mut self, max: impl Into<Limit>) -> Self {
-        self.item_limit = max.into();
+    pub fn max_items_for_processing(mut self, count: impl Into<Limit>) -> Self {
+        self.max_items_for_processing = count.into();
         self
     }
 
@@ -388,7 +408,7 @@ impl Form {
             schema_layout: self
                 .schema
                 .layout
-                .with_overrides(self.columns.as_ref(), self.gap),
+                .with_overrides(self.columns.as_ref(), self.spacing),
             column_span: self.column_span.clone(),
         })
     }
@@ -506,7 +526,7 @@ impl Form {
             } else if validated {
                 let resolved = field.for_validation(&at, state, resolved).await?;
 
-                if let Some(message) = field.validate(&at, &value, state, &resolved).await? {
+                if let Some(message) = field.validate_value(&at, &value, state, &resolved).await? {
                     invalid
                         .fields
                         .insert(path.to_owned(), Value::String(message));
@@ -772,7 +792,8 @@ impl Form {
     /// Validates `fields` against their `rules()`, adding the first message of each
     /// that fails to `invalid` by its state path. Each field's rules run against its container,
     /// the object holding it, such as a repeater item or the form's root, keyed by its name
-    /// within it, so a rule naming another field reads it as `Context::get` does. The fields in
+    /// within it, so a rule naming another field reads it as `Context::get` does. A shortcut may
+    /// name a field outside the container with `../` or a leading `/`. The fields in
     /// `converted` without items hold their submitted values there, their `submitted_state()` in
     /// `submitted_states`; others, and fields with items, which hold their items keyed, as the
     /// browser sent them.
@@ -793,18 +814,51 @@ impl Form {
             }
         }
 
-        // One validation for each container, whose fields' rules all run.
-        let mut containers: BTreeMap<String, Rules> = BTreeMap::new();
+        // One validation for each container, whose fields' rules all run, with the values of
+        // the fields that shortcuts name outside it.
+        let mut containers: BTreeMap<String, (Rules, Map<String, Value>)> = BTreeMap::new();
 
         for (index, field, path, resolved) in fields {
             let at = tree.at(&context.with_state(state.snapshot()), index);
-            let rules = field.rules(&at, state).await?;
+            let levels = &tree.entries[index].container;
+            let container = levels.join(".");
+            let (rules, outside) = containers.entry(container.clone()).or_default();
+            let mut named = Vec::new();
 
-            if rules.is_empty() || invalid.contains_key(path) {
+            // A path that leaves the container can't be read from it, so the rule reads the value
+            // under an internal key, which messages name by the path's last segment in snake case, with
+            // spaces for underscores.
+            let rules_of_field = field
+                .rules(&at, state, &resolved, |other| {
+                    if !other.starts_with('/') && !other.starts_with("../") {
+                        return other.to_owned();
+                    }
+
+                    let absolute = relative(levels, &[], other);
+                    let key = format!("__filament_path_{}", outside.len() + named.len());
+                    let label = absolute
+                        .rsplit('.')
+                        .next()
+                        .unwrap_or_default()
+                        .snake()
+                        .replace('_', " ");
+                    let value = get_path(&checked, &absolute)
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    named.push((key.clone(), label, value));
+                    key
+                })
+                .await?;
+
+            for (key, label, value) in named {
+                *rules = mem::take(rules).label(&key, label);
+                outside.insert(key, value);
+            }
+
+            if rules_of_field.is_empty() || invalid.contains_key(path) {
                 continue;
             }
 
-            let container = tree.entries[index].container.join(".");
             let name = if container.is_empty() {
                 path
             } else {
@@ -812,18 +866,19 @@ impl Form {
                     .and_then(|name| name.strip_prefix('.'))
                     .unwrap_or(path)
             };
-            let entry = containers.entry(container).or_default();
-            *entry = mem::take(entry)
+            *rules = mem::take(rules)
                 .field(
                     name,
-                    iter::once(Rule::bail()).chain(rules).collect::<Vec<_>>(),
+                    iter::once(Rule::bail())
+                        .chain(rules_of_field)
+                        .collect::<Vec<_>>(),
                 )
                 .label(name, resolved.validation_label())
                 .nullable(name);
         }
 
-        for (container, rules) in containers {
-            let input = if container.is_empty() {
+        for (container, (rules, outside)) in containers {
+            let mut input = if container.is_empty() {
                 checked.clone()
             } else {
                 match get_path(&checked, &container) {
@@ -831,6 +886,7 @@ impl Form {
                     _ => Map::new(),
                 }
             };
+            input.extend(outside);
 
             // `Dimensions` rules find the files the file upload checked by their full path.
             if laravel::context::Context::current().is_some() {
@@ -1002,7 +1058,16 @@ impl Form {
         key: &str,
         input: &Map<String, Value>,
     ) -> laravel::Result<(Context, FormState, Arc<Tree>)> {
-        let bound = self.bound(context, key).await?;
+        let mut bound = self.bound(context, key).await?;
+        // Uploads trust existing files the server fills, never values only the browser sent.
+        // A dialog's form may fill from the browser's arguments or the owner's draft.
+        if !bound.is_mounted() {
+            let (form, filling, form_key) = (self.clone(), bound.clone(), key.to_owned());
+            bound.filled = Some(FilledState(Arc::new(move || {
+                let (form, filling, form_key) = (form.clone(), filling.clone(), form_key.clone());
+                Box::pin(async move { form.filled(&filling, &form_key).await })
+            })));
+        }
         let state = self
             .submitted_state(&bound, key, Input::Flat(input), true)
             .await?;
@@ -1198,13 +1263,13 @@ impl Form {
             let count = item_keys(&context.state().get(path)).count();
             total += count;
             if count > get_path(before, path).map_or(0, |value| item_keys(value).count())
-                && count > tree.item_limit_at(context, path).await?
+                && count > tree.max_items_for_processing_at(context, path).await?
             {
                 return Ok(true);
             }
         }
 
-        Ok(total > self.item_limit.resolve(context).await?)
+        Ok(total > self.max_items_for_processing.resolve(context).await?)
     }
 
     async fn state_after_changes(
@@ -1410,23 +1475,41 @@ impl Form {
         for (index, field, path) in &fields {
             let entry = &tree.entries[*index];
 
-            for problem in field.problems() {
+            for problem in field.validate().err().unwrap_or_default() {
                 problems.push(format!("field \"{path}\": {problem}"));
             }
 
-            for name in field.renders_only().value().into_iter().flatten() {
+            for name in field
+                .partially_rendered_components()
+                .value()
+                .into_iter()
+                .flatten()
+            {
                 let wanted = relative(&entry.keys, &tree.root_keys, name);
 
                 if !keys.contains(&wanted.as_str()) && !tree.may_be_dynamic(&wanted) {
                     problems.push(format!(
-                        "field \"{path}\": renders_only() names \"{name}\", which isn't a component in the form"
+                        "field \"{path}\": partially_render_components_after_state_updated() names \"{name}\", which isn't a component in the form"
                     ));
                 }
             }
 
-            if field.item_schema().is_none() && field.base().item_limit.is_some() {
+            if field.item_schema().is_some() && field.base().default.is_some() {
                 problems.push(format!(
-                    "field \"{path}\": item_limit() only applies to a field with items, such as a repeater"
+                    "field \"{path}\": it has default(), which a field with items doesn't support yet"
+                ));
+            }
+
+            if field.base().has_live_expression() {
+                problems.push(format!(
+                    "field \"{path}\": {}",
+                    super::field::LIVE_EXPRESSION_PROBLEM
+                ));
+            }
+
+            if field.item_schema().is_none() && field.base().max_items_for_processing.is_some() {
+                problems.push(format!(
+                    "field \"{path}\": max_items_for_processing() only applies to a field with items, such as a repeater"
                 ));
             }
 
@@ -1454,7 +1537,7 @@ impl fmt::Debug for Form {
             .field("key", &self.key)
             .field("schema", &self.schema)
             .field("columns", &self.columns)
-            .field("gap", &self.gap)
+            .field("spacing", &self.spacing)
             .field("column_span", &self.column_span)
             .field("submit_action_label", &self.submit_action_label)
             .finish_non_exhaustive()
@@ -1537,14 +1620,18 @@ impl Render {
             for (index, field) in tree.fields_at(path) {
                 let entry = &tree.entries[index];
                 let here = tree.at(context, index);
-                let renders_only = field.renders_only().resolve(&here).await?;
-                let itself = field.base().renders_only_itself.resolve(&here).await?;
+                let keys = field.partially_rendered_components().resolve(&here).await?;
+                let itself = field
+                    .base()
+                    .partially_render_after_state_updated
+                    .resolve(&here)
+                    .await?;
                 // A deferred hook can replace the collection's rows outside the requested keys.
                 if field.item_schema().is_some() && tree.has_hooks(index) {
                     render = Self::Form;
                     continue;
                 }
-                render = render.and(field.renders_only_keys(renders_only, itself).map(|names| {
+                render = render.and(field.partially_rendered_keys(keys, itself).map(|names| {
                     names
                         .iter()
                         .map(|name| relative(&entry.keys, &tree.root_keys, name))

@@ -1,0 +1,512 @@
+{
+    "description": "Text entries format dates, numbers, money and text on the server, split and limit lists, and resolve color, URL and tooltip callbacks for each list item. Entries the browser can display itself send their state without items, and text settings at their defaults are left out.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/text-entries",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "text-entry",
+                                    "key": "date",
+                                    "props": {
+                                        "label": "Published at",
+                                        "state": null,
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "items": [
+                                            {
+                                                "prefix": null,
+                                                "text": "Mar 4, 2026",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "key": "dateTime",
+                                    "props": {
+                                        "label": "Published at",
+                                        "state": null,
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "items": [
+                                            {
+                                                "prefix": null,
+                                                "text": "2026-03-04 00:06",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "label": "Total",
+                                        "state": null,
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": "/totals",
+                                        "openUrlInNewTab": false,
+                                        "color": "success",
+                                        "items": [
+                                            {
+                                                "prefix": null,
+                                                "text": "1,234.50",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "key": "separators",
+                                    "props": {
+                                        "label": "Total",
+                                        "state": null,
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "items": [
+                                            {
+                                                "prefix": null,
+                                                "text": "1.234,50",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "label": "Price",
+                                        "state": null,
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "items": [
+                                            {
+                                                "prefix": null,
+                                                "text": "€1,234.56",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "label": "Bio",
+                                        "state": null,
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "items": [
+                                            {
+                                                "prefix": "By ",
+                                                "text": "The quick...",
+                                                "suffix": "!",
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "key": "words",
+                                    "props": {
+                                        "label": "Bio",
+                                        "state": null,
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "items": [
+                                            {
+                                                "prefix": null,
+                                                "text": "The quick brown (more)",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "label": "Status",
+                                        "state": null,
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "copyable": true,
+                                        "copyMessage": "Copied",
+                                        "items": [
+                                            {
+                                                "prefix": null,
+                                                "text": "Draft",
+                                                "suffix": null,
+                                                "copyableState": "#draft",
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "label": "Tags",
+                                        "state": null,
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "badge": true,
+                                        "items": [
+                                            {
+                                                "prefix": null,
+                                                "text": "red",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": "danger",
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            },
+                                            {
+                                                "prefix": null,
+                                                "text": "green",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": "gray",
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "label": "Authors",
+                                        "state": null,
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "listWithLineBreaks": true,
+                                        "moreListItemsCount": 2,
+                                        "items": [
+                                            {
+                                                "prefix": null,
+                                                "text": "Ada",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": "/authors/ada",
+                                                "tooltip": null
+                                            },
+                                            {
+                                                "prefix": null,
+                                                "text": "Grace",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": "/authors/grace",
+                                                "tooltip": null
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "key": "expandable",
+                                    "props": {
+                                        "label": "Authors",
+                                        "state": null,
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "listWithLineBreaks": true,
+                                        "bulleted": true,
+                                        "limitList": 3,
+                                        "items": [
+                                            {
+                                                "prefix": null,
+                                                "text": "Ada",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            },
+                                            {
+                                                "prefix": null,
+                                                "text": "Grace",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            },
+                                            {
+                                                "prefix": null,
+                                                "text": "Hedy",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            },
+                                            {
+                                                "prefix": null,
+                                                "text": "Joan",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "key": "inline",
+                                    "props": {
+                                        "label": "Authors",
+                                        "state": null,
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "items": [
+                                            {
+                                                "prefix": null,
+                                                "text": "Ada",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            },
+                                            {
+                                                "prefix": null,
+                                                "text": "Grace",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            },
+                                            {
+                                                "prefix": null,
+                                                "text": "Hedy",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            },
+                                            {
+                                                "prefix": null,
+                                                "text": "Joan",
+                                                "suffix": null,
+                                                "copyableState": null,
+                                                "color": null,
+                                                "icon": null,
+                                                "iconColor": null,
+                                                "url": null,
+                                                "tooltip": null
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "label": "Notes",
+                                        "state": "**Bold**",
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "html": true,
+                                        "markdown": true
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "key": "styled",
+                                    "props": {
+                                        "label": "Status",
+                                        "state": "draft",
+                                        "placeholder": null,
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "color": "primary",
+                                        "icon": "heroicon-o-check",
+                                        "iconColor": "success",
+                                        "iconPosition": "after",
+                                        "size": "lg",
+                                        "weight": "bold",
+                                        "fontFamily": "mono",
+                                        "lineClamp": 2,
+                                        "wrap": false,
+                                        "copyable": true,
+                                        "copyMessage": "Done",
+                                        "copyMessageDuration": 500
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "label": "None",
+                                        "state": null,
+                                        "placeholder": "None",
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

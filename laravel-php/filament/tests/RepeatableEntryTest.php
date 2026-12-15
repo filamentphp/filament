@@ -1,5 +1,8 @@
 <?php
 
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
+use Filament\Actions\Modal;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
@@ -12,20 +15,16 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Components\ActionGroup;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Gap;
 use Filament\Schemas\Method;
-use Filament\Schemas\Modal;
 use Filament\Schemas\TableColumn;
 use Illuminate\Http\Request;
 
 it('resolves each keyed subject once, keeping slots outside the item layout and private keys off the wire', function (): void {
     $calls = [];
     $entry = RepeatableEntry::make('directory.members')->label(static fn (array $state): string => count($state) . ' people')
-        ->grid(['md' => 2, 'xl' => 3])->gap(Gap::Compact)
+        ->grid(['md' => 2, 'xl' => 3])->dense()
         ->slot('belowLabel', static fn (array $subject): array => [Text::make($subject['name'])])
         ->schema(static function (Context $context, stdClass $subject, array $parentSubject) use (&$calls): Schema {
             $calls[] = [$context->getItemKey(), $context->getItemIndex(), $subject->name, $parentSubject['name']];
@@ -99,7 +98,7 @@ it('previews only declared keyed rows and shown leaves, including after nested d
             Repeater::make('members')->schema([TextInput::make('name')]),
         ]),
     ]));
-    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('teams')->content([$form])])->register();
 
     $this->postJson('/admin/teams', [
         'component' => 'edit.teams.design.members', 'method' => 'delete', 'arguments' => ['item' => 'b'], 'state' => [
@@ -124,7 +123,7 @@ it('clears a nested collection preview when its owning item is deleted', functio
             RepeatableEntry::make('teams.design.members')->placeholder('Empty')->schema([TextEntry::make('name')]),
         ])),
     ]);
-    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('teams')->content([$form])])->register();
 
     $this->postJson('/admin/teams', [
         'component' => 'edit.teams', 'method' => 'delete', 'arguments' => ['item' => 'design'], 'state' => [
@@ -156,11 +155,11 @@ it('keeps the subject path when leaving a preview and registers fields in the ou
 
 it('does not expand hidden collections or consume a form or parent item budget', function (): void {
     $unused = static fn (): never => throw new RuntimeException('Hidden content evaluated');
-    $entry = RepeatableEntry::make('teams')->itemLimit(1)->state([['members' => [[], []]]])->schema([
-        RepeatableEntry::make('members')->itemLimit(2)->schema([Text::make('Member')]),
-        RepeatableEntry::make('hidden')->hidden()->state($unused)->itemLimit($unused)->schema($unused),
+    $entry = RepeatableEntry::make('teams')->maxItemsForProcessing(1)->state([['members' => [[], []]]])->schema([
+        RepeatableEntry::make('members')->maxItemsForProcessing(2)->schema([Text::make('Member')]),
+        RepeatableEntry::make('hidden')->hidden()->state($unused)->maxItemsForProcessing($unused)->schema($unused),
     ]);
-    $form = Form::make('edit')->itemLimit(0)->schema([$entry]);
+    $form = Form::make('edit')->maxItemsForProcessing(0)->schema([$entry]);
     $items = Schema::render([$form], new Context(Request::create('/')))[0]['schema'][0]['schema'][0]['schema'];
     expect($items[0]['schema'])->toHaveCount(2)->and($items[1]['hidden'])->toBeTrue();
 });
@@ -204,12 +203,12 @@ it('rejects interactive components and persistence mappings even in nested slots
         'field' => TextInput::make('name'),
         'form' => Form::make('edit'),
         'action' => Action::make('visit')->url('/directory'),
-        'group' => ActionGroup::make('tools')->schema([Action::make('visit')->url('/directory')]),
+        'group' => ActionGroup::make('tools')->actions([Action::make('visit')->url('/directory')]),
         'surface' => Section::make()->key('details')->surface('help', Modal::make()),
         'relationship' => Section::make()->relationship('profile'),
         'method' => TextEntry::make('name')->key('name')->methods(['read' => Method::make(static fn (): string => 'Ada')]),
     };
     $entry = RepeatableEntry::make('members')->state([[]]);
-    expect(static fn () => Schema::validate([$entry->schema([Section::make()->header([$component])])]))->toThrow(LogicException::class, 'cannot contain')
+    expect(static fn () => Schema::validate([$entry->schema([Section::make()->afterHeader([$component])])]))->toThrow(LogicException::class, 'cannot contain')
         ->and(static fn () => Schema::render([$entry->schema(static fn (): array => [$component])], new Context(Request::create('/'))))->toThrow(LogicException::class, 'cannot contain');
 })->with(['field', 'form', 'action', 'group', 'surface', 'relationship', 'method']);

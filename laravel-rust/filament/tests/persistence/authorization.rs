@@ -22,14 +22,13 @@ fn owned_fields() -> Vec<Component> {
             .into(),
         Repeater::new("notes")
             .relationship(Article::notes)
-            .schema([
-                Component::from(TextInput::new(Note::body)),
+            .schema((
+                TextInput::new(Note::body),
                 Section::new("Annotation")
                     .state_path("annotation")
                     .relationship(Note::annotation)
-                    .schema([TextInput::new(Annotation::content)])
-                    .into(),
-            ])
+                    .schema([TextInput::new(Annotation::content)]),
+            ))
             .into(),
     ]
 }
@@ -38,15 +37,16 @@ fn owned_fields() -> Vec<Component> {
 async fn root_authorization_alone_allows_default_nested_creates_updates_and_recursive_deletes() {
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("create")
             .persistence(mapping())
             .schema(owned_fields()),
         Form::new("edit")
-            .persistence(mapping().record_using(move |_| {
+            .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
             }))
+            .persistence(mapping())
             .schema(owned_fields()),
     ])])])
     .with_migrations(migrations())
@@ -142,7 +142,7 @@ async fn a_create_that_cannot_be_read_back_returns_only_the_save_confirmation() 
             _ => Err(laravel::abort(403)),
         }
     });
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .persistence(persistence)
             .schema([TextInput::new(Article::title)]),
@@ -215,15 +215,16 @@ async fn root_denials_protect_all_descendant_writes_despite_permissive_custom_ch
             .schema([TextInput::new(Details::summary)])
             .into(),
     ];
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("create")
             .persistence(persistence.clone())
             .schema(fields.clone()),
         Form::new("edit")
-            .persistence(persistence.record_using(move |_| {
+            .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
             }))
+            .persistence(persistence)
             .schema(fields),
     ])])])
     .with_migrations(migrations())
@@ -297,19 +298,19 @@ async fn root_denials_protect_all_descendant_writes_despite_permissive_custom_ch
 async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied_operation() {
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
-            .persistence(mapping().record_using(move |_| {
+            .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
             }))
-            .schema([
-                Component::from(TextInput::new(Article::title)),
+            .persistence(mapping())
+            .schema((
+                TextInput::new(Article::title),
                 Section::new("Details")
                     .state_path("details")
                     .relationship(Article::details)
-                    .schema([TextInput::new(Details::summary)])
-                    .into(),
+                    .schema([TextInput::new(Details::summary)]),
                 Repeater::new("notes")
                     .relationship(Relationship::new(Article::notes).persistence(
                         ModelPersistence::<Note>::new().authorize_using(
@@ -327,9 +328,8 @@ async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied
                             },
                         ),
                     ))
-                    .schema([TextInput::new(Note::body)])
-                    .into(),
-            ]),
+                    .schema([TextInput::new(Note::body)]),
+            )),
     ])])])
     .with_migrations(migrations())
     .create();
@@ -386,7 +386,7 @@ async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied
 async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standalone_root_policies()
 {
     let child = ModelPersistence::<Note>::new().save_using(custom_note_save);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Section::new("Editor").schema(move |context: Context| {
             let child = child.clone();
             async move {
@@ -397,12 +397,11 @@ async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standal
                     Some("standalone") => Form::new("settings")
                         .persistence(ModelPersistence::<Article>::new())
                         .schema([TextInput::new(Article::title)]),
-                    _ => Form::new("settings").persistence(mapping()).schema([
-                        Component::from(TextInput::new(Article::title)),
+                    _ => Form::new("settings").persistence(mapping()).schema((
+                        TextInput::new(Article::title),
                         Repeater::new("notes")
                             .relationship(Relationship::new(Article::notes).persistence(child))
-                            .schema([TextInput::new(Note::body)])
-                            .into(),
+                            .schema([TextInput::new(Note::body)]),
                         Section::new("Details")
                             .state_path("details")
                             .relationship(
@@ -411,9 +410,8 @@ async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standal
                                         .value(Details::summary, "Server summary".to_owned()),
                                 ),
                             )
-                            .schema([TextInput::new(Details::summary)])
-                            .into(),
-                    ]),
+                            .schema([TextInput::new(Details::summary)]),
+                    )),
                 };
                 Ok(vec![form.into()])
             }
@@ -450,7 +448,7 @@ async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standal
 
 fn passive_relationship_app(editing: Arc<AtomicU64>) -> Application {
     common::configure([
-        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+        Panel::new("admin").pages([Page::new("settings").content([Form::new("settings")
             .subject(
                 Subject::of::<Article>().resolve_using(move |context: Context| {
                     let selected = editing.load(Ordering::SeqCst);
@@ -468,8 +466,8 @@ fn passive_relationship_app(editing: Arc<AtomicU64>) -> Application {
                     .expect("application-resolved root");
                 Ok(())
             })
-            .schema([
-                Component::from(TextInput::new(Article::title)),
+            .schema((
+                TextInput::new(Article::title),
                 Section::new("Ordinary")
                     .key("ordinary")
                     .state_path("ordinary")
@@ -485,8 +483,7 @@ fn passive_relationship_app(editing: Arc<AtomicU64>) -> Application {
                             assert_eq!(record.article_id, parent.id);
                             Ok(record.summary.clone())
                         },
-                    )])
-                    .into(),
+                    )]),
                 Section::new("Checked")
                     .key("checked")
                     .state_path("checked")
@@ -501,9 +498,8 @@ fn passive_relationship_app(editing: Arc<AtomicU64>) -> Application {
                             },
                         ),
                     ))
-                    .schema([TextInput::new(Details::summary)])
-                    .into(),
-            ])])]),
+                    .schema([TextInput::new(Details::summary)]),
+            ))])]),
     ])
     .with_migrations(migrations())
     .create()

@@ -13,7 +13,7 @@ use filament::forms::{
 };
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
-use filament::schemas::{Component, Gap, Method};
+use filament::schemas::Method;
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
@@ -119,48 +119,42 @@ impl Field for Rating {
         )])
     }
 
-    fn problems(&self) -> Vec<String> {
+    fn validate(&self) -> Result<(), Vec<String>> {
         match self.stars.value() {
-            Some(0) => vec!["it has stars(0), which shows no stars".to_owned()],
-            _ => Vec::new(),
+            Some(0) => Err(vec!["it has stars(0), which shows no stars".to_owned()]),
+            _ => Ok(()),
         }
     }
 }
 
 fn form(submitted: &Submitted) -> Form {
-    submitted.form().schema([
-        Component::from(
-            Select::new("scale")
-                .options([("5", "Five"), ("10", "Ten")])
-                .default("5")
-                .live(true),
-        ),
-        Component::from(
-            Rating::new("score")
-                .required(true)
-                .label("Score")
-                .live_on_blur()
-                .stars(|context: Context| async move {
-                    Ok(if context.get_string("scale").as_deref() == Some("10") {
-                        10
-                    } else {
-                        5
-                    })
+    submitted.form().schema((
+        Select::new("scale")
+            .options([("5", "Five"), ("10", "Ten")])
+            .default("5")
+            .live(true),
+        Rating::new("score")
+            .required(true)
+            .label("Score")
+            .live_on_blur(true)
+            .stars(|context: Context| async move {
+                Ok(if context.get_string("scale").as_deref() == Some("10") {
+                    10
+                } else {
+                    5
                 })
-                .after_state_updated(|context: Context| async move {
-                    context.set("summary", format!("Rated {}", context.get("score")));
-                    Ok(())
-                }),
-        ),
-        Component::from(TextInput::new("summary")),
-        Component::from(
-            Rating::new("bonus")
-                .column_span_full()
-                .hidden(|context: Context| async move {
-                    Ok(context.get_string("scale").as_deref() != Some("10"))
-                }),
-        ),
-    ])
+            })
+            .after_state_updated(|context: Context| async move {
+                context.set("summary", format!("Rated {}", context.get("score")));
+                Ok(())
+            }),
+        TextInput::new("summary"),
+        Rating::new("bonus")
+            .column_span_full()
+            .hidden(|context: Context| async move {
+                Ok(context.get_string("scale").as_deref() != Some("10"))
+            }),
+    ))
 }
 
 fn state(values: Value) -> Value {
@@ -202,6 +196,22 @@ async fn a_custom_field_renders_with_every_fields_props_and_its_own() {
         .assert_ok()
         .assert_json_path("schema.3.columnSpan", json!({ "default": "full" }))
         .assert_json_path("schema.1.props.stars", 10);
+}
+
+#[laravel::test]
+async fn a_custom_field_starts_with_its_default_converted_for_the_browser() {
+    let app = common::form_app(Form::new("settings").schema([
+        Rating::new("score").default(4.0),
+        Rating::new("bonus").default(|context: Context| async move {
+            Ok(Value::from(context.get_string("missing").map_or(2, |_| 9)))
+        }),
+        Rating::new("unset"),
+    ]));
+
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.props.state",
+        json!({ "score": 4, "bonus": 2, "unset": null }),
+    );
 }
 
 #[laravel::test]
@@ -268,7 +278,7 @@ async fn a_custom_field_runs_its_hook_and_its_methods() {
 #[laravel::test]
 async fn a_custom_fields_problems_stop_the_app() {
     let error = common::configure([Panel::new("admin").pages([Page::new("settings")
-        .schema([Form::new("settings").schema([Rating::new("score").stars(0)])])])])
+        .content([Form::new("settings").schema([Rating::new("score").stars(0)])])])])
     .create()
     .boot()
     .await
@@ -323,17 +333,15 @@ async fn converting_values_a_hook_set_reads_the_fields_before_already_converted(
         field: FieldBase::new("echo", "echo"),
         seen: Arc::clone(&seen),
     };
-    let app = common::form_app(Submitted::default().form().schema([
-        Component::from(TextInput::new("seed").after_state_updated(
-            |context: Context| async move {
-                context.set("qty", 5);
-                context.set("echo", "set");
-                Ok(())
-            },
-        )),
-        Component::from(TextInput::new("qty")),
-        Component::from(echo),
-    ]));
+    let app = common::form_app(Submitted::default().form().schema((
+        TextInput::new("seed").after_state_updated(|context: Context| async move {
+            context.set("qty", 5);
+            context.set("echo", "set");
+            Ok(())
+        }),
+        TextInput::new("qty"),
+        echo,
+    )));
 
     app.post(METHODS)
         .json(json!({ "component": "settings", "method": "submit", "state": { "seed": "x", "qty": "", "echo": "" }, "updated": ["seed"] }))
@@ -350,11 +358,7 @@ async fn a_custom_fields_submission_conversion_cannot_change_the_state_its_submi
         seen: Arc::default(),
     }
     .submit_using(|context: Context, _| async move { Ok(context.get("qty")) });
-    let app = common::form_app(
-        submitted
-            .form()
-            .schema([Component::from(TextInput::new("qty")), echo.into()]),
-    );
+    let app = common::form_app(submitted.form().schema((TextInput::new("qty"), echo)));
 
     app.post(METHODS)
         .json(common::submit(json!({ "qty": "5", "echo": "" })))
@@ -416,7 +420,7 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
         schema: Prop::fixed(
             Schema::new([TextInput::new("title"), TextInput::new("done")])
                 .columns(2)
-                .gap(Gap::Compact),
+                .dense(true),
         ),
     }
     .column_span(2)
@@ -427,7 +431,7 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
             .fill_using(|_| async {
                 Ok(json!({ "tasks": [{ "title": "Write", "done": "yes" }, { "title": "Ship", "done": "no" }] }))
             })
-            .schema([Component::from(tasks)]),
+            .schema([tasks]),
     );
 
     app.get(PAGE)
@@ -465,15 +469,15 @@ async fn custom_collections_and_plain_repeaters_refresh_only_the_targeted_items(
         schema: Prop::fixed(Schema::new([TextInput::new("title")])),
     };
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("project").live(true).renders_only(
-                |_: Context| async { Ok(vec!["/tasks.a".to_owned(), "/members.b".to_owned()]) },
-            )),
-            tasks.into(),
-            Repeater::new("members")
-                .schema([TextInput::new("name")])
-                .into(),
-        ]),
+        Form::new("settings").schema((
+            TextInput::new("project")
+                .live(true)
+                .partially_render_components_after_state_updated(|_: Context| async {
+                    Ok(vec!["/tasks.a".to_owned(), "/members.b".to_owned()])
+                }),
+            tasks,
+            Repeater::new("members").schema([TextInput::new("name")]),
+        )),
     );
     let values = json!({"project":"Design", "tasks":["a"], "members":["b"]});
     let response = app
@@ -506,7 +510,7 @@ async fn a_custom_identity_is_a_literal_item_key_in_browser_state_and_expression
         Submitted::default()
             .form()
             .fill_using(|_| async { Ok(json!({ "tasks": [{ "@odata.id": "Tasks(7)" }] })) })
-            .schema([Component::from(tasks)]),
+            .schema([tasks]),
     );
 
     app.get(PAGE)
@@ -531,11 +535,7 @@ async fn an_empty_custom_item_schema_still_submits_a_collection() {
         identity: None,
         schema: Prop::fixed(Schema::default().columns(2)),
     };
-    let app = common::form_app(
-        submitted
-            .form()
-            .schema([Component::from(tasks), TextInput::new("note").into()]),
-    );
+    let app = common::form_app(submitted.form().schema((tasks, TextInput::new("note"))));
 
     app.post(METHODS)
         .json(common::submit(
@@ -595,7 +595,7 @@ async fn a_custom_field_with_simple_items_fills_and_submits_a_flat_list() {
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "tags": ["news", "rust"] })) })
-            .schema([Component::from(tags)]),
+            .schema([tags]),
     );
 
     app.get(PAGE)

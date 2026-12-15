@@ -131,12 +131,11 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 					return record, nil
 				})
 			}
-			client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
-				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
-				RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
-					record, err := model.Find[persistedArticle](ctx, selected)
-					return &record, err
-				}).AfterSave(func(*filament.Context) error { afterSave++; return nil })).Schema(recoveryFields(details)))
+			client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+				record, err := model.Find[persistedArticle](ctx, selected)
+				return &record, err
+			})).Persistence(filament.NewModelPersistence[persistedArticle]().
+				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).AfterSave(func(*filament.Context) error { afterSave++; return nil })).Schema(recoveryFields(details)))
 			tree := seedRecoveryTree(client.Context(), t, "Original")
 			selected = tree.article.ID
 			state := map[string]any{
@@ -176,12 +175,11 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 func TestReusedPersistentFormRejectsStaleRelatedSelectorsAfterSwitchingExistingRoots(t *testing.T) {
 	var selected int64
 	afterSave := 0
-	client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
-		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
-		RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
-			record, err := model.Find[persistedArticle](ctx, selected)
-			return &record, err
-		}).AfterSave(func(*filament.Context) error { afterSave++; return nil })).Schema(recoveryFields(filament.NewModelPersistence[persistedDetails]())))
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+		record, err := model.Find[persistedArticle](ctx, selected)
+		return &record, err
+	})).Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).AfterSave(func(*filament.Context) error { afterSave++; return nil })).Schema(recoveryFields(filament.NewModelPersistence[persistedDetails]())))
 	first := seedRecoveryTree(client.Context(), t, "A")
 	second := seedRecoveryTree(client.Context(), t, "B")
 	for index, tree := range []recoveryTree{first, second} {

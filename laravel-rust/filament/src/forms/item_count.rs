@@ -2,7 +2,7 @@ use super::ResolvedField;
 use crate::Context;
 use crate::props::{Prop, Props};
 
-/// How many items a valid value holds, unlike `item_limit()`, which bounds a request. Its limits
+/// How many items a valid value holds, unlike `max_items_for_processing()`, which bounds a request. Its limits
 /// may follow the state, so they never raise that bound; `None` or `0` sets none.
 #[derive(Clone, Debug)]
 pub(super) struct ItemCount {
@@ -37,7 +37,7 @@ impl ItemCount {
         let mut problems = Vec::new();
 
         if max == Some(Some(0)) {
-            problems.push("its max_items() is 0; use None for no maximum".to_owned());
+            problems.push("its max_items() is 0; leave it unset for no maximum".to_owned());
         }
 
         if let (Some(Some(min)), Some(Some(max))) = (min, max)
@@ -50,7 +50,7 @@ impl ItemCount {
         problems
     }
 
-    /// The `min_items` or `max_items` message when `count` is outside the limits for the form's
+    /// The `min` or `max` message when `count` is outside the limits for the form's
     /// state in `context`.
     pub(super) async fn error(
         &self,
@@ -64,7 +64,7 @@ impl ItemCount {
             return Ok(Some(
                 field
                     .validation_message(
-                        "min_items",
+                        "min",
                         "The :attribute field must have at least :min items.",
                     )
                     .replace(":min", &min.to_string()),
@@ -77,7 +77,7 @@ impl ItemCount {
             return Ok(Some(
                 field
                     .validation_message(
-                        "max_items",
+                        "max",
                         "The :attribute field must not have more than :max items.",
                     )
                     .replace(":max", &max.to_string()),

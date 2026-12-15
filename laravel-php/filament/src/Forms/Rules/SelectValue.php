@@ -62,9 +62,10 @@ class SelectValue implements ValidationRule
         }
 
         $labels = $this->select->getEnabledLabels($this->select->resolveOptions($this->context, $values));
+        $cases = $this->select->getEnumValues($this->context);
 
         foreach ($values as $item) {
-            if (! array_key_exists($item, $labels)) {
+            if (! array_key_exists($item, $labels) || ($cases !== null && ! in_array($item, $cases, true))) {
                 $invalid();
 
                 return;

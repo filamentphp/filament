@@ -1,10 +1,8 @@
 //! Schemas: trees of components that make up a page's content.
 
-mod action;
-mod action_group;
 mod display_items;
+mod hint;
 mod layout;
-mod modal;
 mod section;
 mod surface;
 mod table_column;
@@ -23,21 +21,23 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+use crate::actions::{Modal, ParentForm};
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject, Upload};
 
-pub use action::{Action, ActionSize, IconPosition, ParentActions, ParentForm};
-pub use action_group::{ActionGroup, ActionGroupItem};
 pub use display_items::{DisplayItem, DisplayItems};
+#[doc(hidden)]
+pub use hint::Hint;
+pub use hint::IntoHintAction;
 pub(crate) use layout::SchemaLayout;
-pub use layout::{Breakpoint, Gap, Responsive, Span};
-pub use modal::{Modal, ModalConfiguration, ModalWidth, SlideOverPosition};
+pub(crate) use layout::Spacing;
+pub use layout::{Breakpoint, Responsive, Span};
 pub use section::{HeadingLevel, Section};
-pub(crate) use surface::{Dispatch, Surfaces};
+pub(crate) use surface::{Dispatch, Surface, Surfaces};
 pub use table_column::TableColumn;
-pub use text::{Text, TextSize, TextWeight};
+pub use text::Text;
 pub use unordered_list::UnorderedList;
 
 // Optional settings must preserve explicit false values without sending defaults.
@@ -51,7 +51,15 @@ macro_rules! optional_settings {
         impl $settings {
             async fn render(&self, mut props: Props, context: &Context) -> laravel::Result<Props> {
                 $(if let Some(value) = &self.$field {
-                    props = props.prop($name, value, context).await?;
+                    props = props.prop_map($name, value, context, |value| {
+                        let value = serde_json::to_value(value).unwrap_or(serde_json::Value::Null);
+                        // A blank icon is no icon, as Classic renders nothing for it.
+                        if $name == "icon" && value.as_str() == Some("") {
+                            serde_json::Value::Null
+                        } else {
+                            value
+                        }
+                    }).await?;
                 })+
                 Ok(props)
             }
@@ -67,7 +75,7 @@ macro_rules! optional_settings {
         }
     };
 }
-use optional_settings;
+pub(crate) use optional_settings;
 
 /// A reusable collection of components and its presentation, without a key or state scope.
 #[derive(Clone, Debug)]
@@ -80,9 +88,14 @@ pub struct Schema {
 }
 
 impl Schema {
-    /// Creates a one-column schema. Components of different types need `.into()`.
+    /// Creates a one-column schema from an array or `Vec` of components, or a tuple of up to 16
+    /// components of different types.
     #[must_use]
-    pub fn new(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
+    pub fn new(components: impl Into<Self>) -> Self {
+        components.into()
+    }
+
+    fn from_components(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
         Self {
             components: Arc::new(components.into_iter().map(Into::into).collect()),
             layout: SchemaLayout::default(),
@@ -100,14 +113,22 @@ impl Schema {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.layout.columns = columns.into();
+        self.layout.columns = columns.into().checked();
         self
     }
 
-    /// Sets the spacing between the immediate children, independent of the column counts.
+    /// Sets whether the immediate children have space between them, independent of the column
+    /// counts: `false` removes it.
     #[must_use]
-    pub fn gap(mut self, gap: Gap) -> Self {
-        self.layout.gap = gap.non_default();
+    pub fn gap(mut self, gap: bool) -> Self {
+        self.layout.spacing.gap = Some(gap);
+        self
+    }
+
+    /// Sets whether the space between the immediate children is halved.
+    #[must_use]
+    pub fn dense(mut self, dense: bool) -> Self {
+        self.layout.spacing.dense = Some(dense);
         self
     }
 
@@ -116,6 +137,13 @@ impl Schema {
     #[must_use]
     pub fn subject(mut self, subject: impl Into<Subject>) -> Self {
         self.subject = Some(subject.into());
+        self
+    }
+
+    /// Clears the inherited subject for the components in this schema.
+    #[must_use]
+    pub fn without_subject(mut self) -> Self {
+        self.subject = Some(Subject::none());
         self
     }
 
@@ -154,21 +182,48 @@ impl Schema {
 
 impl Default for Schema {
     fn default() -> Self {
-        Self::new(Vec::<Component>::new())
+        Self::from_components(Vec::<Component>::new())
     }
 }
 
 impl<ComponentType: Into<Component>> From<Vec<ComponentType>> for Schema {
     fn from(components: Vec<ComponentType>) -> Self {
-        Self::new(components)
+        Self::from_components(components)
     }
 }
 
 impl<ComponentType: Into<Component>, const N: usize> From<[ComponentType; N]> for Schema {
     fn from(components: [ComponentType; N]) -> Self {
-        Self::new(components)
+        Self::from_components(components)
     }
 }
+
+macro_rules! schema_from_tuple {
+    ($($component:ident $index:tt),+) => {
+        impl<$($component: Into<Component>),+> From<($($component,)+)> for Schema {
+            fn from(components: ($($component,)+)) -> Self {
+                Self::from_components([$(components.$index.into()),+] as [Component; _])
+            }
+        }
+    };
+}
+
+schema_from_tuple!(A 0);
+schema_from_tuple!(A 0, B 1);
+schema_from_tuple!(A 0, B 1, C 2);
+schema_from_tuple!(A 0, B 1, C 2, D 3);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, M 12);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, M 12, N 13);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, M 12, N 13, O 14);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, M 12, N 13, O 14, P 15);
 
 /// A fixed schema or a server callback accepted by component `schema()` builders.
 /// `Kind` is inferred; browser expressions aren't accepted.
@@ -210,7 +265,7 @@ where
 /// Adds the builders that every component shares, which
 /// [`CustomComponent`](crate::schemas::CustomComponent) has, to `$type`: `key()`, `state_path()`,
 /// `column_span()`, `column_span_full()`, `schema()`, `columns()`, `gap()`, `after_state_updated()`,
-/// `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
+/// `extra_attributes()`, `merge_extra_attributes()`, `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
 /// its props with [`CustomComponent::props`](crate::schemas::CustomComponent::props) when it
 /// converts into a [`Component`](crate::schemas::Component). They're inherent methods, so apps
 /// call them without importing a trait. Filament's [`Section`](crate::schemas::Section) and
@@ -304,14 +359,17 @@ macro_rules! component_builders {
     };
     (@display $type:ty) => {
         impl $type {
-            /// Replaces or removes a named modal owned by this component.
+            /// Replaces a named modal owned by this component.
             #[must_use]
-            pub fn surface(
-                mut self,
-                name: impl Into<String>,
-                modal: impl Into<Option<$crate::schemas::Modal>>,
-            ) -> Self {
+            pub fn surface(mut self, name: impl Into<String>, modal: $crate::actions::Modal) -> Self {
                 self.component = self.component.surface(name, modal);
+                self
+            }
+
+            /// Removes a named modal owned by this component.
+            #[must_use]
+            pub fn without_surface(mut self, name: impl Into<String>) -> Self {
+                self.component = self.component.without_surface(name);
                 self
             }
 
@@ -319,6 +377,13 @@ macro_rules! component_builders {
             #[must_use]
             pub fn subject(mut self, subject: impl Into<$crate::Subject>) -> Self {
                 self.component = self.component.subject(subject);
+                self
+            }
+
+            /// Clears the inherited subject for this component and its children.
+            #[must_use]
+            pub fn without_subject(mut self) -> Self {
+                self.component = self.component.without_subject();
                 self
             }
 
@@ -372,10 +437,19 @@ macro_rules! component_builders {
                 self
             }
 
-            /// Overrides the spacing between the body schema's immediate children.
+            /// Overrides whether the body schema's immediate children have space between them,
+            /// as [`CustomComponent::gap`]($crate::schemas::CustomComponent::gap) does.
             #[must_use]
-            pub fn gap(mut self, gap: $crate::schemas::Gap) -> Self {
+            pub fn gap(mut self, gap: bool) -> Self {
                 self.component = self.component.gap(gap);
+                self
+            }
+
+            /// Overrides whether the space between the body schema's immediate children is
+            /// halved, as [`CustomComponent::dense`]($crate::schemas::CustomComponent::dense) does.
+            #[must_use]
+            pub fn dense(mut self, dense: bool) -> Self {
+                self.component = self.component.dense(dense);
                 self
             }
 
@@ -387,6 +461,38 @@ macro_rules! component_builders {
                 components: impl Into<$crate::schemas::ComponentSchema<Kind>>,
             ) -> Self {
                 self.component = self.component.slot(name, components);
+                self
+            }
+
+            /// Sets HTML attributes for the component's outer element, replacing those set
+            /// before, as [`CustomComponent::extra_attributes`]($crate::schemas::CustomComponent::extra_attributes)
+            /// takes them.
+            #[must_use]
+            pub fn extra_attributes(
+                mut self,
+                attributes: impl Into<
+                    $crate::props::Prop<
+                        std::collections::BTreeMap<String, $crate::__private::serde_json::Value>,
+                    >,
+                >,
+            ) -> Self {
+                self.component = self.component.extra_attributes(attributes);
+                self
+            }
+
+            /// Adds HTML attributes for the component's outer element to those set before, as
+            /// [`CustomComponent::merge_extra_attributes`]($crate::schemas::CustomComponent::merge_extra_attributes)
+            /// does.
+            #[must_use]
+            pub fn merge_extra_attributes(
+                mut self,
+                attributes: impl Into<
+                    $crate::props::Prop<
+                        std::collections::BTreeMap<String, $crate::__private::serde_json::Value>,
+                    >,
+                >,
+            ) -> Self {
+                self.component = self.component.merge_extra_attributes(attributes);
                 self
             }
 
@@ -417,6 +523,16 @@ macro_rules! component_builders {
 pub struct Component(pub(crate) Arc<Inner>);
 
 impl Component {
+    /// Checks its setup: a field's [`Field::validate`], or the checks a custom component
+    /// added with [`CustomComponent::validate_using`].
+    pub(crate) fn validate(&self) -> Result<(), Vec<String>> {
+        match &*self.0 {
+            Inner::Node(node) => node.validate(),
+            Inner::Field(field) => field.validate(),
+            Inner::Form(_) => Ok(()),
+        }
+    }
+
     pub(crate) fn upload_policy(&self) -> Option<&Upload> {
         match &*self.0 {
             Inner::Node(node) => node.upload.as_deref(),
@@ -457,13 +573,15 @@ pub struct CustomComponent {
     pub(crate) schema: Prop<Schema>,
     pub(crate) display_items: Option<Arc<DisplayItems>>,
     pub(crate) columns: Option<Responsive<usize>>,
-    pub(crate) gap: Option<Gap>,
+    pub(crate) spacing: Spacing,
     pub(crate) slots: Vec<Component>,
+    /// Shared, so the attributes few components set don't grow every component.
+    pub(crate) extra_attributes: Arc<Vec<Prop<BTreeMap<String, Value>>>>,
     pub(crate) methods: BTreeMap<String, Method>,
     pub(crate) surfaces: Surfaces,
     pub(crate) uses_item_context: bool,
     pub(crate) is_action: bool,
-    parent_form: Option<ParentForm>,
+    pub(crate) parent_form: Option<ParentForm>,
     upload: Option<Arc<Upload>>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
     pub(crate) authorized: Option<Arc<Prop<bool>>>,
@@ -471,6 +589,23 @@ pub struct CustomComponent {
     pub(crate) hidden: Prop<bool>,
     /// Whether it's disabled, with every field inside it.
     pub(crate) disabled: Prop<bool>,
+    /// The checks that `validate_using()` added.
+    validators: Validators,
+}
+
+type Validator = Arc<dyn Fn(&CustomComponent) -> Result<(), Vec<String>> + Send + Sync>;
+
+/// A custom component's `validate_using()` checks, in the order they were added.
+#[derive(Clone, Default)]
+struct Validators(Vec<Validator>);
+
+impl fmt::Debug for Validators {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_list()
+            .entries(self.0.iter().map(|_| ".."))
+            .finish()
+    }
 }
 
 impl CustomComponent {
@@ -512,8 +647,9 @@ impl CustomComponent {
             schema: Prop::fixed(Schema::default()),
             display_items: None,
             columns: None,
-            gap: None,
+            spacing: Spacing::default(),
             slots: Vec::new(),
+            extra_attributes: Arc::default(),
             methods: BTreeMap::new(),
             surfaces: Surfaces::default(),
             uses_item_context: false,
@@ -524,7 +660,92 @@ impl CustomComponent {
             authorized: None,
             hidden: Prop::fixed(false),
             disabled: Prop::fixed(false),
+            validators: Validators::default(),
         }
+    }
+
+    /// Adds a check of the component's setup, as Laravel PHP's `validate()` is: `validate`
+    /// receives the component, whose settings it reads with getters such as
+    /// [`get_key()`](Self::get_key), and returns each problem as a sentence about the
+    /// component. The panel reports problems at startup, and a request fails when a component
+    /// that a `schema()` callback returns has one. A check shouldn't run request callbacks.
+    #[must_use]
+    pub fn validate_using(
+        mut self,
+        validate: impl Fn(&Self) -> Result<(), Vec<String>> + Send + Sync + 'static,
+    ) -> Self {
+        self.validators.0.push(Arc::new(validate));
+        self
+    }
+
+    /// Runs every check that `validate_using()` added.
+    pub(crate) fn validate(&self) -> Result<(), Vec<String>> {
+        let problems: Vec<String> = self
+            .validators
+            .0
+            .iter()
+            .filter_map(|validate| validate(self).err())
+            .flatten()
+            .collect();
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems)
+        }
+    }
+
+    /// The frontend type given to [`new()`](Self::new), such as `rating-summary`.
+    #[must_use]
+    pub fn get_kind(&self) -> &str {
+        &self.kind
+    }
+
+    /// The key given to [`key()`](Self::key), if any.
+    #[must_use]
+    pub fn get_key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+
+    /// The state path given to [`state_path()`](Self::state_path), if any.
+    #[must_use]
+    pub fn get_state_path(&self) -> Option<&str> {
+        self.state_path.as_deref()
+    }
+
+    /// The span given to `column_span()`.
+    #[must_use]
+    pub fn get_column_span(&self) -> &Responsive<Span> {
+        &self.column_span
+    }
+
+    /// The components given to `schema()`, or `None` when a callback works them out.
+    #[must_use]
+    pub fn get_schema(&self) -> Option<&Schema> {
+        self.schema.value()
+    }
+
+    /// Whether `schema()` takes the components from a callback.
+    #[must_use]
+    pub fn has_dynamic_schema(&self) -> bool {
+        self.schema.value().is_none()
+    }
+
+    /// The components given to its named slots, such as a section's header.
+    #[must_use]
+    pub fn get_slots(&self) -> &[Component] {
+        &self.slots
+    }
+
+    /// The methods given to [`method()`](Self::method), by name.
+    #[must_use]
+    pub fn get_methods(&self) -> &BTreeMap<String, Method> {
+        &self.methods
+    }
+
+    /// The upload policy given to `upload()`, if any.
+    #[must_use]
+    pub fn get_upload(&self) -> Option<&Upload> {
+        self.upload.as_deref()
     }
 
     pub(crate) fn with_item_context(mut self) -> Self {
@@ -532,15 +753,22 @@ impl CustomComponent {
         self
     }
 
-    fn with_action_behavior(mut self) -> Self {
+    pub(crate) fn with_action_behavior(mut self) -> Self {
         self.is_action = true;
         self.with_item_context()
     }
 
-    /// Replaces or removes a named modal owned by this keyed component.
+    /// Replaces a named modal owned by this keyed component.
     #[must_use]
-    pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<Modal>>) -> Self {
-        self.surfaces.set(name.into(), modal.into());
+    pub fn surface(mut self, name: impl Into<String>, modal: Modal) -> Self {
+        self.surfaces.set(name.into(), Some(modal));
+        self
+    }
+
+    /// Removes a named modal owned by this keyed component.
+    #[must_use]
+    pub fn without_surface(mut self, name: impl Into<String>) -> Self {
+        self.surfaces.set(name.into(), None);
         self
     }
 
@@ -585,6 +813,34 @@ impl CustomComponent {
         self
     }
 
+    /// Sets HTML attributes for the component's outer element, such as
+    /// `[("data-kind", "summary")]`, replacing those set before: pairs, a map, a `json!`
+    /// object, or a closure that works them out from the [`Context`]. A value that isn't a JSON
+    /// object panics. A value is text, a number, `true`, which adds
+    /// the attribute without a value, or `false` or `null`, which leave it out. The element's own
+    /// attributes win, except `class`, which joins them, and the browser ignores event handler
+    /// attributes.
+    #[must_use]
+    pub fn extra_attributes(
+        mut self,
+        attributes: impl Into<Prop<BTreeMap<String, Value>>>,
+    ) -> Self {
+        self.extra_attributes = Arc::new(vec![attributes.into()]);
+        self
+    }
+
+    /// Adds HTML attributes for the component's outer element to those set before, as
+    /// [`extra_attributes()`](Self::extra_attributes) takes them. A later `class` joins an
+    /// earlier one, other names replace earlier values, and `false` or `null` removes one.
+    #[must_use]
+    pub fn merge_extra_attributes(
+        mut self,
+        attributes: impl Into<Prop<BTreeMap<String, Value>>>,
+    ) -> Self {
+        Arc::make_mut(&mut self.extra_attributes).push(attributes.into());
+        self
+    }
+
     /// Sets whether the component and everything inside it are hidden: a `bool`, a closure that
     /// works it out from the [`Context`] each time the form renders, submits or runs a method, or
     /// an [`Expression`](crate::expression::Expression) that the browser follows as the user changes the form.
@@ -596,11 +852,18 @@ impl CustomComponent {
         self
     }
 
-    /// Replaces the inherited subject and starts a fresh lookup root. Use [`Subject::none`]
-    /// to stop inheritance. State paths never select records.
+    /// Replaces the inherited subject and starts a fresh lookup root. State paths never select
+    /// records.
     #[must_use]
     pub fn subject(mut self, subject: impl Into<Subject>) -> Self {
         self.subject = Some(subject.into());
+        self
+    }
+
+    /// Clears the inherited subject for this component and its children.
+    #[must_use]
+    pub fn without_subject(mut self) -> Self {
+        self.subject = Some(Subject::none());
         self
     }
 
@@ -656,6 +919,19 @@ impl CustomComponent {
     #[must_use]
     pub fn column_span_full(self) -> Self {
         self.column_span([(Breakpoint::Default, Span::Full)])
+    }
+
+    /// The state path the component nests its children under: its own, or for a singular
+    /// relationship without one, the relationship's name, as `state_path()` documents.
+    pub(crate) fn nested_state_path(&self) -> Option<&str> {
+        #[cfg(feature = "database")]
+        if self.state_path.is_none() {
+            return self
+                .relationship
+                .as_ref()
+                .map(|relationship| relationship.name);
+        }
+        self.state_path.as_deref()
     }
 
     /// Nests fields and entries inside the component under `path`. With `state_path("address")`,
@@ -740,14 +1016,17 @@ impl CustomComponent {
         F: Fn(Context) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<()>> + Send + 'static,
     {
-        self.after_state_updated = Some(AfterStateUpdated::new(hook));
+        self.after_state_updated = AfterStateUpdated::add(
+            self.after_state_updated.take(),
+            AfterStateUpdated::new(hook),
+        );
         self
     }
 
-    /// Sets the components inside this one: an array, a vector, a [`Schema`], or a closure that returns
-    /// `Vec<Component>` or [`Schema`] from the [`Context`] each time the form renders, submits or runs a
-    /// method, such as different fields for each type of account. Components of different
-    /// types need `.into()`. Make the fields the closure reads `live()` to show the change at once.
+    /// Sets the components inside this one: an array, a vector, a tuple of up to 16 components of
+    /// different types, a [`Schema`], or a closure that returns `Vec<Component>` or [`Schema`] from the
+    /// [`Context`] each time the form renders, submits or runs a method, such as different fields for
+    /// each type of account. Make the fields the closure reads `live()` to show the change at once.
     ///
     /// A field that appears starts with its default, and one that disappears leaves the form's
     /// state, validation and submission. A closure's components' keys can't be checked when the
@@ -779,14 +1058,23 @@ impl CustomComponent {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.columns = Some(columns.into());
+        self.columns = Some(columns.into().checked());
         self
     }
 
-    /// Overrides the spacing between the body schema's immediate children, not its slots.
+    /// Overrides whether the body schema's immediate children, not its slots, have space
+    /// between them: `false` removes it.
     #[must_use]
-    pub fn gap(mut self, gap: Gap) -> Self {
-        self.gap = Some(gap);
+    pub fn gap(mut self, gap: bool) -> Self {
+        self.spacing.gap = Some(gap);
+        self
+    }
+
+    /// Overrides whether the space between the body schema's immediate children, not its
+    /// slots, is halved.
+    #[must_use]
+    pub fn dense(mut self, dense: bool) -> Self {
+        self.spacing.dense = Some(dense);
         self
     }
 
@@ -830,6 +1118,15 @@ impl CustomComponent {
         }
         self
     }
+
+    /// Removes the slot called `name`, if there is one.
+    #[must_use]
+    pub(crate) fn without_slot(mut self, name: &str) -> Self {
+        self.slots.retain(
+            |component| !matches!(&*component.0, Inner::Node(node) if node.key.as_deref() == Some(name)),
+        );
+        self
+    }
 }
 
 impl From<CustomComponent> for Component {
@@ -845,7 +1142,7 @@ pub(crate) type MethodFn =
 
 pub(crate) struct MethodResponse {
     pub(crate) result: Value,
-    replacement: Option<Value>,
+    pub(crate) replacement: Option<Value>,
 }
 
 impl MethodResponse {
@@ -896,7 +1193,7 @@ impl Error for ResultSerializationError {}
 /// from [`Field::methods`](crate::forms::Field::methods()).
 #[derive(Clone)]
 pub struct Method {
-    function: MethodFn,
+    pub(crate) function: MethodFn,
     pub(crate) mode: MethodMode,
     pub(crate) validate_parent: bool,
 }
@@ -1066,6 +1363,15 @@ impl NodeProps {
             let future = render(context);
             Box::pin(async move { future.await?.into_props() })
         }))
+    }
+
+    /// The props for this render.
+    pub(crate) async fn resolve(&self, context: Context) -> laravel::Result<Props> {
+        match self {
+            Self::Invalid(error) => Err(laravel::Error::msg(*error)),
+            Self::Static(props) => Ok(props.clone().into()),
+            Self::Render(render) => render(context).await,
+        }
     }
 }
 

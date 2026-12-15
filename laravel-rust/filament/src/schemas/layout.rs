@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
+
+use crate::props::Prop;
 
 /// The viewport width from which a column count or span applies.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum Breakpoint {
@@ -23,23 +25,50 @@ pub enum Breakpoint {
     TwoXl,
 }
 
-/// The space between a schema's immediate children.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-#[non_exhaustive]
-pub enum Gap {
-    /// The usual spacing.
-    #[default]
-    Default,
-    /// Half the usual spacing.
-    Compact,
-    /// No spacing.
-    None,
+impl From<Breakpoint> for Prop<Breakpoint> {
+    fn from(breakpoint: Breakpoint) -> Self {
+        Self::fixed(breakpoint)
+    }
 }
 
-impl Gap {
-    pub(super) fn non_default(self) -> Option<Self> {
-        (self != Self::Default).then_some(self)
+/// The space between a schema's immediate children, from `gap()` and `dense()`. Each is
+/// `None` until set, so a component's setting overrides only that one of its schema's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Spacing {
+    pub(crate) gap: Option<bool>,
+    pub(crate) dense: Option<bool>,
+}
+
+impl Spacing {
+    fn over(self, schema: Self) -> Self {
+        Self {
+            gap: self.gap.or(schema.gap),
+            dense: self.dense.or(schema.dense),
+        }
+    }
+
+    fn wire(self) -> Option<&'static str> {
+        if self.gap == Some(false) {
+            Some("none")
+        } else if self.dense == Some(true) {
+            Some("compact")
+        } else {
+            None
+        }
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `skip_serializing_if` passes a reference"
+    )]
+    pub(crate) fn is_default(&self) -> bool {
+        self.wire().is_none()
+    }
+}
+
+impl Serialize for Spacing {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.wire().serialize(serializer)
     }
 }
 
@@ -62,7 +91,6 @@ pub struct Responsive<T>(Option<Arc<BTreeMap<Breakpoint, T>>>);
 
 impl<T> Responsive<T> {
     fn new<const N: usize>(values: [(Breakpoint, T); N]) -> Self {
-        assert!(N > 0, "a responsive layout needs at least one breakpoint");
         Self(Some(Arc::new(BTreeMap::from(values))))
     }
 
@@ -83,6 +111,25 @@ impl<T: Serialize> Serialize for Responsive<T> {
     }
 }
 
+impl Responsive<usize> {
+    /// Whether there's a breakpoint and every column count is positive.
+    pub(crate) fn is_valid(&self) -> bool {
+        self.0
+            .as_deref()
+            .is_none_or(|counts| !counts.is_empty() && counts.values().all(|count| *count > 0))
+    }
+
+    /// The column counts, checked when a setter takes them.
+    pub(crate) fn checked(self) -> Self {
+        assert!(
+            self.0.as_deref().is_none_or(|counts| !counts.is_empty()),
+            "a responsive layout needs at least one breakpoint"
+        );
+        assert!(self.is_valid(), "schema columns must be positive");
+        self
+    }
+}
+
 impl From<usize> for Responsive<usize> {
     fn from(count: usize) -> Self {
         if count == 1 {
@@ -94,11 +141,25 @@ impl From<usize> for Responsive<usize> {
 
 impl<const N: usize> From<[(Breakpoint, usize); N]> for Responsive<usize> {
     fn from(values: [(Breakpoint, usize); N]) -> Self {
-        assert!(
-            values.iter().all(|(_, count)| *count > 0),
-            "schema columns must be positive"
-        );
         Self::new(values)
+    }
+}
+
+impl From<Responsive<usize>> for Prop<Responsive<usize>> {
+    fn from(columns: Responsive<usize>) -> Self {
+        Self::fixed(columns.checked())
+    }
+}
+
+impl From<usize> for Prop<Responsive<usize>> {
+    fn from(count: usize) -> Self {
+        Self::fixed(Responsive::from(count).checked())
+    }
+}
+
+impl<const N: usize> From<[(Breakpoint, usize); N]> for Prop<Responsive<usize>> {
+    fn from(values: [(Breakpoint, usize); N]) -> Self {
+        Self::fixed(Responsive::from(values).checked())
     }
 }
 
@@ -113,6 +174,7 @@ impl From<usize> for Responsive<Span> {
 
 impl<const N: usize> From<[(Breakpoint, Span); N]> for Responsive<Span> {
     fn from(values: [(Breakpoint, Span); N]) -> Self {
+        assert!(N > 0, "a responsive layout needs at least one breakpoint");
         assert!(
             values.iter().all(|(_, span)| *span != Span::Count(0)),
             "column spans must be positive"
@@ -125,23 +187,23 @@ impl<const N: usize> From<[(Breakpoint, Span); N]> for Responsive<Span> {
 pub(crate) struct SchemaLayout {
     #[serde(skip_serializing_if = "Responsive::is_default")]
     pub(super) columns: Responsive<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) gap: Option<Gap>,
+    #[serde(rename = "gap", skip_serializing_if = "Spacing::is_default")]
+    pub(super) spacing: Spacing,
 }
 
 impl SchemaLayout {
     pub(crate) fn with_overrides(
         &self,
         columns: Option<&Responsive<usize>>,
-        gap: Option<Gap>,
+        spacing: Spacing,
     ) -> Self {
         Self {
             columns: columns.unwrap_or(&self.columns).clone(),
-            gap: gap.map_or(self.gap, Gap::non_default),
+            spacing: spacing.over(self.spacing),
         }
     }
 
     pub(crate) fn is_default(&self) -> bool {
-        self.columns.is_default() && self.gap.is_none()
+        self.columns.is_default() && self.spacing.is_default()
     }
 }

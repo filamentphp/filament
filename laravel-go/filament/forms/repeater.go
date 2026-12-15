@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/web"
@@ -67,37 +68,37 @@ func NewRepeater(name string) *Repeater {
 }
 
 type actionCustomizer interface {
-	func(*schemas.Action) *schemas.Action | func(ctx *filament.Context, action *schemas.Action) (filament.Component, error)
+	func(*actions.Action) *actions.Action | func(ctx *filament.Context, action *actions.Action) (filament.Component, error)
 }
 
 // ModifyAddActionUsing customizes the button beneath the collection.
 func (r *Repeater) ModifyAddActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.ModifyCollectionActionUsing(repeaterAdd, &r.addActionLabel, schemas.NewAction, configure)
+	return r.ModifyCollectionActionUsing(repeaterAdd, &r.addActionLabel, actions.NewAction, configure)
 }
 
 // ModifyAddBetweenActionUsing customizes insertion after the current item.
 func (r *Repeater) ModifyAddBetweenActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.ModifyCollectionActionUsing("addBetween", &r.addBetweenActionLabel, schemas.NewAction, configure)
+	return r.ModifyCollectionActionUsing("addBetween", &r.addBetweenActionLabel, actions.NewAction, configure)
 }
 
 // ModifyMoveUpActionUsing customizes the move button disabled on the first item.
 func (r *Repeater) ModifyMoveUpActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.ModifyCollectionActionUsing("moveUp", nil, schemas.NewAction, configure)
+	return r.ModifyCollectionActionUsing("moveUp", nil, actions.NewAction, configure)
 }
 
 // ModifyMoveDownActionUsing customizes the move button disabled on the last item.
 func (r *Repeater) ModifyMoveDownActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.ModifyCollectionActionUsing("moveDown", nil, schemas.NewAction, configure)
+	return r.ModifyCollectionActionUsing("moveDown", nil, actions.NewAction, configure)
 }
 
 // ModifyDuplicateActionUsing customizes the copy button on duplicable items.
 func (r *Repeater) ModifyDuplicateActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.ModifyCollectionActionUsing(repeaterDuplicate, nil, schemas.NewAction, configure)
+	return r.ModifyCollectionActionUsing(repeaterDuplicate, nil, actions.NewAction, configure)
 }
 
 // ModifyDeleteActionUsing customizes removal in each item's own state scope.
 func (r *Repeater) ModifyDeleteActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.ModifyCollectionActionUsing(repeaterDelete, nil, schemas.NewAction, configure)
+	return r.ModifyCollectionActionUsing(repeaterDelete, nil, actions.NewAction, configure)
 }
 
 // Table displays one column per immediate item component, including hidden ones.
@@ -188,6 +189,16 @@ func (r *Repeater) Duplicable[V bool | func(ctx *filament.Context) (bool, error)
 	r.duplicable = filament.NewProp[bool](duplicable)
 
 	return r
+}
+
+// OrderColumn stores each item's position, starting at 1, in an integer
+// column of the related model, such as "position", when Relationship saves,
+// and loads the items in that order. It makes the items reorderable, or not
+// when the column is empty. No field is needed for the column.
+func (r *Repeater) OrderColumn(column string) *Repeater {
+	r.CollectionBase.OrderColumn(column)
+
+	return r.Reorderable(column != "")
 }
 
 // Reorderable sets whether the user can reorder the items, true until it's

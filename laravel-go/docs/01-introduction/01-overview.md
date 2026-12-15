@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-Filament for Laravel Go lets you build admin panels for [Laravel Go](https://laravel.com/go) applications. You describe each page in Go, as a tree of components such as sections, forms and fields, and Filament renders it with React through [Inertia](https://inertiajs.com):
+Filament for Laravel Go builds admin panels for [Laravel Go](https://laravel.com/go) applications. You describe each page in Go as a list of components, such as sections, forms and fields, and Filament renders it with React through [Inertia](https://inertiajs.com):
 
 ```go
 import (
@@ -16,7 +16,7 @@ filament.NewPanel("admin").
 	Pages(
 		filament.NewPage("settings").
 			Title("Settings").
-			Schema([]filament.Component{
+			Content([]filament.Component{
 				forms.NewForm("settings").
 					Schema([]filament.Component{
 						forms.NewTextInput("site_name").
@@ -27,30 +27,30 @@ filament.NewPanel("admin").
 ```
 
 > [!WARNING]
-> The Inertia-based implementation of Filament for Laravel Go is unreleased and experimental, with no compatibility guarantees.
+> Filament for Laravel Go is unreleased and experimental, with no compatibility guarantees.
 
-To set up Filament, visit the [installation guide](installation), then build your first page with the [quickstart](quickstart).
+To set up Filament, follow the [installation guide](installation), then build your first page with the [quickstart](quickstart).
 
 ## Panels and pages
 
-A [panel](../panels/overview) is a set of pages under one path, such as `/admin`, with its own navigation and theme. Each [page](../panels/pages) has a title and a schema: the components that make up its content.
+A [panel](../panels/overview) is a set of pages under one path, such as `/admin`, with its own navigation and [theme](../panels/themes). Each [page](../panels/pages) has a title and a schema.
 
 ## Schemas
 
-A [schema](../schemas/overview) is a list of components. Layout components, such as [sections](../schemas/sections), hold other components, and content components, such as text, show something. You can build your own [custom components](../schemas/custom-components) with a React component and a Go type.
+A [schema](../schemas/overview) is the list of components that make up a page, or the content of another component. [Sections](../schemas/sections) group components under a heading, and [text](../schemas/primes) shows a paragraph. You may also build your own [custom components](../schemas/custom-components).
 
 ## Forms
 
-A [form](../forms/overview) holds fields, such as a [text input](../forms/text-input), a [select](../forms/select) or a [repeater](../forms/repeater). It loads values, validates them and passes them to your submit handler. Fields can follow each other's values with [expressions](../schemas/expressions) or [live updates](../forms/live-updates). You may also build [custom fields](../forms/custom-fields).
+A [form](../forms/overview) holds fields, such as a [text input](../forms/text-input), a [select](../forms/select), a [file upload](../forms/file-upload) or a [repeater](../forms/repeater). It loads their values, validates them and passes them to your submit handler. Fields can follow each other's values with [expressions](../schemas/expressions) or [live updates](../forms/live-updates). You may also build your own [custom fields](../forms/custom-fields).
 
 ## Infolists
 
-An [infolist](../infolists/overview) displays read-only values. Add `infolists.NewTextEntry()` for a single value or a [repeatable entry](../infolists/repeatable-entry) for a collection. Use entries directly in a page's schema or to [preview form values](../infolists/overview#showing-a-form-summary) without adding fields to the submission.
+An [infolist](../infolists/overview) displays read-only values with entries, such as a text entry or a [repeatable entry](../infolists/repeatable-entry) for a collection. You may add entries to a page's schema or beside a form's fields.
 
-## Checking the setup at startup
+## Actions
 
-When your app boots, each panel checks its configuration and reports any problems before accepting requests. The [panels documentation](../panels/overview#checking-the-panels-setup) explains which components can be checked at startup.
+An [action](../actions/overview) is a button or link in a schema. It can run a server callback, ask for confirmation or open a [modal](../actions/modals) that collects input.
 
 ## Writing the frontend
 
-Filament's React components are the `@filament-hq/ui` package. The [UI documentation](../../../ui/docs/01-overview.md) covers that package, the props each component receives, and how to write the React half of a custom component.
+Filament's React components are the `@filament-hq/ui` package. The [UI documentation](../../../ui/docs/01-overview.md) covers the package, the props each component receives, and how to write the React half of a custom component.

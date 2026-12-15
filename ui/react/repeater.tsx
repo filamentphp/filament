@@ -22,6 +22,8 @@ import { ButtonScope } from './action'
 import { useField } from './component-methods'
 import { components } from './components'
 import { DisabledFieldsetContext } from './disclosure'
+import { FieldWrapper, fieldWrapperSettings } from './field-wrapper'
+import { withInputAttributes } from './input-attributes'
 import { useFormContext } from './form'
 import type { MethodGuard } from './form-updates'
 import { type OperationOptions, OperationScopeContext } from './operation-scope'
@@ -91,6 +93,7 @@ export function RepeaterField({
     schema,
     children,
     slots = {},
+    ...props
 }: RepeaterFieldProps & {
     componentKey: string
     schema: SchemaComponent[]
@@ -250,32 +253,28 @@ export function RepeaterField({
         .join(' ')
 
     return (
-        <fieldset
-            ref={fieldset}
-            className="fi-fo-repeater"
+        <FieldWrapper
+            {...fieldWrapperSettings(props, slots)}
+            name={name}
+            label={label}
+            helperText={helperText}
+            required={required}
             disabled={disabled}
-            aria-busy={running || undefined}
-            tabIndex={-1}
-            {...(addTarget !== 'available' && {
-                id: addTarget === 'missing' ? field.id : undefined,
-                'aria-invalid': field.error ? true : undefined,
-                'aria-describedby': describedBy || undefined,
-            })}
+            field={field}
+            group
+            className="fi-fo-repeater"
+            rootProps={{
+                ...withInputAttributes(props.extraAttributes, {}),
+                ref: fieldset,
+                'aria-busy': running || undefined,
+                tabIndex: -1,
+                ...(addTarget !== 'available' && {
+                    id: addTarget === 'missing' ? field.id : undefined,
+                    'aria-invalid': field.error ? true : undefined,
+                    'aria-describedby': describedBy || undefined,
+                }),
+            }}
         >
-            <legend
-                className="fi-fo-field-label"
-                data-required={required || undefined}
-            >
-                {label}
-            </legend>
-            {helperText && (
-                <p
-                    id={field.descriptionId}
-                    className="fi-fo-field-wrp-helper-text"
-                >
-                    {helperText}
-                </p>
-            )}
             <RepeaterContext.Provider
                 value={{
                     componentKey,
@@ -361,12 +360,7 @@ export function RepeaterField({
                     </ButtonScope>
                 </div>
             )}
-            {field.error && (
-                <p id={field.errorId} className="fi-fo-field-wrp-error-message">
-                    {field.error}
-                </p>
-            )}
-        </fieldset>
+        </FieldWrapper>
     )
 }
 
@@ -471,7 +465,7 @@ export function RepeaterItem({
                   {
                       name: 'moveUpButton',
                       label: 'Move up',
-                      icon: 'heroicon-m-arrow-up',
+                      icon: 'forms::components.repeater.actions.move-up',
                       edit: () => ({ name, order: order(-1) }),
                       unavailable: index <= 0,
                       action: move(-1),
@@ -479,7 +473,7 @@ export function RepeaterItem({
                   {
                       name: 'moveDownButton',
                       label: 'Move down',
-                      icon: 'heroicon-m-arrow-down',
+                      icon: 'forms::components.repeater.actions.move-down',
                       edit: () => ({ name, order: order(1) }),
                       unavailable: index === items.length - 1,
                       action: move(1),
@@ -491,7 +485,7 @@ export function RepeaterItem({
                   {
                       name: 'duplicateButton',
                       label: 'Duplicate',
-                      icon: 'heroicon-m-document-duplicate',
+                      icon: 'forms::components.repeater.actions.clone',
                       edit: () => ({ name, copy: item }),
                       unavailable: !canDuplicate(schema, form.values),
                       action: action('duplicate', { item }),
@@ -503,7 +497,7 @@ export function RepeaterItem({
                   {
                       name: 'deleteButton',
                       label: 'Delete',
-                      icon: 'heroicon-m-trash',
+                      icon: 'forms::components.repeater.actions.delete',
                       edit: () => ({ name, remove: item }),
                       unavailable: false,
                       action: action('delete', { item }),

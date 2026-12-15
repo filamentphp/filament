@@ -17,10 +17,22 @@ namespace App\Models {
         }
     }
 
-    /** @property string $title */
+    /**
+     * @property string $title
+     * @property string $body
+     */
     class Post extends Model {}
 
     class Comment extends Model {}
+}
+
+namespace App\Enums {
+    enum Status: string
+    {
+        case Draft = 'draft';
+        case Reviewing = 'reviewing';
+        case Published = 'published';
+    }
 }
 
 namespace App\Data {

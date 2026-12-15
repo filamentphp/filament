@@ -22,9 +22,9 @@ Repeater::make('members')
     ]);
 ```
 
-Use [`columns()` and `gap()`](../03-schemas/01-overview.md#configuring-the-layout) to arrange the fields inside each item, not the list of items.
+Use [`columns()` and `gap()`](../03-schemas/01-overview.md#setting-columns) to arrange the fields inside each item, not the list of items.
 
-Users can add, delete, duplicate and reorder items with buttons. Drag-and-drop ordering is not implemented yet. Use a [repeatable entry](../05-infolists/02-repeatable-entry.md) to display a read-only list, grid or table, including a [preview of the repeater](../05-infolists/02-repeatable-entry.md#previewing-a-repeater).
+Users can add, delete, duplicate and reorder items with buttons. Drag-and-drop ordering is not implemented yet. Use a [repeatable entry](../infolists/repeatable-entry) to display a read-only list, grid or table, including a [preview of the repeater](../infolists/repeatable-entry#previewing-a-repeater).
 
 ## Editing items without a request
 
@@ -152,7 +152,7 @@ Repeater::make('members')
     ]);
 ```
 
-`markAsRequired()` marks the heading only. Use `required()` on the field to enforce validation. Keep meaningful field labels for the stacked layout in narrow containers. The [column settings](../05-infolists/02-repeatable-entry.md#displaying-items-in-a-table) are shared with repeatable entries.
+`markAsRequired()` marks the heading only. Use `required()` on the field to enforce validation. Keep meaningful field labels for the stacked layout in narrow containers. The [column settings](../infolists/repeatable-entry#displaying-items-in-a-table) are shared with repeatable entries.
 
 <DynamicSetting language="php" methods="table() markAsRequired()" expressions="none" />
 
@@ -175,6 +175,18 @@ TextInput::make('name')
 For example, the `name` field in item `abc` of `members` has the full state path `members.abc.name`. Server callbacks see a repeater's value as an ordered associative array keyed by item key. Browser expressions see only its ordered list of keys, matching browser state, and cannot read server-hidden fields. [Field callbacks](01-overview.md#field-callbacks) provide `Get`, `Set`, `Context` and native Laravel dependency injection.
 
 Hidden or disabled parent collections omit their descendants unless the parent opts into submission with `submittedWhenHidden()` or `submittedWhenDisabled()`. These opt-ins also apply to its descendants. `submitted(false)` still validates the descendants but omits the whole collection. Protected collections restore their server-owned subtree before submission; browser-added children cannot replace it. Hidden and disabled settings derived from editable state are still controlled by the user, so use server-owned data for access decisions.
+
+### Finding the parent repeater
+
+Any component inside an item can read the nearest repeater around it from `Context`. `getParentRepeater()` returns the repeater, `getParentRepeaterStatePath()` its absolute state path, and `getParentRepeaterItemKey()` and `getParentRepeaterItemIndex()` the item that holds the component. Each returns `null` outside a repeater:
+
+```php
+use Filament\Context;
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('name')
+    ->helperText(static fn (Context $context): string => 'Member ' . ($context->getParentRepeaterItemIndex() + 1) . ' of ' . count($context->get('/' . $context->getParentRepeaterStatePath()) ?? []));
+```
 
 ## Editing related records
 
@@ -203,7 +215,23 @@ Relationship configuration enables identity automatically. The form must opt int
 > [!WARNING]
 > With persistence enabled, removing an existing item deletes its owned record after authorization. Submitting an empty collection deletes all its existing records. See [removing related records](08-persistence.md#removing-related-records).
 
-Protected child fields follow record selectors rather than browser keys. Renaming or reordering browser keys cannot select another record's protected values. To retain row order after saving and reloading, configure an [`orderColumn()` on the related persistence policy](08-persistence.md#saving-related-row-order). Without an order column, Filament retains the relationship's ordering and appends the primary key as a tie-breaker. Reordering is not persisted.
+Protected child fields follow record selectors rather than browser keys. Renaming or reordering browser keys cannot select another record's protected values. 
+### Reordering items in a relationship
+
+Without an order column, Filament loads related records in the relationship's ordering and doesn't save the order of the items. To save it, use the `orderColumn()` method, passing in the name of an integer column on your related model to store each item's position in:
+
+```php
+use Filament\Forms\Components\Repeater;
+
+Repeater::make('comments')
+    ->relationship()
+    ->schema([
+        // ...
+    ])
+    ->orderColumn('position');
+```
+
+`orderColumn()` also makes the items [reorderable](#preventing-changes-to-the-items). Pass `null` to remove the order column. See [saving related row order](08-persistence.md#saving-related-row-order) for how positions are written.
 
 ## Setting the add button label
 
@@ -292,8 +320,8 @@ Use `modifyDeleteActionUsing()` to ask before removing an item from the draft. F
 ```php
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Repeater::make('members')
     ->modifyDeleteActionUsing(static fn (Action $action): Action => $action
@@ -326,17 +354,17 @@ All six repeater controls use `Action`. Customize the others with `modifyAddActi
 
 ## Limiting processed items
 
-Each repeater processes at most 100 items, and the form at most 500 items across all nested repeaters. Set `itemLimit()` on a field or form to change these processing limits. Its callback receives the request and dependency injection but no form state, so a browser cannot choose its own limit:
+Each repeater processes at most 100 items, and the form at most 500 items across all nested repeaters. Set `maxItemsForProcessing()` on a field or form to change these processing limits. Its callback receives the request and dependency injection but no form state, so a browser cannot choose its own limit:
 
 ```php
 use Filament\Forms\Components\Repeater;
 
 Repeater::make('members')
-    ->itemLimit(25);
+    ->maxItemsForProcessing(25);
 ```
 
-<DynamicSetting language="php" methods="itemLimit()" expressions="none" />
+<DynamicSetting language="php" methods="maxItemsForProcessing()" expressions="none" />
 
-When repeaters share a state path, the lowest `itemLimit()` limit applies to the shared list. Its items count once toward the form's limit.
+When repeaters share a state path, the lowest `maxItemsForProcessing()` limit applies to the shared list. Its items count once toward the form's limit.
 
 Exceeding a limit in browser state returns HTTP 422. Adding or duplicating past either the field or form limit changes nothing. Exceeding a limit in a server fill or hook is an application error. These limits bound processing; use native Laravel validation rules for business requirements such as a minimum item count.

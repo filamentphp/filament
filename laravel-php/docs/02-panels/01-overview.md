@@ -18,19 +18,29 @@ class FilamentServiceProvider extends ServiceProvider
         Panel::make('admin')
             ->brandName('Acme Admin')
             ->pages([
-                Page::make('dashboard')
-                    ->title('Dashboard'),
-                Page::make('settings')
-                    ->title('Settings'),
+                Page::make('dashboard'),
+                Page::make('settings'),
             ])
             ->register();
     }
 }
 ```
 
-Add this provider to your application's `bootstrap/providers.php`. Panel routes support Laravel's `route:cache`. Keep panel and page registration independent of the current user. Resolve request-dependent content through [component callbacks](../03-schemas/01-overview.md#resolving-settings-from-the-request).
+Add this provider to your application's `bootstrap/providers.php`. Panel routes support Laravel's `route:cache`. Keep panel and page registration independent of the current user. Resolve request-dependent content through [component callbacks](../04-forms/01-overview.md#field-callbacks).
 
-A new panel uses `/{id}` as its path and its ID as its brand name, and starts with an empty "Dashboard" page. `pages()` replaces these pages. Navigation follows their configured order, and the panel path redirects to the first page. An empty page list registers no page routes or redirect.
+A new panel uses `/{id}` as its path and starts with an empty "Dashboard" page. `pages()` replaces these pages. The navigation follows the pages' order unless they [set a sort](02-pages.md#sorting-navigation-items), and the panel path redirects to its first item. An empty page list registers no page routes or redirect.
+
+## Changing the brand name
+
+The brand name is shown in the topbar and the browser tab. It's your application's name, from `config('app.name')`, by default. Use `brandName()` to change it:
+
+```php
+use Filament\Panel;
+
+Panel::make('admin')
+    ->brandName('Acme Admin')
+    ->register();
+```
 
 ## Changing the path
 
@@ -44,7 +54,7 @@ Panel::make('app')
     ->register();
 ```
 
-Each panel needs its own ID and non-overlapping routes. Routes are named `filament.{id}` for the panel redirect and `filament.{id}.pages.{slug}` for pages.
+Each panel needs its own ID and non-overlapping routes. Routes are named `filament.{id}.home` for the panel redirect and `filament.{id}.pages.{slug}` for pages.
 
 ## Protecting a panel
 
@@ -105,7 +115,7 @@ You own the replacement stack, including cookie handling, sessions, request-forg
 
 ## Calling component methods
 
-Each page has separate `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the Inertia page; the `POST` calls a component method or handles an [upload](../04-forms/09-uploads.md#understanding-request-and-validation-limits) identified by `X-Filament-Upload`. The POST route is named `filament.{id}.pages.{slug}.methods`.
+Each page has separate `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the Inertia page; the `POST` calls a component method or handles an [upload](../04-forms/11-upload-policies.md#understanding-request-and-validation-limits) identified by `X-Filament-Upload`. The POST route is named `filament.{id}.pages.{slug}.methods`.
 
 Use the server-provided `page.methodsUrl` for method requests. It includes the page's query string, so record resolvers can read the same selectors on subsequent requests. Resolve and authorize records on every request; these selectors remain untrusted. Form values, method arguments and changed fields belong in the JSON body, not the URL. Do not derive the endpoint from `window.location` or append a suffix.
 
@@ -117,4 +127,4 @@ Method bodies are limited to 512 KiB, 64 nesting levels and 1,000 values, counti
 
 ## Checking the panel's setup
 
-Registration rejects duplicate panel IDs, page slugs and absolute component keys before adding routes. Callbacks are not evaluated at registration. Duplicate keys created by a `schema()` callback fail the request instead.
+Registration rejects duplicate panel IDs, page slugs and absolute component keys before adding routes. Callbacks are not evaluated at registration. Duplicate keys created by a callback fail the request instead.

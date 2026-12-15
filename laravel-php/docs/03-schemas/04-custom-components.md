@@ -30,13 +30,42 @@ class StatusCard extends Component
 
 Resolve your component through Laravel's container, for example `app(StatusCard::class)->key('status')`, then add it to a schema. Register its React renderer through the [shared frontend component registry](../../../ui/docs/03-custom-components.md).
 
+### Following expressions
+
+Use `Context::prop()` in `getProps()` to resolve a setting and register its [expression](05-expressions.md) for the browser. Calling `evaluate()` alone resolves an expression only on the server:
+
+```php
+use Filament\Context;
+use Filament\Expression;
+use Filament\Schemas\Components\Component;
+
+class ContactStatus extends Component
+{
+    public function getType(): string
+    {
+        return 'contact-status';
+    }
+
+    public function getProps(Context $context): array
+    {
+        return [
+            'message' => $context->prop('message', Expression::when(
+                Expression::state('email')->isFilled(),
+                then: 'Email provided',
+                otherwise: 'Email missing',
+            ), $this),
+        ];
+    }
+}
+```
+
 ### Owning separately mounted content
 
 Any keyed component can own a named surface. Use `surface()` to register a modal or slideover without a hidden button:
 
 ```php
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Modal;
+use Filament\Actions\Modal;
 
 app(StatusCard::class)
     ->key('status')
@@ -45,7 +74,7 @@ app(StatusCard::class)
         ->schema([Text::make('The site is ready to publish.')]));
 ```
 
-This uses the `StatusCard` class above. Its React renderer opens the content with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/03-custom-components.md#opening-owned-surfaces). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Calling `surface()` again with the same name replaces its configuration; passing `null` removes it. A surface is not an ordinary child or named slot: it has a separately mounted instance and, if it contains explicit forms, isolated form drafts.
+This uses the `StatusCard` class above. Its React renderer opens the content with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Calling `surface()` again with the same name replaces its configuration; passing `null` removes it. A surface is not an ordinary child or named slot: it has a separately mounted instance and, if it contains explicit forms, isolated form drafts.
 
 For a modal editor, call `schema()` on a [writing action](../06-actions/01-overview.md#collecting-input-before-running-an-action). Filament creates an isolated form and passes its validated data to the action. Use `fillForm()` to set opening values. Without an operation, the action displays the schema as read-only content.
 
@@ -97,7 +126,7 @@ app(MemberDirectory::class)
 
 Use unique, stable integer or string keys. Each array or object becomes the item's `$subject`. The schema callback can read the keyed collection as `$state`, the original key using `$context->getItemKey()` and the zero-based position using `$context->getItemIndex()`. Only the rendered children and an opaque key reach the browser, not the original key or subject. Authorize the source data before returning it.
 
-To preview a collection field instead, return `DisplayItems::fromState($context, 'members')`. The path is relative to the current form container. Use `../members` for the parent or `/members` for the form root. This enables [previewing](../05-infolists/02-repeatable-entry.md#previewing-a-repeater) inside the items without setting `fromState()` on the surrounding schema. Filament follows the visible collection's keys and order and refreshes the rows after structural changes. Only declared fields sent to the browser supply direct preview values. Browser input does not become the subject.
+To preview a collection field instead, return `DisplayItems::fromState($context, 'members')`. The path is relative to the current form container. Use `../members` for the parent or `/members` for the form root. This enables [previewing](../infolists/repeatable-entry#previewing-a-repeater) inside the items without setting `fromState()` on the surrounding schema. Filament follows the visible collection's keys and order and refreshes the rows after structural changes. Only declared fields sent to the browser supply direct preview values. Browser input does not become the subject.
 
 Both factories accept `limit:` (default `100`). Exceeding it throws a `LogicException`. Item schemas cannot contain fields, forms, actions, action groups, surfaces, persistence relationships or component methods. Named slots on the collection itself render once outside the items.
 

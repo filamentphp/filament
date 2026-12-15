@@ -235,10 +235,19 @@
 :where(
     .fi-action-group-menu,
     .fi-modal,
-    .fi-section:not([data-aside]),
-    .fi-section[data-aside] > .fi-section-body
+    .fi-section:not(.fi-aside, .fi-section-not-contained, .fi-secondary),
+    .fi-section.fi-aside:not(.fi-secondary, .fi-section-not-contained)
+        > .fi-section-content-ctn
 ) {
     --fi-color-surface: var(--fi-surface-bg);
+}
+
+:where(
+    .fi-section.fi-secondary:not(.fi-aside, .fi-section-not-contained),
+    .fi-section.fi-aside.fi-secondary:not(.fi-section-not-contained)
+        > .fi-section-content-ctn
+) {
+    --fi-color-surface: var(--fi-body-bg);
 }
 
 :where(.fi-btn-solid) {

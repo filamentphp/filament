@@ -52,9 +52,9 @@ it('keeps private PDF attachments separate from photos and signs both links for 
     ])->assertOk()->assertJsonMissingPath('errors');
 
     $reference = $saved->json('submitted.state.documents.0.reference');
-    expect($reference)->toEndWith('.pdf')
-        ->and($disk->get('documents/' . $reference))->toBe($pdf)
-        ->and($disk->getVisibility('documents/' . $reference))->toBe('private');
+    expect($reference)->toStartWith('documents/')->toEndWith('.pdf')
+        ->and($disk->get($reference))->toBe($pdf)
+        ->and($disk->getVisibility($reference))->toBe('private');
     $this->get('/admin/file-uploads')->assertOk()->assertSee('resume.pdf');
     $lookup = fn (string $component = 'documents.documents') => $this->postJson($url, ['component' => $component, 'reference' => $reference], ['X-Filament-Upload' => 'metadata']);
     $lookup('profile.gallery')->assertNotFound();
@@ -122,6 +122,6 @@ it('uses absolute signed S3 links for temporary PDFs but keeps photos and perman
         'component' => 'documents', 'method' => 'submit',
         'state' => ['documents' => [['reference' => $file['reference'], 'name' => 'report.pdf']]],
     ])->assertOk()->assertJsonMissingPath('errors');
-    $path = 'documents/' . $saved->json('submitted.state.documents.0.reference');
+    $path = $saved->json('submitted.state.documents.0.reference');
     expect($disk->get($path))->toBe($pdf)->and($disk->getVisibility($path))->toBe('private');
 });

@@ -33,7 +33,13 @@ function BoundExample() {
         type: 'select',
         key: inHeader ? 'form.section.header.topics' : 'form.topics',
         hiddenWhen: { in: [{ state: 'display' }, { value: ['off', 'away'] }] },
-        props: { name, label: 'Topics', options, placeholder: 'Choose topics' },
+        props: {
+            name,
+            label: 'Topics',
+            options,
+            placeholder: 'Choose topics',
+            searchable: true,
+        },
         expressions: {
             multiple: { eq: [{ state: 'mode' }, { value: 'multiple' }] },
             disabled: { eq: [{ state: 'display' }, { value: 'locked' }] },
@@ -58,8 +64,8 @@ function BoundExample() {
         schema: [
             {
                 type: 'slot',
-                key: 'form.section.header',
-                props: { slot: 'header' },
+                key: 'form.section.afterHeader',
+                props: { slot: 'afterHeader' },
                 schema: [topics],
             },
         ],
@@ -206,6 +212,7 @@ function LocalExample() {
                     disabled={disabled}
                     onValueChange={setLastMultiple}
                     multiple
+                    searchable
                 />
                 <Select
                     name="controlledStatus"
@@ -225,6 +232,7 @@ function LocalExample() {
                     placeholder="Choose controlled topics"
                     disabled={disabled}
                     multiple
+                    searchable
                 />
                 <button type="reset">Reset</button>
                 <button type="submit">Submit</button>
@@ -257,22 +265,12 @@ async function search(query: string, signal: AbortSignal) {
     return response.json()
 }
 
-// Polish, whose result counts use the `one`, `few` and `many` forms.
+// The select's own messages, in Polish.
 const translated = {
     noOptionsMessage: 'Brak opcji.',
     noSearchResultsMessage: 'Nic nie pasuje.',
     searchPrompt: 'Zacznij pisać.',
     searchingMessage: 'Szukam…',
-    searchFailedMessage: 'Wyszukiwanie nie powiodło się.',
-    searchResultsMessage: {
-        one: ':count wynik',
-        few: ':count wyniki',
-        other: ':count wyników',
-    },
-    searchPlaceholder: 'Szukaj…',
-    searchInputLabel: 'Szukaj: :label',
-    removeOptionActionLabel: 'Usuń :label',
-    clearActionLabel: 'Wyczyść: :label',
 }
 
 function MessagesExample() {
@@ -302,7 +300,7 @@ function MessagesExample() {
                 label="Kept"
                 options={options}
                 defaultValue="draft"
-                clearable={false}
+                selectablePlaceholder={false}
             />
             <Select
                 name="translatedStatus"
@@ -318,6 +316,7 @@ function MessagesExample() {
                 options={options}
                 defaultValue={['draft']}
                 multiple
+                searchable
                 {...translated}
             />
             <Select
@@ -326,6 +325,7 @@ function MessagesExample() {
                 options={[{ value: 'premium', label: 'Premium ($$)' }]}
                 defaultValue={['premium']}
                 multiple
+                searchable
                 {...translated}
             />
             <output aria-label="Status value">{JSON.stringify(status)}</output>
@@ -336,22 +336,6 @@ function MessagesExample() {
 function RemoteExample() {
     const [owner, setOwner] = useState<string | string[] | null>(null)
     const [reviewers, setReviewers] = useState<string | string[] | null>(null)
-    const locale = new URLSearchParams(location.search).get('locale') ?? ''
-    const localized =
-        location.pathname === '/localized'
-            ? {
-                  searchResultsMessage: {
-                      locale,
-                      one: ':count result',
-                      other:
-                          locale === 'de_DE'
-                              ? ':count Treffer'
-                              : locale === 'ar_EG'
-                                ? ':count نتيجة'
-                                : ':count results',
-                  },
-              }
-            : {}
 
     return (
         <main>
@@ -369,16 +353,15 @@ function RemoteExample() {
                 optionLabels={{ existing: 'Existing owner' }}
                 onValueChange={setOwner}
                 {...(location.pathname === '/translated' && translated)}
-                {...localized}
             />
             <Select
                 name="reviewers"
                 label="Reviewers"
                 multiple
+                searchable
                 search={search}
                 onValueChange={setReviewers}
                 {...(location.pathname === '/translated' && translated)}
-                {...localized}
             />
             <output aria-label="Owner change">{JSON.stringify(owner)}</output>
             <output aria-label="Reviewers change">
@@ -421,10 +404,13 @@ function TuningExample() {
                 name="code"
                 label="Code"
                 searchable
-                caseSensitiveSearch
+                searchValues
                 options={[
-                    { value: 'upper', label: 'ABC' },
                     { value: 'lower', label: 'abc' },
+                    {
+                        label: 'Capitals',
+                        options: [{ value: 'upper', label: 'ABC' }],
+                    },
                 ]}
             />
             <Select
@@ -464,6 +450,7 @@ function MaxItemsExample() {
                 name="labels"
                 label="Labels"
                 multiple
+                searchable
                 maxItems={2}
                 options={labels}
                 defaultValue={['bug']}
@@ -472,6 +459,7 @@ function MaxItemsExample() {
                 name="reviewers"
                 label="Reviewers"
                 multiple={multiple}
+                searchable
                 maxItems={1}
                 maxItemsMessage="Pick up to :count reviewer."
                 options={labels}
@@ -486,13 +474,78 @@ function MaxItemsExample() {
 
 if (location.pathname === '/translated') {
     document.documentElement.lang = 'pl'
-} else if (['/fallback', '/localized'].includes(location.pathname)) {
+} else if (location.pathname === '/fallback') {
     document.documentElement.lang = 'ru'
+}
+
+function AffixesExample() {
+    return (
+        <main>
+            <Select
+                name="labelled"
+                label="Labelled"
+                options={options}
+                defaultValue="draft"
+                prefix="Status"
+                suffixIcon="heroicon-m-flag"
+                suffixIconColor="success"
+            />
+            <Select
+                name="inlineStatus"
+                label="Inline status"
+                options={options}
+                prefixIcon="heroicon-m-magnifying-glass"
+                inlinePrefix
+            />
+            <Select
+                name="tags"
+                label="Tags"
+                options={options}
+                defaultValue={['draft', 'published']}
+                multiple
+                searchable
+                prefix="Tags"
+                suffix="max 3"
+                inlineSuffix
+            />
+            <Select
+                name="invalid"
+                label="Invalid"
+                options={options}
+                prefix="Status"
+                error="Choose a status."
+            />
+        </main>
+    )
+}
+
+function PlainMultipleExample() {
+    const [topics, setTopics] = useState<string | string[] | null>(null)
+
+    return (
+        <main>
+            <Select
+                name="topics"
+                label="Topics"
+                options={options}
+                defaultValue={['draft']}
+                multiple
+                maxItems={2}
+                extraAttributes={{ 'data-test': 'topics' }}
+                onValueChange={setTopics}
+            />
+            <output aria-label="Topics value">{JSON.stringify(topics)}</output>
+        </main>
+    )
 }
 
 createRoot(document.getElementById('root')!).render(
     location.pathname === '/bound' ? (
         <BoundExample />
+    ) : location.pathname === '/plain' ? (
+        <PlainMultipleExample />
+    ) : location.pathname === '/affixes' ? (
+        <AffixesExample />
     ) : location.pathname === '/local' ? (
         <LocalExample />
     ) : location.pathname === '/messages' ? (

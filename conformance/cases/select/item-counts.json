@@ -5,7 +5,9 @@
             "request": {
                 "method": "GET",
                 "path": "/admin/select-counts",
-                "headers": { "X-Inertia": "true" }
+                "headers": {
+                    "X-Inertia": "true"
+                }
             },
             "response": {
                 "status": 200,
@@ -29,7 +31,7 @@
                                                 "multiple": true,
                                                 "minItems": 1,
                                                 "maxItems": 3,
-                                                "maxItemsMessage": null
+                                                "maxItemsMessage": "Only :count can be selected."
                                             }
                                         },
                                         {
@@ -58,26 +60,61 @@
                                                                 }
                                                             ]
                                                         },
-                                                        { "value": 1 },
-                                                        { "value": 3 }
+                                                        {
+                                                            "value": 1
+                                                        },
+                                                        {
+                                                            "value": 3
+                                                        }
                                                     ]
                                                 },
                                                 "maxItemsMessage": {
                                                     "if": [
                                                         {
-                                                            "eq": [
+                                                            "filled": {
+                                                                "if": [
+                                                                    {
+                                                                        "eq": [
+                                                                            {
+                                                                                "state": "mode"
+                                                                            },
+                                                                            {
+                                                                                "value": "strict"
+                                                                            }
+                                                                        ]
+                                                                    },
+                                                                    {
+                                                                        "value": "Strict mode allows one."
+                                                                    },
+                                                                    {
+                                                                        "value": ""
+                                                                    }
+                                                                ]
+                                                            }
+                                                        },
+                                                        {
+                                                            "if": [
                                                                 {
-                                                                    "state": "mode"
+                                                                    "eq": [
+                                                                        {
+                                                                            "state": "mode"
+                                                                        },
+                                                                        {
+                                                                            "value": "strict"
+                                                                        }
+                                                                    ]
                                                                 },
                                                                 {
-                                                                    "value": "strict"
+                                                                    "value": "Strict mode allows one."
+                                                                },
+                                                                {
+                                                                    "value": ""
                                                                 }
                                                             ]
                                                         },
                                                         {
-                                                            "value": "Strict mode allows one."
-                                                        },
-                                                        { "value": "" }
+                                                            "value": "Only :count can be selected."
+                                                        }
                                                     ]
                                                 }
                                             },
@@ -85,7 +122,7 @@
                                                 "$etc": true,
                                                 "minItems": null,
                                                 "maxItems": 3,
-                                                "maxItemsMessage": null
+                                                "maxItemsMessage": "Only :count can be selected."
                                             }
                                         },
                                         {
@@ -354,7 +391,11 @@
             },
             "response": {
                 "status": 200,
-                "json": { "$etc": true, "result": null, "submitted": "$any" }
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": "$any"
+                }
             }
         }
     ]

@@ -4,9 +4,9 @@ title: Infolists
 
 ## Introduction
 
-An infolist displays read-only entries in an ordinary [schema](../03-schemas/01-overview.md). You can place entries alongside fields and layout components or use them on their own. You don't need a form or a separate infolist wrapper.
+An infolist displays read-only entries in an ordinary [schema](../schemas/overview). You can place entries alongside fields and layout components or use them on their own. You don't need a form or a separate infolist wrapper.
 
-Use a [repeatable entry](02-repeatable-entry.md) to display a collection or Eloquent relationship, or to preview an editable repeater.
+Use a [repeatable entry](repeatable-entry) to display a collection or Eloquent relationship, or to preview an editable repeater.
 
 Use `TextEntry` to display a labelled value as plain text. For example, show the first contact's name from an array:
 
@@ -23,7 +23,7 @@ Schema::make()
     ]);
 ```
 
-The entry displays “Ada” under “Display name”. Its name is a dot-separated lookup path with zero-based list indices, not a field name or a component key. Use `key()` separately when you need to [address the entry](../03-schemas/01-overview.md#addressing-components).
+The entry displays “Ada” under “Display name”. Its name is a dot-separated lookup path with zero-based list indices, not a field name or a component key. Use `key()` separately when you need to [address the entry](../schemas/overview#setting-component-keys).
 
 Use `0`, `1`, `2` and so on for list indices. A segment such as `01` or `+1` can select a literal map key, but not a list item. Entry names must not contain empty or whitespace-only segments. `TextEntry::make()` also rejects names like `___` or `profile.---` that would generate a blank label.
 
@@ -97,7 +97,7 @@ Even `state(null)` skips the schema lookup. Zero, `'0'` and `false` keep their v
 
 ## Reading a subject and related data
 
-By default, the entry looks up its name on the nearest [subject](../04-forms/07-subjects.md), even when a field has the same name. A missing path does not fall back to a parent subject or form state.
+By default, the entry looks up its name on the nearest [subject](../forms/subjects), even when a field has the same name. A missing path does not fall back to a parent subject or form state.
 
 Each segment selects a literal key or property. On an `ArrayAccess` object, a matching offset takes precedence over a public property of the same name.
 
@@ -131,7 +131,7 @@ The nested resolver receives the user. Once it returns, the entry's `$subject` i
 
 <DynamicSetting language="php" methods="subject()" expressions="none" />
 
-An ordinary repeater inherits the surrounding subject. Its item keys address form state only. To display a different subject per item, bind it on the item schema. In a [relationship repeater](../04-forms/08-persistence.md), each existing item supplies its own related subject. A new item may not have an object yet. Do not use browser-supplied item keys or form values as proof of access.
+An ordinary repeater inherits the surrounding subject. Its item keys address form state only. To display a different subject per item, bind it on the item schema. In a [relationship repeater](../forms/persistence), each existing item supplies its own related subject. A new item may not have an object yet. Do not use browser-supplied item keys or form values as proof of access.
 
 ## Reusing a value in callbacks
 
@@ -150,7 +150,7 @@ Schema::make()
     ->components([
         $plan
             ->visible(static fn (Context $context): bool => $plan->getState($context) !== null)
-            ->slot('belowContent', static fn (Context $context): array => $plan->getState($context) === 'Enterprise'
+            ->belowContent(static fn (Context $context): array => $plan->getState($context) === 'Enterprise'
                 ? [Text::make('Contact your dedicated support team.')]
                 : []),
         Text::make('Choose a plan to continue.')
@@ -167,24 +167,80 @@ In a repeater's `deletable()` and `duplicable()` callbacks, `getState($context)`
 Use `label()` to override the label generated from the last path segment. A blank label restores the generated one. Use `hiddenLabel()` to hide it visually while keeping an accessible name. Use `inlineLabel()` to place a visible label beside the value:
 
 ```php
-use Filament\Alignment;
 use Filament\Infolists\Components\TextEntry;
 
 TextEntry::make('account_owner')
     ->state('Ada')
     ->label('Owner')
     ->inlineLabel()
-    ->alignment(Alignment::End)
+    ->alignEnd()
     ->tooltip('View profile')
-    ->url('/people/42')
-    ->openUrlInNewTab();
+    ->url('/people/42', shouldOpenInNewTab: true);
 ```
 
-Choose `Alignment::Start` (the default), `Alignment::Center` or `Alignment::End`. Pass `false` to undo any of the flags. Keep essential information visible rather than relying on a tooltip.
+Use `alignStart()` (the default), `alignCenter()`, `alignEnd()`, `alignLeft()`, `alignRight()`, `alignJustify()` or `alignBetween()`, or pass an `Alignment` case to `alignment()`. Use `openUrlInNewTab()` to open the link in a new tab separately. Pass `false` to undo any of the flags. Keep essential information visible rather than relying on a tooltip.
 
 Only the value or placeholder becomes a link. The UI limits links to relative and HTTP(S) URLs. Validate destinations in your application, including which hosts are allowed. Setting a URL, tooltip or placeholder to `null` or `''` clears it.
 
-<DynamicSetting language="php" methods="label() hiddenLabel() inlineLabel() alignment() url() openUrlInNewTab()" expressions="browser" />
+<DynamicSetting language="php" methods="label() hiddenLabel() inlineLabel() alignment() tooltip() url() openUrlInNewTab()" expressions="browser" />
+
+Use `emptyTooltip()` to show a different tooltip while the entry shows its placeholder. Without one, the entry keeps its `tooltip()`:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('nickname')
+    ->placeholder('None')
+    ->emptyTooltip('Customers can add a nickname from their profile.');
+```
+
+<DynamicSetting language="php" methods="emptyTooltip()" expressions="browser" />
+
+### Running an action when an entry is clicked
+
+Pass an [action](../actions/overview) to `action()` to run it when the value is clicked. The value becomes the action's button, and a `url()` takes precedence:
+
+```php
+use Filament\Actions\Action;
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('status')
+    ->action(Action::make('changeStatus')
+        ->action(static fn (): string => 'Changed'));
+```
+
+An entry without a `key()` keys its actions by its name, so two entries with the same name need different keys to both have actions.
+
+## Adding a hint to an entry
+
+You may show a hint beside an entry's label using the `hint()` method. Add an icon with `hintIcon()`, whose second argument is its tooltip, change the color of the hint and its icon with `hintColor()`, and add actions with `hintAction()`. Each `hintAction()` call adds another action:
+
+```php
+use Filament\Actions\Action;
+use Filament\Heroicon;
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('email')
+    ->hint('Verified')
+    ->hintIcon(Heroicon::CheckBadge, 'Verified on sign up')
+    ->hintColor('success')
+    ->hintAction(Action::make('resend'));
+```
+
+<DynamicSetting language="php" methods="hint() hintIcon() hintIconTooltip() hintColor()" expressions="browser" />
+
+## Adding helper text to an entry
+
+You may set the text shown under an entry's value using the `helperText()` method. Pass `null` to show none:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('plan')
+    ->helperText('Renews every month.');
+```
+
+<DynamicSetting language="php" methods="helperText()" expressions="browser" />
 
 ## Showing entries alongside fields
 
@@ -245,7 +301,7 @@ TextEntry::make('delivery')
 
 The browser also follows a default expression when a direct state read is blank or the server supplies a blank value. **Every branch of a browser expression and any fixed default it uses reach the browser**, even when the field already has a value. Keep private calculations in callbacks.
 
-A `default()` callback keeps the entire value server-side so Filament calls it only when needed. A `state()` callback also runs only on the server. Here the label follows an expression in the browser, while the summary updates when the [live field](../04-forms/05-live-updates.md) triggers a server render:
+A `default()` callback keeps the entire value server-side so Filament calls it only when needed. A `state()` callback also runs only on the server. Here the label follows an expression in the browser, while the summary updates when the [live field](../forms/live-updates) triggers a server render:
 
 ```php
 use Filament\Context;
@@ -268,9 +324,9 @@ Form::make('edit')
     ]);
 ```
 
-## Adding components around an entry
+## Adding extra content to an entry
 
-Use `slot()` to place components around the label or value. The body passed to `schema()` follows the `belowContent` slot:
+Entries contain many "slots" where you can insert content. Each one accepts an array of components, a schema, a single component or a callback. Pass `null` to remove it:
 
 ```php
 use Filament\Infolists\Components\TextEntry;
@@ -279,10 +335,38 @@ use Filament\Schemas\Components\Text;
 TextEntry::make('contact')
     ->key('contact')
     ->state('Ada')
-    ->slot('belowLabel', [Text::make('Primary contact')])
-    ->schema([Text::make('Available on weekdays')]);
+    ->belowLabel([Text::make('Primary contact')])
+    ->afterContent(Text::make('Available on weekdays'));
 ```
 
-Use `aboveLabel`, `beforeLabel`, `afterLabel` and `belowLabel` around the label, or `aboveContent`, `beforeContent`, `afterContent` and `belowContent` around the value. The usual [slot and key rules](../03-schemas/02-sections.md#composing-section-headers-and-footers) apply. Fields you place in a slot or the body still belong to the surrounding form.
+Use `aboveLabel()`, `beforeLabel()`, `afterLabel()` and `belowLabel()` around the label, or `aboveContent()`, `beforeContent()`, `afterContent()` and `belowContent()` around the value. Components passed to `schema()` follow the `belowContent()` slot. The usual [slot and key rules](../schemas/sections#adding-a-label-above-the-section) apply. Fields you place in a slot still belong to the surrounding form.
 
-<DynamicSetting language="php" methods="schema() slot()" expressions="none" />
+<DynamicSetting language="php" methods="aboveLabel() belowLabel() beforeLabel() afterLabel() aboveContent() belowContent() beforeContent() afterContent()" expressions="none" />
+
+## Adding extra HTML attributes to an entry
+
+You may pass extra HTML attributes to the element around an entry's value using the `extraAttributes()` method. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('slug')
+    ->extraAttributes(['title' => 'URL slug']);
+```
+
+Calling `extraAttributes()` again replaces the previous attributes. Pass `merge: true` to add to them instead.
+
+<DynamicSetting language="php" methods="extraAttributes()" expressions="none" />
+
+### Adding extra HTML attributes to the entry wrapper
+
+You may pass extra HTML attributes to the wrapper around the entry's label and content using the `extraEntryWrapperAttributes()` method, which also takes `merge: true`:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('slug')
+    ->extraEntryWrapperAttributes(['class' => 'components-locked']);
+```
+
+<DynamicSetting language="php" methods="extraEntryWrapperAttributes()" expressions="none" />

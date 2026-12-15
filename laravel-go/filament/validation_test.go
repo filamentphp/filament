@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 func TestRulesRunAfterBuiltInChecksWithTheFieldsAttribute(t *testing.T) {
@@ -57,7 +60,7 @@ func TestValidationMessagesReplaceBuiltInMessages(t *testing.T) {
 			Email().
 			MaxLength(func(*filament.Context) (int, error) { return 12, nil }).
 			ValidationMessages(func(*filament.Context) (map[string]string, error) {
-				return map[string]string{"email": "Check the :attribute.", "max_length": "Keep :attribute under :max."}, nil
+				return map[string]string{"email": "Check the :attribute.", "max": "Keep :attribute under :max."}, nil
 			}),
 		forms.NewSelect("plan").
 			Options([]forms.SelectOption{forms.NewSelectOption("free", "Free")}).
@@ -66,7 +69,7 @@ func TestValidationMessagesReplaceBuiltInMessages(t *testing.T) {
 			Numeric().
 			MinValue(5).
 			Step(0.5).
-			ValidationMessages(map[string]string{"step": "Charge :min plus steps of :step."}),
+			ValidationMessages(map[string]string{"multiple_of": "Charge :min plus steps of :value."}),
 	}))
 
 	errors := assertErrors(t, submit(client, map[string]any{
@@ -129,7 +132,7 @@ func TestExpressionValidationSettingsFollowTheState(t *testing.T) {
 			MaxLength(5).
 			ValidationAttribute(filament.When(isCompany, "company name", "full name")).
 			ValidationMessages(filament.When(isCompany,
-				map[string]string{"max_length": "Shorten the :attribute."},
+				map[string]string{"max": "Shorten the :attribute."},
 				map[string]string{},
 			)),
 	}))
@@ -430,4 +433,266 @@ func TestAUniqueRuleIgnoresTheBoundRecord(t *testing.T) {
 
 	// Another owner's title is outside the scope.
 	assertSubmitted(t, submit(client, map[string]any{"title": "Elsewhere"}))
+}
+
+func TestShortcutPathsResolveFromTheFieldsContainer(t *testing.T) {
+	var submitted map[string]any
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewTextInput("plan"),
+		forms.NewTextInput("email"),
+		schemas.NewSection("Billing").StatePath("billing").Schema([]filament.Component{
+			forms.NewTextInput("phone"),
+			forms.NewTextInput("contact").RequiredWith("phone"),
+			forms.NewTextInput("company").RequiredIf("../plan", "team"),
+			forms.NewTextInput("confirmation").Same("/email"),
+		}),
+	}))
+
+	// The root's phone would satisfy `phone` if it read from the form.
+	errors := assertErrors(t, submit(client, map[string]any{
+		"plan": "team", "email": "ada@example.org", "phone": "",
+		"billing.phone": "555", "billing.contact": "", "billing.company": "", "billing.confirmation": "grace@example.org",
+	}), "billing.contact", "billing.company", "billing.confirmation")
+	assertJSONEqual(t, errors, map[string]any{
+		"billing.contact":      "The contact field is required when phone is present.",
+		"billing.company":      "The company field is required when plan is team.",
+		"billing.confirmation": "The confirmation field must match email.",
+	})
+
+	assertSubmitted(t, submit(client, map[string]any{
+		"plan": "solo", "email": "ada@example.org",
+		"billing.phone": "", "billing.contact": "", "billing.company": "", "billing.confirmation": "ada@example.org",
+	}))
+}
+
+func TestValidationMessagesReplaceShortcutMessagesByRuleName(t *testing.T) {
+	var submitted map[string]any
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewTextInput("email"),
+		forms.NewTextInput("confirmation").
+			Same("email").
+			StartsWith("ada").
+			ValidationMessages(map[string]string{"same": "The :attribute must repeat the :other."}),
+	}))
+
+	errors := assertErrors(t, submit(client, map[string]any{"email": "ada@example.org", "confirmation": "ada@example.com"}), "confirmation")
+	assertJSONEqual(t, errors["confirmation"], "The confirmation must repeat the email.")
+
+	// A rule without a replacement keeps Laravel's message.
+	errors = assertErrors(t, submit(client, map[string]any{"email": "grace@example.org", "confirmation": "grace@example.org"}), "confirmation")
+	assertJSONEqual(t, errors["confirmation"], "The confirmation field must start with one of the following: ada.")
+}
+
+func TestUniqueIgnoresTheRecordThatItsSettingsChoose(t *testing.T) {
+	var selected, taken int64
+
+	cases := []struct {
+		name      string
+		configure func(*forms.TextInput) *forms.TextInput
+		// Whether "Mine", the subject's own title, then "Taken", another
+		// record's, pass.
+		passes [2]bool
+	}{
+		{"default", func(field *forms.TextInput) *forms.TextInput { return field.Unique[persistedArticle]() }, [2]bool{true, false}},
+		{"ignore record off", func(field *forms.TextInput) *forms.TextInput {
+			return field.Unique[persistedArticle]().UniqueIgnoreRecord(false)
+		}, [2]bool{false, false}},
+		{"default off", func(field *forms.TextInput) *forms.TextInput {
+			return field.Unique[persistedArticle]().UniqueValidationIgnoresRecordByDefault(false)
+		}, [2]bool{false, false}},
+		{"ignore record wins over the default, in either order", func(field *forms.TextInput) *forms.TextInput {
+			return field.UniqueIgnoreRecord(true).UniqueValidationIgnoresRecordByDefault(false).Unique[persistedArticle]()
+		}, [2]bool{true, false}},
+		{"ignorable replaces the subject", func(field *forms.TextInput) *forms.TextInput {
+			return field.Unique[persistedArticle]().UniqueIgnorable(func(ctx *filament.Context) (int64, error) { return taken, nil })
+		}, [2]bool{false, true}},
+		{"modify rule before unique", func(field *forms.TextInput) *forms.TextInput {
+			return field.UniqueModifyRuleUsing(func(ctx *filament.Context, rule model.UniqueRule[persistedArticle]) (model.UniqueRule[persistedArticle], error) {
+				return rule.Where("owner", "ada"), nil
+			}).Unique[persistedArticle]()
+		}, [2]bool{true, true}},
+		{"column", func(field *forms.TextInput) *forms.TextInput {
+			return field.Unique[persistedArticle]().UniqueColumn("owner")
+		}, [2]bool{true, true}},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			client := newRawInputPage(t, forms.NewForm("form").
+				Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+					record, err := model.Find[persistedArticle](ctx, selected)
+					return &record, err
+				})).
+				SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
+				Schema([]filament.Component{test.configure(forms.NewTextInput("title"))}))
+
+			articles := []persistedArticle{{Title: "Mine", Owner: "ada"}, {Title: "Taken", Owner: "grace"}}
+			for index := range articles {
+				if err := model.Create(client.Context(), &articles[index]); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			selected, taken = articles[0].ID, articles[1].ID
+
+			for index, title := range []string{"Mine", "Taken"} {
+				response := submit(client, map[string]any{"title": title})
+				if test.passes[index] {
+					assertSubmitted(t, response)
+				} else {
+					errors := assertErrors(t, response, "title")
+					assertJSONEqual(t, errors["title"], "The title has already been taken.")
+				}
+			}
+		})
+	}
+}
+
+func TestExistsSearchesTheColumnItsSettingsChoose(t *testing.T) {
+	client := newRawInputPage(t, forms.NewForm("form").
+		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
+		Schema([]filament.Component{
+			forms.NewTextInput("title").Exists[persistedArticle](),
+			forms.NewTextInput("author").Exists[persistedArticle]().ExistsColumn("owner").
+				ExistsModifyRuleUsing(func(ctx *filament.Context, rule model.ExistsRule[persistedArticle]) (model.ExistsRule[persistedArticle], error) {
+					return rule.Where("title", "Mine"), nil
+				}),
+		}))
+
+	articles := []persistedArticle{{Title: "Mine", Owner: "ada"}, {Title: "Theirs", Owner: "grace"}}
+	for index := range articles {
+		if err := model.Create(client.Context(), &articles[index]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	assertSubmitted(t, submit(client, map[string]any{"title": "Theirs", "author": "ada"}))
+
+	// The title column, not the ID, and only rows the modified rule keeps.
+	errors := assertErrors(t, submit(client, map[string]any{"title": "1", "author": "grace"}), "title", "author")
+	assertJSONEqual(t, errors["title"], "The selected title is invalid.")
+	assertJSONEqual(t, errors["author"], "The selected author is invalid.")
+}
+
+func TestUniqueRejectsAModifyRuleUsingOfAnotherModel(t *testing.T) {
+	client := newRawInputPage(t, forms.NewForm("form").
+		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
+		Schema([]filament.Component{forms.NewTextInput("title").Unique[persistedArticle]().
+			UniqueModifyRuleUsing(func(ctx *filament.Context, rule model.UniqueRule[persistedNote]) (model.UniqueRule[persistedNote], error) {
+				return rule, nil
+			})}))
+
+	submit(client, map[string]any{"title": "New"}).AssertStatus(500)
+}
+
+func TestDistinctChecksTheSameFieldInTheRepeatersOtherItems(t *testing.T) {
+	var submitted map[string]any
+
+	roles := []forms.SelectOption{forms.NewSelectOption("admin", "Admin"), forms.NewSelectOption("editor", "Editor"), forms.NewSelectOption("viewer", "Viewer")}
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewTextInput("email").Distinct(),
+		forms.NewRepeater("members").Schema([]filament.Component{
+			schemas.NewSection("Contact").StatePath("contact").Schema([]filament.Component{forms.NewTextInput("email").Distinct()}),
+			forms.NewTextInput("seat").Distinct(),
+			forms.NewSelect("roles").Multiple(true).Options(roles).Distinct().
+				ValidationMessages(map[string]string{"distinct": "Each role belongs to one member."}),
+		}),
+	}))
+
+	errors := assertErrors(t, submit(client, map[string]any{
+		"email":                    "a@example.com",
+		"members":                  []string{"k1", "k2", "k3"},
+		"members.k1.contact.email": "a@example.com", "members.k1.roles": []string{"admin", "editor"}, "members.k1.seat": "1.0",
+		"members.k2.contact.email": "b@example.com", "members.k2.roles": []string{"viewer"}, "members.k2.seat": "",
+		"members.k3.contact.email": "a@example.com", "members.k3.roles": []string{"editor"}, "members.k3.seat": "1",
+	}), "members.k1.contact.email", "members.k1.roles", "members.k1.seat", "members.k3.contact.email", "members.k3.roles", "members.k3.seat")
+	// Seats compare as numbers, and the blank one is no one's duplicate.
+	assertJSONEqual(t, errors, map[string]any{
+		"members.k1.contact.email": "The email field has a duplicate value.",
+		"members.k1.roles":         "Each role belongs to one member.",
+		"members.k1.seat":          "The seat field has a duplicate value.",
+		"members.k3.contact.email": "The email field has a duplicate value.",
+		"members.k3.roles":         "Each role belongs to one member.",
+		"members.k3.seat":          "The seat field has a duplicate value.",
+	})
+
+	assertSubmitted(t, submit(client, map[string]any{
+		"email":                    "a@example.com",
+		"members":                  []string{"k1", "k2"},
+		"members.k1.contact.email": "a@example.com", "members.k1.roles": []string{"admin"}, "members.k1.seat": "",
+		"members.k2.contact.email": "", "members.k2.roles": []string{}, "members.k2.seat": "",
+	}))
+}
+
+func TestCurrentPasswordFailsWithoutASignedInUser(t *testing.T) {
+	var submitted map[string]any
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewTextInput("current_password").Password().CurrentPassword(),
+	}))
+
+	errors := assertErrors(t, submit(client, map[string]any{"current_password": "secret"}), "current_password")
+	assertJSONEqual(t, errors["current_password"], "The password is incorrect.")
+}
+
+func TestInAndNotInPassAnEmptyMultipleSelect(t *testing.T) {
+	var submitted map[string]any
+
+	options := []forms.SelectOption{forms.NewSelectOption("draft", "Draft"), forms.NewSelectOption("admin", "Admin")}
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewSelect("statuses").Multiple(true).Options(options).In([]string{"draft"}).NotIn([]string{"admin"}),
+	}))
+
+	assertSubmitted(t, submit(client, map[string]any{"statuses": []string{}}))
+
+	errors := assertErrors(t, submit(client, map[string]any{"statuses": []string{"admin"}}), "statuses")
+	assertJSONEqual(t, errors["statuses"], "The selected statuses is invalid.")
+}
+
+func TestDateShortcutsCompareWithADateACallbackWorksOut(t *testing.T) {
+	var submitted map[string]any
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewTextInput("starts_on").After(func(ctx *filament.Context) (date.Date, error) {
+			return date.Today(ctx).AddDays(1), nil
+		}),
+	}))
+
+	tomorrow := date.Today(client.Context()).AddDays(1)
+
+	errors := assertErrors(t, submit(client, map[string]any{"starts_on": tomorrow.String()}), "starts_on")
+	assertJSONEqual(t, errors["starts_on"], "The starts on field must be a date after "+tomorrow.String()+".")
+
+	assertSubmitted(t, submit(client, map[string]any{"starts_on": tomorrow.AddDays(1).String()}))
+}
+
+func TestDateShortcutsCompareWithAFieldOrAFixedDate(t *testing.T) {
+	var submitted map[string]any
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewTextInput("starts_on"),
+		forms.NewTextInput("ends_on").After("starts_on"),
+		forms.NewTextInput("sent_at").Before(date.Date{Year: 2027, Month: time.January, Day: 1}),
+	}))
+
+	errors := assertErrors(t, submit(client, map[string]any{"starts_on": "2026-05-02", "ends_on": "2026-05-01", "sent_at": "2027-01-01"}), "ends_on", "sent_at")
+	assertJSONEqual(t, errors, map[string]any{
+		"ends_on": "The ends on field must be a date after starts on.",
+		"sent_at": "The sent at field must be a date before 2027-01-01.",
+	})
+
+	errors = assertErrors(t, submit(client, map[string]any{"starts_on": "", "ends_on": "", "sent_at": "soon"}), "sent_at")
+	assertJSONEqual(t, errors["sent_at"], "The sent at field must be a date before 2027-01-01.")
+
+	// A timestamp compares by its date in UTC.
+	for _, sentAt := range []string{"2026-12-31T23:59:59Z", "2027-01-01T00:30:00+01:00", "2026-12-31"} {
+		assertSubmitted(t, submit(client, map[string]any{"starts_on": "2026-05-01", "ends_on": "2026-05-02", "sent_at": sentAt}))
+	}
+
+	errors = assertErrors(t, submit(client, map[string]any{"starts_on": "", "ends_on": "", "sent_at": "2027-01-01T00:00:00Z"}), "sent_at")
+	assertJSONEqual(t, errors["sent_at"], "The sent at field must be a date before 2027-01-01.")
 }

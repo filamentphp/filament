@@ -16,7 +16,7 @@ import (
 func TestRepeatableEntriesScopeDynamicSchemasToSortedMapItemsWithoutPublishingTheirKeys(t *testing.T) {
 	var calls []string
 	grid := filament.Columns{"md": 2, "xl": 4}
-	entry := infolists.NewRepeatableEntry("teams").Grid(3).Grid(grid).Gap(filament.GapCompact).
+	entry := infolists.NewRepeatableEntry("teams").Grid(3).Grid(grid).Dense(true).
 		Label(" ").InlineLabel(true).HiddenLabel(true).Contained(false).
 		Default(func(*filament.Context) (any, error) { return nil, errors.New("unexpected default") }).
 		Schema(func(ctx *filament.Context) (*filament.Schema, error) {
@@ -32,7 +32,7 @@ func TestRepeatableEntriesScopeDynamicSchemasToSortedMapItemsWithoutPublishingTh
 			}).Columns(ctx.ItemIndex() + 2), nil
 		})
 	grid["md"] = 3
-	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema(filament.NewSchema([]filament.Component{
+	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema([]filament.Component{
 		schemas.NewSection("Directory").StatePath("account").Schema([]filament.Component{
 			entry, infolists.NewRepeatableEntry("teams").Schema([]filament.Component{infolists.NewTextEntry("name").Key("name")}),
 		}),
@@ -70,9 +70,8 @@ func TestRepeatableEntriesScopeDynamicSchemasToSortedMapItemsWithoutPublishingTh
 func TestRepeatableEntriesKeepNativeRelatedRecordsAndTheirOwnerInPersistentForms(t *testing.T) {
 	article := persistedArticle{Title: "Launch", Owner: "private-owner"}
 	var queries, schemas int
-	client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
-		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
-		RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
 		Schema([]filament.Component{
 			forms.NewTextInput("title"),
 			infolists.NewRepeatableEntry("notes").State(func(ctx *filament.Context) (any, error) {
@@ -234,7 +233,7 @@ func TestRepeatableEntriesApplyDefaultsAndTableSettingsWithoutRunningHiddenSourc
 			schemas.NewTableColumn("Team").WrapHeader(true).Alignment(filament.AlignmentEnd).Width("30%"),
 		}).Schema([]filament.Component{infolists.NewTextEntry("private").Hidden(true), infolists.NewTextEntry("name")}),
 		infolists.NewRepeatableEntry("teams").State([]any{}).Default(unexpected).Default([]map[string]any{{"name": "Fixed"}}).
-			Table([]schemas.TableColumn{schemas.NewTableColumn("Team")}).Table(nil).
+			Table([]schemas.TableColumn{schemas.NewTableColumn("Team")}).Table([]schemas.TableColumn(nil)).
 			Schema([]filament.Component{infolists.NewTextEntry("name")}),
 		infolists.NewRepeatableEntry("teams").Hidden(true).State(unexpected),
 		schemas.NewSection("Hidden").Hidden(true).Schema([]filament.Component{infolists.NewRepeatableEntry("teams").Default(unexpected)}),
@@ -261,8 +260,8 @@ func TestRepeatableEntriesRejectZeroValueTableColumns(t *testing.T) {
 
 func TestRepeatableEntriesEnforceTheirOwnLimitsBeforeResolvingAnyItemSchema(t *testing.T) {
 	for _, entry := range []*infolists.RepeatableEntry{
-		infolists.NewRepeatableEntry("items").State(make([]struct{}, filament.DefaultItemLimit+1)),
-		infolists.NewRepeatableEntry("items").ItemLimit(1).Default(map[string]struct{}{"x": {}, "y": {}}),
+		infolists.NewRepeatableEntry("items").State(make([]struct{}, filament.DefaultMaxItemsForProcessing+1)),
+		infolists.NewRepeatableEntry("items").MaxItemsForProcessing(1).Default(map[string]struct{}{"x": {}, "y": {}}),
 		infolists.NewRepeatableEntry("items").State("invalid"),
 		infolists.NewRepeatableEntry("items").State([]string{"invalid"}),
 	} {
@@ -273,10 +272,10 @@ func TestRepeatableEntriesEnforceTheirOwnLimitsBeforeResolvingAnyItemSchema(t *t
 		}))
 		client.Get(editPage).AssertInternalServerError()
 	}
-	client := newPage(t, forms.NewForm("form").ItemLimit(1).Schema([]filament.Component{
-		forms.NewRepeater("items").ItemLimit(1),
-		infolists.NewRepeatableEntry("items").ItemLimit(1).State([]struct{}{{}}),
-		infolists.NewRepeatableEntry("items").ItemLimit(2).State([]struct{}{{}, {}}),
+	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(1).Schema([]filament.Component{
+		forms.NewRepeater("items").MaxItemsForProcessing(1),
+		infolists.NewRepeatableEntry("items").MaxItemsForProcessing(1).State([]struct{}{{}}),
+		infolists.NewRepeatableEntry("items").MaxItemsForProcessing(2).State([]struct{}{{}, {}}),
 	}))
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.2.schema.1.type", "repeatable-item")
 }
@@ -305,7 +304,7 @@ func TestRepeatableEntriesRejectInteractiveRowsAndMismatchedColumnsAtStartupOrRe
 		error string
 	}{
 		{forms.NewForm("form"), "forms"},
-		{schemas.NewSection("Nested").Header([]filament.Component{forms.NewTextInput("name")}), "fields"},
+		{schemas.NewSection("Nested").AfterHeader([]filament.Component{forms.NewTextInput("name")}), "fields"},
 		{schemas.NewSection("Details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details"), "relationships"},
 		{infolists.NewTextEntry("name"), "columns"},
 	} {
@@ -314,7 +313,7 @@ func TestRepeatableEntriesRejectInteractiveRowsAndMismatchedColumnsAtStartupOrRe
 			if test.error == "columns" {
 				entry.Table([]schemas.TableColumn{schemas.NewTableColumn("Name"), schemas.NewTableColumn("Role")})
 			}
-			err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{entry})))
+			err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{entry})))
 			if err == nil || !strings.Contains(err.Error(), test.error) {
 				t.Fatalf("got %v, want an error about %s", err, test.error)
 			}
@@ -323,4 +322,44 @@ func TestRepeatableEntriesRejectInteractiveRowsAndMismatchedColumnsAtStartupOrRe
 			})).Get(editPage).AssertInternalServerError()
 		})
 	}
+}
+
+func TestRepeatableEntriesResolveGridAndTableCallbacksAndCheckTheirColumns(t *testing.T) {
+	entry := func(columns ...schemas.TableColumn) *infolists.RepeatableEntry {
+		return infolists.NewRepeatableEntry("teams").
+			Grid(func(ctx *filament.Context) (filament.Columns, error) {
+				teams, _ := ctx.EntryState().([]any)
+
+				return filament.Columns{"md": len(teams) + 2}, nil
+			}).
+			Label(func(ctx *filament.Context) (string, error) {
+				teams, _ := ctx.EntryState().([]any)
+
+				return fmt.Sprintf("%d teams", len(teams)), nil
+			}).
+			AboveContent([]filament.Component{schemas.NewText("Directory")}).
+			Table(func(ctx *filament.Context) ([]schemas.TableColumn, error) {
+				if teams, _ := ctx.EntryState().([]any); len(teams) != 1 {
+					return nil, fmt.Errorf("the table callback read %v instead of the collection", ctx.EntryState())
+				}
+
+				return columns, nil
+			}).
+			Schema([]filament.Component{infolists.NewTextEntry("name")})
+	}
+	subject := filament.NewMapSubject(map[string]any{"teams": []any{map[string]any{"name": "Design"}}})
+	page := func(entry *infolists.RepeatableEntry) *filament.Page {
+		return filament.NewPage("edit").Content(filament.NewSchema([]filament.Component{entry}).Subject(subject))
+	}
+
+	newClient(t, filament.NewPanel("admin").Pages(page(entry(schemas.NewTableColumn("Team"))))).Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schemaLayout.columns", map[string]int{"md": 3}).
+		AssertProp("page.schema.0.props.table.0.label", "Team").
+		AssertProp("page.schema.0.props.label", "1 teams").
+		AssertProp("page.schema.0.schema.0.key", "aboveContent")
+	zero := infolists.NewRepeatableEntry("teams").Schema([]filament.Component{infolists.NewTextEntry("name")}).
+		Grid(func(*filament.Context) (filament.Columns, error) { return filament.Columns{"md": 0}, nil })
+	newClient(t, filament.NewPanel("admin").Pages(page(zero))).Get(editPage).AssertInternalServerError()
+	newClient(t, filament.NewPanel("admin").Pages(page(entry(schemas.NewTableColumn("Team"), schemas.NewTableColumn("Role"))))).
+		Get(editPage).AssertInternalServerError()
 }

@@ -1,40 +1,6 @@
 package schemas
 
-import (
-	"fmt"
-
-	"github.com/filamentphp/filament-laravel-go"
-)
-
-// TextSize is a schema text's font size.
-type TextSize string
-
-const (
-	// TextSizeXs is extra small text.
-	TextSizeXs TextSize = "xs"
-	// TextSizeSm is small text.
-	TextSizeSm TextSize = "sm"
-	// TextSizeMd is medium text.
-	TextSizeMd TextSize = "md"
-	// TextSizeLg is large text.
-	TextSizeLg TextSize = "lg"
-	// TextSizeXl is extra large text.
-	TextSizeXl TextSize = "xl"
-)
-
-// TextWeight is a schema text's font weight.
-type TextWeight string
-
-const (
-	// TextWeightNormal is normal weight.
-	TextWeightNormal TextWeight = "normal"
-	// TextWeightMedium is medium weight.
-	TextWeightMedium TextWeight = "medium"
-	// TextWeightSemibold is semibold weight.
-	TextWeightSemibold TextWeight = "semibold"
-	// TextWeightBold is bold weight.
-	TextWeightBold TextWeight = "bold"
-)
+import "github.com/filamentphp/filament-laravel-go"
 
 // Text shows a paragraph of text. It embeds [filament.ComponentBase] for its key and
 // whether it's hidden or disabled.
@@ -43,13 +9,14 @@ type Text struct {
 
 	content filament.Prop[string]
 	color   filament.Prop[filament.Color]
-	size    *filament.Prop[TextSize]
-	weight  *filament.Prop[TextWeight]
+	size    *filament.Prop[filament.TextSize]
+	weight  *filament.Prop[filament.FontWeight]
 	badge   filament.Prop[bool]
 }
 
-// NewText returns text with this content.
-func NewText(content string) *Text {
+// NewText returns text with this content: a string, a callback or an
+// [filament.Expression], as [Text.Content] takes.
+func NewText[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](content V) *Text {
 	text := &Text{
 		content: filament.NewProp[string](content),
 		color:   filament.NewProp[filament.Color](filament.ColorGray),
@@ -76,19 +43,19 @@ func (t *Text) Color[V filament.Color | func(ctx *filament.Context) (filament.Co
 	return t
 }
 
-// Size sets the font size: a TextSize, a callback, or an expression.
+// Size sets the font size: a [filament.TextSize], a callback, or an expression.
 // Without a size, ordinary text and badges use their shared typography defaults.
-func (t *Text) Size[V TextSize | func(ctx *filament.Context) (TextSize, error) | filament.Expression[TextSize]](size V) *Text {
-	setting := filament.NewProp[TextSize](size)
+func (t *Text) Size[V filament.TextSize | func(ctx *filament.Context) (filament.TextSize, error) | filament.Expression[filament.TextSize]](size V) *Text {
+	setting := filament.NewProp[filament.TextSize](size)
 	t.size = &setting
 
 	return t
 }
 
-// Weight sets the font weight: a TextWeight, a callback, or an expression.
+// Weight sets the font weight: a [filament.FontWeight], a callback, or an expression.
 // Without a weight, ordinary text and badges use their shared typography defaults.
-func (t *Text) Weight[V TextWeight | func(ctx *filament.Context) (TextWeight, error) | filament.Expression[TextWeight]](weight V) *Text {
-	setting := filament.NewProp[TextWeight](weight)
+func (t *Text) Weight[V filament.FontWeight | func(ctx *filament.Context) (filament.FontWeight, error) | filament.Expression[filament.FontWeight]](weight V) *Text {
+	setting := filament.NewProp[filament.FontWeight](weight)
 	t.weight = &setting
 
 	return t
@@ -114,44 +81,23 @@ func (t *Text) Render(ctx *filament.Context) (filament.Node, error) {
 		return filament.Node{}, err
 	}
 
-	size, err := resolveTextSize(ctx, t.size)
-	if err != nil {
-		return filament.Node{}, err
-	}
-
 	props := map[string]any{
-		"content": t.content, "color": color, "size": size, "weight": nil, "badge": t.badge,
+		"content": t.content, "color": color, "size": nil, "weight": nil, "badge": t.badge,
 	}
-	if t.weight != nil {
-		weight, err := t.weight.Resolve(ctx)
+	if t.size != nil {
+		size, err := filament.TextSizeProp(ctx, *t.size)
 		if err != nil {
 			return filament.Node{}, err
 		}
-		switch weight {
-		case TextWeightNormal, TextWeightMedium, TextWeightSemibold, TextWeightBold:
-		default:
-			return filament.Node{}, fmt.Errorf("filament: unsupported text weight [%q]", weight)
+		props["size"] = size
+	}
+	if t.weight != nil {
+		weight, err := filament.FontWeightProp(ctx, *t.weight)
+		if err != nil {
+			return filament.Node{}, err
 		}
-		props["weight"] = filament.ResolvedProp(weight, *t.weight)
+		props["weight"] = weight
 	}
 
 	return filament.Node{Type: "text", Props: props}, nil
-}
-
-func resolveTextSize(ctx *filament.Context, setting *filament.Prop[TextSize]) (any, error) {
-	if setting == nil {
-		return nil, nil
-	}
-
-	size, err := setting.Resolve(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	switch size {
-	case TextSizeXs, TextSizeSm, TextSizeMd, TextSizeLg, TextSizeXl:
-		return filament.ResolvedProp(size, *setting), nil
-	default:
-		return nil, fmt.Errorf("filament: unsupported text size [%q]", size)
-	}
 }

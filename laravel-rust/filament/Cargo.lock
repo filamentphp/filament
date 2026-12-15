@@ -1526,6 +1526,7 @@ dependencies = [
  "bigdecimal",
  "image",
  "infer",
+ "jiff 1.1.0",
  "jsonschema",
  "laravel-rust",
  "laravel-rust-http",

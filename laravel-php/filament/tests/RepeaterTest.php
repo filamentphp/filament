@@ -1,5 +1,7 @@
 <?php
 
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
@@ -11,17 +13,15 @@ use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Modal;
 use Filament\Schemas\TableColumn;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
 it('fills transformed item sources and submits nested ordered data through field callbacks', function (): void {
     $submitted = null;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['teams' => [['title' => '  Engineering  ', 'members' => [['name' => 'Ada']]]]])
             ->submitUsing(function (array $data) use (&$submitted): void {
                 $submitted = $data;
@@ -136,19 +136,19 @@ it('checks tables built by a dynamic section after sibling defaults settle, even
     expect($render)->toThrow(LogicException::class, 'one column');
 });
 
-it('checks the current table columns when `rendersOnly()` targets a keyed row but keeps leaf patches local', function (): void {
+it('checks the current table columns when `partiallyRenderComponentsAfterStateUpdated()` targets a keyed row but keeps leaf patches local', function (): void {
     $form = Form::make('edit')->schema([
-        TextInput::make('mode')->live()->rendersOnly(['/members.a']),
+        TextInput::make('mode')->live()->partiallyRenderComponentsAfterStateUpdated(['/members.a']),
         Repeater::make('members')
             ->table(static fn (Get $get): array => $get('mode') === 'compact'
                 ? [TableColumn::make('Name')]
                 : [TableColumn::make('Name'), TableColumn::make('Role')])
             ->schema(static fn (Get $get): array => [
-                TextInput::make('name')->live()->rendersOnlyItself(),
+                TextInput::make('name')->live()->partiallyRenderAfterStateUpdated(),
                 ...($get('/mode') === 'full' ? [TextInput::make('role')] : []),
             ]),
     ]);
-    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('teams')->content([$form])])->register();
     $update = fn (string $mode, string $updated) => $this->postJson('/admin/teams', [
         'component' => 'edit', 'method' => 'afterStateUpdated', 'updated' => [$updated],
         'state' => ['mode' => $mode, 'members' => ['a'], 'members.a.name' => 'Ada'],
@@ -168,28 +168,28 @@ it('checks the current table columns when `rendersOnly()` targets a keyed row bu
 
 it('refreshes a dynamically built repeater when switching to cards but keeps fixed non-table row patches local', function (): void {
     $form = Form::make('edit')->schema([
-        TextInput::make('mode')->live()->rendersOnly(['/members.a', '/header.teams.b']),
+        TextInput::make('mode')->live()->partiallyRenderComponentsAfterStateUpdated(['/members.a', '/afterHeader.teams.b']),
         Section::make()
-            ->header([Repeater::make('teams')->schema([TextInput::make('name')])])
+            ->afterHeader([Repeater::make('teams')->schema([TextInput::make('name')])])
             ->schema(static fn (Get $get): array => [
                 Repeater::make('members')->table($get('mode') === 'table' ? [TableColumn::make('Name')] : null)
                     ->schema([TextInput::make('name')]),
             ]),
     ]);
-    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('teams')->content([$form])])->register();
     $update = fn (string $mode) => $this->postJson('/admin/teams', [
         'component' => 'edit', 'method' => 'afterStateUpdated', 'updated' => ['mode'],
-        'state' => ['mode' => $mode, 'members' => ['a'], 'members.a.name' => 'Ada', 'header.teams' => ['b'], 'header.teams.b.name' => 'Design'],
+        'state' => ['mode' => $mode, 'members' => ['a'], 'members.a.name' => 'Ada', 'afterHeader.teams' => ['b'], 'afterHeader.teams.b.name' => 'Design'],
     ])->assertOk()->assertJsonMissingPath('schema')->json('nodes');
 
     expect($update('table')['edit.members']['props']['table'])->toHaveCount(1);
     $nodes = $update('cards');
-    expect(array_keys($nodes))->toBe(['edit.members', 'edit.header.teams.b'])
+    expect(array_keys($nodes))->toBe(['edit.members', 'edit.afterHeader.teams.b'])
         ->and($nodes['edit.members']['props'])->not->toHaveKey('table');
 });
 
 it('keeps nested repeater keys when a hook replaces the parent and updates a child', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             Repeater::make('teams')->schema([
                 Repeater::make('members')->schema([TextInput::make('name')]),
@@ -215,7 +215,7 @@ it('keeps nested repeater keys when a hook replaces the parent and updates a chi
 
 it('restores protected collection subtrees before descendants without exposing hidden state to expressions', function (): void {
     $submitted = null;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['members' => ['kept' => ['name' => 'Ada']]])
             ->submitUsing(function (array $data) use (&$submitted): void {
                 $submitted = $data;
@@ -235,14 +235,16 @@ it('restores protected collection subtrees before descendants without exposing h
 });
 
 it('uses the repeater label for the add action and `validationAttribute()` for errors', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
-            Repeater::make('keys')->label('API keys')->validationAttribute('credentials')->required(),
+            Repeater::make('keys')->label('API keys')->validationAttribute('credentials')->required()
+                ->modifyAddActionUsing(static fn (Action $action): Action => $action->requiresConfirmation()),
         ]),
     ])])->register();
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.schema.0.props.addActionLabel', 'Add to API keys');
+        ->assertJsonPath('props.page.schema.0.schema.0.props.addActionLabel', 'Add to API keys')
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.label', 'Add to API keys');
 
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['keys' => []]])
         ->assertOk()->assertJsonPath('errors.keys', 'The credentials field is required.');
@@ -250,13 +252,13 @@ it('uses the repeater label for the add action and `validationAttribute()` for e
 
 it('validates inactive `addActionAlignment()` branches before sending them to the browser', function (): void {
     Repeater::make('members')
-        ->addActionAlignment(Expression::when(Expression::all(), then: Alignment::End, otherwise: 'left'))
+        ->addActionAlignment(Expression::when(Expression::all(), then: Alignment::End, otherwise: 'middle'))
         ->getProps(new Context(Request::create('/')));
 })->throws(LogicException::class, 'An alignment');
 
 it('validates descendants of unsubmitted collections but skips descendants of omitted parents', function (): void {
     $submitted = null;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->submitUsing(function (array $data) use (&$submitted): void {
             $submitted = $data;
         })->schema([
@@ -274,7 +276,7 @@ it('validates descendants of unsubmitted collections but skips descendants of om
 });
 
 it('maps handler indexes through nested `simple()` repeaters while keeping field rule errors on their original keys', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             Section::make('Mail')->statePath('mail')->schema([
                 Repeater::make('groups')->simple(Repeater::make('members')->simple(TextInput::make('email')->required()))
@@ -309,7 +311,7 @@ it('maps a shared repeater path once and keeps ambiguous errors off individual r
     $rows = static fn (string $key): Repeater => $simple
         ? Repeater::make('members')->key($key)->simple(TextInput::make('name'))
         : Repeater::make('members')->key($key)->schema([TextInput::make('name')]);
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             $rows('one'),
             $rows('two')->submitUsing(static fn (array $state): array => $reverse ? array_reverse($state) : $state),
@@ -328,7 +330,7 @@ it('maps a shared repeater path once and keeps ambiguous errors off individual r
 })->with([false, true])->with([false, true]);
 
 it('returns only form errors when a collection transform changes item order or a submitted index is invalid', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             Repeater::make('members')->schema([TextInput::make('email')])->submitUsing(static fn (array $state): array => array_reverse($state)),
             Repeater::make('others')->schema([TextInput::make('name')]),
@@ -344,7 +346,7 @@ it('returns only form errors when a collection transform changes item order or a
 
 it('resolves rule field names relative to nested items and sections, including exclusions', function (): void {
     $submitted = null;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->submitUsing(function (array $data) use (&$submitted): void {
             $submitted = $data;
         })->schema([
@@ -387,7 +389,7 @@ it('resolves rule field names relative to nested items and sections, including e
 });
 
 it('skips validation of unsubmitted fields and their items through a `validated()` closure', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             TextInput::make('mode'),
             Repeater::make('drafts')->submitted(false)
@@ -406,7 +408,7 @@ it('skips validation of unsubmitted fields and their items through a `validated(
 
 it('skips validation of fields inside unsubmitted collections through their own `validated()`', function (): void {
     $submitted = null;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->submitUsing(function (array $data) use (&$submitted): void {
             $submitted = $data;
         })->schema([
@@ -422,7 +424,7 @@ it('skips validation of fields inside unsubmitted collections through their own 
 
 it('filters browser keys and foreign paths and retains explicit nulls without applying fill callbacks to edits', function (): void {
     $submitted = null;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->submitUsing(function (array $data) use (&$submitted): void {
             $submitted = $data;
         })->schema([
@@ -442,10 +444,10 @@ it('filters browser keys and foreign paths and retains explicit nulls without ap
 
 it('caps nested browser items before resolving their schemas and resolves limits without form state', function (): void {
     $resolutions = 0;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
-        Form::make('form')->itemLimit(3)->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->maxItemsForProcessing(3)->schema([
             TextInput::make('limit'),
-            Repeater::make('teams')->itemLimit(static fn (Get $get): int => $get('limit') === null ? 2 : 100)->schema([
+            Repeater::make('teams')->maxItemsForProcessing(static fn (Get $get): int => $get('limit') === null ? 2 : 100)->schema([
                 Repeater::make('members')->schema([Section::make('Member')->schema(function () use (&$resolutions): array {
                     $resolutions++;
 
@@ -464,8 +466,8 @@ it('caps nested browser items before resolving their schemas and resolves limits
 });
 
 it('counts shared rows once for the form limit on browser input and add', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
-        Form::make('form')->itemLimit(1)->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->maxItemsForProcessing(1)->schema([
             Repeater::make('members')->key('names')->schema([TextInput::make('name')]),
             Repeater::make('members')->key('roles')->schema([TextInput::make('role')]),
         ]),
@@ -482,9 +484,9 @@ it('counts shared rows once for the form limit on browser input and add', functi
 
 it('respects the stricter item limit when adding or duplicating through a shared repeater', function (bool $strictFirst): void {
     $limit = static fn (array $subject): int => $subject['limit'];
-    $names = Repeater::make('members')->key('names')->subject(['limit' => 4])->itemLimit($limit)->schema([TextInput::make('name')]);
-    $roles = Repeater::make('members')->key('roles')->subject(['limit' => 2])->itemLimit($limit)->schema([TextInput::make('role')]);
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    $names = Repeater::make('members')->key('names')->subject(['limit' => 4])->maxItemsForProcessing($limit)->schema([TextInput::make('name')]);
+    $roles = Repeater::make('members')->key('roles')->subject(['limit' => 2])->maxItemsForProcessing($limit)->schema([TextInput::make('role')]);
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema(Schema::make()->subject(['limit' => 10])->components($strictFirst ? [$roles, $names] : [$names, $roles])),
     ])])->register();
 
@@ -501,8 +503,8 @@ it('respects the stricter item limit when adding or duplicating through a shared
 })->with(['stricter first' => true, 'stricter last' => false]);
 
 it('does not add or duplicate beyond the item limit and preserves defaults on new items', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
-        Form::make('form')->schema([Repeater::make('members')->itemLimit(1)->schema([TextInput::make('name')->default('New')])]),
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([Repeater::make('members')->maxItemsForProcessing(1)->schema([TextInput::make('name')->default('New')])]),
     ])])->register();
 
     foreach (['add', 'duplicate'] as $method) {
@@ -516,7 +518,7 @@ it('does not add or duplicate beyond the item limit and preserves defaults on ne
 });
 
 it('isolates operation settings from writes made by other setting callbacks', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['mode' => 'open', 'members' => [['role' => 'member']]])->schema([
             TextInput::make('mode'),
             Repeater::make('members')
@@ -545,7 +547,7 @@ it('isolates operation settings from writes made by other setting callbacks', fu
 });
 
 it('scopes `Get` to the item and `$state` to the nested repeater in dynamic schemas', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => [
             'teams' => [['members' => [['name' => 'Ada'], ['name' => 'Grace']]]],
         ])->schema([
@@ -565,7 +567,7 @@ it('scopes `Get` to the item and `$state` to the nested repeater in dynamic sche
 
 it('injects the whole repeater `$state` while scoping per-item callbacks to the item', function (): void {
     $allowed = static fn (Context $context, array $state): bool => count($state) === 2 && $context->getString('role') !== 'owner';
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['members' => [['role' => 'owner'], ['role' => 'member']]])->schema([
             Repeater::make('members')->deletable($allowed)->duplicable($allowed)->schema([TextInput::make('role')]),
         ]),
@@ -591,8 +593,8 @@ it('injects the whole repeater `$state` while scoping per-item callbacks to the 
 });
 
 it('rolls back writing methods that exceed the form total including duplicated nested items', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
-        Form::make('form')->itemLimit(3)->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->maxItemsForProcessing(3)->schema([
             Repeater::make('teams')->schema([Repeater::make('members')->schema([TextInput::make('name')])]),
             Repeater::make('notes')->schema([TextInput::make('text')]),
         ]),
@@ -616,7 +618,7 @@ it('inherits collection submission opt-ins through nested items', function (bool
         Repeater::make('members')->schema([TextInput::make('name')]),
     ]);
     $hidden ? $repeater->hidden()->submittedWhenHidden() : $repeater->disabled()->submittedWhenDisabled();
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['teams' => [['name' => 'Engineering', 'members' => [['name' => 'Ada']]]]])
             ->schema([$repeater])->submitUsing(function (array $data) use (&$submitted): void {
                 $submitted = $data;
@@ -627,7 +629,7 @@ it('inherits collection submission opt-ins through nested items', function (bool
 })->with([false, true]);
 
 it('fills descendants only from transformed item sources including collections introduced by defaults', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['teams' => [['members' => [['name' => 'Removed']]]]])->schema([
             TextInput::make('show')->live(),
             Repeater::make('teams')->schema([
@@ -673,7 +675,7 @@ it('checks empty fixed item schemas at startup without running dynamic schemas',
 it('bounds protected default filling across browser input and restoration without multiplying whole-form work', function (): void {
     $fills = 0;
     $resolutions = 0;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             Repeater::make('members')->schema([
                 Section::make('Details')->schema(function () use (&$resolutions, &$fills): array {
@@ -704,7 +706,7 @@ it('bounds protected default filling across browser input and restoration withou
 });
 
 it('fills a simple repeater from an object of values', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')
             ->fillUsing(static fn (): array => ['tags' => (object) ['first' => 'news', 'second' => 'php']])
             ->schema([Repeater::make('tags')->simple(TextInput::make('tag'))]),
@@ -716,7 +718,7 @@ it('fills a simple repeater from an object of values', function (): void {
 
 it('prepares item-scoped delete confirmations without submitting or replacing removal behavior', function (): void {
     $submissions = 0;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['members' => [
             'ada' => ['name' => 'Ada'], 'grace' => ['name' => 'Grace'],
         ]])->submitUsing(function () use (&$submissions): void {
@@ -759,7 +761,7 @@ it('prepares item-scoped delete confirmations without submitting or replacing re
 
 it('scopes nested add actions to the collection and delete actions to the inner item', function (): void {
     $label = static fn (Context $context): string => $context->getItemKey() ?? 'Collection';
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['members' => ['ada' => ['tasks' => [
             'first' => ['name' => 'Draft'], 'second' => ['name' => 'Review'],
         ]]]])
@@ -781,7 +783,7 @@ it('scopes nested add actions to the collection and delete actions to the inner 
 });
 
 it('replaces delete button configuration and can remove its confirmation', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['members' => [['name' => 'Ada']]])->schema([
             Repeater::make('members')
                 ->modifyDeleteActionUsing(static fn (): never => throw new RuntimeException('Replaced callback ran'))
@@ -801,7 +803,7 @@ it('replaces delete button configuration and can remove its confirmation', funct
 });
 
 it('rejects removal when a pending hook replaces the confirmed record selector', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             TextInput::make('mode')->afterStateUpdated(static fn (Set $set) => $set('members.same._record', 42)),
             Repeater::make('members')->recordIdentity()->schema([TextInput::make('name')]),
@@ -825,13 +827,13 @@ it('customizes every repeater button as an addressable schema component', functi
     $repeater->{$setter}(static function (Action $control) use ($operation): void {
         $control->label('Custom ' . $operation)->modal(Modal::make()->heading('Confirm ' . $operation));
     });
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['members' => ['ada' => ['name' => 'Ada'], 'grace' => ['name' => 'Grace']]])->schema([$repeater]),
     ])])->register();
 
     $response = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonFragment(['action' => ['method' => 'action', 'writing' => true, 'repeaterOperation' => $operation]])
-        ->assertJsonFragment(['heading' => 'Confirm ' . $operation, 'description' => null, 'submitActionLabel' => 'Confirm', 'cancelActionLabel' => 'Cancel']);
+        ->assertJsonFragment(['heading' => 'Confirm ' . $operation, 'description' => 'Are you sure you would like to do this?', 'submitActionLabel' => 'Confirm', 'cancelActionLabel' => 'Cancel']);
     $state = $response->json('props.page.schema.0.props.state');
     $key = 'form.members.' . ($item !== '' ? $item . '.' : '') . '@' . $operation . 'Button.button';
     $response = $this->postJson('/admin/settings', ['component' => $key, 'method' => 'action', 'state' => $state])->assertOk();
@@ -847,7 +849,7 @@ it('customizes every repeater button as an addressable schema component', functi
 ]);
 
 it('omits repeater operations on replacement handlers and buttons with action forms', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             Repeater::make('members')->modifyAddActionUsing(static fn (Action $action): Action => $action->action(static fn (): bool => false)),
             Repeater::make('guests')->modifyAddActionUsing(static fn (Action $action): Action => $action->schema([TextInput::make('reason')])),
@@ -862,10 +864,10 @@ it('omits repeater operations on replacement handlers and buttons with action fo
 
 it('preserves inherited repeater label expressions when customizing its buttons', function (): void {
     $label = Expression::when(Expression::state('mode')->is('short'), then: 'Add', otherwise: 'Add a member');
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['mode' => 'short', 'members' => ['ada' => ['name' => 'Ada'], 'grace' => ['name' => 'Grace']]])->schema([
             TextInput::make('mode'),
-            Repeater::make('members')->addBetween()->addActionLabel($label)->addBetweenActionLabel($label)
+            Repeater::make('members')->validationAttribute('participants')->addBetween()->addActionLabel($label)->addBetweenActionLabel($label)
                 ->modifyAddActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
                 ->modifyAddBetweenActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
                 ->schema([TextInput::make('name')]),
@@ -880,4 +882,44 @@ it('preserves inherited repeater label expressions when customizing its buttons'
         ->and($between['props']['label'])->toBe('Add')
         ->and($add['expressions']['label'])->toBe($repeater['expressions']['addActionLabel'])
         ->and($between['expressions']['label'])->toBe($repeater['expressions']['addBetweenActionLabel']);
+});
+
+it('gives components inside items access to their nearest parent repeater and item', function (): void {
+    $describe = static fn (Context $context): string => implode('|', [
+        $context->getParentRepeater()?->getName() ?? '-',
+        $context->getParentRepeaterStatePath() ?? '-',
+        $context->getParentRepeaterItemKey() ?? '-',
+        $context->getParentRepeaterItemIndex() ?? '-',
+    ]);
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->fillUsing(static fn (): array => ['teams' => [['members' => [['name' => 'Ada']]], ['members' => [['name' => 'Grace'], ['name' => 'Alan']]]]])
+            ->schema([
+                TextInput::make('title')->helperText($describe),
+                Repeater::make('teams')->schema([
+                    TextInput::make('title')->helperText($describe),
+                    Repeater::make('members')->helperText($describe)->schema([
+                        Section::make('Member')->schema([
+                            TextInput::make('name')->helperText($describe),
+                        ]),
+                    ]),
+                ]),
+            ]),
+    ])])->register();
+
+    $helperTexts = collect(data_get($this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json(), 'props.page.schema'))
+        ->flatten()
+        ->filter(static fn (mixed $value): bool => is_string($value) && substr_count($value, '|') === 3)
+        ->values()
+        ->all();
+
+    expect($helperTexts)->toBe([
+        '-|-|-|-',
+        'teams|teams|0|0',
+        'teams|teams|0|0',
+        'members|teams.0.members|0|0',
+        'teams|teams|1|1',
+        'teams|teams|1|1',
+        'members|teams.1.members|0|0',
+        'members|teams.1.members|1|1',
+    ]);
 });

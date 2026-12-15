@@ -2,11 +2,14 @@
 
 mod prop;
 
+use std::collections::BTreeMap;
+
 use laravel::str::Str;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::Context;
+use crate::forms::FormState;
 
 pub use prop::Prop;
 
@@ -162,6 +165,46 @@ impl<T: Serialize> IntoProps for T {
             ))),
         }
     }
+}
+
+/// HTML attributes as the frontend receives them, from `extra_attributes()` and its merging
+/// variant, in order: a later value replaces an earlier one, except `class`, which joins it,
+/// `null` or `false` removes the attribute, `true` adds it without a value, and other values
+/// become text.
+pub(crate) async fn attributes(
+    registrations: &[Prop<BTreeMap<String, Value>>],
+    context: &Context,
+    state: &FormState,
+) -> laravel::Result<Map<String, Value>> {
+    let mut attributes = Map::new();
+
+    for registration in registrations {
+        for (name, value) in registration.resolve_in(context, state).await? {
+            let value = match value {
+                Value::Null | Value::Bool(false) => {
+                    attributes.remove(&name);
+                    continue;
+                }
+                Value::Bool(true) => Value::Bool(true),
+                Value::String(text) => Value::String(text),
+                Value::Number(number) => Value::String(number.to_string()),
+                Value::Array(_) | Value::Object(_) => {
+                    return Err(laravel::Error::msg(format!(
+                        "the attribute `{name}` must be text, a number or a boolean"
+                    )));
+                }
+            };
+            let value = match (attributes.get(&name), value) {
+                (Some(Value::String(class)), Value::String(value)) if name == "class" => {
+                    Value::String(format!("{class} {value}"))
+                }
+                (_, value) => value,
+            };
+            attributes.insert(name, value);
+        }
+    }
+
+    Ok(attributes)
 }
 
 /// `text`, or `None` when it's empty, so the frontend gets `null` as it does for an unset text.

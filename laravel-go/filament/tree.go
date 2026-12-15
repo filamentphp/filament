@@ -379,6 +379,14 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		}
 
 		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope}
+		// The startup checks report these for the components they reach. A
+		// component that a Schema callback returns is checked here instead, as
+		// each request resolves it.
+		if validated, ok := component.(ValidatedComponent); ok && mode.live {
+			if problems := validationProblems(validated.Validate()); len(problems) > 0 {
+				return fmt.Errorf("filament: a %q component: %s", here.kind(), problems[0])
+			}
+		}
 		if action, ok := component.(actionComponent); ok && action.validatesParent() && len(t.rootKeys) == 0 {
 			// Startup walks into forms; live form trees already have root keys.
 			ancestor := parent
@@ -396,7 +404,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		here.surfaces = surfaces
 		if len(surfaces) > 0 {
 			for _, modal := range surfaces {
-				if modal.footer == nil && slices.ContainsFunc(modal.extraFooterActions, func(action FooterAction) bool { return action.componentBase().key == "submit" }) {
+				if modal.footer == nil && slices.ContainsFunc(modal.extraFooterActions, func(action ActionGroupItem) bool { return action.componentBase().key == "submit" }) {
 					return errors.New("filament: the default footer reserves the submit key for its primary action")
 				}
 			}
@@ -417,7 +425,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		place := where{container: statePath, entryScope: mode.entryScope}
 		if mode.entryScope.displayItem {
 			switch component.(type) {
-			case Field, formComponent, MethodComponent, FooterAction:
+			case Field, formComponent, MethodComponent, ActionGroupItem:
 				return errors.New("filament: display items cannot contain fields, forms, actions or component methods")
 			}
 			if len(surfaces) > 0 {
@@ -529,15 +537,21 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			here.key = strings.Join(fieldKeys, ".")
 			here.path = strings.Join(fieldState, ".")
 			index := t.push(here)
+			// Content slots read the field's siblings, as the field's own callbacks do.
+			if slots := slices.Concat(component.base().contentSlots, component.base().hints.hintSlots("")); len(slots) > 0 {
+				if err := t.walk(nil, fieldKeys, statePath, index, mode, slots...); err != nil {
+					return err
+				}
+			}
 			buttons := component.base().buttons
 			if buttons["add"] != nil {
 				if err := t.walk(NewSchema(buttons.slots(index, "", -1, 0)), fieldKeys, fieldState, index, mode); err != nil {
 					return err
 				}
-				// Only items belong to the persistence and collection walks.
-				t.entries[index].buttons = t.entries[index].children
-				t.entries[index].children = nil
 			}
+			// Only items belong to the persistence and collection walks.
+			t.entries[index].buttons = t.entries[index].children
+			t.entries[index].children = nil
 
 			if itemSchema == nil {
 				continue
@@ -680,7 +694,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					}
 				}
 				mode.entryScope = mode.entryScope.nested(settings)
-				if err := t.walk(nil, innerKeys, innerState, index, mode, settings.slots...); err != nil {
+				if err := t.walk(nil, innerKeys, innerState, index, mode, slotsOf(component, settings)...); err != nil {
 					return err
 				}
 
@@ -697,7 +711,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					}
 					if !hidden || resolvesHiddenItem(component) {
 						callback := at(mode.ctx, place, nil)
-						if _, action := component.(FooterAction); action {
+						if _, action := component.(ActionGroupItem); action {
 							callback.itemKey, callback.itemIndex = t.actionItem(parent)
 						}
 						resolved, err := settings.schema.resolve(callback, mode.state)
@@ -720,13 +734,13 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					return errors.New("filament: an action group cannot contain slots")
 				}
 				for _, child := range children.components {
-					if _, ok := child.(FooterAction); !ok {
+					if _, ok := child.(ActionGroupItem); !ok {
 						return errors.New("filament: an action group can contain only actions and action groups")
 					}
 				}
 			}
 			childMode.entryScope = mode.entryScope.nested(settings)
-			if err := t.walk(children, innerKeys, innerState, index, childMode, settings.slots...); err != nil {
+			if err := t.walk(children, innerKeys, innerState, index, childMode, slotsOf(component, settings)...); err != nil {
 				return err
 			}
 		}
@@ -806,7 +820,7 @@ func (t *tree) hasHooks(index int) bool {
 func (t *tree) actionItem(parent int) (string, int) {
 	for ; parent >= 0; parent = t.entries[parent].parent {
 		item := &t.entries[parent]
-		if item.field != nil {
+		if item.field != nil && item.field.ItemSchema() != nil {
 			// A nested collection's add button doesn't belong to an item.
 			break
 		}
@@ -831,13 +845,29 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 	here.subject = entry.subject
 	if !entry.entryScope.displayItem {
 		here.itemKey, here.itemIndex = entry.item, entry.position
-		if _, action := entry.component.(FooterAction); action {
+		if _, action := entry.component.(ActionGroupItem); action {
 			here.itemKey, here.itemIndex = t.actionItem(entry.parent)
 		}
 	}
 	here.itemIndexes = entry.itemIndexes
+	here.repeater = t.parentRepeater(index)
 
 	return here
+}
+
+// parentRepeater returns the nearest field with items whose item holds the
+// entry index, which doesn't include an item itself.
+func (t *tree) parentRepeater(index int) parentRepeater {
+	for item := t.entries[index].parent; item >= 0; item = t.entries[item].parent {
+		parent := t.entries[item].parent
+		if t.entries[item].item == "" || parent < 0 || t.entries[parent].field == nil {
+			continue
+		}
+
+		return parentRepeater{field: t.entries[parent].field.Field, path: t.entries[parent].path, itemKey: t.entries[item].item, itemIndex: t.entries[item].position}
+	}
+
+	return parentRepeater{}
 }
 
 // contextAround returns the context of the entry index for state, as

@@ -1,0 +1,124 @@
+{
+    "description": "Every field sends its extra input attributes, merged in order when asked and replaced otherwise. `afterStateUpdated()` and `rules()` add to earlier calls: both hooks run, and both rules validate.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/field-bases",
+                "headers": { "X-Inertia": "true", "X-Inertia-Version": "" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "bases.title",
+                                            "props": {
+                                                "$etc": true,
+                                                "extraInputAttributes": {
+                                                    "data-kind": "title",
+                                                    "class": "one two",
+                                                    "spellcheck": "false"
+                                                }
+                                            }
+                                        },
+                                        { "$etc": true, "key": "bases.first" },
+                                        { "$etc": true, "key": "bases.second" },
+                                        {
+                                            "$etc": true,
+                                            "key": "bases.code",
+                                            "props": {
+                                                "$etc": true,
+                                                "extraInputAttributes": {
+                                                    "inputmode": "numeric"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "bases.received"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/field-bases",
+                "json": {
+                    "component": "bases",
+                    "method": "afterStateUpdated",
+                    "updated": ["title"],
+                    "old": { "title": "" },
+                    "state": { "title": "Hello" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "first": "first:Hello",
+                        "second": "second:Hello"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/field-bases",
+                "json": {
+                    "component": "bases",
+                    "method": "submit",
+                    "state": { "code": "ab" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "code": "The code field must be at least 3 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/field-bases",
+                "json": {
+                    "component": "bases",
+                    "method": "submit",
+                    "state": { "code": "abcdef" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "code": "The code field must not be greater than 5 characters."
+                    }
+                }
+            }
+        }
+    ]
+}

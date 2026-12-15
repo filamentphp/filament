@@ -18,33 +18,27 @@ use common::{METHODS, PAGE, Submission, Submitted};
 async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_the_submission() {
     let submitted = Submitted::default();
     let app = common::form_app(
-        submitted.form().schema([
-            Component::from(
-                TextInput::new("password")
-                    .password()
-                    .submit_using(|_, value: Value| async move {
-                        Ok(json!(format!(
-                            "hashed:{}",
-                            value.as_str().unwrap_or_default()
-                        )))
-                    })
-                    // An empty password keeps the current one.
-                    .submitted(|context: Context| async move {
-                        Ok(context.get_string("password").is_some())
-                    }),
-            ),
-            Component::from(
-                TextInput::new("confirmation")
-                    .password()
-                    .required(true)
-                    .submitted(false),
-            ),
-            Component::from(
-                Repeater::new("drafts")
-                    .submitted(false)
-                    .schema([TextInput::new("text")]),
-            ),
-        ]),
+        submitted.form().schema((
+            TextInput::new("password")
+                .password()
+                .submit_using(|_, value: Value| async move {
+                    Ok(json!(format!(
+                        "hashed:{}",
+                        value.as_str().unwrap_or_default()
+                    )))
+                })
+                // An empty password keeps the current one.
+                .submitted(|context: Context| async move {
+                    Ok(context.get_string("password").is_some())
+                }),
+            TextInput::new("confirmation")
+                .password()
+                .required(true)
+                .submitted(false),
+            Repeater::new("drafts")
+                .submitted(false)
+                .schema([TextInput::new("text")]),
+        )),
     );
 
     app.get(PAGE)
@@ -90,17 +84,15 @@ async fn disabled_fields_start_with_their_default_and_a_disabled_repeater_keeps_
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "locked": [{ "name": "Ada" }] })) })
-            .schema([
-                Component::from(Repeater::new("members").schema([
-                    TextInput::new("name").into(),
-                    Component::from(TextInput::new("role").default("member").disabled(true)),
-                ])),
-                Component::from(
-                    Repeater::new("locked")
-                        .disabled(true)
-                        .schema([TextInput::new("name")]),
-                ),
-            ]),
+            .schema((
+                Repeater::new("members").schema((
+                    TextInput::new("name"),
+                    TextInput::new("role").default("member").disabled(true),
+                )),
+                Repeater::new("locked")
+                    .disabled(true)
+                    .schema([TextInput::new("name")]),
+            )),
     );
 
     // A new item's disabled field reaches the browser with its default.
@@ -170,7 +162,7 @@ async fn hundreds_of_new_items_restore_protected_defaults_with_a_bounded_schema_
                     .into_iter()
                     .map(|name| {
                         Repeater::new(name)
-                            .item_limit(250)
+                            .max_items_for_processing(250)
                             .schema([
                                 TextInput::new("role")
                                     .default("member")
@@ -242,10 +234,10 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
                 TextInput::new("title").into(),
                 Section::new("Config")
                     .state_path("config")
-                    .schema([
-                        Component::from(TextInput::new("max").disabled(true)),
-                        Component::from(TextInput::new("moderated").hidden(true)),
-                    ])
+                    .schema((
+                        TextInput::new("max").disabled(true),
+                        TextInput::new("moderated").hidden(true),
+                    ))
                     .into(),
             ],
             json!({ "title": "Title", "config.max": "50", "config.moderated": "yes" }),
@@ -258,8 +250,8 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
             vec![
                 TextInput::new("title").into(),
                 Repeater::new("members")
-                    .schema([
-                        Component::from(TextInput::new("name").submit_using(
+                    .schema((
+                        TextInput::new("name").submit_using(
                             |context: Context, _: Value| async move {
                                 Ok(json!(format!(
                                     "{} at {}",
@@ -267,10 +259,10 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
                                     context.get_string("../../title").unwrap_or_default()
                                 )))
                             },
-                        )),
-                        Component::from(TextInput::new("secret").submitted(false)),
-                        Component::from(TextInput::new("gone").hidden(true)),
-                    ])
+                        ),
+                        TextInput::new("secret").submitted(false),
+                        TextInput::new("gone").hidden(true),
+                    ))
                     .into(),
             ],
             json!({ "title": "Acme", "members": ["a"], "members.a.name": "Ada", "members.a.secret": "s", "members.a.gone": "g" }),
@@ -299,49 +291,37 @@ async fn hidden_or_disabled_fields_that_opt_in_are_submitted() {
             .fill_using(|_| async {
                 Ok(json!({ "locked": "server", "token": "t0", "items": [{ "name": "Ada" }] }))
             })
-            .schema([
+            .schema((
                 // A disabled field submits the server's value, whatever the browser sends.
-                Component::from(
-                    TextInput::new("locked")
-                        .disabled(true)
-                        .submitted_when_disabled(true),
-                ),
+                TextInput::new("locked")
+                    .disabled(true)
+                    .submitted_when_disabled(true),
                 // A field an `Expression` hides submits the browser's value, validated.
-                Component::from(
-                    TextInput::new("secret")
-                        .required(true)
-                        .hidden(state("locked").is_filled())
-                        .submitted_when_hidden(true),
-                ),
+                TextInput::new("secret")
+                    .required(true)
+                    .hidden(state("locked").is_filled())
+                    .submitted_when_hidden(true),
                 // One a fixed value hides submits the server's value, as a disabled one does.
-                Component::from(
-                    TextInput::new("token")
-                        .hidden(true)
-                        .submitted_when_hidden(true),
-                ),
+                TextInput::new("token")
+                    .hidden(true)
+                    .submitted_when_hidden(true),
                 // One that's both needs both.
-                Component::from(
-                    TextInput::new("both")
-                        .hidden(true)
-                        .disabled(true)
-                        .submitted_when_hidden(true),
-                ),
+                TextInput::new("both")
+                    .hidden(true)
+                    .disabled(true)
+                    .submitted_when_hidden(true),
                 // A field with items that opts in covers the fields inside it.
-                Component::from(
-                    Repeater::new("items")
-                        .disabled(true)
-                        .submitted_when_disabled(true)
-                        .schema([TextInput::new("name")]),
-                ),
-                Component::from(
-                    Repeater::new("notes")
-                        .hidden(state("locked").is_filled())
-                        .submitted_when_hidden(|context: Context| async move {
-                            Ok(context.get_string("secret").as_deref() != Some("skip"))
-                        })
-                        .schema([TextInput::new("text")]),
-                ),
-            ]),
+                Repeater::new("items")
+                    .disabled(true)
+                    .submitted_when_disabled(true)
+                    .schema([TextInput::new("name")]),
+                Repeater::new("notes")
+                    .hidden(state("locked").is_filled())
+                    .submitted_when_hidden(|context: Context| async move {
+                        Ok(context.get_string("secret").as_deref() != Some("skip"))
+                    })
+                    .schema([TextInput::new("text")]),
+            )),
     );
 
     let state = |secret: &str| {
@@ -418,25 +398,21 @@ async fn a_disabled_field_that_opts_in_validates_a_value_a_field_that_isnt_disab
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "code": "abc" })) })
-            .schema([
+            .schema((
                 // The browser holds the value of a path that a field it can show again, hidden by
                 // an `Expression`, shares, so a disabled field that opts in validates it.
-                Component::from(
-                    TextInput::new("code")
-                        .key("a")
-                        .hidden(value(true).is_true())
-                        .max_length(3),
-                ),
-                Component::from(
-                    TextInput::new("code")
-                        .key("b")
-                        .hidden(true)
-                        .disabled(true)
-                        .max_length(3)
-                        .submitted_when_hidden(true)
-                        .submitted_when_disabled(true),
-                ),
-            ]),
+                TextInput::new("code")
+                    .key("a")
+                    .hidden(value(true).is_true())
+                    .max_length(3),
+                TextInput::new("code")
+                    .key("b")
+                    .hidden(true)
+                    .disabled(true)
+                    .max_length(3)
+                    .submitted_when_hidden(true)
+                    .submitted_when_disabled(true),
+            )),
     );
 
     app.post(METHODS)
@@ -480,18 +456,15 @@ async fn a_field_hidden_by_a_fixed_value_or_a_closure_keeps_its_initial_value_fo
             submitted
                 .form()
                 .fill_using(|_| async { Ok(json!({ "approved": "", "payout": "safe" })) })
-                .schema([
+                .schema((
                     approved,
                     TextInput::new("payout")
                         .disabled(state("approved").is_blank())
-                        .submitted_when_disabled(true)
-                        .into(),
-                    TextInput::new("seen")
-                        .submit_using(
-                            |context: Context, _| async move { Ok(context.get("approved")) },
-                        )
-                        .into(),
-                ]),
+                        .submitted_when_disabled(true),
+                    TextInput::new("seen").submit_using(|context: Context, _| async move {
+                        Ok(context.get("approved"))
+                    }),
+                )),
         );
 
         app.post(METHODS)
@@ -514,12 +487,10 @@ async fn a_field_hidden_by_a_fixed_value_or_a_closure_keeps_its_initial_value_fo
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "approved": "", "payout": "safe" })) })
-            .schema([
-                TextInput::new("approved")
-                    .hidden(state("payout").is_filled())
-                    .into(),
-                Component::from(TextInput::new("payout").disabled(state("approved").is_blank())),
-            ]),
+            .schema((
+                TextInput::new("approved").hidden(state("payout").is_filled()),
+                TextInput::new("payout").disabled(state("approved").is_blank()),
+            )),
     );
 
     app.post(METHODS)
@@ -545,20 +516,18 @@ async fn the_browser_never_gets_the_value_of_a_field_hidden_by_a_fixed_value_or_
                     "locked": "visible",
                 }))
             })
-            .schema([
-                Component::from(TextInput::new("name")),
-                Component::from(TextInput::new("note").hidden(true)),
-                Component::from(TextInput::new("cost").hidden(|_: Context| async { Ok(true) })),
-                Component::from(
-                    Repeater::new("audit")
-                        .hidden(true)
-                        .schema([TextInput::new("by")]),
-                ),
+            .schema((
+                TextInput::new("name"),
+                TextInput::new("note").hidden(true),
+                TextInput::new("cost").hidden(|_: Context| async { Ok(true) }),
+                Repeater::new("audit")
+                    .hidden(true)
+                    .schema([TextInput::new("by")]),
                 // The browser shows a field an `Expression` hides again, and a disabled one, so it
                 // needs their values.
-                Component::from(TextInput::new("shown_later").hidden(state("name").is_blank())),
-                Component::from(TextInput::new("locked").disabled(true)),
-            ]),
+                TextInput::new("shown_later").hidden(state("name").is_blank()),
+                TextInput::new("locked").disabled(true),
+            )),
     );
 
     app.get(PAGE).await.assert_inertia().equals(
@@ -599,14 +568,12 @@ async fn a_field_locked_by_a_value_the_browser_sent_unlocks_once_the_server_valu
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "plan": "pro", "nickname": "old" })) })
-            .schema([
-                Component::from(TextInput::new("plan").hidden(true)),
-                Component::from(TextInput::new("nickname").disabled(
-                    |context: Context| async move {
-                        Ok(context.get_string("plan").as_deref() != Some("pro"))
-                    },
-                )),
-            ]),
+            .schema((
+                TextInput::new("plan").hidden(true),
+                TextInput::new("nickname").disabled(|context: Context| async move {
+                    Ok(context.get_string("plan").as_deref() != Some("pro"))
+                }),
+            )),
     );
 
     // The browser has no `plan`, which locks `nickname` until `plan` holds the server's "pro".
@@ -625,18 +592,16 @@ async fn a_hidden_field_that_opts_in_doesnt_validate_the_server_value_a_shown_di
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "code": "abcd" })) })
-            .schema([
+            .schema((
                 // The shown field is disabled, so the path holds the server's value, which the
                 // user can't change, whatever the hidden one's rules say.
-                Component::from(
-                    TextInput::new("code")
-                        .key("a")
-                        .hidden(value(true).is_true())
-                        .max_length(3)
-                        .submitted_when_hidden(true),
-                ),
-                Component::from(TextInput::new("code").key("b").disabled(true)),
-            ]),
+                TextInput::new("code")
+                    .key("a")
+                    .hidden(value(true).is_true())
+                    .max_length(3)
+                    .submitted_when_hidden(true),
+                TextInput::new("code").key("b").disabled(true),
+            )),
     );
 
     app.post(METHODS)
@@ -660,14 +625,13 @@ async fn a_field_that_appears_in_a_locked_repeaters_item_gets_its_default_not_th
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "items": [{ "name": "Ada" }] })) })
-            .schema([
-                Component::from(TextInput::new("mode")),
+            .schema((
+                TextInput::new("mode"),
                 Repeater::new("items")
                     .disabled(true)
                     .submitted_when_disabled(true)
-                    .schema([Component::from(TextInput::new("name")), extra.into()])
-                    .into(),
-            ]),
+                    .schema((TextInput::new("name"), extra)),
+            )),
     );
 
     // `secret` wasn't there when the form filled, so it starts with its default.
@@ -689,21 +653,19 @@ async fn a_field_that_appears_in_a_locked_repeaters_item_gets_its_default_not_th
 #[laravel::test]
 async fn an_expression_reads_a_field_hidden_by_a_fixed_value_as_null_as_the_browser_does() {
     let submitted = Submitted::default();
-    let app =
-        common::form_app(
-            submitted
-                .form()
-                .fill_using(|_| async { Ok(json!({ "secret": "x" })) })
-                .schema([
-                    Component::from(TextInput::new("secret").hidden(true)),
-                    // The browser never gets `secret`, so it shows `shown`, and so does the server.
-                    Component::from(TextInput::new("shown").hidden(state("secret").is_filled())),
-                    // A closure still reads the value the server holds.
-                    Component::from(TextInput::new("seen").submit_using(
-                        |context: Context, _| async move { Ok(context.get("secret")) },
-                    )),
-                ]),
-        );
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "secret": "x" })) })
+            .schema((
+                TextInput::new("secret").hidden(true),
+                // The browser never gets `secret`, so it shows `shown`, and so does the server.
+                TextInput::new("shown").hidden(state("secret").is_filled()),
+                // A closure still reads the value the server holds.
+                TextInput::new("seen")
+                    .submit_using(|context: Context, _| async move { Ok(context.get("secret")) }),
+            )),
+    );
 
     app.post(METHODS)
         .json(common::submit(json!({ "shown": "typed", "seen": "" })))

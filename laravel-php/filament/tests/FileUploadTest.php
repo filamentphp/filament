@@ -1,14 +1,15 @@
 <?php
 
+use Filament\Actions\Action;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Page;
 use Filament\Panel;
-use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Section;
 use Filament\Upload;
 use Illuminate\Auth\GenericUser;
@@ -45,7 +46,7 @@ it('derives direct upload settings from the selected policy and evaluates contex
             ->automaticallyResizeImagesToWidth(100)->automaticallyResizeImagesToHeight(100)->automaticallyResizeImagesMode('cover')
             ->automaticallyUpscaleImagesWhenResizing()->imageEditorViewportWidth(500)->imageEditorViewportHeight(300)->imageEditorEmptyFillColor('#fff'),
     ]);
-    Panel::make('admin')->path('staff')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->path('staff')->pages([Page::make('edit')->content([$form])])->register();
 
     $response = $this->get('/staff/edit?record=42&name=A%26B', ['X-Inertia' => 'true'])->assertOk();
     $schema = $response->json('props.page.schema.0.schema');
@@ -55,7 +56,7 @@ it('derives direct upload settings from the selected policy and evaluates contex
         'acceptedFileTypes' => ['image/jpeg', 'image/png'], 'minSize' => null, 'maxSize' => 1, 'chunkSize' => null, 'fetchFileInformation' => true,
         'panelLayout' => 'grid', 'avatar' => false, 'image' => null, 'multiple' => false, 'maxFiles' => 1, 'withFileNames' => false,
         'deletable' => true, 'pasteable' => false, 'previewable' => false, 'openable' => true, 'downloadable' => true,
-        'placeholder' => 'Choose portrait', 'uploadingMessage' => 'portrait', 'uploadFailedMessage' => null,
+        'placeholder' => 'Choose portrait', 'uploadingMessage' => 'portrait', 'uploadFailedMessage' => 'Upload failed.',
     ])->and($schema[1]['expressions'])->toHaveKey('deletable')
         ->and($schema[2]['props']['maxFiles'])->toBe(30)
         ->and($schema[2]['props']['fetchFileInformation'])->toBeFalse()
@@ -75,7 +76,7 @@ it('fills missing multiple uploads with an empty list before `fillUsing()` but p
         FileUpload::make('loaded')->upload($this->upload)->multiple()->fillUsing(static fn (null $state): array => ['third']),
         FileUpload::make('single')->upload($this->upload)->multiple()->multiple(false)->fillUsing(static fn (null $state): string => 'fourth'),
     ]);
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $this->get('/admin/edit', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.state', [
         'missing' => ['first'], 'explicit' => ['second'], 'loaded' => ['third'], 'single' => 'fourth',
     ]);
@@ -87,7 +88,7 @@ it('sends sparse accepted types as a list and `mimeTypeMap()` as an object witho
         FileUpload::make('cover')->mimeTypeMap(['pdf' => 'application/pdf'])->mimeTypeMap(['jfif' => 'image/jpeg'])->upload($upload),
         FileUpload::make('portrait')->upload($upload)->mimeTypeMap(['png' => 'image/png'])->mimeTypeMap([]),
     ]);
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $response = $this->get('/admin/edit', ['X-Inertia' => 'true'])->assertOk();
     $fields = json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR)->props->page->schema[0]->schema;
     expect($fields[0]->props->acceptedFileTypes)->toBe(['image/png', 'image/jpeg'])
@@ -113,7 +114,7 @@ it('resolves file type, size, count and image settings together from the current
             ];
         }),
     ]);
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $initial = $this->get('/admin/edit', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema.1.schema.0.props');
     expect($initial)->toMatchArray(['acceptedFileTypes' => ['image/png', 'application/pdf'], 'maxSize' => 2, 'maxFiles' => 3, 'image' => null]);
     $changed = $this->postJson('/admin/edit', [
@@ -151,7 +152,7 @@ it('uses `avatar()` to set the avatar flag, file count, image types and image se
             ->automaticallyResizeImagesToWidth(null)->automaticallyResizeImagesToHeight(null),
         FileUpload::make('single_list')->upload($this->upload)->panelLayout('grid')->multiple()->maxFiles(1),
     ]);
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $fields = $this->get('/admin/edit', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema');
     expect($fields[0]['props'])->toMatchArray([
         'avatar' => true, 'panelLayout' => null, 'multiple' => false, 'maxFiles' => 1, 'maxSize' => 1,
@@ -177,7 +178,7 @@ it('rechecks temporary access even with `validated(false)` and copies only in a 
     ])->submitUsing(static function (Context $context, array $data) use (&$path): void {
         $path = $context->upload('files.cover')->store($data['cover']);
     });
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $file = UploadedFile::fake()->createWithContent('photo.php', $this->png);
     $reference = $this->post('/admin/edit?owner=1', ['component' => 'files.cover', 'file' => $file], $this->multipart)->assertCreated()->json('reference');
     $request = [...$this->submit, 'state' => ['cover' => $reference, 'title' => 'Cover']];
@@ -221,7 +222,7 @@ it('stores paths or durable IDs in order only on submission, not when an action 
     ])->submitUsing(static function (array $data) use (&$submitted): void {
         $submitted = $data;
     });
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $upload = fn (string $field, string $contents) => $this->post('/admin/edit', [
         'component' => "files.{$field}", 'file' => UploadedFile::fake()->createWithContent('file.png', $contents),
     ], $this->multipart)->assertCreated()->json('reference');
@@ -275,7 +276,7 @@ it('skips storage when the form only validates or the field is omitted', functio
     ])->submitUsing(static function (array $data): void {
         expect($data)->toBeEmpty();
     });
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form, $other])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form, $other])])->register();
     $upload = fn (string $component) => $this->post('/admin/edit', [
         'component' => $component, 'file' => UploadedFile::fake()->createWithContent('photo.png', $this->png),
     ], $this->multipart)->assertCreated()->json('reference');
@@ -289,7 +290,7 @@ it('skips storage when the form only validates or the field is omitted', functio
 it('requires a durable string ID from `saveUploadedFileUsing()`', function (): void {
     $field = FileUpload::make('cover')->upload($this->upload);
     $form = Form::make('files')->schema([$field])->submitUsing(static fn (): never => throw new RuntimeException('Unexpected submission.'));
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $file = UploadedFile::fake()->createWithContent('photo.png', $this->png);
     $cover = $this->post('/admin/edit', ['component' => 'files.cover', 'file' => $file], $this->multipart)->assertCreated()->json('reference');
     $this->withoutExceptionHandling();
@@ -306,7 +307,7 @@ it('checks `minSize()` on submission even with `fetchFileInformation(false)`', f
         ->temporaryDisk('receipts')->direct()
         ->resolveExistingUsing(static fn (): string => 'saved.png');
     $form = Form::make('files')->schema([FileUpload::make('cover')->upload($upload)->fetchFileInformation(false)]);
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $this->get('/admin/edit', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.schema.0.props.minSize', 1)
         ->assertJsonPath('props.page.schema.0.schema.0.props.direct', true)
@@ -331,11 +332,11 @@ it('checks counts, names and distinct references before any file reads and prese
     $submitted = null;
     $form = Form::make('files')->schema([
         FileUpload::make('photos')->upload($this->upload)->multiple()->minFiles(1)->maxFiles(2)->withFileNames()->storeFiles(false)
-            ->validationMessages(['file' => 'Invalid :attribute.', 'min_files' => 'Minimum :min.', 'max_files' => 'Maximum :max.']),
+            ->validationMessages(['file' => 'Invalid :attribute.', 'min' => 'Minimum :min.', 'max' => 'Maximum :max.']),
     ])->submitUsing(static function (array $data) use (&$submitted): void {
         $submitted = $data;
     });
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $first = ['reference' => ' first ', 'name' => 'one.png'];
     $second = ['reference' => '2', 'name' => str_repeat('é', 127) . 'a'];
     $submit = fn (mixed $photos) => $this->postJson('/admin/edit', [...$this->submit, 'state' => compact('photos')])->assertOk();
@@ -356,6 +357,79 @@ it('checks counts, names and distinct references before any file reads and prese
     expect($submitted)->toBe(['photos' => [$second, $first]]);
 });
 
+it('shows and submits files the form fills without a policy, in any repeater item, but denies other paths', function (): void {
+    foreach (['covers/a.png', 'rows/b.png', 'rows/c.png', 'secret.png'] as $path) {
+        $this->disk->put($path, $this->png);
+    }
+    $submitted = null;
+    $form = Form::make('files')->schema([
+        FileUpload::make('cover')->upload($this->upload),
+        Repeater::make('rows')->schema([FileUpload::make('photo')->upload($this->upload)]),
+    ])->fillUsing(static fn (): array => ['cover' => 'covers/a.png', 'rows' => [['photo' => 'rows/b.png'], ['photo' => 'rows/c.png']]])
+        ->submitUsing(static function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        });
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
+    $metadata = fn (string $component, string $reference, array $state = []) => $this->postJson('/admin/edit', ['component' => $component, 'reference' => $reference, 'state' => (object) $state], ['X-Filament-Upload' => 'metadata']);
+
+    $metadata('files.cover', 'covers/a.png')->assertOk()->assertJsonPath('reference', 'covers/a.png')->assertJsonPath('mimeType', 'image/png');
+    $metadata('files.cover', 'secret.png')->assertNotFound();
+    // Items are matched in any order: a value filled in one item may move to another.
+    $metadata('files.rows.moved.photo', 'rows/c.png', ['rows' => ['moved']])->assertOk();
+    $metadata('files.cover', 'rows/c.png')->assertNotFound();
+
+    $state = ['cover' => 'covers/a.png', 'rows' => ['moved', 'added'], 'rows.moved.photo' => 'rows/c.png', 'rows.added.photo' => 'secret.png'];
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => $state])->assertOk()
+        ->assertJsonStructure(['errors' => ['rows.added.photo']])->assertJsonMissingPath('errors.cover')->assertJsonMissingPath('errors.rows.moved.photo');
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => [...$state, 'rows' => ['moved'], 'rows.added.photo' => null]])->assertOk()->assertJsonMissingPath('errors');
+    expect($submitted)->toBe(['cover' => 'covers/a.png', 'rows' => [['photo' => 'rows/c.png']]]);
+});
+
+it('trusts constant defaults, including lists and custom upload fields, in items the browser adds, but nothing an action modal fills from its arguments', function (): void {
+    $this->disk->put('secret.png', $this->png);
+    $this->disk->put('defaults/a.png', $this->png);
+    $form = Form::make('files')->schema([
+        Repeater::make('rows')->schema([
+            FileUpload::make('photos')->upload($this->upload)->multiple()->default(['defaults/a.png']),
+            TextInput::make('attachment')->upload($this->upload)->default('defaults/a.png'),
+        ]),
+    ])->submitUsing(static fn (): null => null);
+    $action = Action::make('avatar')->schema([FileUpload::make('avatar')->upload($this->upload)])
+        ->fillForm(static fn (array $arguments): array => ['avatar' => $arguments['path']])
+        ->action(static fn (array $data): array => $data);
+    Panel::make('admin')->pages([Page::make('edit')->content([$form, $action])])->register();
+
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => ['rows' => ['added'], 'rows.added.photos' => ['defaults/a.png']]])->assertOk()->assertJsonMissingPath('errors');
+    // A custom upload field trusts its constant default too.
+    $this->postJson('/admin/edit', ['component' => 'files.rows.added.attachment', 'reference' => 'defaults/a.png', 'state' => ['rows' => ['added']]], ['X-Filament-Upload' => 'metadata'])->assertOk();
+    $this->postJson('/admin/edit', ['component' => 'files.rows.added.attachment', 'reference' => 'secret.png', 'state' => ['rows' => ['added']]], ['X-Filament-Upload' => 'metadata'])->assertNotFound();
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => ['rows' => ['added'], 'rows.added.photos' => ['secret.png']]])->assertOk()->assertJsonStructure(['errors' => ['rows.added.photos']]);
+    $this->postJson('/admin/edit', [
+        'component' => 'avatar', 'method' => 'applySurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => ['path' => 'secret.png'], 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['avatar' => 'secret.png'], 'arguments' => (object) [],
+        ]],
+    ])->assertOk()->assertJsonStructure(['result' => ['errors' => ['avatar']]]);
+});
+
+it('accepts a filled `saveUploadedFileUsing()` ID without reading a disk file of that name', function (): void {
+    // A readable image named like the ID: previewing it would show the wrong file.
+    $this->disk->put('42', $this->png);
+    $submitted = null;
+    $form = Form::make('files')->schema([
+        FileUpload::make('avatar')->upload($this->upload)->saveUploadedFileUsing(static fn (): string => '43'),
+    ])->fillUsing(static fn (): array => ['avatar' => '42'])
+        ->submitUsing(static function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        });
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
+
+    $this->postJson('/admin/edit', ['component' => 'files.avatar', 'reference' => '42'], ['X-Filament-Upload' => 'metadata'])->assertNotFound();
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => ['avatar' => '42']])->assertOk()->assertJsonMissingPath('errors');
+    expect($submitted)->toBe(['avatar' => '42']);
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => ['avatar' => '41']])->assertOk()->assertJsonStructure(['errors' => ['avatar']]);
+});
+
 it('checks protected and editable references, including nested fields, but skips excluded fields', function (): void {
     $this->disk->put('saved.png', $this->png);
     $allowed = false;
@@ -373,9 +447,10 @@ it('checks protected and editable references, including nested fields, but skips
     ])->submitUsing(static function (array $data) use (&$submitted): void {
         $submitted = $data;
     });
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $state = ['previous' => 'forged', 'ignored' => 'missing', 'gallery.photos' => ['saved']];
-    $this->postJson('/admin/edit', [...$this->submit, 'state' => $state])->assertOk()->assertJsonStructure(['errors' => ['previous', 'gallery.photos']]);
+    // The protected field keeps its filled default, which needs no policy.
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => $state])->assertOk()->assertJsonStructure(['errors' => ['gallery.photos']])->assertJsonMissingPath('errors.previous');
     $allowed = true;
     $this->postJson('/admin/edit', [...$this->submit, 'state' => ['gallery.photos' => (object) []]])->assertOk()->assertJsonStructure(['errors' => ['gallery.photos']]);
     expect($submitted)->toBeNull();
@@ -387,7 +462,7 @@ it('enables `editableSvgs()` in the editor without accepting SVG uploads', funct
     $form = Form::make('files')->schema([
         FileUpload::make('logo')->upload($this->upload)->imageEditor()->editableSvgs(),
     ]);
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $this->get('/admin/edit', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.schema.0.props.image.editableSvgs', true)
         ->assertJsonPath('props.page.schema.0.schema.0.props.acceptedFileTypes', ['image/jpeg', 'image/png']);
@@ -407,7 +482,7 @@ it('checks image headers and the rounded aspect ratio on submission, not the cli
         FileUpload::make('thumbnail')->upload($this->upload)->imageAspectRatio('1:1')->automaticallyOpenImageEditorForAspectRatio(),
         FileUpload::make('free')->upload($this->upload)->imageEditor()->imageEditorAspectRatioOptions(['1:1']),
     ]);
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $cover = ['name' => 'cover.png', 'reference' => 'cover'];
     $request = [...$this->submit, 'state' => ['cover' => $cover, 'thumbnail' => 'cover', 'free' => 'cover']];
     $this->get('/admin/edit', ['X-Inertia' => 'true'])->assertOk()
@@ -438,7 +513,7 @@ it('only validates any of several `imageAspectRatio()` ratios without browser pr
         FileUpload::make('gallery')->upload($photos)->multiple()->imageAspectRatio(['1:1', '4:3']),
         FileUpload::make('cover')->upload($this->upload),
     ]);
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $this->get('/admin/edit', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.schema.0.props.image', null);
 
@@ -465,7 +540,7 @@ it('enforces inclusive `Rule::dimensions()` and `dimensions:` string bounds on t
         FileUpload::make('short')->upload($this->upload)->imageEditor($processing)->rules([Rule::dimensions()->minHeight(4)]),
         FileUpload::make('tall')->upload($this->upload)->imageEditor($processing)->rules([Rule::dimensions()->maxHeight(2)]),
     ]);
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $image = $this->get('/admin/edit', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema.0.props.image');
     expect($image ?? [])->not->toHaveKeys(['minWidth', 'maxWidth', 'minHeight', 'maxHeight']);
 
@@ -499,7 +574,7 @@ it('moves only the authorized temporary file after a successful copy and never d
         ->submitUsing(static function (Context $context, array $data) use (&$paths): void {
             $paths[] = $context->upload('files.cover')->move($data['cover']);
         });
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $file = UploadedFile::fake()->createWithContent('photo.png', $this->png);
     $reference = $this->post('/admin/edit', ['component' => 'files.cover', 'file' => $file], $this->multipart)->assertCreated()->json('reference');
     $request = [...$this->submit, 'state' => ['cover' => $reference]];
@@ -571,18 +646,18 @@ it('rejects invalid settings and incompatible types at panel registration', func
         (clone $field)->imageEditor()->imageEditorViewportHeight(0),
         (clone $field)->imageEditor()->automaticallyResizeImagesMode('unknown'),
     ] as $invalid) {
-        $page = Page::make('edit')->schema([Form::make('files')->schema([$invalid])]);
+        $page = Page::make('edit')->content([Form::make('files')->schema([$invalid])]);
         expect(fn () => Panel::make('admin')->pages([$page])->register())->toThrow(LogicException::class);
     }
 
-    Panel::make('admin')->pages([Page::make('edit')->schema([Form::make('files')->schema([
+    Panel::make('admin')->pages([Page::make('edit')->content([Form::make('files')->schema([
         $field, FileUpload::make('default'), FileUpload::make('restored')->upload($this->upload)->upload(null),
     ])])])->register();
 });
 
 it('uses a default `file-upload` policy scoped to the signed-in user and denies guests', function (): void {
     $form = Form::make('files')->schema([FileUpload::make('cover')]);
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $file = UploadedFile::fake()->createWithContent('photo.png', $this->png);
     $this->post('/admin/edit', ['component' => 'files.cover', 'file' => $file], $this->multipart)->assertForbidden();
     $this->disk->assertDirectoryEmpty('/');
@@ -600,7 +675,7 @@ it('applies a field `maxSize()` and `acceptedFileTypes()` instead of its policy\
         FileUpload::make('document')->upload($upload)->acceptedFileTypes(['application/pdf'])->maxSize(2),
         FileUpload::make('photo')->upload($upload),
     ]);
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $fields = $this->get('/admin/edit', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema');
     expect($fields[0]['props'])->toMatchArray(['acceptedFileTypes' => ['application/pdf'], 'maxSize' => 2])
         ->and($fields[1]['props'])->toMatchArray(['acceptedFileTypes' => ['image/png'], 'maxSize' => 1])
@@ -623,7 +698,7 @@ it('stores new files with `storeFiles()` on by default and submits their permane
         ->submitUsing(static function (array $data) use (&$submitted): void {
             $submitted = $data;
         });
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $file = UploadedFile::fake()->createWithContent('photo.png', $this->png);
     $reference = $this->post('/admin/edit', ['component' => 'files.cover', 'file' => $file], $this->multipart)->assertCreated()->json('reference');
     $this->postJson('/admin/edit', [...$this->submit, 'state' => ['cover' => $reference]])->assertOk()->assertJsonStructure(['submitted']);
@@ -638,7 +713,7 @@ it('deletes the temporary file after storing it with `moveFiles()`', function ()
         ->submitUsing(static function (array $data) use (&$submitted): void {
             $submitted = $data;
         });
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $file = UploadedFile::fake()->createWithContent('photo.png', $this->png);
     $reference = $this->post('/admin/edit', ['component' => 'files.cover', 'file' => $file], $this->multipart)->assertCreated()->json('reference');
     $this->disk->assertCount('filament-uploads', 1);
@@ -652,7 +727,7 @@ it('checks a `Rule::dimensions()` rule against each file without applying it to 
         FileUpload::make('cover')->upload($this->upload)->required()->storeFiles(false)
             ->rules([Rule::dimensions()->minWidth(2)])->validationMessages(['file' => 'Invalid :attribute.']),
     ]);
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $send = fn (string $contents) => $this->post('/admin/edit', [
         'component' => 'files.cover', 'file' => UploadedFile::fake()->createWithContent('photo.png', $contents),
     ], $this->multipart)->assertCreated()->json('reference');

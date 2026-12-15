@@ -9,6 +9,7 @@ import {
 
 import type {
     ColumnSpan,
+    ExtraAttributes,
     FormValue,
     ModalSurfaceDefinition,
     SchemaComponent,
@@ -27,6 +28,7 @@ import { FileUpload } from './file-upload'
 import { Form, FormContext } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
+import { withInputAttributes } from './input-attributes'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
@@ -48,12 +50,7 @@ registerBuiltIns({
     ),
     section: Object.assign(
         ((props, children, _schema, key, _layout, slots) => (
-            <Section
-                {...props}
-                componentKey={key}
-                header={slots.header}
-                footer={slots.footer}
-            >
+            <Section {...props} componentKey={key} slots={slots}>
                 {children}
             </Section>
         )) satisfies ComponentRenderer<SchemaComponentProps['section']>,
@@ -142,24 +139,21 @@ registerBuiltIns({
         { ownsSurfaces: true, ownsSlots: true },
     ),
     'text-input': Object.assign(
-        (props: SchemaComponentProps['text-input']) => (
-            <TextInputField {...props} />
-        ),
+        ((props, _children, _schema, _key, _layout, slots) => (
+            <TextInputField {...props} slots={slots} />
+        )) satisfies ComponentRenderer<SchemaComponentProps['text-input']>,
         { convertValue: convertTextInputValue },
     ),
     'file-upload': Object.assign(
-        ((props, _children, _schema, key) => (
-            <FileUpload {...props} componentKey={key} />
+        ((props, _children, _schema, key, _layout, slots) => (
+            <FileUpload {...props} componentKey={key} slots={slots} />
         )) satisfies ComponentRenderer<SchemaComponentProps['file-upload']>,
         { canDuplicateValue: canDuplicateFiles },
     ),
     select: Object.assign(
-        (
-            props: SchemaComponentProps['select'],
-            _children: ReactNode,
-            _schema: SchemaComponent[],
-            key: string,
-        ) => <SelectField {...props} componentKey={key} />,
+        ((props, _children, _schema, key, _layout, slots) => (
+            <SelectField {...props} componentKey={key} slots={slots} />
+        )) satisfies ComponentRenderer<SchemaComponentProps['select']>,
         { convertValue: convertSelectValue },
     ),
     'collection-item': (_props, children) => children,
@@ -322,12 +316,15 @@ export function Schema({
     layout,
     list,
     className,
+    attributes,
     unwrapped,
 }: {
     schema: SchemaComponent[]
     layout?: SchemaLayout
     list?: 'ul' | 'ol'
     className?: string
+    /** A component's `extraAttributes`, for the schema's root element. */
+    attributes?: ExtraAttributes
     /** Render directly into a parent that owns the layout, such as a table body. */
     unwrapped?: boolean
 }) {
@@ -471,10 +468,13 @@ export function Schema({
                 ? rendered
                 : rendered.some(Boolean) && (
                       <Root
-                          className={`fi-sc${className ? ` ${className}` : ''}`}
-                          data-gap={layout?.gap}
-                          data-columns={layout?.columns && ''}
-                          style={layout?.columns && gridStyle(layout.columns)}
+                          {...withInputAttributes(attributes, {
+                              className: `fi-sc${className ? ` ${className}` : ''}`,
+                              'data-gap': layout?.gap,
+                              'data-columns': layout?.columns && '',
+                              style:
+                                  layout?.columns && gridStyle(layout.columns),
+                          })}
                       >
                           {rendered}
                       </Root>

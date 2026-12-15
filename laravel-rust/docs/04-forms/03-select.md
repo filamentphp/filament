@@ -4,70 +4,261 @@ title: Select
 
 ## Introduction
 
-The select allows the user to choose from a list of options:
+The select component allows you to select from a list of predefined options:
 
 ```rust
 use filament::forms::Select;
 
 Select::new("status")
-    .options([("draft", "Draft"), ("reviewing", "Reviewing"), ("published", "Published")])
-```
-
-Each option is a value the form submits and a label the user sees. You may pass them as tuples, or as `SelectOption`s:
-
-```rust
-use filament::forms::{Select, SelectOption};
-
-Select::new("status")
     .options([
-        SelectOption::new("draft", "Draft"),
-        SelectOption::new("published", "Published"),
+        ("draft", "Draft"),
+        ("reviewing", "Reviewing"),
+        ("published", "Published"),
     ])
 ```
-
-A submitted value must be one of the enabled options. An empty select submits `null`.
-
-## Disabling an option
-
-You may show an option without letting the user choose it using its `disabled()` method. The form rejects it too:
-
-```rust
-use filament::forms::{Select, SelectOption};
-
-Select::new("status")
-    .options([
-        SelectOption::new("draft", "Draft"),
-        SelectOption::new("published", "Published")
-            .disabled(true),
-    ])
-```
-
-To apply one rule across the list, use `disable_option_when()`. The closure receives scoped context and the option's exact string value and label:
-
-<DynamicSetting language="rust" methods="disable_option_when()" expressions="none" />
-
-```rust
-use filament::Context;
-use filament::forms::Select;
-
-Select::new("status")
-    .options([("draft", "Draft"), ("published", "Published")])
-    .disable_option_when(|context: Context, value: String, _: String| async move {
-        Ok(value == "published" && context.get_string("reviewed").as_deref() != Some("yes"))
-    })
-```
-
-The predicate applies to local options, server search results and resolved selections. It cannot re-enable an explicitly disabled option. Calling `disable_option_when()` again replaces it. Keep it read-only; changes to its context do not reach other options or the form, and errors fail the request.
-
-Make each field it reads `live(true)`. While a predicate is configured, an options expression resolves only on the server, so its dependencies also need live requests. The server checks eligibility again on submission with the current scope. A selected option that becomes disabled keeps its label and value so the user can clear or remove it, but cannot be submitted. Another editable field is not an authorization boundary; use the request's authenticated user and authorized records for access decisions.
-
-Keep expensive queries outside the predicate, since it runs for each eligible option. Disabling options does not reduce the list sent to the browser.
-
-## Working out the options from the form's state
 
 <DynamicSetting language="rust" methods="options()" expressions="browser" />
 
-Use a closure to load options each time the form renders, such as the cities of the chosen country:
+The form submits the chosen value as a string, or `null` when nothing is chosen. It rejects any value that isn't one of the enabled options.
+
+## Searching options
+
+You may enable a search input to allow easier access to many options, using the `searchable()` method:
+
+```rust
+use filament::Context;
+use filament::forms::{Select, SelectOption};
+
+use crate::models::User;
+
+Select::new("author_id")
+    .label("Author")
+    .options(|_: Context| async move {
+        let users = User::query().get().await?;
+
+        Ok(users
+            .into_iter()
+            .map(|user| SelectOption::new(user.id.to_string(), user.email))
+            .collect())
+    })
+    .searchable(true)
+```
+
+<DynamicSetting language="rust" methods="searchable()" expressions="browser" />
+
+Search ignores case and accents. By default, it matches option labels. Use `search_values(true)` to match option values too, or `search_labels(false)` to match only values:
+
+```rust
+use filament::forms::Select;
+
+Select::new("currency")
+    .options([("usd", "US dollar"), ("eur", "Euro")])
+    .searchable(true)
+    .search_values(true)
+```
+
+<DynamicSetting language="rust" methods="search_labels() search_values()" expressions="browser" />
+
+### Returning custom search results
+
+If you have lots of options and want to populate them from a database search, use `get_search_results_using()` and `get_option_labels_using()` instead of `options()`. Both are required, and together they make the select searchable.
+
+`get_search_results_using()` receives the user's search and returns matching options. `get_option_labels_using()` receives the chosen values as a `Vec<String>` and returns their options, for a single select as well as a multiple one:
+
+```rust
+use filament::Context;
+use filament::forms::{Select, SelectOption};
+
+use crate::models::User;
+
+Select::new("author_id")
+    .get_search_results_using(|_: Context, search: String| async move {
+        let users = User::query()
+            .filter(User::email.contains(&search))
+            .limit(50)
+            .get()
+            .await?;
+
+        Ok(users
+            .into_iter()
+            .map(|user| SelectOption::new(user.id.to_string(), user.email))
+            .collect())
+    })
+    .get_option_labels_using(|_: Context, values: Vec<String>| async move {
+        let ids: Vec<u64> = values.iter().filter_map(|value| value.parse().ok()).collect();
+        let users = User::query()
+            .filter(User::id.is_in(ids))
+            .get()
+            .await?;
+
+        Ok(users
+            .into_iter()
+            .map(|user| SelectOption::new(user.id.to_string(), user.email))
+            .collect())
+    })
+```
+
+<DynamicSetting language="rust" methods="get_search_results_using() get_option_labels_using()" expressions="none" />
+
+`get_option_labels_using()` also validates the submission: a value whose option it doesn't return is rejected, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). The search text and the chosen values come from the browser, so apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
+
+To show a list before the user types, such as the newest records, also pass `options()`. Search results replace it while the search input has text.
+
+### Setting a custom no search results message
+
+You may change the message shown when no options match the search, using the `no_search_results_message()` method:
+
+```rust
+use filament::forms::Select;
+
+Select::new("author_id")
+    .searchable(true)
+    .no_search_results_message("No authors found.")
+```
+
+### Setting a custom no options message
+
+You may change the message shown when the select has no options, using the `no_options_message()` method:
+
+```rust
+use filament::forms::Select;
+
+Select::new("author_id")
+    .no_options_message("No authors available.")
+```
+
+### Setting a custom search prompt
+
+You may change the message shown before the user types into a select that searches the server and has no initial options, using the `search_prompt()` method:
+
+```rust
+use filament::forms::Select;
+
+Select::new("author_id")
+    .search_prompt("Search authors by their email")
+```
+
+### Setting a custom searching message
+
+You may change the message shown while search results load, using the `searching_message()` method:
+
+```rust
+use filament::forms::Select;
+
+Select::new("author_id")
+    .searching_message("Searching authors...")
+```
+
+<DynamicSetting language="rust" methods="no_search_results_message() no_options_message() search_prompt() searching_message()" expressions="browser" />
+
+### Tweaking the search debounce
+
+By default, Filament waits 1000 milliseconds (1 second) after the user stops typing before it searches the server. You can change this using the `search_debounce()` method:
+
+```rust
+use std::time::Duration;
+
+use filament::Context;
+use filament::forms::Select;
+
+Select::new("author_id")
+    .get_search_results_using(|_: Context, _: String| async move { Ok(Vec::new()) })
+    .get_option_labels_using(|_: Context, _: Vec<String>| async move { Ok(Vec::new()) })
+    .search_debounce(Duration::from_millis(500))
+```
+
+<DynamicSetting language="rust" methods="search_debounce()" expressions="none" />
+
+## Multi-select
+
+The `multiple()` method on the `Select` component allows you to select multiple values from the list of options:
+
+```rust
+use filament::forms::Select;
+
+Select::new("technologies")
+    .multiple(true)
+    .options([
+        ("tailwind", "Tailwind CSS"),
+        ("alpine", "Alpine.js"),
+        ("laravel", "Laravel"),
+        ("livewire", "Laravel Livewire"),
+    ])
+```
+
+<DynamicSetting language="rust" methods="multiple()" expressions="browser" />
+
+The form submits the chosen values as a list of strings, or an empty list when nothing is chosen.
+
+## Grouping options
+
+You can group options together under a label, to organize them better. To do this, pass groups to `options()` using `SelectOption::group()`, which takes the group's label and the options in that group:
+
+```rust
+use filament::forms::{Select, SelectOption};
+
+Select::new("status")
+    .searchable(true)
+    .options([
+        SelectOption::group("In Process", [
+            ("draft", "Draft"),
+            ("reviewing", "Reviewing"),
+        ]),
+        SelectOption::group("Reviewed", [
+            ("published", "Published"),
+            ("rejected", "Rejected"),
+        ]),
+    ])
+```
+
+A group may also contain `SelectOption` instances, such as in an [expression](#changing-the-options-in-the-browser):
+
+```rust
+use filament::forms::{Select, SelectOption};
+
+Select::new("status")
+    .options([SelectOption::group("In Process", [
+        SelectOption::new("draft", "Draft"),
+        SelectOption::new("reviewing", "Reviewing"),
+    ])])
+```
+
+## Using an enum for the options
+
+You may pass a list of enum variants to `options()` once the enum converts into a `SelectOption`. Each variant becomes an option with the value and label it converts to:
+
+```rust
+use filament::forms::{Select, SelectOption};
+
+#[derive(Clone, Copy)]
+enum Status {
+    Draft,
+    Reviewing,
+    Published,
+}
+
+impl Status {
+    const ALL: [Self; 3] = [Self::Draft, Self::Reviewing, Self::Published];
+}
+
+impl From<Status> for SelectOption {
+    fn from(status: Status) -> Self {
+        match status {
+            Status::Draft => SelectOption::new("draft", "Draft"),
+            Status::Reviewing => SelectOption::new("reviewing", "Reviewing"),
+            Status::Published => SelectOption::new("published", "Published"),
+        }
+    }
+}
+
+Select::new("status").options(Status::ALL)
+```
+
+The form submits the variant's value as a string, and rejects any value that isn't one of the options. To offer only some variants, pass just those, such as `.options([Status::Draft, Status::Reviewing])`.
+
+## Changing the options based on other fields
+
+Use `context.get_string()` in an `options()` closure to read another field, and make that field [live](live-updates):
 
 ```rust
 use filament::Context;
@@ -75,334 +266,211 @@ use filament::forms::{Select, SelectOption};
 
 Select::new("city")
     .options(|context: Context| async move {
-        let cities: &[&str] = match context.get_string("country").as_deref() {
-            Some("gb") => &["Edinburgh", "London", "Manchester"],
-            Some("fr") => &["Lyon", "Marseille", "Paris"],
-            _ => &[],
-        };
-
-        Ok(cities
-            .iter()
-            .map(|city| SelectOption::new(*city, *city))
-            .collect())
+        Ok(match context.get_string("country").as_deref() {
+            Some("fr") => vec![
+                SelectOption::new("paris", "Paris"),
+                SelectOption::new("lyon", "Lyon"),
+            ],
+            Some("gb") => vec![
+                SelectOption::new("london", "London"),
+                SelectOption::new("edinburgh", "Edinburgh"),
+            ],
+            _ => Vec::new(),
+        })
     })
 ```
 
-Make each field it reads [live](live-updates) with `live(true)` so the options update when it changes. An editable local select drops choices missing from the new options. A disabled select keeps its value. A [server search](#searching-the-server) also keeps choices outside the initial options, since that list is only a starting point.
+When the options change, the select drops chosen values that aren't among them.
 
-> [!WARNING]
-> After the page loads, the values the closure reads come from the browser unvalidated, so authorize the user from the request before querying with them, as [authorizing users](../security/authorizing-users) explains.
+### Changing the options in the browser
 
-When there are a few fixed lists to choose from, you may pass an [expression](../schemas/expressions) instead, which the browser follows as the user types, without the field it reads being live. The page holds every list the expression can return:
+An [expression](../schemas/expressions) changes the options without a request. Its branches are lists of `SelectOption` instances:
 
 ```rust
-use filament::expression::{case, state, switch};
+use filament::expression::{state, when};
 use filament::forms::{Select, SelectOption};
 
 Select::new("city")
-    .options(switch(state("country"), Vec::new(), [
-        case("gb", vec![SelectOption::new("london", "London")]),
-        case("fr", vec![SelectOption::new("paris", "Paris")]),
-    ]))
+    .options(when(
+        state("country").is("fr"),
+        vec![SelectOption::new("paris", "Paris")],
+        vec![SelectOption::new("london", "London")],
+    ))
 ```
 
-## Searching the options
+Every branch reaches the browser, so don't put options the user mustn't see in an expression.
 
-You may let the user filter the options by typing using the `searchable()` method:
+## Wrap or truncate option labels
+
+Labels that exceed the width of the select wrap onto multiple lines by default. Alternatively, you may choose to truncate overflowing labels:
 
 ```rust
 use filament::forms::Select;
 
-Select::new("country")
-    .options([("fr", "France"), ("gb", "United Kingdom"), ("us", "United States")])
-    .searchable(true)
+Select::new("truncate")
+    .wrap_option_labels(false)
 ```
 
-By default, matching follows the user's language, ignoring case and accents that the language treats as equivalent. Use `case_sensitive_search()` when case distinguishes options, such as codes:
+<DynamicSetting language="rust" methods="wrap_option_labels()" expressions="browser" />
+
+## Disable placeholder selection
+
+You can prevent the user from clearing a single select back to nothing chosen using the `selectable_placeholder(false)` method:
 
 ```rust
 use filament::forms::Select;
 
-Select::new("currency")
-    .options([("usd", "USD"), ("usd-legacy", "usd")])
-    .searchable(true)
-    .case_sensitive_search(true)
+Select::new("status")
+    .options([
+        ("draft", "Draft"),
+        ("reviewing", "Reviewing"),
+        ("published", "Published"),
+    ])
+    .default("draft")
+    .selectable_placeholder(false)
 ```
 
-<DynamicSetting language="rust" methods="case_sensitive_search()" expressions="browser" />
+<DynamicSetting language="rust" methods="selectable_placeholder()" expressions="browser" />
 
-It applies to options the browser filters. A [server search](#searching-the-server) matches in its own callback, so make that query case-sensitive or not yourself.
+## Setting a placeholder
 
-### Limiting the shown options
-
-`options_limit()` shows at most that many matching options while the user can filter the list, as a searchable or multiple select. It narrows the list as the user types, so long lists stay quick to scan:
+By default, a select shows "Select an option" when nothing is chosen, or nothing while it's disabled. You may change this text using the `placeholder()` method:
 
 ```rust
 use filament::forms::Select;
 
-Select::new("country")
-    .options([("fr", "France"), ("gb", "United Kingdom"), ("us", "United States")])
+Select::new("status")
+    .placeholder("Choose a status")
+```
+
+<DynamicSetting language="rust" methods="placeholder()" expressions="browser" />
+
+## Disabling specific options
+
+You can disable specific options using the `disable_option_when()` method. It accepts a closure, in which you can check if the option with a specific value should be disabled:
+
+```rust
+use filament::Context;
+use filament::forms::Select;
+
+Select::new("status")
+    .options([
+        ("draft", "Draft"),
+        ("reviewing", "Reviewing"),
+        ("published", "Published"),
+    ])
+    .default("draft")
+    .disable_option_when(|_: Context, value: String, _: String| async move {
+        Ok(value == "published")
+    })
+```
+
+<DynamicSetting language="rust" methods="disable_option_when()" expressions="none" />
+
+The closure also receives the option's label. A disabled option shows but can't be chosen, and the form rejects it. You may also disable an option with `SelectOption::new("published", "Published").disabled(true)`.
+
+## Adding affix text aside the field
+
+You may place text before and after the select using the `prefix()` and `suffix()` methods:
+
+```rust
+use filament::forms::Select;
+
+Select::new("domain")
+    .options([
+        ("example", "example"),
+        ("filamentphp", "filamentphp"),
+    ])
+    .prefix("https://")
+    .suffix(".com")
+```
+
+<DynamicSetting language="rust" methods="prefix() suffix()" expressions="browser" />
+
+Use `inline_prefix(true)` and `inline_suffix(true)` to show an affix inside the select without a divider.
+
+### Using icons as affixes
+
+You may place an icon before and after the select using the `prefix_icon()` and `suffix_icon()` methods:
+
+```rust
+use filament::Heroicon;
+use filament::forms::Select;
+
+Select::new("domain")
+    .options([
+        ("example.com", "example.com"),
+        ("filamentphp.com", "filamentphp.com"),
+    ])
+    .suffix_icon(Heroicon::GlobeAlt)
+```
+
+<DynamicSetting language="rust" methods="prefix_icon() suffix_icon()" expressions="browser" />
+
+#### Setting the affix icon's color
+
+Affix icons are gray by default, but you may set a different color using the `prefix_icon_color()` and `suffix_icon_color()` methods:
+
+```rust
+use filament::forms::Select;
+use filament::{Color, Heroicon};
+
+Select::new("domain")
+    .options([
+        ("example.com", "example.com"),
+        ("filamentphp.com", "filamentphp.com"),
+    ])
+    .suffix_icon(Heroicon::CheckCircle)
+    .suffix_icon_color(Color::Success)
+```
+
+<DynamicSetting language="rust" methods="prefix_icon_color() suffix_icon_color()" expressions="browser" />
+
+## Limiting the number of options
+
+You can limit the number of options that are displayed in a searchable select or multi-select using the `options_limit()` method. The default is 50:
+
+```rust
+use filament::forms::Select;
+
+Select::new("author_id")
     .searchable(true)
     .options_limit(20)
 ```
 
 <DynamicSetting language="rust" methods="options_limit()" expressions="browser" />
 
-The limit only changes what the list shows. Every option still reaches the browser, chosen values keep their labels when they fall outside the limit, and submission accepts any enabled option. It does not limit what a search callback returns: bound that query yourself. `None` shows every match, and a closure or expression that returns `Some(0)` or `0` does the same. A fixed `0` is reported when the panel starts.
+The limit only changes what the list shows. The form still accepts every enabled option.
 
-### Searching the server
+## Select validation
 
-When there are too many options to send with the page, use `search_options_using()` to search as the user types. You must also use `resolve_options_using()` to return canonical options for chosen IDs, including values loaded by the form:
+As well as all rules listed on the [forms](overview#validating-fields) page, there are additional rules that are specific to selects.
 
-```rust
-use filament::forms::{Select, SelectOption};
+### Valid options validation
 
-const PEOPLE: [(&str, &str); 2] = [("1", "Ada Lovelace"), ("2", "Alan Turing")];
+Filament always validates that the chosen value is one of the enabled options. For a select that [searches the server](#returning-custom-search-results), it asks `get_option_labels_using()` for the chosen values again on submission.
 
-Select::new("owner")
-    .search_options_using(|_, search: String| async move {
-        let search = search.to_lowercase();
+### Number of selected items validation
 
-        Ok(PEOPLE
-            .iter()
-            .filter(|(_, name)| name.to_lowercase().contains(&search))
-            .map(|(id, name)| SelectOption::new(*id, *name))
-            .collect())
-    })
-    .resolve_options_using(|_, values: Vec<String>| async move {
-        Ok(PEOPLE
-            .iter()
-            .filter(|(id, _)| values.iter().any(|value| value == id))
-            .map(|(id, name)| SelectOption::new(*id, *name))
-            .collect())
-    })
-```
-
-The resolver receives exact string IDs as a vector, even for a single select. Return canonical options using the same authorization scope as the search. Include explicit disabled flags where applicable, and omit unknown or unauthorized IDs. The resolver runs once per nonempty batch, allowing one scoped database query. An empty selection needs no lookup. It runs again on submission; Filament does not reuse an earlier search or render result for validation. Both callbacks must be configured together.
-
-<DynamicSetting language="rust" methods="search_options_using() resolve_options_using()" expressions="none" />
-
-Return options in any order: Filament matches exact IDs and preserves selected order. `"01"` is distinct from `"1"`. Unrequested results are ignored; conflicting results for the same ID fail the request. Missing results display the raw ID, while disabled results keep their labels. Neither can be submitted. Callback errors fail the request rather than behaving as missing results. Keep both callbacks read-only.
-
-Remote selects always allow searching. They resolve at most 100 unique chosen IDs per render. Submission rejects wrong shapes, repeated IDs and more than 100 remote values before calling the resolver. Flags on initial options or search results alone cannot validate a forged submission: the resolver must return canonical eligibility, or use `disable_option_when()` for the shared rule.
-
-> [!WARNING]
-> The search and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them. Bound search queries in your application; Filament does not add a result limit.
-
-#### Showing initial options
-
-To suggest choices before the user types, add `.options([("1", "Ada Lovelace")])` to the example above. You can also pass a closure or an expression, just as for a local select. Keep the list small and use the same authorization scope as the search.
-
-Filament doesn't run `search_options_using()` to load initial options. As the user types, search results replace the initial list. `resolve_options_using()` still supplies selected labels and validates submitted values, even for IDs in the initial list.
-
-#### Changing the search debounce
-
-A select that searches the server waits until typing pauses for 300 milliseconds before it sends a search. Use `search_debounce()` to set a delay of zero or at least one millisecond:
-
-```rust
-use std::time::Duration;
-
-use filament::forms::Select;
-
-Select::new("owner")
-    .search_debounce(Duration::from_millis(500))
-```
-
-<DynamicSetting language="rust" methods="search_debounce()" expressions="none" />
-
-A longer delay sends fewer requests; a shorter one shows results sooner. `Duration::ZERO` searches after every keystroke. The browser reads the delay when the select first renders, so a closure's later results apply only after the page loads again. Each new search cancels the one still loading, and the list keeps only the latest results. A failed search shows [`search_failed_message()`](#customizing-the-messages).
-
-## Choosing several options
-
-You may let the user choose several options using the `multiple()` method. The value becomes a list:
+You can validate the minimum and maximum number of items that you can select in a [multi-select](#multi-select) by setting the `min_items()` and `max_items()` methods:
 
 ```rust
 use filament::forms::Select;
 
-Select::new("tags")
+Select::new("technologies")
     .multiple(true)
-    .options([("news", "News"), ("guides", "Guides"), ("releases", "Releases")])
-```
-
-A multiple select that is filled with `null` holds no options, and submits an empty list.
-
-<DynamicSetting language="rust" methods="multiple() searchable()" expressions="browser" />
-
-### Limiting how many options are chosen
-
-You may require a multiple select to hold at least or at most a number of options using the `min_items()` and `max_items()` methods:
-
-```rust
-use filament::forms::Select;
-
-Select::new("tags")
-    .multiple(true)
-    .options([("news", "News"), ("guides", "Guides"), ("releases", "Releases")])
+    .options([
+        ("tailwind", "Tailwind CSS"),
+        ("alpine", "Alpine.js"),
+        ("laravel", "Laravel"),
+        ("livewire", "Laravel Livewire"),
+    ])
     .min_items(1)
-    .max_items(2)
+    .max_items(3)
 ```
 
 <DynamicSetting language="rust" methods="min_items() max_items()" expressions="browser" />
 
-Once the user chooses `max_items()` options, the others can't be chosen until they remove one, and the list shows "Only :count can be selected." You may change that text using the `max_items_message()` method, in which `:count` is the maximum. The server checks both limits on submit whatever the browser sends. An empty selection fails `min_items()` even when the field isn't [required](overview#validating-fields). `None` sets no limit, and a fixed `max_items(0)` or a fixed minimum above a fixed maximum is reported when the panel starts. A single select ignores both limits.
+Once the user chooses `max_items()` options, the others can't be chosen, and the list shows "Only :count can be selected." You may change that text using `max_items_message()`, in which `:count` is the maximum.
 
 <DynamicSetting language="rust" methods="max_items_message()" expressions="browser" />
-
-The failures use the `min_items` and `max_items` messages, which you may replace using [`validation_messages()`](overview#changing-built-in-validation-messages), with `:min` and `:max` for the limits.
-
-These limits validate the user's choice. They aren't the [`item_limit()`](repeater#limiting-processed-items) a field with items has, which bounds the work a request may cause, and they don't raise the 100 values a [select that searches the server](#searching-the-server) accepts.
-
-## Setting the default value
-
-Use `default("draft")` for one choice:
-
-```rust
-use filament::forms::Select;
-
-Select::new("status")
-    .options([("draft", "Draft"), ("published", "Published")])
-    .default("draft")
-```
-
-For a multiple select, pass an ordered list of option values:
-
-```rust
-use filament::forms::Select;
-
-Select::new("tags")
-    .multiple(true)
-    .options([("news", "News"), ("guides", "Guides")])
-    .default(["guides", "news"])
-```
-
-<DynamicSetting language="rust" methods="default()" expressions="server" />
-
-Use `String` or `&str` values. A closure can return `Ok(vec!["guides", "news"])` for several choices. For one, return `Ok("draft")` or `Ok("draft".to_owned())`. Rust can't infer the type of `Ok("draft".into())` from `default()` alone.
-
-Fixed arrays can be any length. For more than 32 choices in a closure, `Prop` or expression, use a `Vec`.
-
-Filament applies defaults only to missing values, including in new repeater items and fields added by a schema callback. Fill with `null` or an empty list to start empty.
-
-A single select takes the first choice. A multiple select wraps a single value in a list and keeps the first occurrence of each choice. Re-rendering or switching modes won't restore choices the user removed.
-
-An empty string default selects nothing. `fill_using()` receives the raw default or loaded value, including `""` or `null`. With neither, a multiple select passes an empty list.
-
-Submitted defaults must match enabled options, including those returned by `resolve_options_using()`.
-
-## Setting a placeholder
-
-You may set the text shown when nothing is chosen using the `placeholder()` method:
-
-<DynamicSetting language="rust" methods="placeholder()" expressions="browser" />
-
-```rust
-use filament::forms::Select;
-
-Select::new("country")
-    .placeholder("Select a country")
-```
-
-For a single select, this text appears in the select button. For a multiple select, it appears in the inline input only while no options are chosen and the input is empty. Empty text removes it. It does not set the placeholder of a single select's separate search input; use [`search_placeholder()`](#customizing-the-messages) for that.
-
-## Clearing the value
-
-The user can clear a single select back to nothing chosen with the button beside its value. You may remove the button using the `clearable()` method:
-
-```rust
-use filament::forms::Select;
-
-Select::new("status")
-    .options([("draft", "Draft"), ("published", "Published")])
-    .clearable(false)
-```
-
-Clearing is separate from [`required()`](overview#validating-fields): a required select that the user clears fails validation when the form submits. A multiple select ignores `clearable()`, since each chosen option has its own remove button.
-
-<DynamicSetting language="rust" methods="clearable()" expressions="browser" />
-
-## Customizing the messages
-
-You may replace the select's messages and search input placeholder, such as to translate them, using these methods:
-
-```rust
-use filament::forms::Select;
-
-Select::new("status")
-    .no_options_message("No statuses yet.")
-    .no_search_results_message("No matching statuses.")
-    .search_prompt("Start typing a status.")
-    .searching_message("Looking for statuses…")
-    .search_failed_message("The statuses didn't load.")
-    .search_placeholder("Find a status")
-```
-
-Messages appear in the open options panel, outside the input. Each setting describes a different state:
-
-| Method | When the text appears | Default |
-| --- | --- | --- |
-| `no_options_message()` | A local select has no options and no search text. | `No options available.` |
-| `no_search_results_message()` | A nonempty search has no matching options, for either local or server search. | `No options match your search.` |
-| `search_prompt()` | A remote select has an empty search input and no initial options. | `Start typing to search.` |
-| `searching_message()` | A server search is loading. | `Searching…` |
-| `search_failed_message()` | A server search failed. | `The search failed. Try again.` |
-| `search_results_message()` | A server search has results; the status announces their count. See [counting search results](#counting-search-results). | `1 result` or `:count results` |
-
-Clearing the search restores the initial options or, if there are none, the search prompt. It makes no new request and keeps the chosen values in both single and multiple selects.
-
-`search_placeholder()` instead sets the hint inside a single select's empty search input, which appears in its open panel when local or server search is enabled. It defaults to `Search…` and disappears as the user types. A remote single select can show this placeholder and the search prompt at the same time. A local select does not use `search_prompt()`.
-
-<DynamicSetting language="rust" methods="no_options_message() no_search_results_message() search_prompt() searching_message() search_failed_message() search_placeholder()" expressions="browser" />
-
-You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `remove_option_action_label()`:
-
-```rust
-use filament::forms::Select;
-
-Select::new("status")
-    .searchable(true)
-    .search_input_label("Find :label")
-    .clear_action_label("Empty :label")
-```
-
-`search_placeholder()` and `search_input_label()` apply only to a single select. A multiple select searches in its inline input beside the chosen options, uses the field's label as its accessible name, and uses [`placeholder()`](#setting-a-placeholder) when no options are chosen. It ignores `search_placeholder()` and `search_input_label()`. Use `remove_option_action_label()` to label its remove buttons:
-
-```rust
-use filament::forms::Select;
-
-Select::new("tags")
-    .multiple(true)
-    .remove_option_action_label("Drop :label")
-```
-
-<DynamicSetting language="rust" methods="search_input_label() clear_action_label() remove_option_action_label()" expressions="browser" />
-
-Empty text restores the English fallback for messages, the search placeholder and accessible labels. This differs from `placeholder()`, where empty text removes the hint.
-
-### Counting search results
-
-A select that searches the server announces a positive result count. The `search_results_message()` method takes translated forms for the language's Unicode cardinal plural categories (`zero`, `one`, `two`, `few`, `many` and `other`), with `:count` as the localized number. Include `other` in every nonempty map:
-
-```rust
-use filament::forms::Select;
-
-Select::new("owner")
-    .search_results_message([
-        ("locale", "pl"),
-        ("one", ":count wynik"),
-        ("few", ":count wyniki"),
-        ("many", ":count wyników"),
-        ("other", ":count wyniku"),
-    ])
-```
-
-The optional `locale` entry names the language of these forms, including when your translator falls back to another language. Without it, or when it is empty, the browser uses `<html lang>`, then `en` if the page has no language. Use tags such as `en-GB`; underscore-separated tags such as `en_GB` are also accepted. Invalid or unsupported locales use `other` and unformatted digits rather than the browser's default language.
-
-<DynamicSetting language="rust" methods="search_results_message()" expressions="browser" />
-
-The browser selects a form using [`Intl.PluralRules`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules) and formats `:count` with `Intl.NumberFormat`. The category names describe grammar, not exact values: French puts 0 in `one`, while Chinese uses only `other`. Searches with no matching options show `no_search_results_message()`, not the `zero` form.
-
-Supply strings and maps directly or from your application's translator, retaining `locale` for a fallback language. Filament does not load translation catalogs or convert pipe-separated plural strings and interval rules to category maps.
-
-The panel rejects a fixed map with an unknown key, or a nonempty map without `other`, when the app starts. Maps returned by closures or expressions should also include `other`; if neither the chosen category nor `other` is available, the browser uses the English fallback with English number formatting and plural rules.
-
-Empty scalar text or an empty map keeps the English fallback. A selected plural form set to `""` stays empty; it does not fall through to `other` or English.

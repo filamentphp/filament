@@ -7,8 +7,10 @@ import (
 	"math"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
@@ -74,7 +76,7 @@ func TestACustomEntryResolvesItsStateOnceForCommonAndCustomPropsOnly(t *testing.
 			return filament.AlignmentCenter, nil
 		}).
 		Maximum(func(ctx *filament.Context) (int, error) { return ctx.EntryState().(int) + 1, nil }).
-		Schema([]filament.Component{schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+		Schema([]filament.Component{schemas.NewText(func(ctx *filament.Context) (string, error) {
 			if ctx.EntryState() != nil {
 				return "", errors.New("child inherited the entry state")
 			}
@@ -98,7 +100,7 @@ func TestACustomEntryResolvesItsStateOnceForCommonAndCustomPropsOnly(t *testing.
 }
 
 func TestEntriesSelectOnlyTheRequestedScalarAndSkipOverriddenData(t *testing.T) {
-	page := filament.NewPage("edit").Schema(filament.NewSchema([]filament.Component{
+	page := filament.NewPage("edit").Content(filament.NewSchema([]filament.Component{
 		infolists.NewTextEntry("contacts.0.name"),
 		infolists.NewTextEntry("contacts.0.name").State("Grace"),
 		infolists.NewTextEntry("contacts.1.name").Default("Unassigned"),
@@ -169,14 +171,14 @@ func TestEntriesRejectInvalidNumbersBeforeResolvingPresentation(t *testing.T) {
 	}
 }
 
-func TestEntriesRejectRecordsAndContainersInsteadOfSerializingThem(t *testing.T) {
+func TestEntriesRejectRecordsMapsAndNestedListsInsteadOfSerializingThem(t *testing.T) {
 	for _, component := range []filament.Component{
-		infolists.NewTextEntry("owner").State([]any{}).Default("Not a list"),
+		infolists.NewTextEntry("owner").State([]any{map[string]any{"secret": true}}).Default("Not a list"),
 		schemas.NewSection("Owner").Schema(filament.NewSchema([]filament.Component{
 			infolists.NewTextEntry("owner"),
 		}).Subject(filament.NewMapSubject(map[string]any{"owner": map[string]any{"secret": true}}))),
 		infolists.NewTextEntry("owner").State(func(*filament.Context) (any, error) { return &subjectPost{Secret: "private"}, nil }),
-		infolists.NewTextEntry("owner").Default([]any{"private"}),
+		infolists.NewTextEntry("owner").Default([]any{[]any{"private"}}),
 		infolists.NewTextEntry("owner").State(filament.When[any](filament.State("mode").IsFilled(), map[string]any{"secret": true}, "Public")),
 		infolists.NewTextEntry("owner").State(filament.State("mode").IsFilled()).Default(
 			filament.Switch[any](filament.State("mode"), "Public", filament.Case[any]("private", []any{"secret"}))),
@@ -187,8 +189,8 @@ func TestEntriesRejectRecordsAndContainersInsteadOfSerializingThem(t *testing.T)
 
 func TestEntriesRejectUnsupportedAlignmentInInactiveBranches(t *testing.T) {
 	for _, alignment := range []filament.Expression[filament.Alignment]{
-		filament.When(filament.State("mode").IsFilled(), "left", filament.AlignmentEnd),
-		filament.Switch(filament.State("mode"), filament.AlignmentEnd, filament.Case[filament.Alignment]("large", "left")),
+		filament.When(filament.State("mode").IsFilled(), "middle", filament.AlignmentEnd),
+		filament.Switch(filament.State("mode"), filament.AlignmentEnd, filament.Case[filament.Alignment]("large", "middle")),
 	} {
 		newPage(t, infolists.NewTextEntry("owner").Alignment(alignment)).Get(editPage).AssertInternalServerError()
 	}
@@ -397,9 +399,9 @@ func TestEntriesSnapshotMapSubjectsWithoutNormalizingNativeScalarsOrSerializingR
 		infolists.NewTextEntry("contacts.0.status"),
 		infolists.NewTextEntry("contacts.0.record.secret"),
 		infolists.NewTextEntry("contacts.0.record").Hidden(true),
-	}).Subject(nil).Subject(filament.NewMapSubject(data)).InlineLabel(false).InlineLabel(true)
-	page := filament.NewPage("edit").Schema(schema)
-	schema.Subject(nil).InlineLabel(false)
+	}).WithoutSubject().Subject(filament.NewMapSubject(data)).InlineLabel(false).InlineLabel(true)
+	page := filament.NewPage("edit").Content(schema)
+	schema.WithoutSubject().InlineLabel(false)
 	contact["id"] = 1
 	newClient(t, filament.NewPanel("admin").Pages(page)).Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.state", "9007199254740993").
@@ -515,14 +517,14 @@ func TestEntriesInSlotsBodiesAndFormsKeepIndependentScopes(t *testing.T) {
 				schemas.NewSection("Contact").Schema([]filament.Component{name}),
 				schemas.NewSection("Other").StatePath("other").Subject(filament.NewMapSubject(map[string]any{"name": "Other"})).Schema([]filament.Component{name}),
 				schemas.NewSection("Missing").StatePath("missing.contact").Schema([]filament.Component{name}),
-				schemas.NewSection("Cleared").Schema(filament.NewSchema([]filament.Component{name}).Subject(nil)),
+				schemas.NewSection("Cleared").Schema(filament.NewSchema([]filament.Component{name}).WithoutSubject()),
 				infolists.NewTextEntry("name").State(nil),
 				schemas.NewSection("Subject").StatePath("details").Schema(filament.NewSchema([]filament.Component{name}).FromState(false)),
 			}).Subject(filament.NewMapSubject(map[string]any{
 				"name": "Body", "details": map[string]any{"name": "Details"},
 			})).InlineLabel(false), err
 		})
-	page := filament.NewPage("edit").Schema(filament.NewSchema([]filament.Component{
+	page := filament.NewPage("edit").Content(filament.NewSchema([]filament.Component{
 		card,
 		newScore("name").InlineLabel(true).InlineLabel(false),
 		forms.NewForm("form").Schema([]filament.Component{forms.NewTextInput("name").Default("Field"), name}),
@@ -677,7 +679,7 @@ func TestStateEntriesDoNotReadRawValuesWhileResolvingSchemasOrVisibility(t *test
 		return nil
 	}).Schema(filament.NewSchema([]filament.Component{
 		schemas.NewSection("Before").Schema(details),
-		forms.NewTextInput("city").Live(true).RendersOnly([]string{"district", "area", "region"}),
+		forms.NewTextInput("city").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"district", "area", "region"}),
 		forms.NewTextInput("secret").Hidden(true),
 		schemas.NewSection("After").Schema(details),
 		forms.NewTextInput("district").Visible(showsCity),
@@ -769,7 +771,7 @@ func TestEntriesResolveStatePathsWithinRepeaterItemsAndSlots(t *testing.T) {
 		forms.NewRepeater("people").Schema(func(*filament.Context) (*filament.Schema, error) {
 			return filament.NewSchema([]filament.Component{
 				schemas.NewSection("Contact").StatePath("contact").
-					Header([]filament.Component{forms.NewTextInput("profile.name"), infolists.NewTextEntry("profile.name")}).
+					AfterHeader([]filament.Component{forms.NewTextInput("profile.name"), infolists.NewTextEntry("profile.name")}).
 					Schema([]filament.Component{
 						forms.NewTextInput("profile.office.name").Live(true), name,
 						infolists.NewTextEntry("copy").State(name.ResolveState),
@@ -778,10 +780,10 @@ func TestEntriesResolveStatePathsWithinRepeaterItemsAndSlots(t *testing.T) {
 		}),
 	}).FromState(true)))
 	client.PostJSON(methodsURL, update("people.a.contact.profile.office.name", map[string]any{
-		"people": []string{"a"}, "people.a.contact.header.profile.name": "Ada", "people.a.contact.profile.office.name": "York",
+		"people": []string{"a"}, "people.a.contact.afterHeader.profile.name": "Ada", "people.a.contact.profile.office.name": "York",
 	})).AssertOK().
 		AssertJSONPath("schema.0.schema.0.schema.0.schema.0.schema.1.props.state", "Ada").
-		AssertJSONPath("schema.0.schema.0.schema.0.schema.0.schema.1.expressions.state.entryState.0.state", "people.a.contact.header.profile.name").
+		AssertJSONPath("schema.0.schema.0.schema.0.schema.0.schema.1.expressions.state.entryState.0.state", "people.a.contact.afterHeader.profile.name").
 		AssertJSONPath("schema.0.schema.0.schema.0.schema.2.props.state", "York").
 		AssertJSONPath("schema.0.schema.0.schema.0.schema.2.expressions.state.entryState.0.state", "people.a.contact.profile.office.name").
 		AssertJSONPath("schema.0.schema.0.schema.0.schema.3.props.state", "York").
@@ -883,7 +885,7 @@ func TestEntriesKeepDynamicItemScopesForMethodsAndPartialRenders(t *testing.T) {
 			contact := fmt.Sprintf("Contact %d", ctx.ItemIndex()+1)
 
 			return filament.NewSchema([]filament.Component{
-				forms.NewTextInput("name").Live(true).RendersOnly([]string{"summary"}), name, tool,
+				forms.NewTextInput("name").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"summary"}), name, tool,
 			}).Subject(filament.NewMapSubject(map[string]any{"name": contact})).InlineLabel(ctx.ItemIndex() == 1), nil
 		}),
 	}).Subject(filament.NewMapSubject(map[string]any{"name": "Account"}))))
@@ -961,8 +963,9 @@ func TestEntriesSupplyTheSameItemDefaultsWhenRenderingAndCallingRepeaterMethods(
 
 func TestEntriesDoNotEvaluateStateBeforeRecordAuthorization(t *testing.T) {
 	calls := 0
-	client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
-		RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &persistedArticle{Title: "Private"}, nil }).
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {
+		return &persistedArticle{ID: 1, Title: "Private"}, nil
+	})).Persistence(filament.NewModelPersistence[persistedArticle]().
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error {
 			return web.Errorf(http.StatusForbidden, "Cannot read this article")
 		})).Schema([]filament.Component{
@@ -999,7 +1002,7 @@ func TestEntriesKeepTheirScopeWhenPersistenceLoadsAndReconstructsRelatedItems(t 
 			article := persistedArticle{Title: "Article", Owner: "Owner"}
 			item := filament.NewSchema([]filament.Component{
 				schemas.NewSection("Note").Visible(visible("Item")).
-					Header([]filament.Component{plan.Visible(visible("Header"))}).
+					AfterHeader([]filament.Component{plan.Visible(visible("Header"))}).
 					Schema(func(ctx *filament.Context) (*filament.Schema, error) {
 						if _, err := visible("Item")(ctx); err != nil {
 							return nil, err
@@ -1010,7 +1013,7 @@ func TestEntriesKeepTheirScopeWhenPersistenceLoadsAndReconstructsRelatedItems(t 
 						}).Subject(filament.NewMapSubject(map[string]any{"plan": "Body"})), nil
 					}),
 			}).Subject(filament.NewMapSubject(map[string]any{
-				"plan": "Item", "header": map[string]any{"plan": "Header"},
+				"plan": "Item", "afterHeader": map[string]any{"plan": "Header"},
 			}))
 			policy := filament.NewModelPersistence[persistedNote]().AuthorizeUsing(func(ctx *filament.Context, _ filament.PersistenceOperation) error {
 				owner, err := ctx.ParentSubject[persistedArticle]()
@@ -1036,11 +1039,10 @@ func TestEntriesKeepTheirScopeWhenPersistenceLoadsAndReconstructsRelatedItems(t 
 					return item, err
 				})
 			}
-			client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
-				RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
-					record, err := model.Find[persistedArticle](ctx, article.ID)
-					return &record, err
-				}).AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
+			client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+				record, err := model.Find[persistedArticle](ctx, article.ID)
+				return &record, err
+			})).Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
 				Schema(filament.NewSchema([]filament.Component{notes}).Subject(filament.NewMapSubject(map[string]any{"plan": "Root"}))))
 			if err := model.Create(client.Context(), &article); err != nil {
 				t.Fatal(err)
@@ -1078,11 +1080,10 @@ func TestEntriesReadEachRelatedItemAndItsImmediateOwnerInsteadOfFormValues(t *te
 			return fmt.Sprintf("%s: %v", owner.Title, ctx.EntryState()), nil
 		})
 	client := newPage(t, forms.NewForm("form").
-		Persistence(filament.NewModelPersistence[persistedArticle]().
-			RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
-				record, err := model.Find[persistedArticle](ctx, article.ID)
-				return &record, err
-			}).AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
+		Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+			record, err := model.Find[persistedArticle](ctx, article.ID)
+			return &record, err
+		})).Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
 		Schema([]filament.Component{
 			forms.NewTextInput("title").Live(true),
 			forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").
@@ -1113,4 +1114,103 @@ func TestEntriesReadEachRelatedItemAndItsImmediateOwnerInsteadOfFormValues(t *te
 		AssertJSONPath("schema.1.schema.1.schema.3.props.state", "First").
 		AssertJSONPath("schema.1.schema.2.schema.1.props.state", nil).
 		AssertJSONPath("schema.1.schema.2.schema.3.props.state", nil)
+}
+
+func TestTextEntriesFormatNativeTimesTimestampsAndRelativeDatesOnTheServer(t *testing.T) {
+	published := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	local := filament.When(filament.State("city").Is("York"), "Local", "Away")
+	client := newPage(t,
+		infolists.NewTextEntry("at").State(published).DateTime(),
+		infolists.NewTextEntry("stamp").State(published.Unix()).Time().
+			Timezone(func(*filament.Context) (string, error) { return "Asia/Tokyo", nil }),
+		infolists.NewTextEntry("since").State("2026-03-04T05:06:07Z").Since().SinceTooltip(),
+		infolists.NewTextEntry("unknown").State("soon").Date(),
+		infolists.NewTextEntry("price").State(123456).Money("usd").MoneyDivideBy(100).MoneyDecimalPlaces(0),
+		infolists.NewTextEntry("total").State(1234.5).Numeric(),
+		infolists.NewTextEntry("ratio").State("2.25").Numeric().NumericMaxDecimalPlaces(1).NumericThousandsSeparator(""),
+		infolists.NewTextEntry("city").State(local),
+		infolists.NewTextEntry("city").State(local).Suffix(" (UK)"),
+		infolists.NewTextEntry("odd").State(1.0015).Numeric().NumericDecimalPlaces(3),
+		infolists.NewTextEntry("even").State(2.5).NumericDecimalPlaces(0).Numeric(),
+		infolists.NewTextEntry("francs").State(-1234.5).Money("chf"),
+		infolists.NewTextEntry("dinars").State(1.5).Money("kwd"),
+		infolists.NewTextEntry("sum").State(0.1+0.2).Prefix("="),
+		infolists.NewTextEntry("large").State(1e20).Prefix("="),
+		infolists.NewTextEntry("decimal").State(json.Number("1.50")).Prefix("="),
+		infolists.NewTextEntry("soon").State(published.Add(50*time.Hour)).Since(),
+		infolists.NewTextEntry("now").State(published.Add(48*time.Hour)).Since(),
+		infolists.NewTextEntry("key").State("secret").Copyable(true).CopyMessage(" "),
+		infolists.NewTextEntry("maybe").State("secret").Copyable(filament.State("city").IsFilled()),
+		infolists.NewTextEntry("plain").State("secret").CopyMessage("Unused"),
+		infolists.NewTextEntry("negative").State(math.Copysign(0, -1)).Prefix("="),
+	).TravelTo(published.Add(48 * time.Hour))
+
+	page := client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.state", nil).
+		AssertProp("page.schema.0.props.items.0.text", "Mar 4, 2026 05:06:07").
+		AssertProp("page.schema.1.props.items.0.text", "14:06:07").
+		AssertProp("page.schema.2.props.items.0.text", "2 days ago").
+		AssertProp("page.schema.2.props.tooltip", "2 days ago").
+		AssertProp("page.schema.3.props.items.0.text", "soon").
+		AssertProp("page.schema.4.props.items.0.text", "$1,235").
+		AssertProp("page.schema.5.props.items.0.text", "1,234.5").
+		AssertProp("page.schema.6.props.items.0.text", "2.2").
+		AssertProp("page.schema.8.props.state", nil).
+		AssertProp("page.schema.8.props.items.0.suffix", " (UK)").
+		AssertProp("page.schema.9.props.items.0.text", "1.002").
+		AssertProp("page.schema.10.props.items.0.text", "2").
+		AssertProp("page.schema.11.props.items.0.text", "-CHF\u00a01,234.50").
+		AssertProp("page.schema.12.props.items.0.text", "KWD\u00a01.500").
+		AssertProp("page.schema.13.props.items.0.text", "0.3").
+		AssertProp("page.schema.14.props.items.0.text", "1.0E+20").
+		AssertProp("page.schema.15.props.items.0.text", "1.5").
+		AssertProp("page.schema.16.props.items.0.text", "2 hours from now").
+		AssertProp("page.schema.17.props.items.0.text", "0 seconds ago").
+		AssertProp("page.schema.18.props.copyMessage", "Copied").
+		AssertProp("page.schema.19.props.copyMessage", "Copied")
+	page.AssertProp("page.schema.21.props.items.0.text", "-0")
+	if _, sent := page.Prop[map[string]any]("page.schema.20.props")["copyMessage"]; sent {
+		t.Fatal("got a copy message for an entry that can't be copied, want it left out")
+	}
+	if _, follows := page.Prop[map[string]any]("page.schema.7.expressions.state")["entryState"]; !follows {
+		t.Fatal("got no state expression for browser-displayed text, want one")
+	}
+	if expressions, sent := page.Prop[map[string]any]("page.schema.8")["expressions"]; sent {
+		t.Fatalf("got expressions %v for server-formatted text, want none", expressions)
+	}
+}
+
+func TestTextEntriesRejectMapsAndNestedListsAndOmitOptionalPropsThatFollowAnExpression(t *testing.T) {
+	for _, state := range []any{map[string]any{"name": "Ada"}, []any{[]any{"Ada"}}} {
+		newPage(t, infolists.NewTextEntry("profile").State(state)).Get(editPage).AssertInternalServerError()
+	}
+
+	page := newPage(t, infolists.NewTextEntry("name").State("Ada").AlignEnd().BelowLabel([]filament.Component{schemas.NewText("Primary")}).
+		Badge(filament.When(filament.State("vip").IsFilled(), true, false)),
+	).Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.alignment", "end").
+		AssertProp("page.schema.0.schema.0.key", "belowLabel")
+	if _, follows := page.Prop[map[string]any]("page.schema.0.expressions")["badge"]; !follows {
+		t.Fatal("got no badge expression, want one")
+	}
+	if _, sent := page.Prop[map[string]any]("page.schema.0.props")["badge"]; sent {
+		t.Fatal("got a badge prop at its default, want it left out")
+	}
+}
+
+func TestAKeyedEntryKeysItsActionsByItsKeyAndAPlainEntrySendsNoWrapperSettings(t *testing.T) {
+	edit := actions.NewAction("edit").Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return "Edited", nil }))
+	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema([]filament.Component{
+		infolists.NewTextEntry("name").Key("profile").HintAction(actions.NewAction("copy")).Action(edit),
+		infolists.NewTextEntry("plain"),
+	}).Subject(filament.NewMapSubject(map[string]any{"name": "Ada"})))))
+
+	response := client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.schema.0.key", "profile.@hintActions.copy").
+		AssertProp("page.schema.0.schema.1.schema.0.key", "profile.@action.edit").
+		AssertPropMissing("page.schema.1.schema")
+	for _, prop := range []string{"hint", "hintIcon", "hintIconTooltip", "hintColor", "helperText", "emptyTooltip", "extraAttributes", "extraEntryWrapperAttributes"} {
+		response.AssertPropMissing("page.schema.1.props." + prop)
+	}
+	client.PostJSON(methodsURL, map[string]any{"component": "profile.@action.edit", "method": "action"}).AssertOK().AssertJSONPath("result", "Edited")
 }

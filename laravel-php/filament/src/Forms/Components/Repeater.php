@@ -3,13 +3,13 @@
 namespace Filament\Forms\Components;
 
 use Closure;
+use Filament\Actions\Action;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Items;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
-use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasTable;
 use Filament\Schemas\Method;
@@ -26,10 +26,39 @@ class Repeater extends Field
 
     protected ?string $simpleItem = null;
 
+    protected ?string $orderColumn = null;
+
     /** @param bool | Expression<bool> | Closure $condition */
-    public function relationship(?string $name = null, ?ModelPersistence $persistence = null, bool | Expression | Closure $condition = true): static
+    public function relationship(?string $name = null, bool | Expression | Closure $condition = true, ?ModelPersistence $persistence = null): static
     {
-        return parent::relationship($name ?? $this->getName(), $persistence, $condition);
+        return parent::relationship($name ?? $this->getName(), $condition, $persistence);
+    }
+
+    public function orderColumn(?string $column = 'sort'): static
+    {
+        $this->orderColumn = $column;
+
+        return $this->reorderable($column !== null);
+    }
+
+    public function getOrderColumn(): ?string
+    {
+        return $this->orderColumn;
+    }
+
+    /**
+     * @param  class-string | null  $parentModel
+     * @return ($parentModel is null ? array{name: string, mapping: ModelPersistence | null} | null : array{name: string, mapping: ModelPersistence} | null)
+     */
+    public function getRelationship(?string $parentModel = null): ?array
+    {
+        $relationship = parent::getRelationship($parentModel);
+
+        if ($relationship !== null && $relationship['mapping'] !== null) {
+            $relationship['mapping'] = $relationship['mapping']->withOrderColumn($this->orderColumn);
+        }
+
+        return $relationship;
     }
 
     public function recordIdentity(bool $condition = true): static
@@ -132,8 +161,8 @@ class Repeater extends Field
                 $scope = $context->forComponent($this);
                 $label = match ($operation) {
                     'add' => $this->addActionLabel instanceof Expression
-                        ? $this->addActionLabel->scopedTo($scope->getContainer())->orIfBlank('Add to ' . $this->getValidationAttribute($scope))
-                        : $this->getLabelProp($scope, 'label', $this->addActionLabel, 'Add to ' . $this->getValidationAttribute($scope)),
+                        ? $this->addActionLabel->scopedTo($scope->getContainer())->orIfBlank('Add to ' . static::formatLabelForSentence($this->getLabel($scope)))
+                        : $this->getLabelProp($scope, 'label', $this->addActionLabel, 'Add to ' . static::formatLabelForSentence($this->getLabel($scope))),
                     'addBetween' => $this->addBetweenActionLabel instanceof Expression
                         ? $this->addBetweenActionLabel->scopedTo($scope->getContainer())->orIfBlank('Insert between')
                         : $this->getLabelProp($scope, 'label', $this->addBetweenActionLabel, 'Insert between'),
@@ -242,6 +271,10 @@ class Repeater extends Field
     {
         if ($this->default !== null) {
             throw new LogicException('Repeater defaults are not supported. Use fillUsing() to supply items.');
+        }
+
+        if ($this->orderColumn !== null && $this->getRelationship() === null) {
+            throw new LogicException("Repeater [{$this->getName()}] has orderColumn() without relationship().");
         }
 
         if ($this->simpleItem !== null && $this->getItemIdentity() !== null) {
@@ -466,7 +499,7 @@ class Repeater extends Field
                     return;
                 }
 
-                if ($operation === 'add' && count($items) < $this->getItemLimit($context)) {
+                if ($operation === 'add' && count($items) < $this->getMaxItemsForProcessing($context)) {
                     $newKey = Items::newKey($items);
 
                     if ($after !== null) {
@@ -476,7 +509,7 @@ class Repeater extends Field
                     }
                 } elseif ($operation === 'delete') {
                     unset($items[$arguments['item']]);
-                } elseif ($operation === 'duplicate' && count($items) < $this->getItemLimit($context)) {
+                } elseif ($operation === 'duplicate' && count($items) < $this->getMaxItemsForProcessing($context)) {
                     $items = $this->insertAfter($items, $arguments['item'], Items::newKey($items), $items[$arguments['item']]);
                 } elseif ($operation === 'reorder') {
                     $reordered = [];

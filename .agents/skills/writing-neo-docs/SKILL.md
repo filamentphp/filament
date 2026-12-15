@@ -29,6 +29,7 @@ Call it Filament, or Filament for Laravel PHP, Laravel Rust or Laravel Go, never
 - Keep each implementation's README and capability descriptions aligned with its source and tests. Don't imply parity for features an implementation lacks.
 - `ui/docs/` owns props, form sync, `useField()`, the Vite plugin and themes. Link there from each backend instead of repeating the shared instructions. From UI guides, link to each backend's installation page for setup.
 - Keep headings stable; they're link anchors across the backend and UI docs. When you rename one, update every link to it.
+- When you rename or move a `ui/docs` page, also update `ui/tests/token-policy.test.mjs`, which finds the Themes page by filename, and `scripts/check-typescript-examples.py`, which finds the rating fixture by page path.
 - Each backend's installation page lists its runtime and framework requirements (`rust-version`, the `go` directive) and frontend dependencies from `ui/package.json` `peerDependencies`. Keep setup instructions aligned with manifests and `.agents/toolchain` when those change.
 
 ## Examples
@@ -51,6 +52,8 @@ Run the lightweight structure and relative-reference checks without installing d
 ```bash
 bin/check docs
 ```
+
+It fails when Laravel Rust or Laravel Go lacks a Laravel PHP page, or a page's title and headings differ from Laravel PHP's. Allow a heading that only some implementations need, because of a real language difference, in `language_only_headings` in `bin/docs/check.py`.
 
 With the owning stack's dependencies installed, run its example checker:
 

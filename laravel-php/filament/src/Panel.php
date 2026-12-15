@@ -2,20 +2,23 @@
 
 namespace Filament;
 
+use BackedEnum;
 use Filament\Http\MethodController;
 use Filament\Http\PageController;
+use Filament\Navigation\NavigationGroup;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Inertia\Response;
 use LogicException;
+use UnitEnum;
 
 class Panel
 {
     protected string $path;
 
-    protected string $brandName;
+    protected ?string $brandName = null;
 
     protected string $viteTheme = 'node_modules/@filament-hq/ui/core/theme.css';
 
@@ -27,11 +30,13 @@ class Panel
     /** @var list<Page> */
     protected array $pages;
 
+    /** @var array<string | int, NavigationGroup | string> */
+    protected array $navigationGroups = [];
+
     public function __construct(protected string $id)
     {
         $this->path = '/' . trim($id, '/');
-        $this->brandName = $id;
-        $this->pages = [Page::make('dashboard')->title('Dashboard')];
+        $this->pages = [Page::make('dashboard')];
     }
 
     public static function make(string $id): static
@@ -46,7 +51,7 @@ class Panel
         return $this;
     }
 
-    public function brandName(string $brandName): static
+    public function brandName(?string $brandName): static
     {
         $this->brandName = $brandName;
 
@@ -110,8 +115,9 @@ class Panel
             ->name('filament.' . $this->id)
             ->group(function (): void {
                 if ($this->pages !== []) {
-                    $first = $this->url($this->pages[0]);
-                    Route::get($this->path, static fn (): RedirectResponse => app(RedirectResponse::class, ['url' => $first]))->name('');
+                    // Like Classic, the panel's path goes to the first navigation item.
+                    $first = $this->url($this->getNavigation()[0]['pages'][0] ?? $this->pages[0]);
+                    Route::get($this->path, static fn (): RedirectResponse => app(RedirectResponse::class, ['url' => $first]))->name('.home');
                 }
 
                 foreach ($this->pages as $page) {
@@ -169,18 +175,141 @@ class Panel
         abort(404);
     }
 
-    /** @return array{id: string, path: string, brandName: string, navigation: list<array{label: string, url: string, active: bool}>} */
+    public function getBrandName(): string
+    {
+        return filled($this->brandName) ? $this->brandName : config()->string('app.name');
+    }
+
+    /** @param array<string | int, NavigationGroup | string> | class-string<UnitEnum> $groups */
+    public function navigationGroups(array | string $groups): static
+    {
+        if (is_string($groups)) {
+            if (! enum_exists($groups)) {
+                throw new LogicException("Enum class [{$groups}] does not exist for navigation groups.");
+            }
+
+            $groups = array_combine(
+                array_map(static fn (UnitEnum $case): string => $case->name, $groups::cases()),
+                array_map(NavigationGroup::fromEnum(...), $groups::cases()),
+            );
+        }
+
+        $this->navigationGroups = [...$this->navigationGroups, ...$groups];
+
+        return $this;
+    }
+
+    /** @return array<string | int, NavigationGroup | string> */
+    public function getNavigationGroups(): array
+    {
+        return $this->navigationGroups;
+    }
+
+    /**
+     * The groups of pages in the navigation, ungrouped pages first, as Classic orders them.
+     *
+     * @return list<array{label: ?string, icon: string | BackedEnum | null, pages: non-empty-list<Page>}>
+     */
+    public function getNavigation(): array
+    {
+        $pages = array_values(array_filter($this->pages, static fn (Page $page): bool => $page->shouldRegisterNavigation()));
+        // Pages without a sort count as -1, and equal sorts keep their registration order.
+        usort($pages, static fn (Page $first, Page $second): int => ($first->getNavigationSort() ?? -1) <=> ($second->getNavigationSort() ?? -1));
+
+        $registered = $this->getNavigationGroups();
+        $groups = [];
+
+        foreach ($pages as $page) {
+            $group = $page->getNavigationGroup();
+            // Prefixed keys stay strings, so numeric labels aren't renumbered.
+            $key = 'group:' . ($group instanceof UnitEnum ? $group::class . '::' . $group->name : ($group ?? ''));
+            $groups[$key] ??= $this->resolveNavigationGroup($group, $registered);
+            $groups[$key]['pages'][] = $page;
+        }
+
+        $groups = array_values($groups);
+        // Stable, so groups with the same position keep the order of their first page.
+        usort($groups, static fn (array $first, array $second): int => $first['sort'] <=> $second['sort']);
+
+        return array_map(static fn (array $group): array => [
+            'label' => $group['label'],
+            'icon' => $group['icon'],
+            'pages' => $group['pages'],
+        ], $groups);
+    }
+
+    /**
+     * @param  array<string | int, NavigationGroup | string>  $registered
+     * @return array{label: ?string, icon: string | BackedEnum | null, sort: int, pages: list<Page>}
+     */
+    protected function resolveNavigationGroup(string | UnitEnum | null $group, array $registered): array
+    {
+        if ($group === null) {
+            return ['label' => null, 'icon' => null, 'sort' => -1, 'pages' => []];
+        }
+
+        $name = $group instanceof UnitEnum ? $group->name : $group;
+        $position = 0;
+        $match = null;
+
+        // Like Classic, a group matches a `navigationGroups()` entry by its key, a string entry, or its label.
+        foreach ($registered as $key => $entry) {
+            if ($key === $name || $entry === $name || ($entry instanceof NavigationGroup && $entry->getLabel() === $name)) {
+                $match = $entry;
+
+                break;
+            }
+
+            $position++;
+        }
+
+        $fallback = $group instanceof UnitEnum ? NavigationGroup::fromEnum($group) : NavigationGroup::make($name);
+        $resolved = $match instanceof NavigationGroup ? $match : $fallback;
+
+        if ($group instanceof UnitEnum) {
+            // Like Classic, enum groups follow the order of their cases.
+            $sort = array_search($group, $group::cases(), strict: true);
+        } else {
+            $sort = $match === null ? count($registered) : $position;
+        }
+
+        return [
+            'label' => $resolved->getLabel() ?? $name,
+            'icon' => $resolved->getIcon(),
+            'sort' => (int) $sort,
+            'pages' => [],
+        ];
+    }
+
+    /** @return array{id: string, path: string, brandName: string, navigation: list<array{label?: string, icon?: string, items: list<array{label: string, url: string, icon?: string, active: bool}>}>} */
     public function getProps(Page $current): array
     {
+        $navigation = array_map(fn (array $group): array => [
+            ...($group['label'] === null ? [] : ['label' => $group['label']]),
+            ...($group['icon'] === null ? [] : ['icon' => static::serializeIcon($group['icon'])]),
+            'items' => array_map(function (Page $page) use ($current): array {
+                $active = $page === $current;
+                $icon = $active ? $page->getActiveNavigationIcon() : $page->getNavigationIcon();
+
+                return [
+                    'label' => $page->getNavigationLabel(),
+                    'url' => $this->url($page),
+                    ...($icon === null ? [] : ['icon' => static::serializeIcon($icon)]),
+                    'active' => $active,
+                ];
+            }, $group['pages']),
+        ], $this->getNavigation());
+
         return [
             'id' => $this->id,
             'path' => $this->path,
-            'brandName' => $this->brandName,
-            'navigation' => array_map(fn (Page $page): array => [
-                'label' => $page->getTitle(),
-                'url' => $this->url($page),
-                'active' => $page === $current,
-            ], $this->pages),
+            'brandName' => $this->getBrandName(),
+            'navigation' => $navigation,
         ];
+    }
+
+    protected static function serializeIcon(string | BackedEnum $icon): string
+    {
+        return $icon instanceof BackedEnum ? (string) $icon->value : $icon;
     }
 }

@@ -1,0 +1,68 @@
+/** The icon each built-in alias draws, unless the app's `iconAliases` replaces it. */
+export const iconAliases = {
+    'actions::action-group.dropdown-indicator': 'heroicon-c-chevron-down',
+    'actions::action-group.submenu-indicator': 'heroicon-c-chevron-right',
+    'badge.delete-button': 'heroicon-c-x-mark',
+    'forms::components.file-upload.actions.download':
+        'heroicon-o-arrow-down-tray',
+    'forms::components.file-upload.actions.edit': 'heroicon-o-pencil-square',
+    'forms::components.file-upload.actions.open':
+        'heroicon-o-arrow-top-right-on-square',
+    'forms::components.file-upload.actions.remove': 'heroicon-o-trash',
+    'forms::components.file-upload.actions.reorder':
+        'heroicon-o-arrows-up-down',
+    'forms::components.file-upload.editor.actions.drag-crop':
+        'heroicon-o-scissors',
+    'forms::components.file-upload.editor.actions.drag-move':
+        'heroicon-o-arrows-pointing-out',
+    'forms::components.file-upload.editor.actions.flip-horizontal':
+        'heroicon-o-arrows-right-left',
+    'forms::components.file-upload.editor.actions.flip-vertical':
+        'heroicon-o-arrows-up-down',
+    'forms::components.file-upload.editor.actions.move-down':
+        'heroicon-o-arrow-down-circle',
+    'forms::components.file-upload.editor.actions.move-left':
+        'heroicon-o-arrow-left-circle',
+    'forms::components.file-upload.editor.actions.move-right':
+        'heroicon-o-arrow-right-circle',
+    'forms::components.file-upload.editor.actions.move-up':
+        'heroicon-o-arrow-up-circle',
+    'forms::components.file-upload.editor.actions.precision':
+        'heroicon-o-chevron-down',
+    'forms::components.file-upload.editor.actions.reset':
+        'heroicon-o-arrow-path',
+    'forms::components.file-upload.editor.actions.rotate-left':
+        'heroicon-o-arrow-uturn-left',
+    'forms::components.file-upload.editor.actions.rotate-right':
+        'heroicon-o-arrow-uturn-right',
+    'forms::components.file-upload.editor.actions.zoom-in':
+        'heroicon-o-magnifying-glass-plus',
+    'forms::components.file-upload.editor.actions.zoom-out':
+        'heroicon-o-magnifying-glass-minus',
+    'forms::components.file-upload.file': 'heroicon-o-document-text',
+    'forms::components.file-upload.placeholder': 'heroicon-o-arrow-up-tray',
+    'forms::components.file-upload.placeholder.avatar': 'heroicon-o-user',
+    'forms::components.repeater.actions.clone': 'heroicon-m-document-duplicate',
+    'forms::components.repeater.actions.delete': 'heroicon-m-trash',
+    'forms::components.repeater.actions.move-down': 'heroicon-m-arrow-down',
+    'forms::components.repeater.actions.move-up': 'heroicon-m-arrow-up',
+    'forms::components.select.actions.clear': 'heroicon-c-x-mark',
+    'forms::components.text-input.actions.copy':
+        'heroicon-m-clipboard-document-list',
+    'forms::components.text-input.actions.hide-password':
+        'heroicon-m-eye-slash',
+    'forms::components.text-input.actions.show-password': 'heroicon-m-eye',
+    'modal.close-button': 'heroicon-m-x-mark',
+    'panels::topbar.group.toggle-button': 'heroicon-m-chevron-down',
+    'section.collapse-button': 'heroicon-m-chevron-down',
+} as const satisfies Record<string, string>
+
+/**
+ * Every icon alias. A package adds its `filamentIconAliases` here:
+ * `declare module '@filament-hq/ui/react' { interface IconAliases { 'rating::star': true } }`.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface IconAliases extends Record<keyof typeof iconAliases, true> {}
+
+/** An icon alias, which apps can point at another icon. */
+export type IconAlias = keyof IconAliases

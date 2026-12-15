@@ -2,10 +2,12 @@
 
 namespace App\Filament;
 
+use Filament\Actions\Action;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Heroicon;
 use Filament\Page;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
@@ -20,7 +22,7 @@ class Sections extends Page
         return 'Sections';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Section::make('General')
@@ -49,7 +51,28 @@ class Sections extends Page
                 ->aside(true)
                 ->schema([
                     Text::make('Updates are sent to your notification address.'),
-                    Section::make('Delivery')->headingLevel(HeadingLevel::H3)->schema([Text::make('Nested sections keep their own heading semantics.')]),
+                    Section::make('Delivery')->headingLevel(HeadingLevel::H3)->compact()->secondary()->schema([Text::make('Nested sections keep their own heading semantics.')]),
+                ]),
+            Section::make('Cart')
+                ->description('The items you have selected for purchase.')
+                ->icon(Heroicon::ShoppingBag)
+                ->iconColor('primary')
+                ->afterHeader([Action::make('clearCart')->link()])
+                ->schema([Text::make('Your cart is empty.')])
+                ->footer([Text::make('Prices exclude tax.')]),
+            Section::make('Advanced')
+                ->key('advanced')
+                ->collapsed()
+                ->persistCollapsed()
+                ->schema([Text::make('Collapsed sections remember the choice in this browser.')]),
+            Section::make()
+                ->label('Shipping address')
+                ->afterLabel([Text::make('Optional')->badge()])
+                ->contained(false)
+                ->divided()
+                ->schema([
+                    Text::make('12 Market Street'),
+                    Text::make('Leeds, LS1 6DT'),
                 ]),
         ]);
     }

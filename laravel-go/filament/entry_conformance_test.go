@@ -3,6 +3,7 @@ package filament_test
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
@@ -10,8 +11,51 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
+func textEntriesConformancePage() *filament.Page {
+	state := func(ctx *filament.Context) string { return fmt.Sprint(ctx.EntryState()) }
+
+	return filament.NewPage("text-entries").Content(filament.NewSchema([]filament.Component{
+		infolists.NewTextEntry("published_at").Key("date").Date(),
+		infolists.NewTextEntry("published_at").Key("dateTime").DateTime().DateTimeFormat("2006-01-02 15:04").Timezone("America/New_York"),
+		infolists.NewTextEntry("total").Numeric().NumericDecimalPlaces(2).Color(filament.ColorSuccess).URL("/totals"),
+		infolists.NewTextEntry("total").Key("separators").
+			Numeric().NumericDecimalPlaces(2).NumericDecimalSeparator(",").NumericThousandsSeparator("."),
+		infolists.NewTextEntry("price").Money("eur").MoneyDivideBy(100),
+		infolists.NewTextEntry("bio").Limit(10).Prefix("By ").Suffix("!"),
+		infolists.NewTextEntry("bio").Key("words").Words(3).WordsEnd(" (more)"),
+		infolists.NewTextEntry("status").
+			FormatStateUsing(func(_ *filament.Context, state any) (string, error) {
+				text := fmt.Sprint(state)
+
+				return strings.ToUpper(text[:1]) + text[1:], nil
+			}).
+			Copyable(true).CopyableState(func(ctx *filament.Context) (string, error) { return "#" + state(ctx), nil }),
+		infolists.NewTextEntry("tags").Separator(",").Badge(true).Color(func(ctx *filament.Context) (filament.Color, error) {
+			if state(ctx) == "red" {
+				return filament.ColorDanger, nil
+			}
+
+			return filament.ColorGray, nil
+		}),
+		infolists.NewTextEntry("authors").ListWithLineBreaks(true).LimitList(2).
+			URL(func(ctx *filament.Context) (string, error) { return "/authors/" + strings.ToLower(state(ctx)), nil }),
+		infolists.NewTextEntry("authors").Key("expandable").Bulleted(true).LimitList(3).ExpandableLimitedList(true),
+		infolists.NewTextEntry("authors").Key("inline"),
+		infolists.NewTextEntry("notes").Markdown(true),
+		infolists.NewTextEntry("status").Key("styled").Color(filament.ColorPrimary).Icon("heroicon-o-check").
+			IconColor(filament.ColorSuccess).IconPosition(filament.IconPositionAfter).Size(filament.TextSizeLarge).Weight(filament.FontWeightBold).
+			FontFamily(filament.FontFamilyMono).LineClamp(2).Wrap(false).
+			Copyable(true).CopyMessage("Done").CopyMessageDuration(500),
+		infolists.NewTextEntry("none").State([]any{}).Placeholder("None"),
+	}).Subject(filament.NewMapSubject(map[string]any{
+		"published_at": "2026-03-04 05:06:07", "price": 123456, "total": 1234.5, "status": "draft",
+		"bio": "The quick brown fox jumps over the lazy dog", "tags": "red,green", "notes": "**Bold**",
+		"authors": []any{"Ada", "Grace", "Hedy", "Joan"},
+	})))
+}
+
 func repeatableEntriesConformancePage() *filament.Page {
-	return filament.NewPage("repeatable-entries").Schema(filament.NewSchema([]filament.Component{
+	return filament.NewPage("repeatable-entries").Content(filament.NewSchema([]filament.Component{
 		infolists.NewRepeatableEntry("account.teams").Grid(2).Columns(2).Schema([]filament.Component{
 			infolists.NewTextEntry("name"),
 			infolists.NewRepeatableEntry("members").Contained(false).Placeholder("Nobody").Schema([]filament.Component{
@@ -22,7 +66,7 @@ func repeatableEntriesConformancePage() *filament.Page {
 			return map[string]any{"teams": []map[string]any{{"name": "Marketing"}}}, nil
 		}).Schema(filament.NewSchema([]filament.Component{
 			forms.NewRepeater("teams").Label(filament.When(filament.State("teams").IsFilled(), "Teams", "Groups")).
-				RendersOnlyItself(true).Table([]schemas.TableColumn{schemas.NewTableColumn("Team").MarkAsRequired(true)}).
+				PartiallyRenderAfterStateUpdated(true).Table([]schemas.TableColumn{schemas.NewTableColumn("Team").MarkAsRequired(true)}).
 				Schema([]filament.Component{forms.NewTextInput("name").Required(true)}),
 			infolists.NewRepeatableEntry("teams").Table([]schemas.TableColumn{schemas.NewTableColumn("Team")}).
 				Placeholder("Empty").Schema([]filament.Component{infolists.NewTextEntry("name")}),
@@ -62,7 +106,7 @@ func repeatableEntriesConformancePage() *filament.Page {
 }
 
 func entriesConformancePage() *filament.Page {
-	return filament.NewPage("entries").Schema(filament.NewSchema([]filament.Component{
+	return filament.NewPage("entries").Content(filament.NewSchema([]filament.Component{
 		infolists.NewTextEntry("customer.contacts.0.display_name").Key("customer").
 			Default(func(*filament.Context) (any, error) { return nil, errors.New("unused default evaluated") }).
 			InlineLabel(true).Alignment(filament.AlignmentEnd).
@@ -108,7 +152,7 @@ func entriesConformancePage() *filament.Page {
 				newScore("rating").State(4).Maximum(5),
 				infolists.NewTextEntry("secret").Hidden(func(*filament.Context) (bool, error) { return true, nil }).
 					State(func(*filament.Context) (any, error) { return nil, errors.New("hidden state evaluated") }),
-			}).Columns(filament.Columns{"md": 2}).Gap(filament.GapCompact)),
+			}).Columns(filament.Columns{"md": 2}).Dense(true)),
 		}).InlineLabel(true)),
 		infolists.NewTextEntry("name"),
 		infolists.NewTextEntry("account.contacts.00.name"),

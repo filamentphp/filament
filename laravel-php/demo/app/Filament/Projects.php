@@ -24,7 +24,7 @@ class Projects extends Page
         return 'Projects';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([Section::make('Your project')
             ->description('Create a project and its tasks. Changes are saved to the database for this browser session.')
@@ -46,15 +46,16 @@ class Projects extends Page
                     ->submitActionLabel('Save project')->persistence($mapping)->schema([
                         TextInput::make('name')->label('Project name')->required()->maxLength(100),
                         Repeater::make('tasks')
-                            ->relationship(persistence: ModelPersistence::make()->orderColumn('position'))
-                            ->addActionLabel('Add task')->itemLimit(20)->schema([
+                            ->relationship()
+                            ->orderColumn('position')
+                            ->addActionLabel('Add task')->maxItemsForProcessing(20)->schema([
                                 TextInput::make('name')->label('Task name')->required()->maxLength(100),
                             ]),
                         Section::make('Project brief')
                             ->description('Optional. Clear the summary and save to remove the brief.')
                             ->relationship(
                                 'brief',
-                                ModelPersistence::make()
+                                persistence: ModelPersistence::make()
                                     ->authorizeUsing(static fn (Operation $operation, ?ProjectBrief $subject): bool => $operation !== Operation::Delete || ! $subject?->is_locked),
                                 condition: Expression::state('brief.summary')->isFilled(),
                             )

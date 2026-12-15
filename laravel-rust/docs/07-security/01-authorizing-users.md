@@ -4,57 +4,73 @@ title: Authorizing users
 
 ## Introduction
 
-A panel's [middleware](../panels/overview#protecting-a-panel) protects its pages and component requests. It does not decide what each user may see or change inside the panel. Check those permissions from the request in your callbacks.
+A panel's [middleware](../panels/overview#protecting-a-panel) decides who may open the panel and send its requests. It doesn't decide what each user may see or change inside it. Your callbacks decide that, from the request.
 
-Filament checks submitted browser values against each field's settings and the [rules](../forms/overview#adding-validation-rules) you add. Validation does not authorize access. Treat all browser input as untrusted:
+## Treating browser input as untrusted
 
-- The form's state, which setting closures can read before validation, and the values your submit handler receives.
+Validation checks values against your fields' settings and [rules](../forms/validation), not the user's permissions. A user can send any values, call any method of a visible component, and make any branch of a [`schema()` callback](../schemas/overview#working-out-components-from-the-forms-state) appear. Treat these as untrusted:
+
+- The form's state, which every callback reads, and the values your submit handler receives.
 - A method's arguments, and a select's search.
 - A hook's old value, `context.old()`.
 
-A user can send any values, call any method of a component on the page, and make any branch of a [`schema()`](../schemas/overview#working-out-components-from-the-forms-state) callback appear.
-
 ## Reading the user from the request
 
-Read the logged-in user from `context.request()` to authorize or scope what a closure returns, such as the records a select may search. Never decide what a user may see or change from the form's state alone.
-
-## Protecting values
-
-Hiding or disabling a field protects its value only when the decision comes from the request:
-
-- Hide what a user mustn't see with a fixed value or a closure, which leaves it out of the page. A component that an [expression](../schemas/expressions) hides is still sent to the browser, with everything inside it.
-- Disable what a user mustn't change with a closure that reads the user's permissions. The form's state comes from the browser, so an expression, or a closure that reads the form's state, can be turned off by the user.
-- Never put secrets, or values only some users may see, in an expression, since every value written into one reaches the browser.
-
-## Checking the submission
-
-The submit handler receives values the user chose. Check that the user may change each record and value before you save it, as you would in any controller. Return an `InvalidInput` for values the user may not choose, so their messages show under the fields.
-
-## Validating with the database
-
-Database rules in a field's [`rules()`](../forms/overview#adding-validation-rules), such as `Rule::unique()` and `Rule::exists()`, query with values from the browser. They need Laravel Rust's `database` feature. Validation doesn't authorize anything, so:
-
-- Scope each rule to the rows the user may access with `.filter()`, such as `col("team_id").eq(team_id)`, with the team read from the request or the bound record, never from the form's state.
-- Take the ID a `unique` rule ignores from the server, such as the [bound record](../forms/subjects) in a `rules()` closure. Never read it from the form's state, where the user could set any ID.
-- Rules that read the request, such as `ignore_user()`, `ignore_route()`, route filters and `Rule::current_password()`, don't work in `rules()`, which validates without a request. They fail the request with a `500`. Use `.ignore(id)` with an ID read on the server instead.
+Read the signed-in user from `context.request()`, and use it to authorize or scope what a callback returns, such as the records a select may search:
 
 ```rust
 use filament::Context;
-use filament::forms::TextInput;
-use laravel::validation::{DatabaseRules, Rule};
+use filament::schemas::Section;
 
-use crate::models::Post;
+use crate::models::{Post, PostPolicy};
 
-TextInput::new("slug")
-    .rules(|context: Context| async move {
-        let id = context.subject::<Post>()?.map(|post| post.id);
+Section::new("Administration")
+    .visible(|context: Context| async move {
+        let Some(post) = context.subject::<Post>()? else {
+            return Ok(false);
+        };
 
-        Ok(vec![Rule::unique(Post::slug)
-            .ignore(id)
-            .into()])
+        context.request().can(PostPolicy::update, &*post).await
     })
 ```
 
+Never decide what a user may see or change from the form's state alone.
+
+## Hiding and disabling values
+
+Hiding or disabling a field protects its value only when the decision comes from the request:
+
+- Hide what a user mustn't see with a fixed value or a callback, which leaves it out of the page. A component that an [expression](../schemas/expressions) hides is still sent to the browser, with everything inside it.
+- Disable what a user mustn't change with a callback that reads the user's permissions. An expression, or a callback that reads the form's state, follows values the user controls.
+- Never put secrets, or values only some users may see, in an expression. Every value in one reaches the browser.
+
+## Checking the submission
+
+Your submit handler receives validated values, not permission to save them. Check that the user may change each record and value before saving. Return an `InvalidInput` to show a message under a field, or use Laravel Rust's authorization, such as `user.authorize()`, to deny the operation.
+
+## Validating with the database
+
+Database rules such as `unique()` and `exists()` check a table, not whether the user may read its records. Scope them to the user's records with `unique_modify_rule_using()` and `exists_modify_rule_using()`. `unique()` ignores the form's [subject](../forms/subjects); take any other record it ignores from the server, never from the form's state:
+
+```rust
+use filament::forms::TextInput;
+use laravel::OrAbort;
+
+use crate::models::{Post, User};
+
+TextInput::new("slug")
+    .unique(Post::slug)
+    .unique_modify_rule_using(|context, rule| async move {
+        let user = context.request().user::<User>().await?.or_abort(401)?;
+
+        Ok(rule.filter(Post::user_id.eq(user.id)))
+    })
+```
+
+Laravel Rust validates rules without a request, so rules that read one, such as `ignore_user()` and `Rule::current_password()`, fail the request with a `500`. Read the user in a closure instead, as above.
+
+Two requests can pass a uniqueness check at the same time, so back the column with a unique index too.
+
 ## Checking methods
 
-A method's arguments and the form's state come from the browser. Authorize the user before querying with them in [custom component methods](../schemas/custom-components#adding-methods) and a select's [search and selection resolver](../forms/select#searching-the-server). The resolver must apply the same authorization scope as the search; labels alone do not grant access.
+Authorize the user before querying with a method's arguments or the form's state, in [custom component methods](../schemas/custom-components) and a select's [search results and option labels](../forms/select#returning-custom-search-results). `get_option_labels_using()` must apply the same scope as the search, since it validates the options the user chose.

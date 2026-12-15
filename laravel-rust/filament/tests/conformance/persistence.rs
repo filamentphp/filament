@@ -1,7 +1,7 @@
 use filament::forms::{Form, TextInput};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::schemas::{Component, Text};
-use filament::{Context, Page};
+use filament::{Context, Page, Subject};
 use laravel::model::model;
 use serde::Deserialize;
 
@@ -44,21 +44,20 @@ fn fields() -> Vec<Component> {
             .attribute(Article::title)
             .required(true)
             .into(),
-        Text::new("")
-            .content(|context: Context| async move {
-                Ok(context
-                    .subject::<Article>()?
-                    .map_or_else(|| "new".to_owned(), |record| record.id.to_string()))
-            })
-            .into(),
+        Text::new(|context: Context| async move {
+            Ok(context
+                .subject::<Article>()?
+                .map_or_else(|| "new".to_owned(), |record| record.id.to_string()))
+        })
+        .into(),
     ]
 }
 
 pub(super) fn page() -> Page {
-    Page::new("persistence").schema([
+    Page::new("persistence").content([
         Form::new("create").persistence(mapping()).schema(fields()),
         Form::new("edit")
-            .persistence(mapping().record_using(|_| async {
+            .subject(Subject::of::<Article>().resolve_using(|_| async {
                 Ok(Article {
                     id: 7,
                     title: "Original".to_owned(),
@@ -66,6 +65,7 @@ pub(super) fn page() -> Page {
                     ..Default::default()
                 })
             }))
+            .persistence(mapping())
             .schema(fields()),
     ])
 }

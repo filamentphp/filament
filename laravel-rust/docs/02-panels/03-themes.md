@@ -4,7 +4,22 @@ title: Themes
 
 ## Introduction
 
-A panel's pages load a theme instead of your app's CSS. By default, that's Filament's own. You may load your own theme using the `vite_theme()` method, passing the path of a CSS file that Vite builds:
+A panel loads Filament's default theme instead of your application's CSS. Call `filament_vite()` once in your root view's `<head>`, passing your application's JavaScript entry point and any stylesheets for non-panel pages:
+
+```html
+{{ filament_vite("resources/js/app.tsx", app_styles=["resources/css/app.css"]) }}
+{{ inertia_head }}
+```
+
+The function loads the current panel's theme, your entry point and Filament's page module. Outside a panel, it loads only `app_styles` and your entry point. Omit `app_styles` if your application has no separate stylesheets. Keep application CSS out of your JavaScript imports so it does not also load on panel pages.
+
+Replace your root view's `vite_react_refresh()` and `vite()` calls with `filament_vite()` to avoid loading entries twice. It supports React Refresh in development and Vite's production manifest.
+
+Keep `{{ inertia }}` in the body and your application's `createPageResolver()` setup. The [shared page resolver](../../../ui/docs/02-pages-and-schemas.md) loads a fresh document when crossing between the application and a panel, or between panels, so their styles do not accumulate. Visits within a panel remain Inertia visits.
+
+## Using a custom theme
+
+Use `vite_theme()` to select a CSS file that Vite builds:
 
 ```rust
 use filament::Panel;
@@ -13,7 +28,7 @@ Panel::new("admin")
     .vite_theme("resources/css/filament/admin/theme.css")
 ```
 
-Keep each panel's theme in `resources/css/filament/<panel>/theme.css`, and add it to the `input` of Laravel's Vite plugin in `vite.config.ts`:
+Add that file to the Laravel Vite plugin's `input` array in `vite.config.ts`:
 
 ```ts
 import laravel from 'laravel-vite-plugin'
@@ -23,12 +38,32 @@ laravel({
 })
 ```
 
-Start your theme with this import to keep Filament's component styles:
+Start the theme with:
 
 ```css
 @import '@filament-hq/ui/theme.css';
 ```
 
-To learn how to write the theme, including its CSS variables and classes and the styles of your custom components, visit the [UI documentation on themes](../../../ui/docs/04-themes.md).
+The Filament Vite plugin includes the default theme automatically. Keep CSS in the theme file, never in React imports. See the [shared theme guide](../../../ui/docs/08-themes.md) for tokens, light and dark styling, and component-only styles.
 
-Keep theme imports in the CSS file, not in `resources/js/app.tsx`, so styles load only for the current panel. The theme includes UI SDK's behavior styles and Filament's CSS layers. Write overrides outside a layer so they take priority. Changing panels loads a new document to discard the previous styles.
+## Replacing the default icons
+
+To replace the icons that Filament draws by default, pass `iconAliases` to the Filament Vite plugin, as the [Icons UI documentation](../../../ui/docs/10-icons.md#replacing-the-default-icons) describes.
+
+## Supporting dark mode
+
+Filament's components follow the `dark` class on `<html>`. To follow the user's operating system, add this script to your root view's `<head>`, before the first paint:
+
+```html
+<script>
+    (() => {
+        const query = matchMedia('(prefers-color-scheme: dark)')
+        const apply = () => document.documentElement.classList.toggle('dark', query.matches)
+
+        apply()
+        query.addEventListener('change', apply)
+    })()
+</script>
+```
+
+If your application manages its own preference, use it to set the `dark` class instead.

@@ -14,7 +14,8 @@
                     "props": {
                         "$etc": true,
                         "page": {
-                            "title": "custom-colors",
+                            "title": "Custom Colors",
+                            "heading": "Custom Colors",
                             "methodsUrl": "/admin/custom-colors",
                             "schema": [
                                 {

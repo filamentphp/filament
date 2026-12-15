@@ -146,7 +146,7 @@ func TestUploadsBindMultipartOperationsToAnAuthorizedOneHourTicket(t *testing.T)
 	owner := "member"
 	upload := multipartDocuments().ChunkSize(5 << 20).MaxSize(1000 * (5 << 20)).
 		ScopeUsing(func(*filament.Context) (string, error) { return owner, nil }).
-		ResolveExistingUsing(func(*filament.Context, string, string) (string, error) {
+		ResolveExistingUsing(func(*filament.Context, string) (string, error) {
 			t.Error("ticket reached the existing file resolver")
 
 			return "", nil

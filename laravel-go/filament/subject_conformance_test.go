@@ -88,7 +88,7 @@ func subjectDescription(ctx *filament.Context) (string, error) {
 }
 
 func subjectSnapshot() *schemas.Text {
-	return schemas.NewText("").Content(subjectDescription)
+	return schemas.NewText(subjectDescription)
 }
 
 func subjectConformancePage() *filament.Page {
@@ -138,7 +138,7 @@ func subjectConformancePage() *filament.Page {
 			subjectSnapshot(),
 			schemas.NewSection("Inherited").StatePath("meta").Schema([]filament.Component{subjectSnapshot()}),
 			schemas.NewSection("New child").Subject(filament.NewSubject[subjectPost]()).Schema([]filament.Component{subjectSnapshot()}),
-			schemas.NewSection("Data").Subject(nil).Schema([]filament.Component{subjectSnapshot()}),
+			schemas.NewSection("Data").WithoutSubject().Schema([]filament.Component{subjectSnapshot()}),
 			schemas.NewSection("Child").Subject(dependent).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 				label, err := subjectDescription(ctx)
 
@@ -190,14 +190,14 @@ func subjectConformancePage() *filament.Page {
 		return &subjectPost{ID: ctx.String("headline"), Title: "Selected"}, nil
 	})
 	methods := forms.NewForm("methods").Subject(existing).Schema([]filament.Component{
-		forms.NewTextInput("headline"), newSubjectProbe(), schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+		forms.NewTextInput("headline"), newSubjectProbe(), schemas.NewText(func(ctx *filament.Context) (string, error) {
 			label, err := subjectDescription(ctx)
 			return label + "|" + ctx.String("headline"), err
 		}),
-		forms.NewSelect("lookup").SearchOptionsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
+		forms.NewSelect("lookup").GetSearchResultsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
 			label, err := subjectDescription(ctx)
 			return []forms.SelectOption{{Value: "0", Label: label}}, err
-		}).ResolveOptionsUsing(func(ctx *filament.Context, _ []string) ([]forms.SelectOption, error) {
+		}).GetOptionLabelsUsing(func(ctx *filament.Context, _ []string) ([]forms.SelectOption, error) {
 			label, err := subjectDescription(ctx)
 			return []forms.SelectOption{{Value: "0", Label: label}}, err
 		}).DisableOptionWhen(func(ctx *filament.Context, value, label string) (bool, error) {
@@ -207,9 +207,9 @@ func subjectConformancePage() *filament.Page {
 		schemas.NewSection("Selected").Key("selected").Subject(selected).Schema([]filament.Component{subjectSnapshot()}),
 	})
 
-	return filament.NewPage("subjects").Schema([]filament.Component{
+	return filament.NewPage("subjects").Content([]filament.Component{
 		form, create, forms.NewForm("data").Schema([]filament.Component{subjectSnapshot()}), methods,
-		forms.NewForm("nested").ItemLimit(1).Schema([]filament.Component{
+		forms.NewForm("nested").MaxItemsForProcessing(1).Schema([]filament.Component{
 			forms.NewTextInput("headline"),
 			schemas.NewSection("Parent").Key("parent").Subject(existing).Schema([]filament.Component{
 				schemas.NewSection("Nested").Key("scope").Subject(existing).Schema([]filament.Component{newSubjectProbe(), subjectSnapshot()}),

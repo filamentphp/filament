@@ -3,8 +3,11 @@ use std::sync::Arc;
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::{Entry, RepeatableEntry, TextEntry};
-use filament::schemas::{Breakpoint, Component, CustomComponent, Gap, Section, TableColumn, Text};
-use filament::{Alignment, Context, Page, Schema};
+use filament::schemas::{Breakpoint, Component, CustomComponent, Section, TableColumn, Text};
+use filament::{
+    Alignment, Color, Context, FontFamily, FontWeight, IconPosition, Page, Schema, TextSize,
+};
+use laravel::str::Str;
 use serde_json::{Value, json};
 
 pub(super) fn page() -> Page {
@@ -103,105 +106,174 @@ pub(super) fn page() -> Page {
         "secret": "Private"
     }));
 
-    Page::new("entries").schema(schema)
+    Page::new("entries").content(schema)
+}
+
+pub(super) fn text() -> Page {
+    let schema = Schema::new((
+        TextEntry::new("published_at")
+                .key("date")
+                .date(),
+        TextEntry::new("published_at")
+            .key("dateTime")
+            .date_time()
+            .date_time_format("%Y-%m-%d %H:%M")
+            .timezone("America/New_York"),
+        TextEntry::new("total")
+            .numeric()
+            .numeric_decimal_places(2)
+            .color(Color::Success)
+            .url("/totals"),
+        TextEntry::new("total")
+            .key("separators")
+            .numeric()
+            .numeric_decimal_places(2)
+            .numeric_decimal_separator(",")
+            .numeric_thousands_separator("."),
+        TextEntry::new("price").money("eur").money_divide_by(100),
+        TextEntry::new("bio")
+            .limit(10)
+            .prefix("By ")
+            .suffix("!"),
+        TextEntry::new("bio")
+            .key("words")
+            .words(3)
+            .words_end(" (more)"),
+        TextEntry::new("status")
+            .format_state_using(|_, state: Value| async move {
+                Ok(state.as_str().unwrap_or_default().upper_first())
+            })
+            .copyable(true)
+            .copyable_state(|context: Context| async move {
+                Ok(format!("#{}", context.entry_state().as_str().unwrap_or_default()))
+            }),
+        TextEntry::new("tags")
+            .separator(",")
+            .badge(true)
+            .color(|context: Context| async move {
+                Ok(if context.entry_state() == "red" {
+                    Color::Danger
+                } else {
+                    Color::Gray
+                })
+            }),
+        TextEntry::new("authors")
+            .list_with_line_breaks(true)
+            .limit_list(2)
+            .url(|context: Context| async move {
+                let author = context.entry_state().as_str().unwrap_or_default();
+                Ok(format!("/authors/{}", author.to_lowercase()))
+            }),
+        TextEntry::new("authors")
+            .key("expandable")
+            .bulleted(true)
+            .limit_list(3)
+            .expandable_limited_list(true),
+        TextEntry::new("authors").key("inline"),
+        TextEntry::new("notes").markdown(true),
+        TextEntry::new("status")
+            .key("styled")
+            .color(Color::Primary)
+            .icon("heroicon-o-check")
+            .icon_color(Color::Success)
+            .icon_position(IconPosition::After)
+            .size(TextSize::Large)
+            .weight(FontWeight::Bold)
+            .font_family(FontFamily::Mono)
+            .line_clamp(2)
+            .wrap(false)
+            .copyable(true)
+            .copy_message("Done")
+            .copy_message_duration(500),
+        TextEntry::new("none")
+            .state(json!([]))
+            .placeholder("None"),
+    ))
+    .subject(json!({
+        "published_at": "2026-03-04 05:06:07", "price": 123_456, "total": 1234.5, "status": "draft",
+        "bio": "The quick brown fox jumps over the lazy dog", "tags": "red,green", "notes": "**Bold**",
+        "authors": ["Ada", "Grace", "Hedy", "Joan"]
+    }));
+
+    Page::new("text-entries").content(schema)
 }
 
 pub(super) fn repeatable() -> Page {
     let teams = RepeatableEntry::new("account.teams")
         .grid(2)
         .columns(2)
-        .schema([
-            Component::from(TextEntry::new("name")),
+        .schema((
+            TextEntry::new("name"),
             RepeatableEntry::new("members")
                 .contained(false)
                 .placeholder("Nobody")
-                .schema([TextEntry::new("name")])
-                .into(),
-        ]);
+                .schema([TextEntry::new("name")]),
+        ));
     let form = Form::new("edit")
         .fill_using(|_| async { Ok(json!({"teams": [{"name": "Marketing"}]})) })
         .schema(
-            Schema::new([
-                Component::from(
-                    Repeater::new("teams")
-                        .label(when(state("teams").is_filled(), "Teams", "Groups"))
-                        .renders_only_itself(true)
-                        .table([TableColumn::new("Team").mark_as_required(true)])
-                        .schema([TextInput::new("name").required(true)]),
-                ),
+            Schema::new((
+                Repeater::new("teams")
+                    .label(when(state("teams").is_filled(), "Teams", "Groups"))
+                    .partially_render_after_state_updated(true)
+                    .table([TableColumn::new("Team").mark_as_required(true)])
+                    .schema([TextInput::new("name").required(true)]),
                 RepeatableEntry::new("teams")
                     .table([TableColumn::new("Team")])
                     .placeholder("Empty")
-                    .schema([TextEntry::new("name")])
-                    .into(),
-            ])
+                    .schema([TextEntry::new("name")]),
+            ))
             .from_state(true),
         );
 
     let conditional = Form::new("conditional").schema(
-        Schema::new([
-            Component::from(Repeater::new("teams").schema([TextInput::new("name")])),
-            Section::new("Directory")
-                .schema(|context: Context| async move {
-                    if context
-                        .get("teams")
-                        .as_object()
-                        .is_some_and(|items| !items.is_empty())
-                    {
-                        Ok(vec![
-                            RepeatableEntry::new("teams")
-                                .schema([TextEntry::new("name")])
-                                .into(),
-                        ])
-                    } else {
-                        Ok(vec![Text::new("Empty").into()])
-                    }
-                })
-                .into(),
-        ])
+        Schema::new((
+            Repeater::new("teams").schema([TextInput::new("name")]),
+            Section::new("Directory").schema(|context: Context| async move {
+                if context
+                    .get("teams")
+                    .as_object()
+                    .is_some_and(|items| !items.is_empty())
+                {
+                    Ok(vec![
+                        RepeatableEntry::new("teams")
+                            .schema([TextEntry::new("name")])
+                            .into(),
+                    ])
+                } else {
+                    Ok(vec![Text::new("Empty").into()])
+                }
+            }),
+        ))
         .from_state(true),
     );
 
-    let mixed = Form::new("mixed").schema([
-        Component::from(
-            TextInput::new("owner")
-                .disabled(true)
-                .label(|_: Context| async { Ok("Owner".to_owned()) }),
-        ),
-        Repeater::new("contacts")
-            .schema([TextInput::new("name").default("New")])
-            .into(),
-        Repeater::new("codes")
-            .schema([
-                TextInput::new("code").default(|_: Context| async { Ok("Generated".to_owned()) })
-            ])
-            .into(),
-        Repeater::new("records").record_identity(true).into(),
-        Repeater::new("approvals")
-            .deletable(|_: Context| async { Ok(true) })
-            .into(),
-        Repeater::new("steps")
-            .reorderable(|_: Context| async { Ok(true) })
-            .into(),
-    ]);
+    let mixed = Form::new("mixed").schema((
+        TextInput::new("owner")
+            .disabled(true)
+            .label(|_: Context| async { Ok("Owner".to_owned()) }),
+        Repeater::new("contacts").schema([TextInput::new("name").default("New")]),
+        Repeater::new("codes").schema([
+            TextInput::new("code").default(|_: Context| async { Ok("Generated".to_owned()) })
+        ]),
+        Repeater::new("records").record_identity(true),
+        Repeater::new("approvals").deletable(|_: Context| async { Ok(true) }),
+        Repeater::new("steps").reorderable(|_: Context| async { Ok(true) }),
+    ));
 
     let pinned = Form::new("pinned")
         .fill_using(|_| async { Ok(json!({"contacts": [{"name": "Ada"}]})) })
         .schema(
-            Schema::new([
-                Component::from(Repeater::new("contacts").schema([TextInput::new("name")])),
-                Repeater::new("teams")
-                    .schema([TextInput::new("title")])
-                    .into(),
-                RepeatableEntry::new("teams")
-                    .schema([TextEntry::new("/contacts.0.name")])
-                    .into(),
-            ])
+            Schema::new((
+                Repeater::new("contacts").schema([TextInput::new("name")]),
+                Repeater::new("teams").schema([TextInput::new("title")]),
+                RepeatableEntry::new("teams").schema([TextEntry::new("/contacts.0.name")]),
+            ))
             .from_state(true),
         );
 
-    Page::new("repeatable-entries").schema(
-        Schema::new([Component::from(teams), form.into(), conditional.into(), mixed.into(), pinned.into()]).subject(json!({
+    Page::new("repeatable-entries").content(
+        Schema::new((teams, form, conditional, mixed, pinned)).subject(json!({
             "account": {"teams": [
                 {"name": "Design", "private": "secret", "members": [{"name": "Ada"}, {"name": "Grace"}]},
                 {"name": "Sales", "members": []}
@@ -239,36 +311,27 @@ fn preview() -> Section {
 }
 
 fn account() -> Section {
-    let contacts = Schema::new([
-        Component::from(TextEntry::new("name").column_span_full()),
+    let contacts = Schema::new((
+        TextEntry::new("name").column_span_full(),
         TextEntry::new("region")
             .default("Local")
             .tooltip(|context: Context| async move {
                 let region = context.entry_state().as_str().expect("region");
                 Ok(format!("Region: {region}"))
-            })
-            .into(),
-        TextEntry::new("name")
-            .state("Override")
-            .inline_label(false)
-            .into(),
-        TextEntry::new("name")
-            .state("   ")
-            .placeholder("Unknown")
-            .into(),
+            }),
+        TextEntry::new("name").state("Override").inline_label(false),
+        TextEntry::new("name").state("   ").placeholder("Unknown"),
         Entry::custom(
             "rating",
             CustomComponent::new("score", json!({"maximum": 5})),
         )
-        .state(4)
-        .into(),
+        .state(4),
         TextEntry::new("secret")
             .hidden(|_: Context| async { Ok(true) })
-            .state(|_| async { Err(laravel::Error::msg("hidden state evaluated")) })
-            .into(),
-    ])
+            .state(|_| async { Err(laravel::Error::msg("hidden state evaluated")) }),
+    ))
     .columns([(Breakpoint::Md, 2)])
-    .gap(Gap::Compact);
+    .dense(true);
 
     Section::new("Account")
         .key("account")

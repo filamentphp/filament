@@ -9,8 +9,12 @@ use LogicException;
 enum Alignment: string
 {
     case Start = 'start';
+    case Left = 'left';
     case Center = 'center';
     case End = 'end';
+    case Right = 'right';
+    case Justify = 'justify';
+    case Between = 'between';
 
     /**
      * @internal
@@ -26,7 +30,7 @@ enum Alignment: string
             }
 
             if (! is_string($alignment) || self::tryFrom($alignment) === null) {
-                throw new LogicException('An alignment must be start, center or end.');
+                throw new LogicException('An alignment must be start, left, center, end, right, justify or between.');
             }
 
             return $alignment;

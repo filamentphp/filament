@@ -228,11 +228,11 @@ class FileUpload extends Field
         return (bool) $this->evaluate($this->isMultiple, $context);
     }
 
-    public function default(mixed $value): static
+    public function default(mixed $state): static
     {
         $this->hasDefault = true;
 
-        return parent::default($value);
+        return parent::default($state);
     }
 
     public function getDefault(Context $context): mixed
@@ -319,6 +319,12 @@ class FileUpload extends Field
         $this->saveUploadedFileUsing = $callback;
 
         return $this;
+    }
+
+    /** @internal */
+    public function savesUploadedFilesWithCallback(): bool
+    {
+        return $this->saveUploadedFileUsing !== null;
     }
 
     public function fetchFileInformation(bool | Closure $condition = true): static
@@ -841,9 +847,9 @@ class FileUpload extends Field
             'downloadable' => $this->evaluateBoolean($this->isDownloadable, $context, 'downloadable'),
             'panelLayout' => $this->getPanelLayout($context),
             'avatar' => $this->isAvatar(),
-            'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder'),
-            'uploadingMessage' => $this->evaluateText($this->uploadingMessage, $context, 'uploadingMessage'),
-            'uploadFailedMessage' => $this->evaluateText($this->uploadFailedMessage, $context, 'uploadFailedMessage'),
+            'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder') ?? ($this->isMultiple($context) ? 'Choose files' : 'Choose file'),
+            'uploadingMessage' => $this->evaluateText($this->uploadingMessage, $context, 'uploadingMessage') ?? 'Uploading file...',
+            'uploadFailedMessage' => $this->evaluateText($this->uploadFailedMessage, $context, 'uploadFailedMessage') ?? 'Upload failed.',
             'image' => $image === [] ? null : $image,
         ];
     }

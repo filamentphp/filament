@@ -7,11 +7,14 @@ use laravel::validation::Rule;
 use serde_json::{Map, Value, json};
 
 use super::{
-    AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, item_keys, skeleton,
+    AfterStateUpdated, BoxFuture, CallbackFuture, ContentSlot, FieldName, FormState, Limit,
+    RuleShortcut, item_keys, skeleton,
 };
-use crate::props::{Prop, Props, default_label, non_empty};
+use crate::actions::Modal;
+use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::{
-    Component, Gap, Inner, Method, Modal, Node, Responsive, Schema, SchemaLayout, Span, Surfaces,
+    Component, CustomComponent, Hint, Inner, Method, Node, Responsive, Schema, SchemaLayout,
+    Spacing, Span, Surfaces,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Context, Subject, Upload};
@@ -44,8 +47,8 @@ impl fmt::Debug for FieldTransform {
     }
 }
 
-/// The most items a field with items holds from a request, unless its `item_limit()` sets another.
-pub const DEFAULT_ITEM_LIMIT: usize = 100;
+/// The most items a field with items holds from a request, unless its `max_items_for_processing()` sets another.
+pub const DEFAULT_MAX_ITEMS_FOR_PROCESSING: usize = 100;
 
 /// A field: a component whose value its form holds, validates and submits. Filament's own
 /// fields implement it, and so does a custom field:
@@ -195,10 +198,15 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Vec::new()
     }
 
-    /// Each problem with the field's setup, as a sentence about the field. The panel reports
-    /// these at startup. None by default.
-    fn problems(&self) -> Vec<String> {
-        Vec::new()
+    /// Checks the field's setup, as Laravel PHP's `validate()` does, and returns each problem as
+    /// a sentence about the field. The panel reports problems at startup, and a request fails
+    /// when a field that a `schema()` callback returns has one. No problems by default.
+    ///
+    /// # Errors
+    ///
+    /// Returns each problem with the field's setup.
+    fn validate(&self) -> Result<(), Vec<String>> {
+        Ok(())
     }
 
     /// The policy authorizing uploads and metadata on this field. No uploads by default.
@@ -277,6 +285,27 @@ impl<F: Field> From<F> for Component {
     }
 }
 
+/// Binds a field's relationship with its order column, again whenever either changes.
+#[cfg(feature = "database")]
+#[derive(Clone)]
+struct BindRelationship(Arc<BindRelationshipFn>);
+
+#[cfg(feature = "database")]
+type BindRelationshipFn = dyn Fn(
+        Option<&crate::persistence::OrderColumn>,
+    ) -> Arc<crate::persistence::model::RelationshipSubject>
+    + Send
+    + Sync;
+
+#[cfg(feature = "database")]
+impl fmt::Debug for BindRelationship {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("BindRelationship")
+            .finish_non_exhaustive()
+    }
+}
+
 /// What every field has, whatever its type, which [`field_builders!`](crate::field_builders)
 /// sets: its type, name, key, label and the rest. A field keeps one and returns it from
 /// [`Field::base`].
@@ -288,6 +317,10 @@ pub struct FieldBase {
     pub(crate) attribute: Option<crate::persistence::model::ColumnBinding>,
     #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
+    #[cfg(feature = "database")]
+    bind_relationship: Option<BindRelationship>,
+    #[cfg(feature = "database")]
+    order_column: Option<crate::persistence::OrderColumn>,
     #[doc(hidden)]
     pub subject: Option<Subject>,
     /// The `type` of the field's React component.
@@ -301,10 +334,9 @@ pub struct FieldBase {
     pub key: Option<String>,
     #[doc(hidden)]
     pub column_span: Responsive<Span>,
+    pub(crate) item_columns: Option<Responsive<usize>>,
     #[doc(hidden)]
-    pub item_columns: Option<Responsive<usize>>,
-    #[doc(hidden)]
-    pub item_gap: Option<Gap>,
+    pub(crate) item_spacing: Spacing,
     #[doc(hidden)]
     pub label: Prop<String>,
     #[doc(hidden)]
@@ -321,24 +353,49 @@ pub struct FieldBase {
     pub submitted_when_hidden: Prop<bool>,
     #[doc(hidden)]
     pub submitted_when_disabled: Prop<bool>,
+    /// The value given to `default()`, or `None` for the field's own default. Boxed, since
+    /// few fields set one.
+    #[doc(hidden)]
+    pub default: Option<Box<Prop<Value>>>,
     #[doc(hidden)]
     pub fill_using: Option<FieldTransform>,
     #[doc(hidden)]
     pub submit_using: Option<FieldTransform>,
     pub(crate) store_uploads: Option<FieldTransform>,
+    /// Whether the field submits file IDs from `save_uploaded_file_using()`, rather than paths.
+    pub(crate) saves_file_ids: bool,
     #[doc(hidden)]
     pub after_state_updated: Option<AfterStateUpdated>,
     #[doc(hidden)]
-    pub live: Prop<Option<Live>>,
+    pub live: Prop<bool>,
+    /// The value given to `live_on_blur()`, or `None` for `false`. Boxed, as the debounce is,
+    /// since few fields set one.
     #[doc(hidden)]
-    pub renders_only_itself: Prop<bool>,
+    pub live_on_blur: Option<Box<Prop<bool>>>,
+    /// The delay given to `live_debounce()`, or `None` for the field's own.
     #[doc(hidden)]
-    pub renders_only: Prop<Vec<String>>,
-    /// The most items given to `item_limit()`, or `None` for [`DEFAULT_ITEM_LIMIT`].
+    pub live_debounce: Option<Box<Prop<Duration>>>,
     #[doc(hidden)]
-    pub item_limit: Option<Limit>,
+    pub partially_render_after_state_updated: Prop<bool>,
     #[doc(hidden)]
-    pub rules: Prop<Vec<Rule>>,
+    pub partially_render_components_after_state_updated: Prop<Vec<String>>,
+    #[doc(hidden)]
+    pub extra_input_attributes: Vec<Prop<BTreeMap<String, Value>>>,
+    /// The label, hint, attribute and content slot settings of the field's wrapper, boxed
+    /// since most fields set few of them.
+    #[doc(hidden)]
+    pub wrapper: Box<FieldWrapper>,
+    /// The most items given to `max_items_for_processing()`, or `None` for [`DEFAULT_MAX_ITEMS_FOR_PROCESSING`].
+    #[doc(hidden)]
+    pub max_items_for_processing: Option<Limit>,
+    /// The rules in the order they run: `one_of()`'s, then `regex()`'s, then the others in the
+    /// order the field added them.
+    pub(crate) rules: Vec<FieldRules>,
+    /// What the setters prefixed `unique_` and `exists_` set, or `None` until one does. Boxed,
+    /// since few fields set one.
+    #[cfg(feature = "database")]
+    #[doc(hidden)]
+    pub database_rules: Option<Box<crate::forms::DatabaseRuleSettings>>,
     #[doc(hidden)]
     pub validation_attribute: Prop<String>,
     #[doc(hidden)]
@@ -347,10 +404,187 @@ pub struct FieldBase {
     pub validated: Prop<bool>,
 }
 
+/// The problem with an [`Expression`](crate::expression::Expression) given to `live()`,
+/// `live_on_blur()` or `live_debounce()`, which only the server resolves.
+pub(crate) const LIVE_EXPRESSION_PROBLEM: &str =
+    "live(), live_on_blur() and live_debounce() take fixed values or closures, not expressions";
+
+/// The settings of a field's wrapper, which [`FieldBase`] holds.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct FieldWrapper {
+    #[doc(hidden)]
+    pub extra_attributes: Vec<Prop<BTreeMap<String, Value>>>,
+    #[doc(hidden)]
+    pub extra_field_wrapper_attributes: Vec<Prop<BTreeMap<String, Value>>>,
+    #[doc(hidden)]
+    pub hint: Hint,
+    #[doc(hidden)]
+    pub hidden_label: Prop<bool>,
+    /// The value given to `inline_label()`, or `None` to follow the schema's.
+    #[doc(hidden)]
+    pub inline_label: Option<Prop<bool>>,
+    #[doc(hidden)]
+    pub autofocus: Prop<bool>,
+    /// The value given to `mark_as_required()`, or `None` to follow `required()`.
+    #[doc(hidden)]
+    pub marked_as_required: Option<Prop<bool>>,
+    /// The `slot` components of the content slots, such as `above_label()`, in the order they
+    /// were first set.
+    pub(crate) content_slots: Vec<(&'static str, Component)>,
+}
+
+impl Default for FieldWrapper {
+    fn default() -> Self {
+        Self {
+            extra_attributes: Vec::new(),
+            extra_field_wrapper_attributes: Vec::new(),
+            hint: Hint::default(),
+            hidden_label: Prop::fixed(false),
+            inline_label: None,
+            autofocus: Prop::fixed(false),
+            marked_as_required: None,
+            content_slots: Vec::new(),
+        }
+    }
+}
+
 impl FieldBase {
+    /// Makes a field that isn't live live, keeping a closure that [`live()`] set.
+    ///
+    /// [`live()`]: super::TextInput::live
+    #[doc(hidden)]
+    pub fn make_live(&mut self) {
+        if self.live.value() == Some(&false) {
+            self.live = Prop::fixed(true);
+        }
+    }
+
+    /// Whether `live()`, `live_on_blur()` or `live_debounce()` holds an expression.
+    pub(crate) fn has_live_expression(&self) -> bool {
+        self.live.is_expression()
+            || self
+                .live_on_blur
+                .as_ref()
+                .is_some_and(|on_blur| on_blur.is_expression())
+            || self
+                .live_debounce
+                .as_ref()
+                .is_some_and(|debounce| debounce.is_expression())
+    }
+
+    /// Whether `live()`, `live_on_blur()` and `live_debounce()` all hold fixed values.
+    pub(crate) fn has_fixed_live(&self) -> bool {
+        self.live.value().is_some()
+            && self
+                .live_on_blur
+                .as_ref()
+                .is_none_or(|on_blur| on_blur.value().is_some())
+            && self
+                .live_debounce
+                .as_ref()
+                .is_none_or(|debounce| debounce.value().is_some())
+    }
+
     #[doc(hidden)]
     pub fn surface(&mut self, name: String, modal: Option<Modal>) {
         self.surfaces.set(name, modal);
+    }
+
+    /// Replaces the content slot `name`, such as `aboveLabel`, keeping its place among the
+    /// others.
+    #[doc(hidden)]
+    pub fn content_slot<Kind>(&mut self, name: &'static str, content: ContentSlot<Kind>) {
+        let mut slot =
+            CustomComponent::new("slot", json!({ "slot": name })).key(format!("@{name}"));
+        slot.schema = content.0;
+        let component = slot.into();
+
+        match self
+            .wrapper
+            .content_slots
+            .iter_mut()
+            .find(|(slot, _)| *slot == name)
+        {
+            Some((_, existing)) => *existing = component,
+            None => self.wrapper.content_slots.push((name, component)),
+        }
+    }
+
+    /// Removes the content slot `name`, such as `aboveLabel`.
+    #[doc(hidden)]
+    pub fn without_content_slot(&mut self, name: &str) {
+        self.wrapper.content_slots.retain(|(slot, _)| *slot != name);
+    }
+
+    /// `props` with the field's wrapper settings, each only when it's set: its attributes,
+    /// required mark, label settings, autofocus and hint.
+    async fn wrapper_props(
+        &self,
+        mut shared: Props,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Props> {
+        for (name, registrations) in [
+            ("extraInputAttributes", &self.extra_input_attributes),
+            ("extraAttributes", &self.wrapper.extra_attributes),
+            (
+                "extraFieldWrapperAttributes",
+                &self.wrapper.extra_field_wrapper_attributes,
+            ),
+        ] {
+            let attributes = attributes(registrations, context, state).await?;
+            if !attributes.is_empty() {
+                shared = shared.insert(name, attributes);
+            }
+        }
+
+        let at = context.with_state(state.snapshot());
+        if let Some(marked) = &self.wrapper.marked_as_required {
+            shared = shared.prop("markedAsRequired", marked, &at).await?;
+        }
+        if self.wrapper.hidden_label.value() != Some(&false) {
+            shared = shared
+                .prop("hiddenLabel", &self.wrapper.hidden_label, &at)
+                .await?;
+        }
+        // A schema's `inline_label()` applies to the fields inside it that don't set their own.
+        match &self.wrapper.inline_label {
+            Some(inline) if inline.value() != Some(&false) => {
+                shared = shared.prop("inlineLabel", inline, &at).await?;
+            }
+            None if context.entry_scope.inline_label => {
+                shared = shared.insert("inlineLabel", true);
+            }
+            _ => {}
+        }
+        if self.wrapper.autofocus.is_expression() {
+            return Err(laravel::Error::msg(
+                "autofocus() doesn't take an expression",
+            ));
+        }
+        if self.wrapper.autofocus.resolve_in(context, state).await? {
+            shared = shared.insert("autofocus", true);
+        }
+        shared = self.wrapper.hint.props(shared, &at).await?;
+
+        Ok(shared)
+    }
+
+    /// The `slot` components the field shows around its label and content, in the field's
+    /// container: its content slots, then its hint actions.
+    pub(crate) fn wrapper_slots(&self) -> Vec<Component> {
+        let mut slots: Vec<Component> = self
+            .wrapper
+            .content_slots
+            .iter()
+            .map(|(_, slot)| slot.clone())
+            .collect();
+
+        slots.extend(self.wrapper.hint.actions_slot("@hintActions".to_owned()));
+
+        slots
     }
 
     /// The base of a field of the React component type `kind`, such as `rating`, for the form
@@ -364,6 +598,10 @@ impl FieldBase {
             attribute: name.attribute,
             #[cfg(feature = "database")]
             relationship: None,
+            #[cfg(feature = "database")]
+            bind_relationship: None,
+            #[cfg(feature = "database")]
+            order_column: None,
             subject: None,
             surfaces: Surfaces::default(),
             kind: kind.into(),
@@ -371,7 +609,7 @@ impl FieldBase {
             key: None,
             column_span: Responsive::default(),
             item_columns: None,
-            item_gap: None,
+            item_spacing: Spacing::default(),
             name: name.name,
             helper_text: Prop::fixed(String::new()),
             required: Prop::fixed(false),
@@ -380,15 +618,23 @@ impl FieldBase {
             submitted: Prop::fixed(true),
             submitted_when_hidden: Prop::fixed(false),
             submitted_when_disabled: Prop::fixed(false),
+            default: None,
             fill_using: None,
             submit_using: None,
             store_uploads: None,
+            saves_file_ids: false,
             after_state_updated: None,
-            live: Prop::fixed(None),
-            renders_only_itself: Prop::fixed(false),
-            renders_only: Prop::fixed(Vec::new()),
-            item_limit: None,
-            rules: Prop::fixed(Vec::new()),
+            live: Prop::fixed(false),
+            live_on_blur: None,
+            live_debounce: None,
+            partially_render_after_state_updated: Prop::fixed(false),
+            partially_render_components_after_state_updated: Prop::fixed(Vec::new()),
+            extra_input_attributes: Vec::new(),
+            wrapper: Box::default(),
+            max_items_for_processing: None,
+            rules: Vec::new(),
+            #[cfg(feature = "database")]
+            database_rules: None,
             validation_attribute: Prop::fixed(String::new()),
             validation_messages: Prop::fixed(BTreeMap::new()),
             validated: Prop::fixed(true),
@@ -410,7 +656,88 @@ impl FieldBase {
         &mut self,
         relationship: impl Into<crate::persistence::Relationship<M, N>>,
     ) {
-        self.relationship = Some(relationship.into().into_subject(true));
+        let relationship = relationship.into();
+        self.bind_relationship = Some(BindRelationship(Arc::new(move |order| {
+            relationship
+                .clone()
+                .with_order_column(order)
+                .into_subject(true)
+        })));
+        self.bind();
+    }
+
+    /// Stores each item's position in `column` of the related model when the relationship
+    /// saves.
+    #[cfg(feature = "database")]
+    pub fn order_column(&mut self, column: impl Into<crate::persistence::OrderColumn>) {
+        self.order_column = Some(column.into());
+        self.bind();
+    }
+
+    #[cfg(feature = "database")]
+    fn bind(&mut self) {
+        if let Some(bind) = &self.bind_relationship {
+            self.relationship = Some((bind.0)(self.order_column.as_ref()));
+        }
+    }
+
+    /// Adds rules from `rules()`.
+    #[doc(hidden)]
+    pub fn add_rules(&mut self, rules: Prop<Vec<Rule>>) {
+        self.rules.push(FieldRules::Rules(rules));
+    }
+
+    /// Adds the rules of a shortcut such as `same()`.
+    #[doc(hidden)]
+    pub fn add_rule_shortcut(&mut self, shortcut: RuleShortcut) {
+        self.rules.push(FieldRules::Shortcut(shortcut));
+    }
+
+    /// Replaces the rules of the shortcut for the same Laravel rule, such as `unique()`'s, in
+    /// their place, or adds them.
+    #[doc(hidden)]
+    pub fn set_rule_shortcut(&mut self, shortcut: RuleShortcut) {
+        match shortcut
+            .rule
+            .and_then(|rule| self.rules.iter().position(|rules| rules.is_shortcut(rule)))
+        {
+            Some(position) => self.rules[position] = FieldRules::Shortcut(shortcut),
+            None => self.rules.push(FieldRules::Shortcut(shortcut)),
+        }
+    }
+
+    /// Replaces the rule `one_of()` sets, which runs first.
+    #[doc(hidden)]
+    pub fn set_one_of(&mut self, shortcut: RuleShortcut) {
+        self.rules.retain(|rules| !rules.is_shortcut("in"));
+        self.rules.insert(0, FieldRules::Shortcut(shortcut));
+    }
+
+    /// Replaces the rule `regex()` sets, which runs after `one_of()`'s.
+    #[doc(hidden)]
+    pub fn set_regex(&mut self, shortcut: RuleShortcut) {
+        self.rules.retain(|rules| !rules.is_shortcut("regex"));
+        let position = usize::from(
+            self.rules
+                .first()
+                .is_some_and(|rules| rules.is_shortcut("in")),
+        );
+        self.rules.insert(position, FieldRules::Shortcut(shortcut));
+    }
+
+    /// Whether the field may have rules, which only fixed empty lists from `rules()` rule out.
+    pub(crate) fn has_rules(&self) -> bool {
+        self.rules.iter().any(|rules| match rules {
+            FieldRules::Rules(rules) => rules.value().is_none_or(|rules| !rules.is_empty()),
+            FieldRules::Shortcut(_) => true,
+        })
+    }
+
+    pub(crate) fn has_order_column(&self) -> bool {
+        #[cfg(feature = "database")]
+        return self.order_column.is_some();
+        #[cfg(not(feature = "database"))]
+        false
     }
 
     pub(crate) fn has_attribute(&self) -> bool {
@@ -428,44 +755,18 @@ impl FieldBase {
     }
 }
 
-/// How a live field sends its changes, which [`live()`](super::TextInput::live) takes:
-/// [`Live::default`] as `live(true)` does, changed by [`Live::on_blur`] and
-/// [`Live::debounce`], which combine in this value. For text, blur takes precedence over
-/// debounce; a chosen value uses debounce regardless of blur.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Live {
-    pub(crate) on_blur: bool,
-    pub(crate) debounce: Option<Duration>,
+/// Rules a field adds, in the order it adds them.
+#[derive(Clone, Debug)]
+pub(crate) enum FieldRules {
+    Rules(Prop<Vec<Rule>>),
+    Shortcut(RuleShortcut),
 }
 
-impl From<bool> for Prop<Option<Live>> {
-    fn from(live: bool) -> Self {
-        Self::fixed(live.then(Live::default))
-    }
-}
-
-impl From<Live> for Prop<Option<Live>> {
-    fn from(live: Live) -> Self {
-        Self::fixed(Some(live))
-    }
-}
-
-impl Live {
-    /// Sends the field's changes when the user leaves it, as
-    /// [`live_on_blur()`](super::TextInput::live_on_blur) does.
-    #[must_use]
-    pub fn on_blur(mut self) -> Self {
-        self.on_blur = true;
-        self
-    }
-
-    /// Sends the field's changes once the user stops typing for `debounce`, as
-    /// [`live_debounce()`](super::TextInput::live_debounce) does. Zero leaves the debounce to
-    /// the field.
-    #[must_use]
-    pub fn debounce(mut self, debounce: Duration) -> Self {
-        self.debounce = Some(debounce);
-        self
+impl FieldRules {
+    /// Whether these are a shortcut's for the Laravel rule `rule`. Only `one_of()` adds `in`,
+    /// and only `regex()` adds `regex`.
+    fn is_shortcut(&self, rule: &str) -> bool {
+        matches!(self, Self::Shortcut(shortcut) if shortcut.rule == Some(rule))
     }
 }
 
@@ -545,7 +846,7 @@ impl ResolvedField {
             .then(|| self.validation_message("required", "The :attribute field is required."))
     }
 
-    /// The message for the failed constraint `rule`, such as `required` or `max_length`: the
+    /// The message for the failed constraint `rule`, such as `required` or `max`: the
     /// field's `validation_messages()` override for it, or `default` without one or when it's
     /// blank. `:attribute` in the message becomes [`ResolvedField::validation_label`].
     #[must_use]
@@ -578,22 +879,25 @@ impl dyn Field {
         self.base().after_state_updated.as_ref()
     }
 
-    /// The most items the field holds, as `item_limit()` sets it, for the request in `context`,
+    /// The most items the field holds, as `max_items_for_processing()` sets it, for the request in `context`,
     /// without the form's state.
-    pub(crate) async fn item_limit(&self, context: &Context) -> laravel::Result<usize> {
-        match &self.base().item_limit {
+    pub(crate) async fn max_items_for_processing(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<usize> {
+        match &self.base().max_items_for_processing {
             Some(max) => max.resolve(context).await,
-            None => Ok(DEFAULT_ITEM_LIMIT),
+            None => Ok(DEFAULT_MAX_ITEMS_FOR_PROCESSING),
         }
     }
 
-    pub(crate) fn renders_only(&self) -> &Prop<Vec<String>> {
-        &self.base().renders_only
+    pub(crate) fn partially_rendered_components(&self) -> &Prop<Vec<String>> {
+        &self.base().partially_render_components_after_state_updated
     }
 
     /// The keys to render again after the field's change, as the field names them, for the
-    /// `renders_only` keys `keys`, and itself when `itself`, or `None` for the whole form.
-    pub(crate) fn renders_only_keys(
+    /// keys `keys` and itself when `itself`, or `None` for the whole form.
+    pub(crate) fn partially_rendered_keys(
         &self,
         mut keys: Vec<String>,
         itself: bool,
@@ -656,21 +960,41 @@ impl dyn Field {
         self.base().validated.resolve_in(context, state).await
     }
 
-    /// Whether the field may have rules from `rules()`, which a fixed empty list rules out.
+    /// Whether the field may have rules from `rules()` or its shortcuts.
     pub(crate) fn has_rules(&self) -> bool {
-        self.base()
-            .rules
-            .value()
-            .is_none_or(|rules| !rules.is_empty())
+        self.base().has_rules()
     }
 
-    /// The field's rules from `rules()`, for its place in `context` and `state`.
+    /// The field's rules from `rules()` and its shortcuts, `one_of()`'s and `regex()`'s first,
+    /// then the others in the order it added them, for its
+    /// place in `context` and `state`. `name` gives the name the rules read another field by,
+    /// for its path as a shortcut names it. A shortcut's rules use the message in the field's
+    /// `validation_messages()` for its rule name, in `resolved`.
     pub(crate) async fn rules(
         &self,
         context: &Context,
         state: &FormState,
+        resolved: &ResolvedField,
+        mut name: impl FnMut(&str) -> String,
     ) -> laravel::Result<Vec<Rule>> {
-        self.base().rules.resolve_in(context, state).await
+        let base = self.base();
+        let mut rules = Vec::new();
+
+        for added in &base.rules {
+            match added {
+                FieldRules::Rules(added) => rules.extend(added.resolve_in(context, state).await?),
+                FieldRules::Shortcut(shortcut) => {
+                    let fields = shortcut.fields.iter().map(|path| name(path)).collect();
+                    rules.extend(
+                        shortcut
+                            .resolve(context.with_state(state.snapshot()), fields, base, resolved)
+                            .await?,
+                    );
+                }
+            }
+        }
+
+        Ok(rules)
     }
 
     pub(crate) async fn is_submitted(
@@ -736,8 +1060,9 @@ impl dyn Field {
         }
     }
 
-    /// The value the field starts with, for its place in `context` and `state`: no items for
-    /// a field with items.
+    /// The value the field starts with, for its place in `context` and `state`: the value given
+    /// to `default()` converted for the browser, or the field's own default. A field with items
+    /// starts with none.
     pub(crate) async fn default(
         &self,
         context: &Context,
@@ -747,8 +1072,18 @@ impl dyn Field {
             return Ok(Value::Object(Map::new()));
         }
 
-        self.default_state(&context.with_state(state.snapshot()))
-            .await
+        let context = context.with_state(state.snapshot());
+        match &self.base().default {
+            Some(default) => {
+                let value = default.resolve(&context).await?;
+                // `fill_using()` transforms the raw value, and the form normalizes its result.
+                if self.base().fill_using.is_some() {
+                    return Ok(value);
+                }
+                self.browser_state(&context, value).await
+            }
+            None => self.default_state(&context).await,
+        }
     }
 
     /// The value the browser holds for the field: a field with items holds its item keys in
@@ -763,7 +1098,7 @@ impl dyn Field {
 
     /// The validation message for `value`, or `None` when it's valid. A field with items needs
     /// them keyed, which the form does with whatever the browser sends.
-    pub(crate) async fn validate(
+    pub(crate) async fn validate_value(
         &self,
         context: &Context,
         value: &Value,
@@ -822,19 +1157,27 @@ impl dyn Field {
         // Whether the user can't change the field whatever they do in the form, which the
         // browser can't follow.
         let locked = inherited.locked || own.disabled && own.disabled_when.is_none();
-        let live = if locked {
+        if base.has_live_expression() {
+            return Err(laravel::Error::msg(LIVE_EXPRESSION_PROBLEM));
+        }
+        let live = if locked || !base.live.resolve_in(context, state).await? {
             None
         } else {
-            base.live.resolve_in(context, state).await?
+            let on_blur = match &base.live_on_blur {
+                Some(on_blur) => on_blur.resolve_in(context, state).await?,
+                None => false,
+            };
+            let debounce = match &base.live_debounce {
+                Some(debounce) => debounce.resolve_in(context, state).await?,
+                None => Duration::ZERO,
+            };
+            if !debounce.is_zero() && debounce < Duration::from_millis(1) {
+                return Err(laravel::Error::msg(
+                    "live debounce must be zero or at least one millisecond",
+                ));
+            }
+            Some((on_blur, debounce))
         };
-        if live
-            .and_then(|live| live.debounce)
-            .is_some_and(|debounce| !debounce.is_zero() && debounce < Duration::from_millis(1))
-        {
-            return Err(laravel::Error::msg(
-                "live debounce must be zero or at least one millisecond",
-            ));
-        }
         let mut shared = Props::new()
             .insert("name", &resolved.path)
             .resolved("label", &resolved.label, &base.label, context)
@@ -848,10 +1191,10 @@ impl dyn Field {
             .insert("disabled", resolved.disabled)
             .insert(
                 "live",
-                live.map(|live| {
+                live.map(|(on_blur, debounce)| {
                     json!({
-                        "onBlur": live.on_blur,
-                        "debounce": live.debounce.filter(|debounce| !debounce.is_zero()).map(|debounce| debounce.as_millis()),
+                        "onBlur": on_blur,
+                        "debounce": (!debounce.is_zero()).then_some(debounce.as_millis()),
                     })
                 }),
             );
@@ -859,6 +1202,8 @@ impl dyn Field {
         if let Some(identity) = self.item_identity() {
             shared = shared.insert("itemIdentity", identity);
         }
+
+        shared = base.wrapper_props(shared, context, state).await?;
 
         // A field is disabled while any component around it is, so its expression is any of
         // theirs.

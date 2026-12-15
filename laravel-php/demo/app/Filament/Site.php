@@ -22,7 +22,7 @@ class Site extends Page
         return 'Site settings';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Section::make('Site settings')

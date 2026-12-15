@@ -9,11 +9,13 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::{
-    BoxFuture, CallbackFuture, DEFAULT_ITEM_LIMIT, Field, FieldBase, Limit, ResolvedField, join,
+    BoxFuture, CallbackFuture, DEFAULT_MAX_ITEMS_FOR_PROCESSING, Field, FieldBase, Limit,
+    ResolvedField, join,
 };
+use crate::actions::Action;
 use crate::props::{Prop, Props};
 use crate::schemas::{
-    Action, Component, ComponentSchema, CustomComponent, Gap, Method, Responsive, TableColumn,
+    Component, ComponentSchema, CustomComponent, Method, Responsive, TableColumn,
 };
 use crate::{Alignment, Context, Schema};
 
@@ -152,7 +154,7 @@ impl Repeater {
     }
 
     /// Sets each item's components, fixed or resolved inside that item from its current state.
-    /// Components of different types need `.into()`. Callbacks never run during startup checks.
+    /// Components of different types go in a tuple. Callbacks never run during startup checks.
     /// It replaces [`Repeater::simple`].
     #[must_use]
     pub fn schema<Kind>(mut self, schema: impl Into<ComponentSchema<Kind>>) -> Self {
@@ -169,14 +171,23 @@ impl Repeater {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.field.item_columns = Some(columns.into());
+        self.field.item_columns = Some(columns.into().checked());
         self
     }
 
-    /// Overrides the spacing between components inside each item, not between items.
+    /// Overrides whether components inside each item, not the items, have space between
+    /// them: `false` removes it.
     #[must_use]
-    pub fn gap(mut self, gap: Gap) -> Self {
-        self.field.item_gap = Some(gap);
+    pub fn gap(mut self, gap: bool) -> Self {
+        self.field.item_spacing.gap = Some(gap);
+        self
+    }
+
+    /// Overrides whether the space between components inside each item, not between items,
+    /// is halved.
+    #[must_use]
+    pub fn dense(mut self, dense: bool) -> Self {
+        self.field.item_spacing.dense = Some(dense);
         self
     }
 
@@ -283,6 +294,17 @@ impl Repeater {
     pub fn reorderable(mut self, reorderable: impl Into<Prop<bool>>) -> Self {
         self.reorderable = reorderable.into();
         self
+    }
+
+    /// Stores each item's position, starting at 1, in an integer column of the related model,
+    /// such as `Comment::position`, when a [`relationship()`](Self::relationship) saves, and
+    /// loads the items in that order. It makes the items [`reorderable()`](Self::reorderable).
+    /// No field is needed for the column.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn order_column(mut self, column: impl Into<crate::persistence::OrderColumn>) -> Self {
+        self.field.order_column(column);
+        self.reorderable(true)
     }
 
     /// Carries each item's untrusted `_record` selector for an owned collection mapping.
@@ -416,15 +438,23 @@ impl Field for Repeater {
         self.simple_item.as_deref()
     }
 
-    fn problems(&self) -> Vec<String> {
+    fn validate(&self) -> Result<(), Vec<String>> {
+        let mut problems = Vec::new();
+        if self.field.has_order_column() && !self.field.has_relationship() {
+            problems.push("it has order_column() without relationship()".to_owned());
+        }
         if self.simple_item.is_some() && self.item_identity().is_some() {
-            return vec![
+            problems.push(
                 "it has simple() with relationship() or record_identity(), which need items that are objects"
                     .to_owned(),
-            ];
+            );
         }
 
-        Vec::new()
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems)
+        }
     }
 
     fn item_identity(&self) -> Option<&str> {
@@ -572,9 +602,9 @@ impl Repeater {
 
     fn limit(&self) -> Limit {
         self.field
-            .item_limit
+            .max_items_for_processing
             .clone()
-            .unwrap_or(Limit::from(DEFAULT_ITEM_LIMIT))
+            .unwrap_or(Limit::from(DEFAULT_MAX_ITEMS_FOR_PROCESSING))
     }
 
     fn add(&self) -> Method {
@@ -583,19 +613,22 @@ impl Repeater {
             after: Option<String>,
         }
 
-        let (path, item_limit) = (self.path(), self.limit());
+        let (path, max_items_for_processing) = (self.path(), self.limit());
         let (addable, add_between) = (self.addable.clone(), self.add_between.clone());
 
         Method::write(move |context: Context, Add { after }: Add| {
             let path = path(&context);
-            let (item_limit, addable, add_between) =
-                (item_limit.clone(), addable.clone(), add_between.clone());
+            let (max_items_for_processing, addable, add_between) = (
+                max_items_for_processing.clone(),
+                addable.clone(),
+                add_between.clone(),
+            );
             async move {
                 let mut items = items(&context, &path);
 
                 if !addable.resolve(&context).await?
                     || after.is_some() && !add_between.resolve(&context).await?
-                    || items.len() >= item_limit.resolve(&context).await?
+                    || items.len() >= max_items_for_processing.resolve(&context).await?
                 {
                     return Ok(Value::Null);
                 }
@@ -654,14 +687,18 @@ impl Repeater {
     }
 
     fn duplicate(&self) -> Method {
-        let (path, name, item_limit) = (self.path(), self.field.name.clone(), self.limit());
+        let (path, name, max_items_for_processing) =
+            (self.path(), self.field.name.clone(), self.limit());
         let duplicable = self.duplicable.clone();
         let copies_records = self.item_identity().is_some();
 
         Method::write(move |context: Context, Item { item, .. }: Item| {
             let path = path(&context);
-            let (name, item_limit, duplicable) =
-                (name.clone(), item_limit.clone(), duplicable.clone());
+            let (name, max_items_for_processing, duplicable) = (
+                name.clone(),
+                max_items_for_processing.clone(),
+                duplicable.clone(),
+            );
             async move {
                 if copies_records {
                     return Err(laravel::abort(403));
@@ -671,7 +708,7 @@ impl Repeater {
                     return Ok(Value::Null);
                 };
 
-                if items.len() >= item_limit.resolve(&context).await?
+                if items.len() >= max_items_for_processing.resolve(&context).await?
                     || !duplicable
                         .resolve(&inside(&context, &name, &item, position))
                         .await?

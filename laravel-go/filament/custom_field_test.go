@@ -2,8 +2,10 @@ package filament_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -69,9 +71,9 @@ func (r *rating) SubmittedState(_ *filament.Context, value any) (any, error) {
 	return number, nil
 }
 
-func (r *rating) Problems() []string {
+func (r *rating) Validate() error {
 	if stars, fixed := r.stars.Value(); fixed && stars < 1 {
-		return []string{"it has Stars(0), which shows no stars"}
+		return errors.New("it has Stars(0), which shows no stars")
 	}
 
 	return nil
@@ -113,7 +115,7 @@ func ratingForm(submitted *map[string]any) *forms.Form {
 		newRating("score").
 			Required(true).
 			Label("Score").
-			LiveOnBlur().
+			LiveOnBlur(true).
 			Stars(func(ctx *filament.Context) (int, error) {
 				if ctx.String("scale") == "10" {
 					return 10, nil
@@ -202,10 +204,56 @@ func TestACustomFieldRunsItsHookAndItsMethods(t *testing.T) {
 
 func TestACustomFieldsProblemsStopTheApp(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(
-		filament.NewPage("settings").Schema([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{newRating("score").Stars(0)})}),
+		filament.NewPage("settings").Content([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{newRating("score").Stars(0)})}),
 	))
 
 	want := wantStartupError(`panel "admin", page "settings", form "settings", field "score": it has Stars(0), which shows no stars`)
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}
+
+func TestACustomFieldStartsWithItsDefaultUnlessTheFormFillsIt(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").
+		FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"filled": 1}, nil
+		}).
+		Schema([]filament.Component{
+			forms.NewSelect("scale").Options([]forms.SelectOption{forms.NewSelectOption("5", "Five"), forms.NewSelectOption("10", "Ten")}).Default("10"),
+			newRating("fixed").Default(4.0),
+			newRating("callback").Default(func(ctx *filament.Context) (any, error) {
+				if ctx.String("scale") == "10" {
+					return 9, nil
+				}
+
+				return 3, nil
+			}),
+			newRating("expression").Default(filament.When(filament.State("scale").Is("10"), 8, 4)),
+			// The last call replaces an earlier callback.
+			newRating("replaced").Default(func(*filament.Context) (any, error) { return 2, nil }).Default(5),
+			// Defaults are transformed like filled values.
+			newRating("transformed").Default(2).FillUsing(func(_ *filament.Context, value any) (any, error) {
+				stars, _ := wholeNumber(value)
+
+				return stars + 1, nil
+			}),
+			newRating("filled").Default(5),
+			newRating("none"),
+		}))
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
+		"scale": "10", "fixed": 4, "callback": 9, "expression": 8, "replaced": 5, "transformed": 3, "filled": 1, "none": nil,
+	})
+}
+
+func TestACustomFieldWithItemsCannotHaveADefaultYet(t *testing.T) {
+	field := &tasks{}
+	field.FieldBase = filament.NewFieldBase(field, "tasks", "tasks")
+	err := startupError(filament.NewPanel("admin").Pages(
+		filament.NewPage("settings").Content([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{field.Default([]any{})})}),
+	))
+
+	want := wantStartupError(`panel "admin", page "settings", form "settings", field "tasks": it has Default(), which a field with items doesn't support yet`)
 	if err == nil || err.Error() != want {
 		t.Fatalf("got %v, want %s", err, want)
 	}
@@ -315,4 +363,21 @@ func TestACustomFieldWithSimpleItemsFillsAndSubmitsAFlatList(t *testing.T) {
 
 	assertSubmitted(t, submit(client, map[string]any{"tags": []string{"1", "0"}, "tags.0.tag": "news", "tags.1.tag": "rust"}))
 	assertJSONEqual(t, submitted, map[string]any{"tags": []any{"rust", "news"}})
+}
+
+func TestSettersRejectANilCallback(t *testing.T) {
+	for name, set := range map[string]func(){
+		"built-in": func() { forms.NewTextInput("title").Label((func(*filament.Context) (string, error))(nil)) },
+		"custom":   func() { newRating("stars").Stars((func(*filament.Context) (int, error))(nil)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), "not a nil func") {
+					t.Fatalf("got %v, want a panic about the nil callback", recovered)
+				}
+			}()
+
+			set()
+		})
+	}
 }

@@ -1,0 +1,203 @@
+---
+title: Custom fields
+---
+
+## Introduction
+
+A custom field binds to its form with `useField()`, as Filament's own fields do. Its props extend `FieldProps` with the settings its backend sends. For example, the `rating` field in [Laravel PHP](../../laravel-php/docs/04-forms/06-custom-fields.md#building-a-custom-field), [Laravel Rust](../../laravel-rust/docs/04-forms/06-custom-fields.md) and [Laravel Go](../../laravel-go/docs/04-forms/06-custom-fields.md) sends `stars` and expects an integer from 1 to that number.
+
+## Binding a field to its state
+
+Save the field's React component in `resources/js/rating.tsx`:
+
+```tsx
+import { type FieldProps, FieldWrapper, useField } from '@filament-hq/ui/react'
+
+export interface RatingFieldProps extends FieldProps {
+    stars: number
+}
+
+export function RatingField({ stars, ...props }: RatingFieldProps) {
+    const field = useField(props)
+    const selectedRating = typeof field.value === 'number' ? field.value : 0
+
+    // Each radio carries the description, since a fieldset can't take focus.
+    const describedBy = [
+        props.helperText && field.descriptionId,
+        field.error && field.errorId,
+    ]
+        .filter(Boolean)
+        .join(' ')
+
+    return (
+        <FieldWrapper
+            {...props}
+            field={field}
+            group
+            rootProps={{ onBlur: field.blurred }}
+        >
+            <div>
+                {Array.from({ length: stars }, (_, index) => index + 1).map(
+                    (star) => (
+                        <label key={star}>
+                            <input
+                                type="radio"
+                                name={props.name}
+                                checked={star === selectedRating}
+                                onChange={() => field.commit(star)}
+                                aria-label={`${star} of ${stars} stars`}
+                                aria-invalid={field.error ? true : undefined}
+                                aria-describedby={describedBy || undefined}
+                            />
+                            ★
+                        </label>
+                    ),
+                )}
+            </div>
+        </FieldWrapper>
+    )
+}
+```
+
+Register it in `resources/js/app.tsx`, in the `components` option of [`createPageResolver()`](custom-components#introduction):
+
+```tsx
+import { RatingField, type RatingFieldProps } from './rating'
+
+const components = {
+    rating: (props: RatingFieldProps) => <RatingField {...props} />,
+}
+```
+
+`useField()` returns:
+
+- `value`, the field's value at its state path, or `null`.
+- `error`, its validation message, if any.
+- `id`, `descriptionId` and `errorId`, unique IDs for the control, its helper text and its error.
+- `setValue()`, `commit()` and `blurred()`, which [send changes to the server](#sending-changes-to-the-server).
+
+`FieldWrapper` renders the label, required mark, helper text and error around your control, so your field looks like Filament's own. Pass it the field's props and the result of `useField()`.
+
+For a group of controls, such as these radios, pass `group`. The wrapper becomes a `fieldset` named by the label. Put `aria-invalid` and `aria-describedby` on each control, so screen readers announce the error and the form can focus the first invalid field after a failed submit.
+
+JSON numbers arrive as JavaScript numbers. Send IDs outside the safe integer range (±9,007,199,254,740,991) as strings.
+
+### Applying extra input attributes
+
+`FieldProps` carries the attributes the backend sets with `extraInputAttributes()`. Pass them with your input's own props to `withInputAttributes()`. Your props win, classes join, and event handler attributes are dropped:
+
+```tsx
+import { type FieldProps, useField, withInputAttributes } from '@filament-hq/ui/react'
+import type { ChangeEvent } from 'react'
+
+export function CodeField({ name, live, extraInputAttributes }: FieldProps) {
+    const field = useField({ name, live })
+
+    return (
+        <input
+            {...withInputAttributes(extraInputAttributes, {
+                id: field.id,
+                className: 'fi-input',
+                value: typeof field.value === 'string' ? field.value : '',
+                onChange: (event: ChangeEvent<HTMLInputElement>) =>
+                    field.setValue(event.target.value),
+            })}
+        />
+    )
+}
+```
+
+### Copying a value
+
+`useClipboard()` copies text and shows a message, as `TextInput`'s copy button does. Call `copy()` from the click handler, and render `feedback` in a status region that's mounted from the start:
+
+```tsx
+import { Button, useClipboard } from '@filament-hq/ui/react'
+
+export function CopyReference({ reference }: { reference: string }) {
+    const clipboard = useClipboard({ copyMessage: 'Reference copied' })
+
+    return (
+        <>
+            <Button disabled={clipboard.pending} onClick={() => clipboard.copy(reference)}>
+                Copy reference
+            </Button>
+            <span role="status" aria-atomic="true">{clipboard.feedback}</span>
+        </>
+    )
+}
+```
+
+Copying needs HTTPS. Only copy text the user can already see.
+
+## Sending changes to the server
+
+Call `setValue()` as the user types, `commit()` when they choose a value, and `blurred()` when they leave the field. For a live field, configured in [Laravel PHP](../../laravel-php/docs/04-forms/05-live-updates.md), [Laravel Rust](../../laravel-rust/docs/04-forms/05-live-updates.md) or [Laravel Go](../../laravel-go/docs/04-forms/05-live-updates.md), these decide when the form sends the change:
+
+- `setValue()` waits for a pause of `live.debounce` milliseconds, or 300 by default. With `live.onBlur`, it waits for `blurred()` instead.
+- `commit()` sends at once, or after `live.debounce` when it's set, even with `live.onBlur`.
+
+Live updates, writing methods and submissions run one at a time, in order, and each sends the whole form's current values.
+
+## Converting values when props change
+
+If a field's props change the type of value it holds, attach a pure `convertValue(previousProps, nextProps, value)` function to its renderer. Return the value unchanged when no conversion is needed. Filament's text input uses this to switch between text and numbers:
+
+```tsx
+import type { ComponentRenderer } from '@filament-hq/ui/react'
+import { RatingField, type RatingFieldProps } from './rating'
+
+const rating: ComponentRenderer<RatingFieldProps> = (props) => <RatingField {...props} />
+
+rating.convertValue = (_previous, next, value) =>
+    typeof value === 'number' && value > next.stars ? next.stars : value
+
+export const components = { rating }
+```
+
+The function may run more than once as expressions settle, so it must not call `setValue()` or send requests.
+
+## Controlling repeater duplication
+
+If a field's value belongs to one repeater item, attach a pure `canDuplicateValue(value)` function to its renderer. Returning `false` disables Duplicate for that item. For example, `FileUpload` uses [`canDuplicateFiles`](uploads#reusing-the-file-picker) while its value holds temporary uploads. Validate duplicated values on the server too.
+
+## Editing items without a request
+
+A custom repeater may pass an `ItemEdit` as `options.edit` to [`write()`](custom-components#changing-the-forms-state-from-a-method). The form then applies the edit in the browser when it can, and runs the method on the server when it can't:
+
+```tsx
+import { useComponentMethod } from '@filament-hq/ui/react'
+
+// Inside your React component:
+const { write } = useComponentMethod(componentKey)
+
+function deleteItem(name: string, item: string) {
+    return write('delete', { item }, { edit: { name, remove: item } })
+}
+```
+
+Use `{ name }` to append, `{ name, after: item }` to insert, `{ name, copy: item }` to duplicate, or `{ name, order: items }` with the full new order. `name` is the repeater's state path.
+
+A local edit resolves to `result: true` without running the method, or `result: false` when it reaches the item limit. Omit the edit for a live field, or when the method does more than change the list.
+
+## Rendering a custom collection
+
+Render `children` to show a collection field's items without repeater controls. To wrap each item, set the item type on the backend and register a renderer for it. It receives `CollectionItemProps` and your item props:
+
+```tsx
+import { type CollectionItemProps, registerComponents } from '@filament-hq/ui/react'
+
+interface TaskProps extends CollectionItemProps {
+    done: boolean
+}
+
+registerComponents({
+    tasks: (_props, children) => <section aria-label="Tasks">{children}</section>,
+    task: ({ done }: TaskProps, children) => (
+        <fieldset>
+            <legend>{done ? 'Done' : 'Pending'}</legend>
+            {children}
+        </fieldset>
+    ),
+})
+```

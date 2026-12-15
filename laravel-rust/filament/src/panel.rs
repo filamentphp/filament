@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use laravel::OrAbort;
 use laravel::config::filesystems::Filesystems;
@@ -14,7 +14,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::Context;
-use crate::page::Page;
+use crate::navigation::NavigationGroup;
+use crate::page::{Page, filled};
 use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
 
 /// The theme of panels that don't set their own, which the Vite plugin adds to the app's build.
@@ -62,15 +63,16 @@ const TOO_LARGE: &str = "The POST data is too large.";
 pub struct Panel {
     pub(crate) id: String,
     pub(crate) path: String,
-    brand_name: String,
+    brand_name: Option<String>,
     vite_theme: Option<String>,
     middleware_group: Option<MiddlewareGroup>,
     middleware: MiddlewareGroup,
     pages: Vec<Arc<Page>>,
+    navigation_groups: Vec<NavigationGroup>,
 }
 
 impl Panel {
-    /// Creates a panel served at `/{id}`, with the ID as its brand name and one empty
+    /// Creates a panel served at `/{id}`, with the app's name as its brand name and one empty
     /// "Dashboard" page.
     #[must_use]
     pub fn new(id: impl Into<String>) -> Self {
@@ -78,12 +80,13 @@ impl Panel {
 
         Self {
             path: normalize_path(&id),
-            brand_name: id.clone(),
             id,
+            brand_name: None,
             vite_theme: None,
             middleware_group: None,
             middleware: MiddlewareGroup::new(),
-            pages: vec![Arc::new(Page::new("dashboard").title("Dashboard"))],
+            pages: vec![Arc::new(Page::new("dashboard"))],
+            navigation_groups: Vec::new(),
         }
     }
 
@@ -95,10 +98,10 @@ impl Panel {
         self
     }
 
-    /// Sets the name shown at the top of the panel.
+    /// Sets the name shown at the top of the panel instead of the app's name, `APP_NAME`.
     #[must_use]
     pub fn brand_name(mut self, brand_name: impl Into<String>) -> Self {
-        self.brand_name = brand_name.into();
+        self.brand_name = filled(brand_name.into());
         self
     }
 
@@ -128,11 +131,26 @@ impl Panel {
         self
     }
 
-    /// Replaces the panel's pages. They appear in the navigation in this order, and the panel's
-    /// own path redirects to the first.
+    /// Replaces the panel's pages. They appear in the navigation in this order unless they set
+    /// [`Page::navigation_sort`], and the panel's own path redirects to the first navigation
+    /// item.
     #[must_use]
     pub fn pages(mut self, pages: impl IntoIterator<Item = Page>) -> Self {
         self.pages = pages.into_iter().map(Arc::new).collect();
+        self
+    }
+
+    /// Registers groups for the panel's navigation, after any that earlier calls registered.
+    /// They come after ungrouped pages, in this order, and before groups that aren't
+    /// registered. A page joins one with [`Page::navigation_group`] and its label, and the
+    /// group's icon shows beside it.
+    #[must_use]
+    pub fn navigation_groups(
+        mut self,
+        groups: impl IntoIterator<Item = impl Into<NavigationGroup>>,
+    ) -> Self {
+        self.navigation_groups
+            .extend(groups.into_iter().map(Into::into));
         self
     }
 
@@ -140,21 +158,81 @@ impl Panel {
         format!("{}/{}", self.path.trim_end_matches('/'), page.slug())
     }
 
+    /// The pages in the panel's navigation, by group: ungrouped pages first, then the groups
+    /// that [`Panel::navigation_groups`] registers, in its order, then the others in the order
+    /// of their first page. Pages without a sort count as `-1`, and a stable sort keeps pages
+    /// that sort the same in their registration order.
+    fn navigation(&self) -> Vec<Navigation<'_>> {
+        let mut pages: Vec<&Arc<Page>> = self
+            .pages
+            .iter()
+            .filter(|page| page.registers_navigation())
+            .collect();
+        pages.sort_by_key(|page| page.navigation_sort_value());
+
+        let mut groups: Vec<Navigation<'_>> = Vec::new();
+        for page in pages {
+            let label = page.navigation_group_label();
+            if let Some(group) = groups.iter_mut().find(|group| group.label == label) {
+                group.pages.push(page);
+                continue;
+            }
+
+            // A group matches the first registered group with its label.
+            let registered = label.and_then(|label| {
+                self.navigation_groups
+                    .iter()
+                    .position(|group| group.label() == label)
+            });
+            groups.push(Navigation {
+                label,
+                icon: registered.and_then(|index| self.navigation_groups[index].icon_name()),
+                position: match (label, registered) {
+                    (None, _) => -1,
+                    (Some(_), Some(index)) => index_position(index),
+                    (Some(_), None) => index_position(self.navigation_groups.len()),
+                },
+                pages: vec![page],
+            });
+        }
+        // Stable, so groups in the same position keep the order of their first page.
+        groups.sort_by_key(|group| group.position);
+        groups
+    }
+
     /// The `panel` prop of one of the panel's pages.
     fn props(&self, current: &Page) -> PanelProps {
+        let navigation = self
+            .navigation()
+            .into_iter()
+            .map(|group| NavigationGroupProps {
+                label: group.label.map(str::to_owned),
+                icon: group.icon.map(str::to_owned),
+                items: group
+                    .pages
+                    .into_iter()
+                    .map(|page| {
+                        let active = page.slug() == current.slug();
+
+                        NavigationItem {
+                            label: page.navigation_label_text(),
+                            url: self.url(page),
+                            icon: page.navigation_icon_name(active).map(str::to_owned),
+                            active,
+                        }
+                    })
+                    .collect(),
+            })
+            .collect();
+
         PanelProps {
             id: self.id.clone(),
             path: self.path.clone(),
-            brand_name: self.brand_name.clone(),
-            navigation: self
-                .pages
-                .iter()
-                .map(|page| NavigationItem {
-                    label: page.title_text().to_owned(),
-                    url: self.url(page),
-                    active: page.slug() == current.slug(),
-                })
-                .collect(),
+            brand_name: self
+                .brand_name
+                .clone()
+                .unwrap_or_else(|| laravel::config().app.name.clone()),
+            navigation,
         }
     }
 
@@ -204,6 +282,8 @@ impl ServiceProvider for Panel {
             environment.add_function("filament_vite", crate::vite::render);
         });
 
+        app.singleton(|_| async { Ok(PanelIds::default()) });
+
         let panel = Arc::new(self.clone());
         let inherits_web_middleware = panel.middleware_group.is_none();
 
@@ -215,7 +295,14 @@ impl ServiceProvider for Panel {
                 .with(panel.middleware.clone());
 
             route.middleware(middleware).group(|route| {
-                if let Some(first) = panel.pages.first() {
+                // The panel's path goes to the first navigation item, or the first page when
+                // every page is left out of the navigation.
+                let first = panel
+                    .navigation()
+                    .first()
+                    .and_then(|group| group.pages.first().copied())
+                    .or(panel.pages.first());
+                if let Some(first) = first {
                     let url = panel.url(first);
 
                     route.get(&panel.path, move || {
@@ -274,13 +361,26 @@ impl ServiceProvider for Panel {
         }
     }
 
-    /// Stops the app from starting when a page, form, or field can't work as configured, such
-    /// as a select that searches the server without `resolve_options_using()`, so the mistake shows
-    /// at startup instead of on a request.
+    /// Stops the app from starting when another panel has the same ID, or a page, form, or field
+    /// can't work as configured, such as a select that searches the server without
+    /// `get_option_labels_using()`, so the mistake shows at startup instead of on a request.
     fn boot(&self, app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
         let panel = self.clone();
 
         async move {
+            let ids = app.resolve::<PanelIds>().await?;
+            if !ids
+                .0
+                .lock()
+                .expect("panel IDs lock")
+                .insert(panel.id.clone())
+            {
+                return Err(laravel::Error::msg(format!(
+                    "panel \"{}\": another panel has the same ID",
+                    panel.id
+                )));
+            }
+
             let problems = panel.problems(&app.config().filesystems).await?;
 
             if problems.is_empty() {
@@ -291,6 +391,25 @@ impl ServiceProvider for Panel {
         }
     }
 }
+
+/// A group of pages in a panel's navigation, before it's rendered.
+struct Navigation<'a> {
+    label: Option<&'a str>,
+    icon: Option<&'a str>,
+    /// Where the group sorts: `-1` without a label, then its index among the registered
+    /// groups, then after every registered group.
+    position: i64,
+    pages: Vec<&'a Arc<Page>>,
+}
+
+/// `index` as a group's position.
+fn index_position(index: usize) -> i64 {
+    i64::try_from(index).unwrap_or(i64::MAX)
+}
+
+/// The IDs of the app's panels that have booted.
+#[derive(Default)]
+struct PanelIds(Mutex<BTreeSet<String>>);
 
 /// `path` with a leading `/` and without a trailing one, or `/` when it's empty.
 fn normalize_path(path: &str) -> String {
@@ -374,14 +493,24 @@ struct PanelProps {
     id: String,
     path: String,
     brand_name: String,
-    navigation: Vec<NavigationItem>,
+    navigation: Vec<NavigationGroupProps>,
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
+struct NavigationGroupProps {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
+    items: Vec<NavigationItem>,
+}
+
+#[derive(Serialize)]
 struct NavigationItem {
     label: String,
     url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
     active: bool,
 }
 

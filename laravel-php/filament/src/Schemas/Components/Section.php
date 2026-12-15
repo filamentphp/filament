@@ -2,54 +2,92 @@
 
 namespace Filament\Schemas\Components;
 
+use BackedEnum;
 use Closure;
+use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
+use Filament\IconSize;
 use Filament\Schema;
+use Filament\Schemas\Concerns\HasIcon;
 use Filament\Schemas\HeadingLevel;
 use LogicException;
 
 class Section extends Component
 {
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    use HasIcon;
+
+    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $description = null;
+
+    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
+    protected string | Expression | Closure | null $label = null;
 
     /** @var HeadingLevel | Expression<HeadingLevel | string> | Closure(mixed ...): HeadingLevel */
     protected HeadingLevel | Expression | Closure $headingLevel = HeadingLevel::H2;
+
+    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
+    protected string | BackedEnum | Expression | Closure | null $iconColor = null;
+
+    /** @var IconSize | string | Expression<IconSize | string | null> | Closure(mixed ...): (IconSize | string | null) | null */
+    protected IconSize | string | Expression | Closure | null $iconSize = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isAside = false;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $isCollapsible = false;
+    protected bool | Expression | Closure $isContentBefore = false;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool | null */
+    protected bool | Expression | Closure | null $isCollapsible = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isCollapsed = false;
 
-    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
-    protected string | Expression | Closure | null $collapsePersistenceKey = null;
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $shouldPersistCollapsed = false;
 
-    /** @param string | Expression<string> | Closure $heading */
-    public function __construct(protected string | Expression | Closure $heading = '') {}
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isCompact = false;
 
-    /** @param string | Expression<string> | Closure $heading */
-    public static function make(string | Expression | Closure $heading = ''): static
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isSecondary = false;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isDivided = false;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isContained = true;
+
+    /** @param string | Expression<string | null> | Closure | null $heading */
+    public function __construct(protected string | Expression | Closure | null $heading = null) {}
+
+    /** @param string | Expression<string | null> | Closure | null $heading */
+    public static function make(string | Expression | Closure | null $heading = null): static
     {
         return app(static::class, ['heading' => $heading]);
     }
 
-    /** @param string | Expression<string> | Closure $heading */
-    public function heading(string | Expression | Closure $heading): static
+    /** @param string | Expression<string | null> | Closure | null $heading */
+    public function heading(string | Expression | Closure | null $heading): static
     {
         $this->heading = $heading;
 
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $description */
+    /** @param string | Expression<string | null> | Closure | null $description */
     public function description(string | Expression | Closure | null $description): static
     {
         $this->description = $description;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string | null> | Closure | null $label */
+    public function label(string | Expression | Closure | null $label): static
+    {
+        $this->label = $label;
 
         return $this;
     }
@@ -58,6 +96,22 @@ class Section extends Component
     public function headingLevel(HeadingLevel | Expression | Closure $level): static
     {
         $this->headingLevel = $level;
+
+        return $this;
+    }
+
+    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null $color */
+    public function iconColor(string | BackedEnum | Expression | Closure | null $color): static
+    {
+        $this->iconColor = $color;
+
+        return $this;
+    }
+
+    /** @param IconSize | string | Expression<IconSize | string | null> | Closure | null $size */
+    public function iconSize(IconSize | string | Expression | Closure | null $size): static
+    {
+        $this->iconSize = $size;
 
         return $this;
     }
@@ -71,7 +125,15 @@ class Section extends Component
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
-    public function collapsible(bool | Expression | Closure $condition = true): static
+    public function contentBefore(bool | Expression | Closure $condition = true): static
+    {
+        $this->isContentBefore = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure | null $condition */
+    public function collapsible(bool | Expression | Closure | null $condition = true): static
     {
         $this->isCollapsible = $condition;
 
@@ -79,35 +141,61 @@ class Section extends Component
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
-    public function collapsed(bool | Expression | Closure $condition = true): static
+    public function collapsed(bool | Expression | Closure $condition = true, bool $shouldMakeComponentCollapsible = true): static
     {
         $this->isCollapsed = $condition;
 
-        return $this;
-    }
-
-    /** @param string | Expression<string | null> | Closure | null $key */
-    public function collapsePersistenceKey(string | Expression | Closure | null $key): static
-    {
-        $this->collapsePersistenceKey = $key;
+        if ($shouldMakeComponentCollapsible && ($this->isCollapsible === null)) {
+            $this->collapsible();
+        }
 
         return $this;
     }
 
-    public function getType(): string
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function persistCollapsed(bool | Expression | Closure $condition = true): static
     {
-        return 'section';
+        $this->shouldPersistCollapsed = $condition;
+
+        return $this;
     }
 
-    public function supportsLocalItems(bool $fromState): bool
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function compact(bool | Expression | Closure $condition = true): static
     {
-        return static::class === self::class && $this->hasFixedItemSettings();
+        $this->isCompact = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function secondary(bool | Expression | Closure $condition = true): static
+    {
+        $this->isSecondary = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function divided(bool | Expression | Closure $condition = true): static
+    {
+        $this->isDivided = $condition;
+
+        return $this;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function contained(bool | Expression | Closure $condition = true): static
+    {
+        $this->isContained = $condition;
+
+        return $this;
     }
 
     /** @param list<Component> | Schema | Closure $components */
-    public function header(array | Schema | Closure $components): static
+    public function afterHeader(array | Schema | Closure $components): static
     {
-        return $this->slot('header', $components);
+        return $this->slot('afterHeader', $components);
     }
 
     /** @param list<Component> | Schema | Closure $components */
@@ -116,9 +204,49 @@ class Section extends Component
         return $this->slot('footer', $components);
     }
 
+    /** @param list<Component> | Schema | Closure $components */
+    public function beforeLabel(array | Schema | Closure $components): static
+    {
+        return $this->slot('beforeLabel', $components);
+    }
+
+    /** @param list<Component> | Schema | Closure $components */
+    public function afterLabel(array | Schema | Closure $components): static
+    {
+        return $this->slot('afterLabel', $components);
+    }
+
+    /** @param list<Component> | Schema | Closure $components */
+    public function aboveContent(array | Schema | Closure $components): static
+    {
+        return $this->slot('aboveContent', $components);
+    }
+
+    /** @param list<Component> | Schema | Closure $components */
+    public function belowContent(array | Schema | Closure $components): static
+    {
+        return $this->slot('belowContent', $components);
+    }
+
+    public function getType(): string
+    {
+        return 'section';
+    }
+
+    public function validate(): void
+    {
+        if (($this->shouldPersistCollapsed !== false) && blank($this->getKey())) {
+            throw new LogicException('A section needs a key() to persist whether it is collapsed.');
+        }
+    }
+
+    public function supportsLocalItems(bool $fromState): bool
+    {
+        return static::class === self::class && $this->hasFixedItemSettings();
+    }
+
     public function getProps(Context $context): array
     {
-        $description = $context->prop('description', $this->description, $this);
         $headingLevel = $context->prop('headingLevel', $this->headingLevel, $this);
         $headingLevel = $headingLevel instanceof HeadingLevel ? $headingLevel->value : $headingLevel;
 
@@ -126,31 +254,73 @@ class Section extends Component
             throw new LogicException("Unsupported section heading level [{$headingLevel}].");
         }
 
+        $heading = $context->prop('heading', $this->heading, $this);
+        $description = $context->prop('description', $this->description, $this);
+
         $props = [
-            'heading' => $context->prop('heading', $this->heading, $this),
+            'heading' => $heading === '' ? null : $heading,
             'description' => $description === '' ? null : $description,
+            ...$this->getIconProps($context, $this),
         ];
+
+        if (($this->label !== null) && ($this->label !== '')) {
+            $label = $context->prop('label', $this->label, $this);
+            $props['label'] = $label === '' ? null : $label;
+        }
 
         if ($this->headingLevel !== HeadingLevel::H2) {
             $props['headingLevel'] = $headingLevel;
         }
 
-        if ($this->isAside !== false) {
-            $props['aside'] = $this->evaluateBoolean($this->isAside, $context, 'aside');
+        if ($this->iconColor !== null) {
+            $color = $context->prop('iconColor', $this->iconColor, $this);
+            $props['iconColor'] = $color === null ? null : Color::resolveName($color, 'section icon');
         }
 
-        if ($this->isCollapsible !== false) {
+        if ($this->iconSize !== null) {
+            $props['iconSize'] = $this->getIconSize($context);
+        }
+
+        if ($this->isCollapsible !== null && $this->isCollapsible !== false) {
             $props['collapsible'] = $this->evaluateBoolean($this->isCollapsible, $context, 'collapsible');
         }
 
-        if ($this->isCollapsed !== false) {
-            $props['collapsed'] = $this->evaluateBoolean($this->isCollapsed, $context, 'collapsed');
+        foreach ([
+            'aside' => $this->isAside,
+            'contentBefore' => $this->isContentBefore,
+            'collapsed' => $this->isCollapsed,
+            'persistCollapsed' => $this->shouldPersistCollapsed,
+            'compact' => $this->isCompact,
+            'secondary' => $this->isSecondary,
+            'divided' => $this->isDivided,
+        ] as $prop => $value) {
+            if ($value !== false) {
+                $props[$prop] = $this->evaluateBoolean($value, $context, $prop);
+            }
         }
 
-        if ($this->collapsePersistenceKey !== null) {
-            $props['collapsePersistenceKey'] = $context->prop('collapsePersistenceKey', $this->collapsePersistenceKey, $this);
+        if ($this->isContained !== true) {
+            $props['contained'] = $this->evaluateBoolean($this->isContained, $context, 'contained');
         }
 
         return $props;
+    }
+
+    protected function getIconSize(Context $context): ?string
+    {
+        $normalize = static function (mixed $size): ?string {
+            if ($size instanceof IconSize) {
+                $size = $size->value;
+            }
+
+            if (! in_array($size, [null, 'sm', 'md', 'lg'], true)) {
+                throw new LogicException(sprintf('Unsupported section icon size [%s].', var_export($size, true)));
+            }
+
+            return $size;
+        };
+        $size = $this->iconSize instanceof Expression ? $this->iconSize->mapResults($normalize) : $this->iconSize;
+
+        return $normalize($context->prop('iconSize', $size, $this));
     }
 }

@@ -28,8 +28,8 @@ func selectDefaultsConformancePage() *filament.Page {
 		forms.NewSelect("single").Options(options).Default([]string{"b", "a"}),
 		forms.NewSelect("derived").Multiple(true).Default([]string{"b"}).
 			Default(func(ctx *filament.Context) ([]string, error) { return []string{"a", ctx.String("single")}, nil }).
-			SearchOptionsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return nil, nil }).
-			ResolveOptionsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return options, nil }),
+			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return nil, nil }).
+			GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return options, nil }),
 	)
 
 	fillEmptyList := func(_ *filament.Context, value any) (any, error) {
@@ -78,9 +78,9 @@ func selectDefaultsConformancePage() *filament.Page {
 		forms.NewSelect("unknown").Multiple(true).
 			Default(func(*filament.Context) ([]string, error) { return []string{"missing"}, nil }).Options(options),
 		forms.NewSelect("remote").Multiple(true).Default([]string{"missing"}).
-			SearchOptionsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return nil, nil }).
-			ResolveOptionsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),
+			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return nil, nil }).
+			GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),
 	})
 
-	return filament.NewPage("select-defaults").Schema([]filament.Component{form, fill, reactive, invalid})
+	return filament.NewPage("select-defaults").Content([]filament.Component{form, fill, reactive, invalid})
 }

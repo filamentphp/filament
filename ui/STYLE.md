@@ -6,8 +6,11 @@ How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `r
 
 - Spell names out in full: `methodArguments`, not `args` (`arguments` is reserved); no `e`, `el` or `cb`.
 - Filament's own fields bind to their form with `useField()`, exactly as custom fields do.
+- Built-in icons render `<Icon alias=…>`, and the UI's alias table holds each alias's default icon. Backends send only icons the developer set. When only the server knows which built-in default applies, it sends the alias, never an icon name.
+- Text a developer can set, such as a modal's button labels or a field's messages, gets its English default on the backend, as in Classic, and the component renders what it's sent. Text with no setting, such as screen reader labels and the required mark, is hard-coded English in the component.
 - Declare types before their first use. Use `type` for unions, mapped and derived types (`Pick<…>`), and `interface` otherwise. Use named exports, except where a tool needs a default export.
 - Imports: package imports, a blank line, then relative imports.
+- Build conditional class lists as an array joined with `.filter(Boolean).join(' ')`. The formatter's Tailwind plugin trims the leading space from a `className` template literal branch such as `${inline ? ' fi-inline' : ''}`, which glues the class names together.
 
 ## JavaScript and TypeScript spacing
 
@@ -39,13 +42,13 @@ How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `r
 - Design light and dark values together for every color and elevation role. Derive hover, focus, invalid, disabled and selected states from roles, not component-specific palettes.
 - Use Tailwind `@apply` utilities for general dimensions and `var(--spacing, 0.25rem)` in native calculations. Text sizes use Tailwind's `--text-*` with Filament's length-valued line-height roles, not Tailwind's unitless ratios. `core/utilities.css` adds `@theme inline` aliases (`gap-fi-field`, `rounded-fi`) only for roles that `@apply` consumes.
 - `--fi-control-density` and `--fi-layout-density` (`0.5`–`1.5`, default `1`) are read only in `tokens.css`. Control density scales control and option padding and gaps; layout density scales field, schema, section, group, action and page spacing. Icons, badges, embedded clear/remove targets, the topbar, breakpoints, typography, focus, strokes and width limits stay outside density. Single-line controls keep a `1.75rem` floor, sized around their text, icons and badges, and a `2.75rem` floor for outer controls, navigation, options and search on a coarse pointer. Embedded actions are inset without block margins, so they never make the row taller.
-- Override shared foundations on `:root`, since derived roles resolve where they're declared; for local changes, override the consumed role or hook. The token reference and theme recipes live in [Themes](docs/04-themes.md).
+- Override shared foundations on `:root`, since derived roles resolve where they're declared; for local changes, override the consumed role or hook. The token reference and theme recipes live in [Themes](docs/08-themes.md). When you add a token or use a new foundation value, such as a font weight, add it there and to `tests/token-policy.test.mjs`.
 
 ### Owning and composing styles
 
 - Tailwind CSS, applied to semantic `fi-` hook classes with `@apply`, with child rules nested with `&`. Reuse Classic's hook name for an element Classic has, and name new hooks by the component and part they describe. Keep utilities out of React markup.
 - `core/components.css` owns the cascade order: UI SDK behavior, then `filament.tokens`, `filament.base` and `filament.components`. Import a component's stylesheet there in `filament.components`; keep React entry points free of CSS imports.
-- The Vite plugin compiles Filament's CSS separately from the app's, so app prefixes and compile-time theme settings don't affect it, but runtime foundation variables do ([Themes](docs/04-themes.md)). Don't import Tailwind Preflight or scan app markup from Filament's CSS.
+- The Vite plugin compiles Filament's CSS separately from the app's, so app prefixes and compile-time theme settings don't affect it, but runtime foundation variables do ([Themes](docs/08-themes.md)). Don't import Tailwind Preflight or scan app markup from Filament's CSS.
 - `core/reset.css` normalizes box sizing only inside component roots, including popups; add new standalone roots there. Reset a component's heading and paragraph margins in its own stylesheet. Only `core/base.css`, loaded by the panel theme, may reset the whole document.
 - App themes and custom component CSS stay unlayered, so they override Filament without specificity escalation or `!important`.
 - Use UI SDK's public state attributes for SDK components and semantic attributes for native controls. Order interaction rules hover, focus-visible, active, then disabled; invalid and selected combinations keep their own focus and disabled treatments.

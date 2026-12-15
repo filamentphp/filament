@@ -14,7 +14,7 @@ import (
 )
 
 func posts() *filament.Page {
-	return filament.NewPage("posts").Title("Post editor").Schema([]filament.Component{
+	return filament.NewPage("posts").Title("Post editor").Content([]filament.Component{
 		schemas.NewSection("Your post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			user := models.CurrentUser(ctx)
 			continuation := "post_editor." + strconv.FormatInt(user.ID, 10)
@@ -40,8 +40,9 @@ func posts() *filament.Page {
 
 					return nil
 				})
+			subject := filament.NewSubject[models.Post]()
 			if selected := ctx.Request().Session().Get(continuation); selected != nil {
-				persistence.RecordUsing(func(ctx *filament.Context) (*models.Post, error) {
+				subject.ResolveUsing(func(ctx *filament.Context) (*models.Post, error) {
 					post, err := model.Query[models.Post]().Where("user_id", "=", models.CurrentUser(ctx).ID).Find(ctx, selected)
 					if err != nil {
 						return nil, err
@@ -52,7 +53,7 @@ func posts() *filament.Page {
 			}
 
 			return []filament.Component{
-				forms.NewForm("post").Persistence(persistence).
+				forms.NewForm("post").Subject(subject).Persistence(persistence).
 					SubmitActionLabel("Save post").
 					Schema([]filament.Component{
 						forms.NewTextInput("headline").Attribute("title").Required(true).MaxLength(255),
@@ -66,7 +67,7 @@ func posts() *filament.Page {
 							return fmt.Sprintf("Editing post %d", post.ID), nil
 						}),
 						forms.NewRepeater("notes").
-							Relationship[models.Post]("Notes", filament.NewModelPersistence[models.PostNote]().OrderColumn("position")).
+							Relationship[models.Post, models.PostNote]("Notes").OrderColumn("position").
 							Schema([]filament.Component{
 								forms.NewTextInput("body").Label("Note").Required(true),
 							}),

@@ -6,11 +6,12 @@ use std::panic::catch_unwind;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use filament::actions::Action;
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::{Entry, TextEntry};
 use filament::props::{Prop, Props};
-use filament::schemas::{Component, CustomComponent, Section, Text};
+use filament::schemas::{Component, CustomComponent, Method, Section, Text};
 use filament::{Alignment, Context, Page, Panel, Schema, Subject};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
@@ -49,33 +50,29 @@ async fn entries_read_the_current_and_parent_subjects_of_each_item_without_affec
             .fill_using(|_| async {
                 Ok(json!({ "companies": [{ "_record": "a" }, { "_record": "b" }] }))
             })
-            .schema([Repeater::new("companies").record_identity(true).schema([
-                Component::from(TextInput::new("name").default("Editable")),
-                Section::new("Company")
-                    .subject(company)
-                    .schema([
-                        TextEntry::new("contact")
-                            .subject(contact)
-                            .state(|context: Context| async move {
-                                let contact = context.subject::<Contact>()?.expect("contact");
-                                Ok(json!(contact.0))
-                            })
-                            .tooltip(|context: Context| async move {
-                                let company =
-                                    context.parent_subject::<Company>()?.expect("company");
-                                Ok(format!(
-                                    "{} at {}",
-                                    context.entry_state().as_str().expect("name"),
-                                    company.name
-                                ))
-                            }),
-                        TextEntry::new("name").state(|context: Context| async move {
-                            assert!(context.entry_state().is_null());
-                            Ok(json!(context.subject::<Company>()?.expect("company").name))
+            .schema([Repeater::new("companies").record_identity(true).schema((
+                TextInput::new("name").default("Editable"),
+                Section::new("Company").subject(company).schema([
+                    TextEntry::new("contact")
+                        .subject(contact)
+                        .state(|context: Context| async move {
+                            let contact = context.subject::<Contact>()?.expect("contact");
+                            Ok(json!(contact.0))
+                        })
+                        .tooltip(|context: Context| async move {
+                            let company = context.parent_subject::<Company>()?.expect("company");
+                            Ok(format!(
+                                "{} at {}",
+                                context.entry_state().as_str().expect("name"),
+                                company.name
+                            ))
                         }),
-                    ])
-                    .into(),
-            ])]),
+                    TextEntry::new("name").state(|context: Context| async move {
+                        assert!(context.entry_state().is_null());
+                        Ok(json!(context.subject::<Company>()?.expect("company").name))
+                    }),
+                ]),
+            ))]),
     );
 
     app.get(PAGE)
@@ -147,8 +144,8 @@ async fn custom_entries_reuse_resolved_state_and_keep_component_methods_and_chil
     let calls = Arc::new(AtomicUsize::new(0));
     let counting = Arc::clone(&calls);
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("scale").default("small")),
+        Form::new("settings").schema((
+            TextInput::new("scale").default("small"),
             Score::new("rating")
                 .key("score")
                 .schema([Text::new("Details")])
@@ -162,9 +159,8 @@ async fn custom_entries_reuse_resolved_state_and_keep_component_methods_and_chil
                 .tooltip(|context: Context| async move {
                     Ok(format!("Score: {}", context.entry_state()))
                 })
-                .slot("afterContent", [Text::new("Verified")])
-                .into(),
-        ]),
+                .slot("afterContent", [Text::new("Verified")]),
+        )),
     );
 
     app.get(PAGE)
@@ -233,8 +229,8 @@ async fn large_integers_remain_numbers_in_callbacks_and_reach_the_browser_withou
 #[laravel::test]
 async fn entry_state_and_presentation_expressions_follow_the_form() {
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("mode").default("compact")),
+        Form::new("settings").schema((
+            TextInput::new("mode").default("compact"),
             TextEntry::new("profile.displayName")
                 .state(|_| async { Err(laravel::Error::msg("replaced state evaluated")) })
                 .state(when(state("mode").is("compact"), "", "Customer"))
@@ -248,9 +244,8 @@ async fn entry_state_and_presentation_expressions_follow_the_form() {
                     Alignment::Center,
                 ))
                 .inline_label(true)
-                .inline_label(false)
-                .into(),
-        ]),
+                .inline_label(false),
+        )),
     );
 
     app.get(PAGE).await.assert_ok().assert_inertia()
@@ -270,8 +265,8 @@ async fn entry_state_and_presentation_expressions_follow_the_form() {
 
 #[laravel::test]
 async fn scoped_entry_expressions_normalize_only_result_literals_and_keep_callbacks_typed() {
-    let preview = Section::new("Preview").state_path("profile").schema([
-        Component::from(TextInput::new("code").default("A")),
+    let preview = Section::new("Preview").state_path("profile").schema((
+        TextInput::new("code").default("A"),
         TextEntry::new("identifier")
             .state(when(
                 state("code").is(" "),
@@ -289,9 +284,8 @@ async fn scoped_entry_expressions_normalize_only_result_literals_and_keep_callba
             ))
             .tooltip(|context: Context| async move {
                 Ok(context.entry_state().as_i64().expect("integer").to_string())
-            })
-            .into(),
-    ]);
+            }),
+    ));
     let app = common::form_app(Form::new("settings").schema([preview]));
 
     app.get(PAGE)
@@ -319,23 +313,20 @@ async fn scoped_entry_expressions_normalize_only_result_literals_and_keep_callba
 #[laravel::test]
 async fn only_blank_static_sources_send_a_default_expression() {
     let fallback = when(state("city").is("Bath"), "West", "Other");
-    let schema = Schema::new([
-        Component::from(TextInput::new("city").default("Bath")),
-        TextEntry::new("region").default(fallback.clone()).into(),
+    let schema = Schema::new((
+        TextInput::new("city").default("Bath"),
+        TextEntry::new("region").default(fallback.clone()),
         TextEntry::new("region")
             .state("\t")
-            .default(fallback.clone())
-            .into(),
-        TextEntry::new("office").default(fallback.clone()).into(),
+            .default(fallback.clone()),
+        TextEntry::new("office").default(fallback.clone()),
         TextEntry::new("region")
             .state(false)
-            .default(fallback.clone())
-            .into(),
+            .default(fallback.clone()),
         TextEntry::new("region")
             .state(|_| async { Ok(json!(0)) })
-            .default(fallback)
-            .into(),
-    ])
+            .default(fallback),
+    ))
     .subject(json!({"region": "  ", "office": "London", "secret": "Private"}));
     let app = common::form_app(Form::new("settings").schema(schema));
     let expression = json!({"entryState": [{"value": null}, {"if": [
@@ -391,19 +382,18 @@ async fn slots_and_bodies_inherit_the_owners_subject_independently_and_forms_sta
         let name = name.clone();
         async move { name.resolve_state(&context).await }
     });
-    let schema = Schema::new([Section::new("Account").state_path("account").schema([
-        Component::from(owner),
-        sibling.into(),
-        Form::new("edit").schema([TextEntry::new("name")]).into(),
+    let schema = Schema::new([Section::new("Account").state_path("account").schema((
+        owner,
+        sibling,
+        Form::new("edit").schema([TextEntry::new("name")]),
         Form::new("contact")
             .submit_action_label(|context: Context| async move {
                 let name = TextEntry::new("name").resolve_state(&context).await?;
                 assert!(name.is_null());
                 Ok("Save contact".to_owned())
             })
-            .schema(Schema::new([TextEntry::new("name")]).subject(json!({"name": "Chris"})))
-            .into(),
-    ])])
+            .schema(Schema::new([TextEntry::new("name")]).subject(json!({"name": "Chris"}))),
+    ))])
     .subject(
         Subject::of::<Value>().resolve_using(|_| async { Err::<Value, _>(laravel::abort(403)) }),
     )
@@ -413,7 +403,7 @@ async fn slots_and_bodies_inherit_the_owners_subject_independently_and_forms_sta
         "belowContent": {"contact": {"name": "Bea"}}
     }}))
     .inline_label(true);
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema(schema)])]);
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content(schema)])]);
 
     app.get(PAGE)
         .await
@@ -460,25 +450,21 @@ async fn layouts_nest_subject_lookups_until_a_component_or_schema_binds_its_own_
     let card = Section::new("Contact")
         .state_path("contact")
         .subject(contact)
-        .schema([Section::new("Address").state_path("address").schema([
-            Component::from(TextInput::new("name").default("Editable")),
-            TextEntry::new("name")
-                .tooltip(|context: Context| async move {
-                    Ok(context
-                        .parent_subject::<Company>()?
-                        .expect("company")
-                        .name
-                        .to_owned())
-                })
-                .into(),
-            TextEntry::new("name")
-                .subject(json!({"name": "Bea"}))
-                .into(),
-            TextEntry::new("name").subject(Subject::none()).into(),
-        ])]);
-    let schema = Schema::new([Section::new("Company").state_path("company").schema(
-        Schema::new([Component::from(TextEntry::new("name")), card.into()]).subject(company),
-    )]);
+        .schema([Section::new("Address").state_path("address").schema((
+            TextInput::new("name").default("Editable"),
+            TextEntry::new("name").tooltip(|context: Context| async move {
+                Ok(context
+                    .parent_subject::<Company>()?
+                    .expect("company")
+                    .name
+                    .to_owned())
+            }),
+            TextEntry::new("name").subject(json!({"name": "Bea"})),
+            TextEntry::new("name").without_subject(),
+        ))]);
+    let schema = Schema::new([Section::new("Company")
+        .state_path("company")
+        .schema(Schema::new((TextEntry::new("name"), card)).subject(company))]);
     let app = common::form_app(
         Form::new("settings")
             .subject(json!({"name": "Root"}))
@@ -525,25 +511,23 @@ async fn schema_subjects_reset_inherited_previews_but_keep_explicit_previews_at_
     ])
     .from_state(true)
     .subject(json!({"city": "Leeds"}));
-    let preview = Schema::new([
-        Component::from(TextEntry::new("city")),
-        Section::new("Snapshot").schema(snapshot).into(),
+    let preview = Schema::new((
+        TextEntry::new("city"),
+        Section::new("Snapshot").schema(snapshot),
         Section::new("Original")
             .state_path("office")
-            .schema(original)
-            .into(),
-        Section::new("Alternate").schema(alternate).into(),
-    ])
+            .schema(original),
+        Section::new("Alternate").schema(alternate),
+    ))
     .subject(json!({"city": "Other", "office": {"city": "Bristol"}}))
     .from_state(true);
-    let schema = Schema::new([
-        Component::from(TextInput::new("address.city").default("Bath")),
+    let schema = Schema::new((
+        TextInput::new("address.city").default("Bath"),
         Section::new("Preview")
             .state_path("address")
-            .schema(preview)
-            .into(),
-        TextEntry::new("city").into(),
-    ])
+            .schema(preview),
+        TextEntry::new("city"),
+    ))
     .subject(json!({"city": "London"}))
     .inline_label(true);
     let app = common::form_app(Form::new("settings").schema(schema));
@@ -587,12 +571,12 @@ async fn schema_subjects_reset_inherited_previews_but_keep_explicit_previews_at_
 async fn state_entries_use_the_full_layout_and_slot_containers_inside_each_item() {
     let contact = Section::new("Contact")
         .state_path("profile")
-        .header([
-            Component::from(TextInput::new("address.city").default("London")),
-            TextEntry::new("address.city").into(),
-        ])
-        .schema(Schema::new([
-            Component::from(TextInput::new("address.office.city")),
+        .after_header((
+            TextInput::new("address.city").default("London"),
+            TextEntry::new("address.city"),
+        ))
+        .schema(Schema::new((
+            TextInput::new("address.office.city"),
             TextEntry::new("address.office.city")
                 .default("Unknown")
                 .tooltip(|context: Context| async move {
@@ -601,9 +585,8 @@ async fn state_entries_use_the_full_layout_and_slot_containers_inside_each_item(
                         .await?;
                     assert_eq!(&city, context.entry_state());
                     Ok(city.as_str().expect("city").to_owned())
-                })
-                .into(),
-        ]));
+                }),
+        )));
     let schema = Schema::new([Repeater::new("contacts").schema([contact])]).from_state(true);
     let app = common::form_app(
         Form::new("settings")
@@ -624,7 +607,7 @@ async fn state_entries_use_the_full_layout_and_slot_containers_inside_each_item(
         .equals(
             "page.schema.0.schema.0.schema.0.schema.0.schema.0.schema.1.expressions.state",
             json!({"entryState": [
-                {"state": "contacts.lead.profile.header.address.city"}, {"value": null}
+                {"state": "contacts.lead.profile.afterHeader.address.city"}, {"value": null}
             ]}),
         )
         .equals(
@@ -641,20 +624,17 @@ async fn state_entries_use_the_full_layout_and_slot_containers_inside_each_item(
 
 #[laravel::test]
 async fn state_entries_treat_withheld_undeclared_and_non_scalar_fields_as_absent() {
-    let schema = Schema::new([
-        Component::from(TextInput::new("secret").hidden(true).default("Private")),
-        Repeater::new("members")
-            .schema([TextInput::new("name")])
-            .into(),
+    let schema = Schema::new((
+        TextInput::new("secret").hidden(true).default("Private"),
+        Repeater::new("members").schema([TextInput::new("name")]),
         TextEntry::new("secret")
             .default(u64::MAX)
             .tooltip(|context: Context| async move {
                 Ok(context.entry_state().as_u64().expect("integer").to_string())
-            })
-            .into(),
-        TextEntry::new("members").default(false).into(),
-        TextEntry::new("missing").default("\u{2003}").into(),
-    ])
+            }),
+        TextEntry::new("members").default(false),
+        TextEntry::new("missing").default("\u{2003}"),
+    ))
     .from_state(true);
     let app = common::form_app(
         Form::new("settings")
@@ -686,25 +666,18 @@ async fn state_entries_treat_withheld_undeclared_and_non_scalar_fields_as_absent
 
 #[laravel::test]
 async fn expressions_read_rendered_item_selectors_but_direct_previews_only_read_fields() {
-    let schema = Schema::new([
-        Component::from(Repeater::new("notes").record_identity(true).schema([
+    let schema = Schema::new((
+        Repeater::new("notes").record_identity(true).schema([
             TextEntry::new("_record").default("Missing"),
             TextEntry::new("status").state(when(state("_record").is(7), "Existing", "New")),
             TextEntry::new("private").state(state("private").is_filled()),
-        ])),
-        Repeater::new("private")
-            .record_identity(true)
-            .hidden(true)
-            .into(),
-        TextEntry::new("withheld")
-            .state(state("private.0._record").is_filled())
-            .into(),
-        TextEntry::new("container")
-            .state(state("notes.lead").is_filled())
-            .into(),
-        Repeater::new("private").key("plain").into(),
-        TextInput::new("trigger").live(true).into(),
-    ])
+        ]),
+        Repeater::new("private").record_identity(true).hidden(true),
+        TextEntry::new("withheld").state(state("private.0._record").is_filled()),
+        TextEntry::new("container").state(state("notes.lead").is_filled()),
+        Repeater::new("private").key("plain"),
+        TextInput::new("trigger").live(true),
+    ))
     .from_state(true);
     let app = common::form_app(
         Form::new("settings")
@@ -766,21 +739,19 @@ async fn previews_do_not_read_raw_state_during_schema_or_visibility_resolution()
             city.as_str().unwrap_or("Pending").to_owned(),
         )]))
     };
-    let schema = Schema::new([
-        Component::from(Section::new("Before").schema(details)),
-        TextInput::new("city").into(),
-        TextInput::new("secret").hidden(true).into(),
-        Section::new("After").schema(details).into(),
-        TextInput::new("district")
-            .visible(|context: Context| async move {
-                Ok(!TextEntry::new("secret")
-                    .resolve_state(&context)
-                    .await?
-                    .is_null())
-            })
-            .into(),
-        TextEntry::new("city").into(),
-    ])
+    let schema = Schema::new((
+        Section::new("Before").schema(details),
+        TextInput::new("city"),
+        TextInput::new("secret").hidden(true),
+        Section::new("After").schema(details),
+        TextInput::new("district").visible(|context: Context| async move {
+            Ok(!TextEntry::new("secret")
+                .resolve_state(&context)
+                .await?
+                .is_null())
+        }),
+        TextEntry::new("city"),
+    ))
     .from_state(true);
     let app = common::form_app(
         Form::new("settings")
@@ -800,27 +771,20 @@ async fn previews_do_not_read_raw_state_during_schema_or_visibility_resolution()
 
 #[laravel::test]
 async fn state_entries_send_expression_defaults_but_keep_callback_defaults_lazy_and_server_only() {
-    let schema = Schema::new([
-        Component::from(TextInput::new("city").default("Bath")),
-        TextInput::new("region").default("\u{2003}").into(),
+    let schema = Schema::new((
+        TextInput::new("city").default("Bath"),
+        TextInput::new("region").default("\u{2003}"),
         TextEntry::new("city")
             .state(Value::Null)
-            .default("Original")
-            .into(),
+            .default("Original"),
         TextEntry::new("city")
-            .default(|_| async { Err(laravel::Error::msg("unused default evaluated")) })
-            .into(),
-        TextEntry::new("region")
-            .default(when(state("city").is("Bath"), "West", "Other"))
-            .into(),
-        TextEntry::new("region")
-            .default(|_| async { Ok(json!("South")) })
-            .into(),
+            .default(|_| async { Err(laravel::Error::msg("unused default evaluated")) }),
+        TextEntry::new("region").default(when(state("city").is("Bath"), "West", "Other")),
+        TextEntry::new("region").default(|_| async { Ok(json!("South")) }),
         TextEntry::new("region")
             .state(when(state("city").is("Bath"), "West", ""))
-            .default(|_| async { Err(laravel::Error::msg("unused default evaluated")) })
-            .into(),
-    ])
+            .default(|_| async { Err(laravel::Error::msg("unused default evaluated")) }),
+    ))
     .from_state(true);
     let app = common::form_app(Form::new("settings").schema(schema));
 
@@ -887,7 +851,7 @@ async fn dynamic_item_schemas_select_their_own_subject_without_changing_the_form
                 .subject(company["contacts"][index].clone()),
         )
     });
-    let schema = Schema::new([Component::from(contacts), TextEntry::new("name").into()])
+    let schema = Schema::new((contacts, TextEntry::new("name")))
         .subject(json!({"name": "Acme", "contacts": [{"name": "Ada"}, {"name": "Bea"}]}));
     let app = common::form_app(
         Form::new("settings")
@@ -1022,10 +986,12 @@ async fn methods_and_partial_renders_use_the_current_child_schema_defaults() {
         };
         Ok(Schema::new([name]).subject(subject[profile].clone()))
     });
-    let schema = Schema::new([
-        Component::from(TextInput::new("mode").live(true).renders_only(["profile"])),
-        profile.into(),
-    ])
+    let schema = Schema::new((
+        TextInput::new("mode")
+            .live(true)
+            .partially_render_components_after_state_updated(["profile"]),
+        profile,
+    ))
     .subject(json!({"company": {"name": "Acme"}, "personal": {"name": "Ada"}}))
     .inline_label(true);
     let app = common::form_app(Form::new("settings").schema(schema));
@@ -1068,8 +1034,7 @@ async fn type_only_children_read_the_current_dynamic_schema_subject_after_a_hook
                 context.set("name", "Bea");
                 Ok(())
             });
-    let app =
-        common::form_app(Form::new("settings").schema([Component::from(name), profile.into()]));
+    let app = common::form_app(Form::new("settings").schema((name, profile)));
 
     app.post(METHODS)
         .json(common::update("name", &json!({"name": "Ada"})))
@@ -1098,8 +1063,7 @@ async fn type_only_schema_replacements_stay_in_their_original_state_container() 
                 context.subject::<Contact>()?.map(|contact| contact.0)
             ))
         });
-        let schema =
-            Schema::new([Component::from(choose), name.into()]).subject(Subject::of::<Contact>());
+        let schema = Schema::new((choose, name)).subject(Subject::of::<Contact>());
         Ok(vec![
             Section::new("Contact")
                 .key("contact")
@@ -1108,9 +1072,7 @@ async fn type_only_schema_replacements_stay_in_their_original_state_container() 
                 .into(),
         ])
     });
-    let app = common::form_app(
-        Form::new("settings").schema([Component::from(TextInput::new("mode")), profile.into()]),
-    );
+    let app = common::form_app(Form::new("settings").schema((TextInput::new("mode"), profile)));
 
     for (mode, expected) in [("home", json!("Ada")), ("work", Value::Null)] {
         app.post(METHODS)
@@ -1222,7 +1184,7 @@ async fn entries_reject_containers_and_custom_props_that_replace_the_entry_state
     for schema in [
         Schema::new([TextEntry::new("customer")])
             .subject(json!({"customer": {"secret": "private"}})),
-        Schema::new([TextEntry::new("customer").default(json!(["private"]))]),
+        Schema::new([TextEntry::new("customer").default(json!([{"secret": "private"}]))]),
         Schema::new([TextEntry::new("customer").state(when(
             state("show").is_true(),
             json!({"secret": "private"}),
@@ -1243,4 +1205,66 @@ async fn entries_reject_containers_and_custom_props_that_replace_the_entry_state
         let app = common::form_app(Form::new("settings").schema(schema));
         app.get(PAGE).await.assert_server_error();
     }
+}
+
+#[laravel::test]
+async fn a_keyed_entry_keys_its_action_slots_by_its_key_and_a_plain_entry_sends_no_wrapper_props() {
+    let schema =
+        Schema::new([
+            TextEntry::new("name")
+                .key("person")
+                .hint_action(Action::new("copy"))
+                .action(Action::new("edit").action(Method::new(
+                    |_: Context, _: IgnoredAny| async { Ok("Edited") },
+                ))),
+            TextEntry::new("nickname"),
+        ])
+        .subject(json!({ "name": "Ada" }));
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content(schema)])]);
+
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let entries = page.prop("page.schema").unwrap();
+    let keys: Vec<&Value> = entries[0]["schema"]
+        .as_array()
+        .expect("slots")
+        .iter()
+        .map(|slot| &slot["key"])
+        .collect();
+    assert_eq!(
+        keys,
+        [&json!("person.@hintActions"), &json!("person.@action")]
+    );
+    for prop in [
+        "helperText",
+        "hint",
+        "hintIcon",
+        "hintIconTooltip",
+        "hintColor",
+        "emptyTooltip",
+        "extraAttributes",
+        "extraEntryWrapperAttributes",
+    ] {
+        assert!(entries[1]["props"].get(prop).is_none(), "{prop} is sent");
+    }
+    assert!(entries[1].get("schema").is_none());
+
+    let result = app
+        .post(METHODS)
+        .json(json!({ "component": "person.@action.edit", "method": "action" }))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(result, json!({ "result": "Edited" }));
+}
+
+#[test]
+fn extra_attributes_reject_json_that_isnt_an_object() {
+    let error = catch_unwind(|| TextEntry::new("slug").extra_attributes(json!(["title"])))
+        .expect_err("a JSON list is rejected");
+
+    assert_eq!(
+        error.downcast_ref::<&str>(),
+        Some(&"HTML attributes must be a JSON object")
+    );
 }

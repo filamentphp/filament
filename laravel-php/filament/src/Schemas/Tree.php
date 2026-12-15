@@ -2,6 +2,10 @@
 
 namespace Filament\Schemas;
 
+use Filament\Actions\Action;
+use Filament\Actions\ActionInterrupted;
+use Filament\Actions\ActionResult;
+use Filament\Actions\ActionTrigger;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
@@ -9,8 +13,6 @@ use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Forms\Items;
 use Filament\Schema;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Components\ActionTrigger;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Subject\SubjectScope;
@@ -34,7 +36,7 @@ class Tree
     private array $children = [];
 
     /** @var array<string, int> */
-    private array $itemLimits = [];
+    private array $maxItemsForProcessingByPath = [];
 
     protected int $itemCount = 0;
 
@@ -45,13 +47,13 @@ class Tree
 
     public function hasCollections(): bool
     {
-        return $this->itemLimits !== [];
+        return $this->maxItemsForProcessingByPath !== [];
     }
 
-    public function exceedsItemLimit(FormState $state): bool
+    public function exceedsMaxItemsForProcessing(FormState $state): bool
     {
         // Actions can write a collection anywhere in the form, including one shared by several fields.
-        foreach ($this->itemLimits as $path => $limit) {
+        foreach ($this->maxItemsForProcessingByPath as $path => $limit) {
             $items = $state->get($path);
 
             if ((is_array($items) || $items instanceof stdClass) && count((array) $items) > $limit && count(Items::fromState($items)) > $limit) {
@@ -66,7 +68,7 @@ class Tree
      * @param  list<Component> | Schema  $components
      * @param  array<string, bool> | null  $templateFields  Scalar paths a preview may reference, including fields omitted from the example.
      */
-    public function __construct(array | Schema $components, Context $context, FormState $state, string $root = '', protected bool $isDisabled = false, protected int $itemLimit = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null, protected ?array $templateFields = null)
+    public function __construct(array | Schema $components, Context $context, FormState $state, string $root = '', protected bool $isDisabled = false, protected int $maxItemsForProcessing = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null, protected ?array $templateFields = null)
     {
         $schema = Schema::from($components);
         $container = $entryFields === null ? '' : $context->getContainer();
@@ -179,16 +181,16 @@ class Tree
             if ($component instanceof Field && $component->getItemSchema() !== null) {
                 $items = Items::normalize($state, $path);
 
-                if (! isset($this->itemLimits[$path])) {
+                if (! isset($this->maxItemsForProcessingByPath[$path])) {
                     $this->itemCount += count($items);
                 }
 
-                $limit = $component->getItemLimit($entry->context($context, $state));
-                $this->itemLimits[$path] = min($this->itemLimits[$path] ?? $limit, $limit);
-                $error = count($items) > $limit ? $path : ($this->itemCount > $this->itemLimit ? 'state' : null);
+                $limit = $component->getMaxItemsForProcessing($entry->context($context, $state));
+                $this->maxItemsForProcessingByPath[$path] = min($this->maxItemsForProcessingByPath[$path] ?? $limit, $limit);
+                $error = count($items) > $limit ? $path : ($this->itemCount > $this->maxItemsForProcessing ? 'state' : null);
 
                 if ($error !== null) {
-                    $message = $error === $path ? "The {$path} field may not have more than {$limit} items." : "The form may not have more than {$this->itemLimit} items.";
+                    $message = $error === $path ? "The {$path} field may not have more than {$limit} items." : "The form may not have more than {$this->maxItemsForProcessing} items.";
 
                     if ($this->isBrowserInput) {
                         throw ValidationException::withMessages([$error => $message]);
@@ -348,7 +350,7 @@ class Tree
             return true;
         }
 
-        return isset($this->byPath[$path]) && ! isset($this->itemLimits[$path]);
+        return isset($this->byPath[$path]) && ! isset($this->maxItemsForProcessingByPath[$path]);
     }
 
     /** @return list<string> */
@@ -521,6 +523,10 @@ class Tree
                     $expressions['disabled'] = count($disabled) === 1 ? $disabled[0] : ['any' => $disabled];
                 }
             }
+        }
+
+        if (($attributes = $component->getExtraAttributes($here)) !== []) {
+            $props['extraAttributes'] = $attributes;
         }
 
         $node['props'] = (object) $props;

@@ -14,7 +14,7 @@ import (
 	"go.laravel.com/web"
 )
 
-// Surface is separately mounted content built with schemas.NewModal().
+// Surface is separately mounted content built with actions.NewModal().
 type Surface interface {
 	modalBase() *modalSettings
 }
@@ -111,7 +111,7 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 	footer := m.footerSchema()
 	bound := map[string][]Component{}
 	for index, component := range footer.components {
-		action, ok := component.(FooterAction)
+		action, ok := component.(ActionGroupItem)
 		if !ok {
 			continue
 		}

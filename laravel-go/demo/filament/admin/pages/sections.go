@@ -9,7 +9,7 @@ import (
 func Sections() *filament.Page {
 	headerless := filament.State("presentation").Is("headerless")
 
-	return filament.NewPage("sections").Title("Sections").Schema([]filament.Component{
+	return filament.NewPage("sections").Title("Sections").Content([]filament.Component{
 		schemas.NewSection("General").
 			Description("Your workspace details.").
 			Schema([]filament.Component{schemas.NewText("Standard sections keep their familiar card presentation.")}),

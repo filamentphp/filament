@@ -37,7 +37,7 @@ func (p *Panel) check(filesystems config.Filesystems) (map[*Page]int64, error) {
 			list(pageAt.problem("another page in the panel has the same slug"))
 		}
 
-		resolved, err := resolveTree(page.schema, nil, resolveMode{})
+		resolved, err := resolveTree(page.content, nil, resolveMode{})
 		if err != nil {
 			return nil, err
 		}
@@ -105,6 +105,18 @@ func (t *tree) check(pageAt location) ([]error, error) {
 
 	for index := range t.entries {
 		entry := &t.entries[index]
+		// A form reports its fields' problems with their state paths.
+		if _, field := entry.component.(Field); !field {
+			if validated, ok := entry.component.(ValidatedComponent); ok {
+				for _, problem := range validationProblems(validated.Validate()) {
+					if entry.key == "" {
+						problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component: %s", entry.kind(), problem)))
+					} else {
+						problems = append(problems, pageAt.and("component", entry.key).problem(problem))
+					}
+				}
+			}
+		}
 		if entry.key == "" && len(entry.methods()) > 0 {
 			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs a Key from an embedded ComponentBase, which addresses them", entry.kind())))
 		}
@@ -130,6 +142,10 @@ func (f *formSettings) check(formAt location, key string) ([]error, error) {
 
 	var problems []error
 
+	if f.persistence != nil && f.subject.set && (f.subject.value == nil || f.subject.value.subjectType != f.persistence.subject.subjectType) {
+		problems = append(problems, formAt.problem("its Subject() doesn't have its Persistence() model's type"))
+	}
+
 	fields := resolved.fields()
 
 	for _, index := range fields {
@@ -141,25 +157,31 @@ func (f *formSettings) check(formAt location, key string) ([]error, error) {
 			problems = append(problems, fieldAt.problem("a simple collection cannot have item identity, which needs items that are maps"))
 		}
 
-		for _, problem := range field.Problems() {
+		if field.hasDefault && field.ItemSchema() != nil {
+			problems = append(problems, fieldAt.problem("it has Default(), which a field with items doesn't support yet"))
+		}
+
+		for _, problem := range validationProblems(field.Validate()) {
 			problems = append(problems, fieldAt.problem(problem))
 		}
 		// A rule with its own setup, such as forms.Dimensions, reports it
 		// here; rules a callback returns are checked when they're used.
-		fixedRules, _ := field.rules.Value()
-		for _, fieldRule := range fixedRules {
-			if checked, ok := fieldRule.(interface{ Problems() []string }); ok {
-				for _, problem := range checked.Problems() {
-					problems = append(problems, fieldAt.problem(problem))
+		for _, rules := range field.rules {
+			fixedRules, _ := rules.Value()
+			for _, fieldRule := range fixedRules {
+				if checked, ok := fieldRule.(interface{ Problems() []string }); ok {
+					for _, problem := range checked.Problems() {
+						problems = append(problems, fieldAt.problem(problem))
+					}
 				}
 			}
 		}
 		// Keys a callback returns can't be checked without a request.
-		fixedKeys, _ := field.rendersOnlyKeys.Value()
+		fixedKeys, _ := field.partialKeys.Value()
 		for _, name := range fixedKeys {
 			wanted := relative(entry.keys, resolved.rootKeys, name)
 			if resolved.indexOf(wanted) < 0 && !resolved.mayBeDynamic(wanted) {
-				problems = append(problems, fieldAt.problem(fmt.Sprintf("RendersOnly names %q, which isn't a component in the form", name)))
+				problems = append(problems, fieldAt.problem(fmt.Sprintf("PartiallyRenderComponentsAfterStateUpdated names %q, which isn't a component in the form", name)))
 			}
 		}
 
@@ -167,8 +189,8 @@ func (f *formSettings) check(formAt location, key string) ([]error, error) {
 			continue
 		}
 
-		if field.itemLimitSet {
-			problems = append(problems, fieldAt.problem("ItemLimit only applies to a field with items, such as a repeater"))
+		if field.maxItemsForProcessingSet {
+			problems = append(problems, fieldAt.problem("MaxItemsForProcessing only applies to a field with items, such as a repeater"))
 		}
 
 		// A value can't be both a field's and an object holding others'.

@@ -10,28 +10,27 @@ use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Component, CustomComponent, DisplayItem, DisplayItems, Gap, Section, Span, Text,
+    Breakpoint, Component, CustomComponent, DisplayItem, DisplayItems, Section, Span, Text,
 };
-use filament::{Context, Page, Panel, Schema};
+use filament::{Context, Heroicon, IconSize, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
 
 use common::{METHODS, PAGE, Submission, Submitted};
 
-fn app(schema: Vec<Component>) -> Application {
-    common::app([Panel::new("admin").pages([Page::new("home").schema(schema)])])
+fn app(schema: impl Into<Schema>) -> Application {
+    common::app([Panel::new("admin").pages([Page::new("home").content(schema)])])
 }
 
 #[laravel::test]
 async fn a_section_and_text_render_with_their_props() {
-    let app = app(vec![
+    let app = app((
         Section::new("Welcome")
             .description("Start here.")
-            .schema([Text::new("Hello")])
-            .into(),
-        Section::new("Empty").description("").into(),
-    ]);
+            .schema([Text::new("Hello")]),
+        Section::new("Empty").description(""),
+    ));
 
     app.get("/admin/home").await.assert_ok().assert_inertia().equals(
         "page.schema",
@@ -47,12 +46,50 @@ async fn a_section_and_text_render_with_their_props() {
 }
 
 #[laravel::test]
+async fn a_section_rejects_icon_sizes_its_icon_cannot_draw() {
+    let section = |size: Prop<IconSize>| -> Vec<Component> {
+        vec![
+            Section::new("Billing")
+                .icon(Heroicon::CreditCard)
+                .icon_size(size)
+                .into(),
+        ]
+    };
+
+    for size in [
+        Prop::from(IconSize::ExtraLarge),
+        // The browser could reach the unsupported size, though the server's state doesn't.
+        when(
+            state("plan").is("pro"),
+            IconSize::TwoExtraLarge,
+            IconSize::Large,
+        )
+        .into(),
+        Prop::from(|_: Context| async { Ok(IconSize::ExtraSmall) }),
+    ] {
+        app(section(size))
+            .get("/admin/home")
+            .await
+            .assert_server_error();
+    }
+
+    app(section(
+        when(state("plan").is("pro"), IconSize::Small, IconSize::Large).into(),
+    ))
+    .get("/admin/home")
+    .await
+    .assert_ok()
+    .assert_inertia()
+    .equals("page.schema.0.props.iconSize", "lg");
+}
+
+#[laravel::test]
 async fn a_forms_own_condition_reads_a_repeater_as_its_item_keys() {
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "members": { "k1": {} } })) })
             .submit_action_label(when(state("members").is_in(["k1"]), "Save k1", "Save"))
-            .schema([Component::from(Repeater::new("members"))]),
+            .schema([Repeater::new("members")]),
     );
 
     app.get(common::PAGE)
@@ -82,7 +119,7 @@ async fn dynamic_slots_do_not_repeat_ancestor_visibility_callbacks_per_item() {
                         async { Ok(false) }
                     })
                     .schema([Repeater::new("rows").schema([Section::new("Row")
-                        .header(|_| async { Ok(vec![Component::from(Text::new("Summary"))]) })
+                        .after_header(|_| async { Ok(vec![Component::from(Text::new("Summary"))]) })
                         .schema([TextInput::new("label")])])])]),
         );
         app.get(PAGE).await.assert_ok();
@@ -103,26 +140,23 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
             .submit_action_label(move |context: Context| async move {
                 Ok(format!("Save {}", plan(context)))
             })
-            .schema([
-                Component::from(TextInput::new("plan").live(true)),
+            .schema((
+                TextInput::new("plan").live(true),
                 Section::new("Plan")
                     .heading(move |context: Context| async move {
                         Ok(format!("The {} plan", plan(context)))
                     })
                     .description(|_| async { Ok(String::new()) })
-                    .schema([Text::new("").content(move |context: Context| async move {
+                    .schema([Text::new(move |context: Context| async move {
                         Ok(format!("You're on {}.", plan(context)))
-                    })])
-                    .into(),
-                Repeater::new("members")
-                    .add_action_label(|context: Context| async move {
-                        let count = context.get("members").as_object().map_or(0, Map::len);
-                        Ok(format!("Add member {}", count + 1))
-                    })
-                    .into(),
+                    })]),
+                Repeater::new("members").add_action_label(|context: Context| async move {
+                    let count = context.get("members").as_object().map_or(0, Map::len);
+                    Ok(format!("Add member {}", count + 1))
+                }),
                 // Empty text leaves the label it has by default.
-                Repeater::new("guests").add_action_label("").into(),
-            ]),
+                Repeater::new("guests").add_action_label(""),
+            )),
     );
 
     app.get(PAGE)
@@ -168,9 +202,7 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
 #[laravel::test]
 async fn a_custom_component_renders_its_props_and_children() {
     let app = app(vec![
-        CustomComponent::new("card", json!({ "tone": "info" }))
-            .schema([Text::new("Inside")])
-            .into(),
+        CustomComponent::new("card", json!({ "tone": "info" })).schema([Text::new("Inside")]),
     ]);
 
     app.get("/admin/home").await.assert_inertia().equals(
@@ -185,21 +217,16 @@ async fn a_custom_component_renders_its_props_and_children() {
 
 #[laravel::test]
 async fn custom_components_keep_their_own_disabled_props_and_expressions() {
-    let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("title")),
-            Section::new("Details")
-                .disabled(true)
-                .schema([
-                    CustomComponent::new("card", json!({"disabled": "custom"})),
-                    CustomComponent::new("preview", |context: Context| async move {
-                        let disabled: Prop<bool> = state("title").is("locked").into();
-                        Props::new().prop("disabled", &disabled, &context).await
-                    }),
-                ])
-                .into(),
+    let app = common::form_app(Form::new("settings").schema((
+        TextInput::new("title"),
+        Section::new("Details").disabled(true).schema([
+            CustomComponent::new("card", json!({"disabled": "custom"})),
+            CustomComponent::new("preview", |context: Context| async move {
+                let disabled: Prop<bool> = state("title").is("locked").into();
+                Props::new().prop("disabled", &disabled, &context).await
+            }),
         ]),
-    );
+    )));
 
     app.get(PAGE)
         .await
@@ -226,13 +253,12 @@ async fn a_custom_component_renders_its_props_for_each_request_and_form() {
         })
         .into()
     };
-    let app = app(vec![
+    let app = app((
         greeting(),
         Form::new("profile")
             .fill_using(|_| async { Ok(json!({ "name": "Ada" })) })
-            .schema([TextInput::new("name").into(), greeting()])
-            .into(),
-    ]);
+            .schema((TextInput::new("name"), greeting())),
+    ));
 
     app.get("/admin/home")
         .await
@@ -264,7 +290,7 @@ async fn custom_display_items_scope_children_without_exposing_keys_or_subjects()
             assert_eq!(context.item_key(), Some(["private.a", "private/b"][index]));
             Ok(Schema::new([TextEntry::new("name").key("name")]))
         });
-    let response = app(vec![directory.into()])
+    let response = app(vec![directory])
         .get("/admin/home")
         .header("X-Inertia", "true")
         .await
@@ -307,7 +333,7 @@ async fn custom_display_items_refresh_with_collection_writes_and_preview_only_de
             .fill_using(|_| async {
                 Ok(json!({"people": [{"_record": 2, "name": "Beatrice", "notes": "private"}]}))
             })
-            .schema([Component::from(people), preview.into()]),
+            .schema((people, preview)),
     );
     let response = app.post(METHODS).json(common::call(
         "settings.people", "reorder", json!({"items":["b","a"]}),
@@ -329,7 +355,7 @@ async fn custom_display_items_reject_duplicate_keys_and_interactive_children() {
     let method = CustomComponent::new("action", ())
         .key("action")
         .method("ping", |_: Context, _: IgnoredAny| async { Ok("pong") });
-    let page = Page::new("home").schema([directory.clone().schema([method])]);
+    let page = Page::new("home").content([directory.clone().schema([method])]);
     let error = common::configure([Panel::new("admin").pages([page])])
         .create()
         .boot()
@@ -345,7 +371,7 @@ async fn custom_display_items_reject_duplicate_keys_and_interactive_children() {
         [DisplayItem::new("same", ()), DisplayItem::new("same", ())],
     ));
     for invalid in [interactive, duplicates] {
-        app(vec![invalid.into()])
+        app(vec![invalid])
             .get("/admin/home")
             .await
             .assert_server_error();
@@ -379,6 +405,15 @@ impl Callout {
 impl From<Callout> for Component {
     fn from(callout: Callout) -> Self {
         let Callout { component, tone } = callout;
+        let fixed = tone.value().cloned();
+        // Read the component's own settings, as PHP's `validate()` reads `getKey()`.
+        let component = component.validate_using(move |component| match fixed.as_deref() {
+            Some("") => Err(vec!["its tone() is empty".to_owned()]),
+            Some("danger") if component.get_key().is_none() => {
+                Err(vec!["a danger callout needs key()".to_owned()])
+            }
+            _ => Ok(()),
+        });
 
         match tone.value() {
             Some(tone) => component.props(json!({ "tone": tone })),
@@ -392,13 +427,48 @@ impl From<Callout> for Component {
 }
 
 #[laravel::test]
+async fn a_component_built_outside_the_crate_reports_its_problems_at_startup_or_on_the_request_that_resolves_it()
+ {
+    let error = common::configure([Panel::new("admin").pages([Page::new("home").content((
+        Callout::new().tone(""),
+        Callout::new().key("keyed").tone(""),
+        Callout::new().tone("info"),
+        Callout::new().tone("danger"),
+        Callout::new().key("alert").tone("danger"),
+    ))])])
+    .create()
+    .boot()
+    .await
+    .expect_err("booting fails")
+    .to_string();
+    assert!(
+        error.ends_with(
+            "panel \"admin\", page \"home\": a \"callout\" component: its tone() is empty\n\
+             panel \"admin\", page \"home\", component \"keyed\": its tone() is empty\n\
+             panel \"admin\", page \"home\": a \"callout\" component: a danger callout needs key()"
+        ),
+        "{error}"
+    );
+
+    // A `schema()` callback's components aren't known at startup, so the request fails.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let app = app(vec![Section::new("Dynamic").schema(move |_: Context| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        async { Ok(vec![Component::from(Callout::new().tone(""))]) }
+    })]);
+    app.get("/admin/home").await.assert_server_error();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
 async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_its_props() {
     let app = common::form_app(
         Submitted::default()
             .form()
             .fill_using(|_| async { Ok(json!({ "alert": { "level": "high" } })) })
-            .schema([
-                Component::from(Callout::new().key("fixed").schema([Text::new("Inside")])),
+            .schema((
+                Callout::new().key("fixed").schema([Text::new("Inside")]),
                 Callout::new()
                     .key("followed")
                     .column_span_full()
@@ -406,10 +476,9 @@ async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_i
                     .state_path("alert")
                     .tone(when(state("alert.level").is("high"), "danger", "info"))
                     .hidden(state("alert.level").is_blank())
-                    .schema([TextInput::new("level")])
-                    .into(),
-                Callout::new().key("gone").hidden(true).into(),
-            ]),
+                    .schema([TextInput::new("level")]),
+                Callout::new().key("gone").hidden(true),
+            )),
     );
 
     app.get(PAGE)
@@ -450,8 +519,8 @@ async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_i
 async fn layout_builders_replace_each_setting_independently_and_preserve_explicit_ones() {
     let layout = Schema::default()
         .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 4)])
-        .gap(Gap::Compact);
-    let app = app(vec![
+        .dense(true);
+    let app = app((
         CustomComponent::new("card", ())
             .column_span(3)
             .column_span([
@@ -462,20 +531,14 @@ async fn layout_builders_replace_each_setting_independently_and_preserve_explici
                 layout
                     .clone()
                     .columns([(Breakpoint::Default, 2), (Breakpoint::Lg, 1)]),
-            )
-            .into(),
+            ),
         CustomComponent::new("card", ())
             .column_span_full()
             .column_span(1)
-            .schema(layout.clone().columns(1).gap(Gap::None))
-            .into(),
-        CustomComponent::new("card", ())
-            .schema(layout.clone().gap(Gap::Default).columns(1))
-            .into(),
-        CustomComponent::new("card", ())
-            .schema(layout.gap(Gap::Default))
-            .into(),
-    ]);
+            .schema(layout.clone().columns(1).gap(false)),
+        CustomComponent::new("card", ()).schema(layout.clone().gap(true).dense(false).columns(1)),
+        CustomComponent::new("card", ()).schema(layout.gap(true).dense(false)),
+    ));
 
     app.get("/admin/home").await.assert_inertia().equals(
         "page.schema",
@@ -494,30 +557,24 @@ async fn layout_builders_replace_each_setting_independently_and_preserve_explici
 
 #[laravel::test]
 async fn direct_layout_settings_override_only_their_own_schema_setting_in_either_order() {
-    let layout = Schema::default().columns(4).gap(Gap::Compact);
-    let app = app(vec![
+    let layout = Schema::default().columns(4).dense(true);
+    let app = app((
         Section::new("Contact")
             .columns(3)
             .columns([(Breakpoint::Md, 2)])
-            .schema(layout.clone())
-            .into(),
+            .schema(layout.clone()),
         CustomComponent::new("card", ())
             .schema(layout.clone())
-            .gap(Gap::None)
-            .into(),
+            .gap(false),
         Callout::new()
             .columns(2)
-            .gap(Gap::None)
+            .gap(false)
             .columns(1)
             .schema(layout.clone())
-            .gap(Gap::Default)
-            .into(),
-        Form::new("settings")
-            .gap(Gap::None)
-            .schema(layout)
-            .columns(1)
-            .into(),
-    ]);
+            .gap(true)
+            .dense(false),
+        Form::new("settings").gap(false).schema(layout).columns(1),
+    ));
 
     app.get("/admin/home")
         .await
@@ -540,27 +597,23 @@ async fn direct_layout_settings_override_only_their_own_schema_setting_in_either
 #[laravel::test]
 async fn a_custom_components_builders_nest_keys_and_state_paths_and_hide_or_disable_it() {
     let app = common::form_app(
-        Submitted::default().form().schema([
-            Component::from(
-                CustomComponent::new("card", ())
-                    .key("card")
-                    .state_path("address")
-                    .schema([TextInput::new("city")]),
-            ),
+        Submitted::default().form().schema((
+            CustomComponent::new("card", ())
+                .key("card")
+                .state_path("address")
+                .schema([TextInput::new("city")]),
             CustomComponent::new("gone", ())
                 .key("gone")
                 .hidden(true)
-                .method("ping", |_: Context, _: IgnoredAny| async { Ok("pong") })
-                .into(),
+                .method("ping", |_: Context, _: IgnoredAny| async { Ok("pong") }),
             CustomComponent::new("locked", ())
                 .key("locked")
                 .disabled(true)
                 .write_method("fill", |context: Context, _: IgnoredAny| async move {
                     context.set("address.city", "Paris");
                     Ok(())
-                })
-                .into(),
-        ]),
+                }),
+        )),
     );
 
     app.get(PAGE)
@@ -596,11 +649,11 @@ async fn a_custom_components_builders_nest_keys_and_state_paths_and_hide_or_disa
 
 #[laravel::test]
 async fn text_takes_the_shared_component_builders() {
-    let app = app(vec![
-        Text::new("Secret").key("secret").hidden(true).into(),
-        Text::new("Shown").visible(false).visible(true).into(),
-        Text::new("Followed").hidden(state("plan").is("pro")).into(),
-    ]);
+    let app = app((
+        Text::new("Secret").key("secret").hidden(true),
+        Text::new("Shown").visible(false).visible(true),
+        Text::new("Followed").hidden(state("plan").is("pro")),
+    ));
 
     app.get("/admin/home")
         .await
@@ -621,23 +674,18 @@ async fn text_takes_the_shared_component_builders() {
 
 #[laravel::test]
 async fn a_failing_custom_component_fails_the_page() {
-    let app = app(vec![
-        CustomComponent::new("broken", |_: Context| async {
-            Err::<(), _>(laravel::abort(503))
-        })
-        .into(),
-    ]);
+    let app = app(vec![CustomComponent::new("broken", |_: Context| async {
+        Err::<(), _>(laravel::abort(503))
+    })]);
 
     app.get("/admin/home").await.assert_status(503);
 }
 
 #[laravel::test]
 async fn a_form_inside_a_custom_component_renders_and_submits() {
-    let app = app(vec![
-        CustomComponent::new("card", json!({}))
-            .schema([Form::new("profile").schema([TextInput::new("name").required(true)])])
-            .into(),
-    ]);
+    let app = app(vec![CustomComponent::new("card", json!({})).schema([
+        Form::new("profile").schema([TextInput::new("name").required(true)]),
+    ])]);
 
     app.get("/admin/home")
         .await
@@ -662,44 +710,34 @@ async fn a_section_hides_or_disables_everything_inside_it() {
     let company = |context: Context| async move {
         Ok(context.get_string("type").as_deref() == Some("company"))
     };
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
-        Component::from(
-            submitted
-                .form()
-                .fill_using(|_| async { Ok(json!({ "plan": "free" })) })
-                .schema([
-                    Component::from(
-                        Select::new("type")
-                            .options([("person", "Person"), ("company", "Company")])
-                            .default("person"),
-                    ),
-                    Component::from(
-                        Section::new("Company")
-                            .key("company")
-                            .visible(company)
-                            .schema([
-                                Component::from(TextInput::new("vat").required(true)),
-                                Component::from(
-                                    Repeater::new("directors")
-                                        .required(true)
-                                        .schema([TextInput::new("name")]),
-                                ),
-                            ]),
-                    ),
-                    Component::from(Section::new("Billing").disabled(true).schema([
-                        Component::from(TextInput::new("plan")),
-                        Component::from(Repeater::new("seats").schema([TextInput::new("email")])),
-                    ])),
-                ]),
-        ),
-        Component::from(
-            Section::new("Hidden")
-                .hidden(true)
-                .schema([CustomComponent::new("shown", json!({}))
-                    .key("shown")
-                    .method("show", |_: Context, _: IgnoredAny| async { Ok("shown") })]),
-        ),
-    ])])]);
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content((
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "plan": "free" })) })
+            .schema((
+                Select::new("type")
+                    .options([("person", "Person"), ("company", "Company")])
+                    .default("person"),
+                Section::new("Company")
+                    .key("company")
+                    .visible(company)
+                    .schema((
+                        TextInput::new("vat").required(true),
+                        Repeater::new("directors")
+                            .required(true)
+                            .schema([TextInput::new("name")]),
+                    )),
+                Section::new("Billing").disabled(true).schema((
+                    TextInput::new("plan"),
+                    Repeater::new("seats").schema([TextInput::new("email")]),
+                )),
+            )),
+        Section::new("Hidden")
+            .hidden(true)
+            .schema([CustomComponent::new("shown", json!({}))
+                .key("shown")
+                .method("show", |_: Context, _: IgnoredAny| async { Ok("shown") })]),
+    ))])]);
 
     app.get(PAGE)
         .await
@@ -747,14 +785,14 @@ async fn a_section_hides_or_disables_everything_inside_it() {
 #[laravel::test]
 async fn a_form_inside_a_disabled_component_is_disabled() {
     let submitted = Submitted::default();
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([
         Section::new("Locked").disabled(true).schema([submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "plan": "free" })) })
-            .schema([
-                Component::from(TextInput::new("plan")),
-                Component::from(Repeater::new("seats").schema([TextInput::new("email")])),
-            ])]),
+            .schema((
+                TextInput::new("plan"),
+                Repeater::new("seats").schema([TextInput::new("email")]),
+            ))]),
     ])])]);
 
     app.get(PAGE)
@@ -785,12 +823,10 @@ async fn a_schema_callback_changes_the_fields_with_the_forms_state() {
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "type": "person" })) })
-            .schema([
-                Component::from(
-                    Select::new("type")
-                        .options([("person", "Person"), ("company", "Company")])
-                        .live(true),
-                ),
+            .schema((
+                Select::new("type")
+                    .options([("person", "Person"), ("company", "Company")])
+                    .live(true),
                 Section::new("Details")
                     .key("details")
                     .schema(|context: Context| async move {
@@ -801,9 +837,8 @@ async fn a_schema_callback_changes_the_fields_with_the_forms_state() {
                             ],
                             _ => vec![Component::from(TextInput::new("first_name").required(true))],
                         })
-                    })
-                    .into(),
-            ]),
+                    }),
+            )),
     );
 
     app.get(PAGE)
@@ -851,19 +886,14 @@ async fn a_schema_callback_changes_the_fields_with_the_forms_state() {
 async fn rendering_reuses_the_schema_resolved_for_the_request() {
     let calls = Arc::new(AtomicUsize::new(0));
     let resolved = Arc::clone(&calls);
-    let schema = Schema::new([Text::new("Inside")])
-        .columns(2)
-        .gap(Gap::Compact);
-    let app = app(vec![
-        Section::new("Details")
-            .columns(3)
-            .schema(move |_: Context| {
-                resolved.fetch_add(1, Ordering::SeqCst);
-                let schema = schema.clone();
-                async move { Ok(schema) }
-            })
-            .into(),
-    ]);
+    let schema = Schema::new([Text::new("Inside")]).columns(2).dense(true);
+    let app = app(vec![Section::new("Details").columns(3).schema(
+        move |_: Context| {
+            resolved.fetch_add(1, Ordering::SeqCst);
+            let schema = schema.clone();
+            async move { Ok(schema) }
+        },
+    )]);
 
     app.get("/admin/home")
         .await
@@ -898,16 +928,14 @@ async fn two_components_a_schema_callback_returns_with_one_key_fail_the_request(
 #[laravel::test]
 async fn two_forms_with_the_same_dynamic_key_cannot_share_a_tree_or_submit_handler() {
     let submitted = Submitted::default();
-    let app = app(vec![
-        submitted.form().schema([TextInput::new("title")]).into(),
-        Section::new("Details")
-            .schema(|_| async {
-                Ok(vec![Component::from(
-                    Form::new("settings").schema([TextInput::new("name")]),
-                )])
-            })
-            .into(),
-    ]);
+    let app = app((
+        submitted.form().schema([TextInput::new("title")]),
+        Section::new("Details").schema(|_| async {
+            Ok(vec![Component::from(
+                Form::new("settings").schema([TextInput::new("name")]),
+            )])
+        }),
+    ));
 
     app.get("/admin/home").await.assert_server_error();
     app.post("/admin/home")

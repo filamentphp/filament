@@ -207,7 +207,7 @@ impl Form {
         mut source: impl FnMut(&Tree, usize, &dyn Field, &str) -> Option<Value> + Send,
         protected: Option<&BTreeMap<String, Value>>,
     ) -> laravel::Result<Arc<Tree>> {
-        let form_max = self.item_limit.resolve(context).await?;
+        let form_max = self.max_items_for_processing.resolve(context).await?;
         let mut total = 0;
         let mut helper_counts = BTreeMap::new();
         let mut filled = Map::new();
@@ -316,7 +316,7 @@ impl Form {
                         helper_counts.insert(path.to_owned(), items.len());
                     }
                     total += items.len();
-                    let max = tree.item_limit_at(context, path).await?;
+                    let max = tree.max_items_for_processing_at(context, path).await?;
                     check_items(path, key, items.len(), max, total, form_max, browser)?;
                 }
 
@@ -330,7 +330,7 @@ impl Form {
 
     /// The form's initial values, as [`Form::initial_state`] returns them, which a request loads
     /// once, however many times it needs them, as filling them may query the database.
-    async fn filled(
+    pub(crate) async fn filled(
         &self,
         context: &Context,
         key: &str,
@@ -850,7 +850,7 @@ async fn check_shared_items(
 ) -> laravel::Result<()> {
     for path in tree.shared_item_paths() {
         if let Some(Value::Object(items)) = get_path(&tree.values, path) {
-            let max = tree.item_limit_at(context, path).await?;
+            let max = tree.max_items_for_processing_at(context, path).await?;
             check_items(path, key, items.len(), max, total, form_max, browser)?;
         }
     }
@@ -884,10 +884,10 @@ fn check_items(
             )
             .into()),
         () if count > max => Err(laravel::Error::msg(format!(
-            "the field `{path}` of the form `{key}` holds {count} items, more than its item_limit() of {max}"
+            "the field `{path}` of the form `{key}` holds {count} items, more than its max_items_for_processing() of {max}"
         ))),
         () if total > form_max => Err(laravel::Error::msg(format!(
-            "the fields of the form `{key}` hold {total} items, more than its item_limit() of {form_max}"
+            "the fields of the form `{key}` hold {total} items, more than its max_items_for_processing() of {form_max}"
         ))),
         () => Ok(()),
     }

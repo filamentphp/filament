@@ -111,8 +111,8 @@ test('`Section` disclosure preserves body and footer values, separates header co
             section('settings.advanced', { collapsed: true }, [
                 {
                     type: 'slot',
-                    key: 'settings.advanced.header',
-                    props: { slot: 'header' },
+                    key: 'settings.advanced.afterHeader',
+                    props: { slot: 'afterHeader' },
                     schema: [input('reference', 'Header reference')],
                 },
                 input('email', 'Billing email'),
@@ -161,14 +161,17 @@ test('`Section` disclosure preserves body and footer values, separates header co
     await toggle.press('Space')
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await expect(toggle).toBeFocused()
-    await toggle.press('Tab')
+    await toggle.press('Shift+Tab')
     await expect(page.getByLabel('Header reference')).toBeFocused()
     await toggle.click()
     await expect(page.getByLabel('Billing email')).toHaveValue(
         'edited@example.com',
     )
     await expect(page.getByLabel('Footer note')).toHaveValue('Internal')
-    await page.getByRole('button', { name: 'Toggle section' }).click()
+    await page.getByRole('button', { name: 'Expand section' }).click()
+    await expect(
+        page.getByRole('button', { name: 'Collapse section' }),
+    ).toHaveAttribute('aria-expanded', 'true')
     await expect(page.getByLabel('Unnamed value')).toBeVisible()
 
     const custom = page.getByRole('button', { name: 'Custom disclosure' })
@@ -313,10 +316,8 @@ test('`Section` expressions change initial state and collapsibility without requ
     assert.deepEqual(requests, [])
 })
 
-test('`Section` persists explicit identities independently of headings, panels, pages and component keys', async (context) => {
-    const first = section('settings.first', {
-        collapsePersistenceKey: 'preferences',
-    })
+test('`Section` persists under its component key, independently of its heading, and per panel and page', async (context) => {
+    const first = section('settings.first', { persistCollapsed: true })
     first.expressions = {
         heading: {
             if: [
@@ -325,12 +326,8 @@ test('`Section` persists explicit identities independently of headings, panels, 
                 { value: 'Advanced' },
             ],
         },
-        collapsePersistenceKey: {
-            if: [
-                { eq: [{ state: 'identity' }, { value: 'preferences' }] },
-                { value: 'preferences' },
-                { value: null },
-            ],
+        persistCollapsed: {
+            eq: [{ state: 'persistence' }, { value: 'on' }],
         },
     }
     const page = await renderDisclosure(
@@ -338,13 +335,11 @@ test('`Section` persists explicit identities independently of headings, panels, 
         form(
             [
                 input('heading', 'Section title'),
-                input('identity', 'Preference identity'),
+                input('persistence', 'Persistence'),
                 first,
-                section(
-                    'settings.second',
-                    { collapsePersistenceKey: 'preferences' },
-                    [input('other', 'Other value')],
-                ),
+                section('settings.second', { persistCollapsed: true }, [
+                    input('other', 'Other value'),
+                ]),
                 section('settings.transient', { heading: 'Temporary' }, [
                     input('temporary', 'Temporary value'),
                 ]),
@@ -352,18 +347,19 @@ test('`Section` persists explicit identities independently of headings, panels, 
             {
                 email: 'billing@example.com',
                 heading: 'Advanced',
-                identity: 'preferences',
+                persistence: 'on',
             },
         ),
     )
     const toggles = page.getByRole('button', { name: 'Advanced', exact: true })
     await toggles.nth(0).click()
     const preferences = await page.evaluate(() => Object.entries(localStorage))
+    assert.equal(preferences.length, 1)
     await page.getByLabel('Section title').fill('Erweitert')
     await expect(
         page.getByRole('button', { name: 'Erweitert', exact: true }),
     ).toHaveAttribute('aria-expanded', 'false')
-    await page.getByLabel('Preference identity').fill('secondary')
+    await page.getByLabel('Persistence').fill('off')
     await expect(
         page.getByRole('button', { name: 'Erweitert', exact: true }),
     ).toHaveAttribute('aria-expanded', 'true')
@@ -373,7 +369,7 @@ test('`Section` persists explicit identities independently of headings, panels, 
         await page.evaluate(() => Object.entries(localStorage)),
         preferences,
     )
-    await page.getByLabel('Preference identity').fill('preferences')
+    await page.getByLabel('Persistence').fill('on')
     await expect(
         page.getByRole('button', { name: 'Erweitert', exact: true }),
     ).toHaveAttribute('aria-expanded', 'false')
@@ -405,7 +401,7 @@ test('`Section` remains usable when browser storage is unavailable', async (cont
         form([
             section('settings.advanced', {
                 collapsed: true,
-                collapsePersistenceKey: 'advanced',
+                persistCollapsed: true,
             }),
         ]),
         { blockedStorage: true },
@@ -426,17 +422,17 @@ test('`Section` reveals nested invalid content, focuses the first invalid field,
         form([
             section(
                 'settings.outer',
-                { heading: 'Account', collapsePersistenceKey: 'account' },
+                { heading: 'Account', persistCollapsed: true },
                 [
                     {
                         type: 'slot',
-                        key: 'settings.outer.header',
-                        props: { slot: 'header' },
+                        key: 'settings.outer.afterHeader',
+                        props: { slot: 'afterHeader' },
                         schema: [input('reference', 'Header reference')],
                     },
                     section('settings.outer.inner', {
                         heading: 'Contact',
-                        collapsePersistenceKey: 'contact',
+                        persistCollapsed: true,
                     }),
                 ],
             ),
@@ -461,6 +457,8 @@ test('`Section` reveals nested invalid content, focuses the first invalid field,
     await page.getByLabel('Billing email').fill('invalid')
     await inner.click()
     await outer.click()
+    // Save moves up once the collapse ends, so click it only after that.
+    await expect(page.getByLabel('Billing email')).toBeHidden()
     const preferences = await page.evaluate(() =>
         Object.fromEntries(Object.entries(localStorage)),
     )
@@ -484,6 +482,7 @@ test('`Section` reveals nested invalid content, focuses the first invalid field,
         preferences,
     )
     await outer.click()
+    await expect(page.getByLabel('Billing email')).toBeHidden()
     await page.getByRole('button', { name: 'Save settings' }).click()
     await expect(page.getByLabel('Billing email')).toBeFocused()
     assert.equal(requests.length, 3)

@@ -23,20 +23,24 @@ func TestASelectSendsItsProps(t *testing.T) {
 			Options([]forms.SelectOption{forms.NewSelectOption("draft", "Draft"), {Value: "archived", Label: "Archived", Disabled: true}}).
 			Searchable(true).
 			Required(true).
-			Disabled(true),
+			Disabled(true).
+			Prefix("Status").
+			SuffixIcon("heroicon-m-flag").
+			SuffixIconColor(filament.ColorSuccess),
 		forms.NewSelect("tags").Multiple(true),
+		forms.NewSelect("locked").Disabled(true).NoOptionsMessage(" ").SearchPrompt("Type a name"),
 	}))
 
 	client.Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.schema.0", map[string]any{"type": "select", "key": "form.owner_id", "props": map[string]any{
-			"name": "owner_id", "live": nil, "label": "Owner id", "placeholder": nil, "helperText": nil,
+			"name": "owner_id", "live": nil, "label": "Owner id", "placeholder": "Select an option", "helperText": nil,
 			"required": false, "disabled": false, "multiple": false, "searchable": false, "searchesServer": false,
 			"options": []any{}, "optionLabels": map[string]any{},
-			"clearable": true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
-			"searchingMessage": nil, "searchFailedMessage": nil, "searchResultsMessage": nil, "searchPlaceholder": nil,
-			"searchInputLabel": nil, "removeOptionActionLabel": nil, "clearActionLabel": nil,
-			"searchDebounce": 300, "optionsLimit": nil, "caseSensitiveSearch": false, "minItems": nil, "maxItems": nil, "maxItemsMessage": nil,
+			"selectablePlaceholder": true, "noOptionsMessage": "No options available.", "noSearchResultsMessage": "No options match your search.",
+			"searchPrompt": "Start typing to search", "searchingMessage": "Searching...", "maxItemsMessage": "Only :count can be selected.",
+			"searchDebounce": 1000, "optionsLimit": 50, "searchLabels": true, "searchValues": false, "wrapOptionLabels": true, "minItems": nil, "maxItems": nil,
+			"prefix": nil, "suffix": nil, "prefixIcon": nil, "suffixIcon": nil, "prefixIconColor": "gray", "suffixIconColor": "gray", "inlinePrefix": false, "inlineSuffix": false,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "status", "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
@@ -45,13 +49,16 @@ func TestASelectSendsItsProps(t *testing.T) {
 				{"value": "draft", "label": "Draft"},
 				{"value": "archived", "label": "Archived", "disabled": true},
 			},
-			"optionLabels": map[string]any{},
-			"clearable":    true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
-			"searchingMessage": nil, "searchFailedMessage": nil, "searchResultsMessage": nil, "searchPlaceholder": nil,
-			"searchInputLabel": nil, "removeOptionActionLabel": nil, "clearActionLabel": nil,
-			"searchDebounce": 300, "optionsLimit": nil, "caseSensitiveSearch": false, "minItems": nil, "maxItems": nil, "maxItemsMessage": nil,
+			"optionLabels":          map[string]any{},
+			"selectablePlaceholder": true, "noOptionsMessage": "No options available.", "noSearchResultsMessage": "No options match your search.",
+			"searchPrompt": "Start typing to search", "searchingMessage": "Searching...", "maxItemsMessage": "Only :count can be selected.",
+			"searchDebounce": 1000, "optionsLimit": 50, "searchLabels": true, "searchValues": false, "wrapOptionLabels": true, "minItems": nil, "maxItems": nil,
+			"prefix": "Status", "suffix": nil, "prefixIcon": nil, "suffixIcon": "heroicon-m-flag", "prefixIconColor": "gray", "suffixIconColor": "success", "inlinePrefix": false, "inlineSuffix": false,
 		}).
-		AssertProp("page.schema.0.schema.2.props.multiple", true)
+		AssertProp("page.schema.0.schema.2.props.multiple", true).
+		AssertProp("page.schema.0.schema.3.props.placeholder", nil).
+		AssertProp("page.schema.0.schema.3.props.noOptionsMessage", "No options available.").
+		AssertProp("page.schema.0.schema.3.props.searchPrompt", "Type a name")
 }
 
 func TestSelectRejectsInvalidSearchDebounceCallbacks(t *testing.T) {
@@ -61,6 +68,15 @@ func TestSelectRejectsInvalidSearchDebounceCallbacks(t *testing.T) {
 		})
 		client := newPage(t, forms.NewForm("form").Schema([]filament.Component{field}))
 		client.Get(editPage).AssertInternalServerError()
+	}
+}
+
+func TestSelectRejectsOptionsLimitsBelowOneFromCallbacksAndExpressions(t *testing.T) {
+	for _, field := range []*forms.Select{
+		forms.NewSelect("owner").OptionsLimit(func(*filament.Context) (int, error) { return 0, nil }),
+		forms.NewSelect("owner").OptionsLimit(filament.When(filament.Value(true).IsTrue(), 0, 5)),
+	} {
+		newPage(t, forms.NewForm("form").Schema([]filament.Component{field})).Get(editPage).AssertInternalServerError()
 	}
 }
 
@@ -128,6 +144,46 @@ func TestASelectAcceptsOnlyItsEnabledOptions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOptionGroupsInAnExpressionAreSentAndValidatedLikeOtherOptions(t *testing.T) {
+	grouped := func() *forms.Select {
+		return forms.NewSelect("status").Options(filament.When(filament.Value(true).IsTrue(), []forms.SelectOption{
+			forms.NewSelectOption("top", "Top"),
+			forms.NewSelectOptionGroup("In process", forms.NewSelectOption("draft", "Draft"), forms.SelectOption{Value: "review", Label: "Review", Disabled: true}),
+			forms.NewSelectOptionGroup("Empty"),
+		}, []forms.SelectOption{}))
+	}
+
+	newPage(t, forms.NewForm("form").Schema([]filament.Component{grouped()})).
+		Get(editPage).
+		AssertProp("page.schema.0.schema.0.props.options", []map[string]any{
+			{"value": "top", "label": "Top"},
+			{"label": "In process", "options": []map[string]any{{"value": "draft", "label": "Draft"}, {"value": "review", "label": "Review", "disabled": true}}},
+			{"label": "Empty", "options": []any{}},
+		})
+
+	for value, want := range map[string]string{"draft": "", "top": "", "review": "The selected status is invalid.", "In process": "The selected status is invalid.", "Empty": "The selected status is invalid."} {
+		if got := submitSelect(t, grouped(), value); got != want {
+			t.Errorf("submitting %q: got %q, want %q", value, got, want)
+		}
+	}
+}
+
+func TestASelectRejectsGroupsInsideGroups(t *testing.T) {
+	nested := []forms.SelectOption{forms.NewSelectOptionGroup("Outer", forms.NewSelectOptionGroup("Inner", forms.NewSelectOption("a", "A")))}
+	load := func(*filament.Context) ([]forms.SelectOption, error) { return nested, nil }
+	label := func(*filament.Context, []string) ([]forms.SelectOption, error) { return nested, nil }
+
+	newPage(t, forms.NewForm("form").Schema([]filament.Component{forms.NewSelect("status").Options(load)})).
+		Get(editPage).AssertInternalServerError()
+
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewSelect("owner").GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return nested, nil }).GetOptionLabelsUsing(label),
+	}))
+	client.PostJSON(methodsURL, map[string]any{"component": "form.owner", "method": "search", "arguments": map[string]any{"search": "a"}}).
+		AssertInternalServerError()
+	submit(client, map[string]any{"owner": "a"}).AssertInternalServerError()
 }
 
 func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
@@ -287,11 +343,11 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 			return map[string]any{"owner": "3", "reviewers": []any{"1", "9"}}, nil
 		}).
 		Schema([]filament.Component{
-			forms.NewSelect("owner").SearchOptionsUsing(searchPeople).ResolveOptionsUsing(resolvePeople),
+			forms.NewSelect("owner").GetSearchResultsUsing(searchPeople).GetOptionLabelsUsing(resolvePeople),
 			forms.NewSelect("reviewers").Multiple(true).
-				SearchOptionsUsing(searchPeople).
+				GetSearchResultsUsing(searchPeople).
 				Options(filament.When(filament.State("owner").Is("3"), initial, []forms.SelectOption{})).
-				ResolveOptionsUsing(resolvePeople),
+				GetOptionLabelsUsing(resolvePeople),
 		}))
 
 	client.Get(editPage).
@@ -318,8 +374,8 @@ func TestARemoteResolverCannotMutateTheExpectedIDsOrTheirOrder(t *testing.T) {
 	var resolved []string
 	var submitted map[string]any
 	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		forms.NewSelect("owners").Multiple(true).SearchOptionsUsing(searchPeople).
-			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+		forms.NewSelect("owners").Multiple(true).GetSearchResultsUsing(searchPeople).
+			GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 				values[0] = "injected"
 				return []forms.SelectOption{forms.NewSelectOption("01", "Leading one"), forms.NewSelectOption("1", "One"), forms.NewSelectOption("injected", "Unrequested")}, nil
 			}).DisableOptionWhen(func(_ *filament.Context, value, label string) (bool, error) {
@@ -340,8 +396,8 @@ func TestAMultipleSelectBoundsResolutionBatches(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewSelect("owners").
 			Multiple(true).
-			SearchOptionsUsing(searchPeople).
-			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+			GetSearchResultsUsing(searchPeople).
+			GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 				lookups++
 				options := []forms.SelectOption{}
 				for _, value := range values {

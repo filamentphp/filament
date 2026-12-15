@@ -46,11 +46,11 @@ schemas.NewText("Publication status").
 	Color(filament.When(filament.State("status").Is("published"), filament.ColorSuccess, filament.ColorWarning))
 ```
 
-An application that overrides the theme's palettes must preserve readable contrast against its backgrounds. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
+An application that overrides the theme's palettes must preserve readable contrast against its backgrounds.
 
 ### Using custom colors
 
-[Define your color in your stylesheet](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces), then use its name as a `filament.Color` constant. You don't need to register it on the server:
+[Define your color in your stylesheet](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces), then use its name as a `filament.Color` constant. You don't need to register it on the server:
 
 ```go
 import (
@@ -72,14 +72,17 @@ Use the same constant in expressions and callbacks returning `(filament.Color, e
 You may set the font size and weight independently:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go/schemas"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
 schemas.NewText("Publication summary").
-	Size(schemas.TextSizeLg).
-	Weight(schemas.TextWeightSemibold)
+	Size(filament.TextSizeLarge).
+	Weight(filament.FontWeightSemiBold)
 ```
 
-Sizes are `schemas.TextSizeXs`, `schemas.TextSizeSm`, `schemas.TextSizeMd`, `schemas.TextSizeLg`, and `schemas.TextSizeXl`. Weights are `schemas.TextWeightNormal`, `schemas.TextWeightMedium`, `schemas.TextWeightSemibold`, and `schemas.TextWeightBold`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+Sizes are `filament.TextSizeExtraSmall`, `filament.TextSizeSmall`, `filament.TextSizeMedium`, `filament.TextSizeLarge`, and `filament.TextSizeExtraLarge`. Weights are `filament.FontWeightThin`, `filament.FontWeightExtraLight`, `filament.FontWeightLight`, `filament.FontWeightNormal`, `filament.FontWeightMedium`, `filament.FontWeightSemiBold`, `filament.FontWeightBold`, `filament.FontWeightExtraBold`, and `filament.FontWeightBlack`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
 
 <DynamicSetting language="go" methods="Size() Weight()" expressions="browser" />
 
@@ -115,11 +118,11 @@ import (
 )
 
 schemas.NewUnorderedList().
-	Size(schemas.TextSizeMd).
+	Size(filament.TextSizeMedium).
 	Schema([]filament.Component{
 		schemas.NewText("Daily backups"),
 		schemas.NewText("Priority support").
-			Size(schemas.TextSizeLg),
+			Size(filament.TextSizeLarge),
 	})
 ```
 
@@ -129,7 +132,7 @@ The list's `Size()` controls the bullets independently of each item's [text size
 
 To change the items with the request, pass a [callback to `Schema()`](overview#working-out-components-from-the-forms-state). Give each item a stable [key](overview#setting-component-keys), such as `Key("backups")`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
 
-Put fields in `Schema()`. The [built-in list renderer](../../../ui/docs/02-pages-and-schemas.md#rendering-unordered-lists) doesn't display named slots, but the form can still validate and submit fields in them.
+Put fields in `Schema()`. The built-in list renderer doesn't display named slots, but the form can still validate and submit fields in them.
 
 Filament omits the list if its schema is empty or you hide every item. To avoid empty list items, use [`Hidden()`](overview#hiding-components) on custom components instead of hiding their content in React.
 

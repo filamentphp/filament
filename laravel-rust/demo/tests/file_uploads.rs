@@ -95,8 +95,8 @@ async fn saved_documents_have_private_links_and_are_separate_from_profile_photos
         .expect("saved document")
         .to_owned();
     assert_ne!(&reference, temporary);
-    disk.assert_contents(&format!("documents/{reference}"), bytes)
-        .await;
+    assert!(reference.starts_with("documents/") && reference.ends_with(".pdf"));
+    disk.assert_contents(&reference, bytes).await;
     app.get("/admin/file-uploads")
         .with_cookies_from(&saved)
         .await

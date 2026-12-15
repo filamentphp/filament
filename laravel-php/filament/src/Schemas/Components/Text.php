@@ -7,8 +7,8 @@ use Closure;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
+use Filament\FontWeight;
 use Filament\Schemas\Concerns\HasTextSize;
-use LogicException;
 
 class Text extends Component
 {
@@ -19,8 +19,8 @@ class Text extends Component
     /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
     protected string | BackedEnum | Expression | Closure | null $color = null;
 
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $weight = null;
+    /** @var FontWeight | string | Expression<FontWeight | string | null> | Closure(mixed ...): (FontWeight | string | null) | null */
+    protected FontWeight | string | Expression | Closure | null $weight = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isBadge = false;
@@ -50,8 +50,8 @@ class Text extends Component
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $weight */
-    public function weight(string | Expression | Closure | null $weight): static
+    /** @param FontWeight | string | Expression<FontWeight | string | null> | Closure | null $weight */
+    public function weight(FontWeight | string | Expression | Closure | null $weight): static
     {
         $this->weight = $weight;
 
@@ -75,13 +75,9 @@ class Text extends Component
     {
         $color = $context->prop('color', $this->color, $this) ?? 'gray';
         $size = $this->getSize($context);
-        $weight = $context->prop('weight', $this->weight, $this);
+        $weight = FontWeight::resolve($this->weight, $context, 'weight', $this);
 
         $color = Color::resolveName($color, 'text');
-
-        if (! in_array($weight, [null, 'normal', 'medium', 'semibold', 'bold'], true)) {
-            throw new LogicException(sprintf('Unsupported text weight [%s].', var_export($weight, true)));
-        }
 
         return [
             'content' => $context->prop('content', $this->content, $this),

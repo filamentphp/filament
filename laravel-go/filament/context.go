@@ -3,6 +3,7 @@ package filament
 import (
 	"context"
 	"reflect"
+	"slices"
 
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/web"
@@ -48,6 +49,17 @@ type Context struct {
 	replacements map[*subjectScope]any
 	itemKey      string
 	itemIndex    int
+	repeater     parentRepeater
+	uploadScope  string
+}
+
+// parentRepeater is the nearest field with items around a component, and the
+// item of it that holds the component, or nothing outside one.
+type parentRepeater struct {
+	field     Field
+	path      string
+	itemKey   string
+	itemIndex int
 }
 
 // MountArguments returns a copy of the untrusted opening arguments. In a
@@ -78,21 +90,16 @@ func (c *Context) ParentData() map[string]any {
 	return c.parentData.All()
 }
 
-// AncestorDraft returns a copy of an outer surface owner's unvalidated state,
-// starting at one for the immediate owner, or nil if that level doesn't exist.
-func (c *Context) AncestorDraft(level int) *FormState {
-	if level < 1 {
-		return nil
+// AncestorDrafts returns copies of the unvalidated state of earlier surface
+// owners, outermost first, excluding the current state.
+func (c *Context) AncestorDrafts() []map[string]any {
+	var drafts []map[string]any
+	for memo := memoOf(c); memo != nil && memo.owner != nil; memo = memoOf(memo.owner) {
+		drafts = append(drafts, copyState(memo.owner.State).All())
 	}
-	for range level {
-		memo := memoOf(c)
-		if memo == nil || memo.owner == nil {
-			return nil
-		}
-		c = memo.owner
-	}
+	slices.Reverse(drafts)
 
-	return copyState(c.State)
+	return drafts
 }
 
 // Clone gives a setting callback its own copy of the current form state,
@@ -104,6 +111,11 @@ func (c *Context) Clone() *Context { return newContext(c, c.State) }
 // from no item.
 func (c *Context) ItemKey() string { return c.itemKey }
 
+// UploadScope returns the upload's scope, from [Upload.ScopeUsing] or the
+// signed-in user, in an [Upload.ResolveExistingUsing] callback. Elsewhere
+// it's "".
+func (c *Context) UploadScope() string { return c.uploadScope }
+
 // ItemIndex returns that item's zero-based position, or -1 outside an item.
 func (c *Context) ItemIndex() int {
 	if c.itemKey == "" && !c.where.entryScope.displayItem {
@@ -111,6 +123,29 @@ func (c *Context) ItemIndex() int {
 	}
 
 	return c.itemIndex
+}
+
+// ParentRepeater returns the nearest repeater, or other field with items,
+// whose item holds the component, even through layout components and nested
+// items, or nil outside one.
+func (c *Context) ParentRepeater() Field { return c.repeater.field }
+
+// ParentRepeaterStatePath returns the absolute state path of
+// [Context.ParentRepeater], such as `teams.0.members`, or "" outside one.
+func (c *Context) ParentRepeaterStatePath() string { return c.repeater.path }
+
+// ParentRepeaterItemKey returns the key of the [Context.ParentRepeater] item
+// that holds the component, or "" outside one.
+func (c *Context) ParentRepeaterItemKey() string { return c.repeater.itemKey }
+
+// ParentRepeaterItemIndex returns the zero-based position of that item, or
+// -1 outside one.
+func (c *Context) ParentRepeaterItemIndex() int {
+	if c.repeater.field == nil {
+		return -1
+	}
+
+	return c.repeater.itemIndex
 }
 
 // where is where a callback's component is in its form: the state path of
@@ -194,14 +229,16 @@ func at(ctx context.Context, where where, state *FormState) *Context {
 	var mount map[string]any
 	var itemKey string
 	var itemIndex int
+	var repeater parentRepeater
 	if parent, ok := ctx.(*Context); ok {
 		subject = parent.subject
 		mount = parent.mount
 		itemKey, itemIndex = parent.itemKey, parent.itemIndex
+		repeater = parent.repeater
 		ctx = parent.Context
 	}
 
-	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex, mount: mount}
+	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex, repeater: repeater, mount: mount}
 }
 
 // whereOf returns where the component that ctx is for is, or nothing when

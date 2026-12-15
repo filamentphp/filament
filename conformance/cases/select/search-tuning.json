@@ -1,5 +1,5 @@
 {
-    "description": "A remote select sends initial options independently of typed search results and resolves a chosen value outside both lists. A local select's display limit leaves every option and the chosen value's label on the wire and doesn't limit what it accepts. Search defaults to a 300 millisecond debounce, every match and ignoring case.",
+    "description": "A remote select sends initial options independently of typed search results and resolves a chosen value outside both lists. A local select's display limit leaves every option and the chosen value's label on the wire and doesn't limit what it accepts. Search defaults to a 1000 millisecond debounce, at most 50 matches, and matching labels but not values.",
     "steps": [
         {
             "request": {
@@ -35,7 +35,7 @@
                                                                 { "value": "b" }
                                                             ]
                                                         },
-                                                        { "value": 0 },
+                                                        { "value": 5 },
                                                         { "value": 2 }
                                                     ]
                                                 }
@@ -57,17 +57,17 @@
                                                 "optionLabels": {
                                                     "7": "User 7"
                                                 },
-                                                "clearable": true,
+                                                "selectablePlaceholder": true,
                                                 "searchDebounce": 500,
-                                                "optionsLimit": null,
-                                                "caseSensitiveSearch": false
+                                                "optionsLimit": 5,
+                                                "searchValues": false
                                             }
                                         },
                                         {
                                             "$etc": true,
                                             "key": "tuning.limited",
                                             "expressions": {
-                                                "caseSensitiveSearch": {
+                                                "searchValues": {
                                                     "eq": [
                                                         { "state": "initial" },
                                                         { "value": "7" }
@@ -89,9 +89,9 @@
                                                     }
                                                 ],
                                                 "optionLabels": { "b": "Beta" },
-                                                "searchDebounce": 300,
+                                                "searchDebounce": 1000,
                                                 "optionsLimit": 1,
-                                                "caseSensitiveSearch": true
+                                                "searchValues": true
                                             }
                                         }
                                     ]

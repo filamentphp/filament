@@ -1,0 +1,179 @@
+{
+    "description": "Fields send their wrapper settings: hint, hint icon, tooltip and color, hidden and inline labels (an inline label follows the schema's), autofocus, the required mark, and extra attributes on the component and on its wrapper. `extraAttributes()` replaces earlier calls unless asked to merge, and merged classes join. Content slots render text and components, a callback reads the form's state, `null` removes a slot, and hint actions render in a `hintActions` slot after the content slots. Sections, text and unordered lists send extra attributes too.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/field-wrapper",
+                "headers": { "X-Inertia": "true", "X-Inertia-Version": "" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "wrapper",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "wrapper.name",
+                                            "props": {
+                                                "$etc": true,
+                                                "required": true,
+                                                "markedAsRequired": false,
+                                                "hiddenLabel": true,
+                                                "inlineLabel": true,
+                                                "autofocus": true,
+                                                "hint": "Max 20",
+                                                "hintIcon": "heroicon-o-information-circle",
+                                                "hintIconTooltip": "Shown publicly",
+                                                "hintColor": "danger",
+                                                "extraAttributes": {
+                                                    "class": "one two",
+                                                    "data-on": true
+                                                },
+                                                "extraFieldWrapperAttributes": {
+                                                    "data-wrapper": "name"
+                                                }
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "slot",
+                                                    "key": "wrapper.name.@aboveLabel",
+                                                    "props": {
+                                                        "slot": "aboveLabel"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "text",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "content": "Above"
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "type": "slot",
+                                                    "key": "wrapper.name.@belowContent",
+                                                    "props": {
+                                                        "slot": "belowContent"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "text",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "content": "Below"
+                                                            }
+                                                        },
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "text",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "content": "More"
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "type": "slot",
+                                                    "key": "wrapper.name.@belowErrorMessage",
+                                                    "props": {
+                                                        "slot": "belowErrorMessage"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "text",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "content": "Status: draft"
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "type": "slot",
+                                                    "key": "wrapper.name.@hintActions",
+                                                    "props": {
+                                                        "slot": "hintActions"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "wrapper.name.@hintActions.fill",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "label": "Fill"
+                                                            }
+                                                        },
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "wrapper.name.@hintActions.clear",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "label": "Clear"
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "wrapper.status"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "type": "section",
+                                    "props": {
+                                        "$etc": true,
+                                        "heading": "Details",
+                                        "extraAttributes": {
+                                            "data-section": "details"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "text",
+                                            "props": {
+                                                "$etc": true,
+                                                "content": "Note",
+                                                "extraAttributes": {
+                                                    "data-text": "note"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "unordered-list",
+                                            "props": {
+                                                "$etc": true,
+                                                "extraAttributes": {
+                                                    "data-list": "terms"
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

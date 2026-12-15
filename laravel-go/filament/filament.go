@@ -4,7 +4,7 @@
 // Inertia, so the app needs inertia.Middleware. Load assets in the root view
 // with the filamentVite template function:
 //
-//	{{filamentVite . "resources/js/app.tsx"}}
+//	{{filamentVite "resources/js/app.tsx"}}
 //
 // It loads the current panel's theme and page component, the app entry point,
 // and the React refresh script during development. For non-panel pages, pass

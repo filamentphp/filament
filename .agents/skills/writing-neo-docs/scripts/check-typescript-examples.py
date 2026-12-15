@@ -27,7 +27,7 @@ blocks = [
 components = {
     "rating": next(
         example.source
-        for example in examples(repository / "ui/docs/03-custom-components.md")
+        for example in examples(repository / "ui/docs/04-custom-fields.md")
         if "export function RatingField(" in example.source
     ),
     "filament/badge": """export interface BadgeProps { text: string }

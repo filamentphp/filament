@@ -1,10 +1,4 @@
 import {
-    Field,
-    FieldDescription,
-    FieldError,
-    FieldLabel,
-} from '@ui-sdk/react/field'
-import {
     createFileInputController,
     FileInput,
     FileInputDropzone,
@@ -29,8 +23,12 @@ import {
     UploadError,
     type UploadTarget,
 } from '../core/upload'
+import type { IconAlias } from '../core/icon-aliases'
 import { ImageExportError } from '../core/upload-image'
 import { useField } from './component-methods'
+import { FieldWrapper, fieldWrapperSettings } from './field-wrapper'
+import { Icon } from './icon'
+import { withInputAttributes } from './input-attributes'
 import { useUploadTarget } from './upload'
 import { UploadImageEditor } from './upload-image'
 import { UploadList } from './upload-list'
@@ -75,33 +73,14 @@ function pasteFiles(event: ClipboardEvent) {
 }
 
 const icons = {
-    upload: 'M12 16V3m-5 5 5-5 5 5M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3',
-    avatar: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 6 0 0 1 16 0',
-    document:
-        'M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM13 2v6h6M8 13h7m-7 4h5',
-    edit: 'm4 16 13-13a2 2 0 0 1 3 3L7 19l-4 1 1-4ZM14 6l3 3',
-    open: 'M14 4h6v6m0-6L10 14M9 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
-    download: 'M12 3v13m-5-5 5 5 5-5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
-    remove: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
-}
-
-function FileIcon({ name }: { name: keyof typeof icons }) {
-    return (
-        <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-        >
-            <path d={icons[name]} />
-        </svg>
-    )
-}
+    upload: 'forms::components.file-upload.placeholder',
+    avatar: 'forms::components.file-upload.placeholder.avatar',
+    document: 'forms::components.file-upload.file',
+    edit: 'forms::components.file-upload.actions.edit',
+    open: 'forms::components.file-upload.actions.open',
+    download: 'forms::components.file-upload.actions.download',
+    remove: 'forms::components.file-upload.actions.remove',
+} as const satisfies Record<string, IconAlias>
 
 function TransferStatus({
     transfer,
@@ -113,11 +92,7 @@ function TransferStatus({
     const { status, error, progress } = transfer
     if (status === 'failed') {
         if (error instanceof ImageExportError)
-            return (
-                <span role="alert">
-                    {props.uploadFailedMessage || error.message}
-                </span>
-            )
+            return <span role="alert">{error.message}</span>
 
         const { minBytes, maxBytes } = sizeLimits(props)
         const message =
@@ -125,10 +100,10 @@ function TransferStatus({
                 ? `File exceeds ${formatFileSize(maxBytes)}.`
                 : transfer.prepared && transfer.prepared.size < minBytes
                   ? `Choose a file of at least ${formatFileSize(minBytes)}.`
-                  : 'Upload failed.'
+                  : props.uploadFailedMessage
         return (
             <span role="alert">
-                {props.uploadFailedMessage || message}
+                {message}
                 {error?.retryAfter ? ` Try again in ${error.retryAfter}s.` : ''}
             </span>
         )
@@ -137,7 +112,7 @@ function TransferStatus({
         return (
             <>
                 <span role="status">
-                    {props.uploadingMessage || 'Uploading…'} {progress}%
+                    {props.uploadingMessage} {progress}%
                 </span>
                 <progress
                     aria-label={transfer.name}
@@ -419,7 +394,7 @@ function FileDetails({
             )}
             {previewable && !local && !showPreview && !props.avatar && (
                 <span className="fi-fo-file-upload-icon">
-                    <FileIcon name="document" />
+                    <Icon alias={icons.document} />
                 </span>
             )}
             <div
@@ -509,7 +484,7 @@ function FileDetails({
                             disabled={following}
                             onClick={() => edit(saved.original ?? original)}
                         >
-                            <FileIcon name="edit" />
+                            <Icon alias={icons.edit} />
                         </button>
                     )}
                 {!editing && props.openable && open && (
@@ -522,7 +497,7 @@ function FileDetails({
                         target="_blank"
                         rel="noopener noreferrer"
                     >
-                        <FileIcon name="open" />
+                        <Icon alias={icons.open} />
                     </a>
                 )}
                 {!editing && props.downloadable && file?.downloadUrl && (
@@ -536,7 +511,7 @@ function FileDetails({
                         target="_blank"
                         rel="noopener noreferrer"
                     >
-                        <FileIcon name="download" />
+                        <Icon alias={icons.download} />
                     </a>
                 )}
                 {remove && (
@@ -547,7 +522,7 @@ function FileDetails({
                         title="Remove"
                         onClick={remove}
                     >
-                        <FileIcon name="remove" />
+                        <Icon alias={icons.remove} />
                     </button>
                 )}
                 {children}
@@ -559,8 +534,12 @@ function FileDetails({
 /** Binds a file field to the upload capability at its absolute component key. */
 export function FileUpload({
     componentKey,
+    slots,
     ...props
-}: FileUploadFieldProps & { componentKey: string }) {
+}: FileUploadFieldProps & {
+    componentKey: string
+    slots?: Record<string, ReactNode>
+}) {
     const field = useField(props)
     const target = useUploadTarget(componentKey)
     const {
@@ -603,6 +582,7 @@ export function FileUpload({
             disabled={disabled || target.methodsUrl === null}
             target={target}
             field={field}
+            slots={slots}
         />
     )
 }
@@ -611,6 +591,7 @@ function FileUploadControl(
     props: FileUploadFieldProps & {
         target: UploadTarget
         field: ReturnType<typeof useField>
+        slots?: Record<string, ReactNode>
     },
 ) {
     const { field } = props
@@ -656,31 +637,30 @@ function FileUploadControl(
     if (props.image?.editableSvgs) types.push('SVG to PNG')
 
     return (
-        <Field
+        <FieldWrapper
+            {...fieldWrapperSettings(props, props.slots)}
             name={props.name}
-            invalid={field.error ? true : undefined}
+            label={label}
+            helperText={helperText}
+            required={required}
             disabled={disabled}
+            field={field}
             className={[
-                'fi-fo-field fi-fo-file-upload',
+                'fi-fo-file-upload',
                 avatar && 'fi-fo-file-upload-avatar',
             ]
                 .filter(Boolean)
                 .join(' ')}
-            data-panel-layout={grid ? 'grid' : undefined}
+            rootProps={{ 'data-panel-layout': grid ? 'grid' : undefined }}
+            // The file picker is a button, which can't expose a required state.
+            announceRequired
         >
-            <FieldLabel
-                className="fi-fo-field-label"
-                data-required={required || undefined}
+            <div
+                {...withInputAttributes(props.extraAttributes, {
+                    className: 'fi-fo-file-upload-input-ctn',
+                    ref: picker,
+                })}
             >
-                {label}
-                {required && (
-                    <span className="fi-fo-file-upload-required">
-                        {' '}
-                        (required)
-                    </span>
-                )}
-            </FieldLabel>
-            <div className="fi-fo-file-upload-input-ctn" ref={picker}>
                 <FileInput
                     controller={controller}
                     value={[]}
@@ -752,29 +732,30 @@ function FileUploadControl(
                         data-upload-zone=""
                     >
                         <span className="fi-fo-file-upload-icon">
-                            <FileIcon name={avatar ? 'avatar' : 'upload'} />
+                            <Icon alias={icons[avatar ? 'avatar' : 'upload']} />
                         </span>
                         <div className="fi-fo-file-upload-placeholder">
                             <FileInputTrigger
-                                id={field.id}
-                                aria-invalid={!!field.error || undefined}
-                                aria-describedby={
-                                    [
-                                        helperText && field.descriptionId,
-                                        field.error && field.errorId,
-                                    ]
-                                        .filter(Boolean)
-                                        .join(' ') || undefined
-                                }
+                                {...withInputAttributes(
+                                    props.extraInputAttributes,
+                                    {
+                                        id: field.id,
+                                        'aria-invalid':
+                                            !!field.error || undefined,
+                                        'aria-describedby':
+                                            [
+                                                helperText &&
+                                                    field.descriptionId,
+                                                field.error && field.errorId,
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' ') || undefined,
+                                    },
+                                )}
                             >
                                 {full
                                     ? 'File limit reached'
-                                    : props.placeholder ||
-                                      (multiple
-                                          ? 'Choose files'
-                                          : entries.length
-                                            ? 'Replace file'
-                                            : 'Choose file')}
+                                    : props.placeholder}
                             </FileInputTrigger>
                             {!full && !disabled && (
                                 <span className="fi-fo-file-upload-drop-hint">
@@ -926,23 +907,6 @@ function FileUploadControl(
                     </UploadList>
                 )}
             </div>
-            {helperText && (
-                <FieldDescription
-                    id={field.descriptionId}
-                    className="fi-fo-field-wrp-helper-text"
-                >
-                    {helperText}
-                </FieldDescription>
-            )}
-            {field.error && (
-                <FieldError
-                    id={field.errorId}
-                    match
-                    className="fi-fo-field-wrp-error-message"
-                >
-                    {field.error}
-                </FieldError>
-            )}
             {props.image && editor && (
                 <UploadImageEditor
                     key={editor.key}
@@ -952,6 +916,6 @@ function FileUploadControl(
                     onCancel={editor.onCancel}
                 />
             )}
-        </Field>
+        </FieldWrapper>
     )
 }

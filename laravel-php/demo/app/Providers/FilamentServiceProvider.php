@@ -13,6 +13,8 @@ use App\Filament\Sections;
 use App\Filament\Settings;
 use App\Filament\Site;
 use App\Filament\Teams;
+use Filament\Heroicon;
+use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Panel;
 use Illuminate\Support\ServiceProvider;
@@ -24,24 +26,25 @@ class FilamentServiceProvider extends ServiceProvider
         Panel::make('admin')
             ->brandName('Admin')
             ->viteTheme('resources/css/filament/admin/theme.css')
+            ->navigationGroups([NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth)])
             ->pages([
-                Dashboard::class,
+                Dashboard::make()->navigationIcon(Heroicon::OutlinedHome)->activeNavigationIcon(Heroicon::Home)->subheading('Your workspace at a glance.'),
                 Sections::class,
-                Site::class,
                 Contact::class,
                 Publishing::class,
-                Billing::class,
                 Teams::class,
                 Projects::class,
                 FileUploads::class,
-                Settings::class,
+                Site::make()->navigationGroup('Settings'),
+                Billing::make()->navigationGroup('Settings'),
+                Settings::make()->navigationGroup('Settings')->navigationLabel('Preferences'),
             ])
             ->register();
 
         Panel::make('app')
             ->brandName('App')
             ->middleware(['auth'])
-            ->pages([Page::make('dashboard')->title('Dashboard'), Posts::class])
+            ->pages([Page::make('dashboard'), Posts::class])
             ->register();
     }
 }

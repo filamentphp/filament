@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::{Form, levels};
-use crate::forms::{DEFAULT_ITEM_LIMIT, Field, FormState, get_path, join};
+use crate::forms::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Field, FormState, get_path, join};
 use crate::infolists::EntryScope;
 use crate::props::Prop;
 use crate::schemas::{Component, CustomComponent, Inner, Node, NodeProps};
@@ -23,7 +23,10 @@ impl Form {
         if context.disabled_outside() {
             return None;
         }
-        let limit = self.item_limit.fixed().filter(|limit| *limit > 0)?;
+        let limit = self
+            .max_items_for_processing
+            .fixed()
+            .filter(|limit| *limit > 0)?;
         let mut items = LocalItems::default();
         let schema = items.project(&self.schema, "", rendered)?;
         if !items.has_edits {
@@ -163,7 +166,7 @@ impl LocalItems {
                         let mut layout = CustomComponent::new(&node.kind, ()).schema(body);
                         layout.props = NodeProps::Static(current?.props.clone());
                         layout.key.clone_from(&node.key);
-                        layout.state_path.clone_from(&node.state_path);
+                        layout.state_path = node.nested_state_path().map(str::to_owned);
                         layout.slots = slots;
                         projected.push(layout.into());
                         continue;
@@ -225,7 +228,9 @@ impl LocalItems {
                     || node.disabled.value() != Some(&false);
                 branch.existing_only |= !node.supports_local_items
                     || node.subject_binding().is_some()
-                    || !node.slots.is_empty();
+                    || !node.slots.is_empty()
+                    // A template can't evaluate an attribute callback for each new item.
+                    || node.extra_attributes.iter().any(|attributes| attributes.value().is_none());
                 let nested = container(node, parent)?;
                 for slot in &node.slots {
                     self.inspect(branch, slot, &nested)?;
@@ -244,7 +249,24 @@ impl LocalItems {
                     || !base.label.is_local()
                     || !base.helper_text.is_local()
                     || !base.required.is_local()
-                    || base.live.value().is_none();
+                    || !base.has_fixed_live()
+                    || base.wrapper.autofocus.value().is_none()
+                    || !base.wrapper.hidden_label.is_local()
+                    || [&base.wrapper.inline_label, &base.wrapper.marked_as_required]
+                        .into_iter()
+                        .flatten()
+                        .any(|setting| !setting.is_local())
+                    || !base.wrapper.hint.is_local()
+                    // Slots are components the template can't render without the server.
+                    || !base.wrapper.content_slots.is_empty()
+                    || [
+                        &base.extra_input_attributes,
+                        &base.wrapper.extra_attributes,
+                        &base.wrapper.extra_field_wrapper_attributes,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .any(|attributes| attributes.value().is_none());
                 let Some(schema) = field.item_schema() else {
                     return Some(());
                 };
@@ -253,9 +275,9 @@ impl LocalItems {
                     return None;
                 }
                 branch.existing_only |= base.fill_using.is_some();
-                let limit = match &base.item_limit {
+                let limit = match &base.max_items_for_processing {
                     Some(limit) => limit.fixed().filter(|limit| *limit > 0)?,
-                    None => DEFAULT_ITEM_LIMIT,
+                    None => DEFAULT_MAX_ITEMS_FOR_PROCESSING,
                 };
                 let nested = join(&path, ITEM);
                 // Any edit can change row counts and positions used by another control.
@@ -290,7 +312,7 @@ fn container(node: &CustomComponent, parent: &str) -> Option<String> {
     if node.key.as_deref().is_some_and(inside_item) {
         return None;
     }
-    match node.state_path.as_deref() {
+    match node.nested_state_path() {
         Some(path) if inside_item(path) => None,
         Some(path) if !path.is_empty() => Some(join(parent, path)),
         _ => Some(parent.to_owned()),

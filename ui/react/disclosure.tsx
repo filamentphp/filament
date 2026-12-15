@@ -5,6 +5,7 @@ import {
     createCollapsibleController,
 } from '@ui-sdk/react/collapsible'
 import {
+    type ComponentProps,
     createContext,
     type ReactElement,
     type ReactNode,
@@ -49,7 +50,7 @@ export function DisclosureScope({
 export function Disclosure({
     collapsible = true,
     collapsed = false,
-    collapsePersistenceKey,
+    persistCollapsed = false,
     componentKey = '',
     children,
     render,
@@ -58,14 +59,14 @@ export function Disclosure({
     componentKey?: string
     children: ReactNode
     render?: ReactElement
-    className?: string
+    className?: ComponentProps<typeof Collapsible>['className']
 }) {
     const scope = useContext(ScopeContext)
     const inDisabledFieldset = useContext(DisabledFieldsetContext)
     const canCollapse = collapsible && !inDisabledFieldset
     const storageKey =
-        scope && componentKey && collapsePersistenceKey?.trim()
-            ? `filament:disclosure:${JSON.stringify([scope, componentKey, collapsePersistenceKey])}`
+        scope && componentKey && persistCollapsed
+            ? `filament:disclosure:${JSON.stringify([scope, componentKey])}`
             : null
     const identity = JSON.stringify([scope, componentKey, storageKey])
     const [choice, setChoice] = useState<{

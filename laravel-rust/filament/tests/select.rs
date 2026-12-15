@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use filament::Context;
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schemas::{Component, CustomComponent};
+use filament::schemas::CustomComponent;
+use filament::{Color, Context};
 use laravel::testing::prelude::*;
 
 use common::{METHODS, PAGE, Submission, Submitted};
@@ -24,6 +24,9 @@ async fn a_select_sends_its_props_and_options() {
                 .helper_text("")
                 .searchable(true)
                 .required(true)
+                .prefix("Status")
+                .suffix_icon("heroicon-m-flag")
+                .suffix_icon_color(Color::Success)
                 .options([
                     SelectOption::new("draft", "Draft"),
                     SelectOption::new("archived", "Archived").disabled(true),
@@ -51,26 +54,53 @@ async fn a_select_sends_its_props_and_options() {
                     { "value": "archived", "label": "Archived", "disabled": true },
                 ],
                 "optionLabels": { "draft": "Draft" },
-                "clearable": true,
-                "noOptionsMessage": null,
-                "noSearchResultsMessage": null,
-                "searchPrompt": null,
-                "searchingMessage": null,
-                "searchFailedMessage": null,
-                "searchResultsMessage": null,
-                "searchPlaceholder": null,
-                "searchInputLabel": null,
-                "removeOptionActionLabel": null,
-                "clearActionLabel": null,
-                "searchDebounce": 300,
-                "optionsLimit": null,
-                "caseSensitiveSearch": false,
+                "selectablePlaceholder": true,
+                "noOptionsMessage": "No options available.",
+                "noSearchResultsMessage": "No options match your search.",
+                "searchPrompt": "Start typing to search",
+                "searchingMessage": "Searching...",
+                "searchDebounce": 1000,
+                "optionsLimit": 50,
+                "searchLabels": true,
+                "searchValues": false,
+                "wrapOptionLabels": true,
                 "minItems": null,
                 "maxItems": null,
-                "maxItemsMessage": null,
+                "maxItemsMessage": "Only :count can be selected.",
+                "prefix": "Status",
+                "suffix": null,
+                "prefixIcon": null,
+                "suffixIcon": "heroicon-m-flag",
+                "prefixIconColor": "gray",
+                "suffixIconColor": "success",
+                "inlinePrefix": false,
+                "inlineSuffix": false,
             },
         }),
     );
+}
+
+#[laravel::test]
+async fn a_disabled_select_has_no_default_placeholder() {
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Select::new("status").options([("draft", "Draft")]),
+            Select::new("locked")
+                .disabled(true)
+                .options([("draft", "Draft")]),
+            Select::new("named").disabled(true).placeholder("Locked"),
+        ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.props.placeholder",
+            json!("Select an option"),
+        )
+        .equals("page.schema.0.schema.1.props.placeholder", json!(null))
+        .equals("page.schema.0.schema.2.props.placeholder", json!("Locked"));
 }
 
 #[laravel::test]
@@ -82,18 +112,16 @@ async fn a_selects_multiple_searchable_and_default_can_come_from_callbacks() {
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "plan": "team", "tags": "a" })) })
-            .schema([
-                Component::from(TextInput::new("plan").live(true)),
+            .schema((
+                TextInput::new("plan").live(true),
                 Select::new("tags")
                     .options([("a", "A"), ("b", "B")])
                     .multiple(team)
-                    .searchable(team)
-                    .into(),
+                    .searchable(team),
                 Select::new("role")
                     .options([("editor", "Editor"), ("viewer", "Viewer")])
-                    .default(|_| async { Ok("editor".to_owned()) })
-                    .into(),
-            ]),
+                    .default(|_| async { Ok("editor".to_owned()) }),
+            )),
     );
 
     // A filled value of the other shape becomes this one's.
@@ -147,6 +175,14 @@ async fn a_select_rejects_a_positive_search_debounce_below_one_millisecond() {
 }
 
 #[laravel::test]
+async fn a_select_rejects_an_options_limit_below_one_from_a_closure() {
+    let field = Select::new("owner").options_limit(|_: Context| async { Ok(0_u32) });
+    let app = common::form_app(Form::new("settings").schema([field]));
+
+    app.get(PAGE).await.assert_status(500);
+}
+
+#[laravel::test]
 async fn an_empty_scalar_default_means_no_selection_in_the_current_mode() {
     let app = common::form_app(
         Form::new("settings")
@@ -183,11 +219,7 @@ async fn a_selects_conversion_and_default_read_earlier_fields_as_converted_or_de
 
     // A default the plan gets is what the features see.
     let submitted = Submitted::default();
-    let app = common::form_app(
-        submitted
-            .form()
-            .schema([plan().default("1").into(), Component::from(features())]),
-    );
+    let app = common::form_app(submitted.form().schema((plan().default("1"), features())));
     app.get(PAGE)
         .await
         .assert_inertia()
@@ -208,7 +240,7 @@ async fn a_selects_conversion_and_default_read_earlier_fields_as_converted_or_de
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "plan": 1, "features": ["a", "b"] })) })
-            .schema([plan().into(), Component::from(features())]),
+            .schema((plan(), features())),
     );
     app.get(PAGE)
         .await
@@ -241,16 +273,115 @@ async fn a_select_accepts_only_its_enabled_options() {
 }
 
 #[laravel::test]
-async fn a_select_rejects_values_of_the_wrong_shape() {
+async fn a_select_sends_option_groups_and_validates_their_options_like_any_other() {
+    let submitted = Submitted::default();
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(Select::new("status").options([("1", "One")])),
-            Select::new("tags")
-                .multiple(true)
-                .options([("1", "One")])
-                .into(),
-        ]),
+        submitted.form().schema((
+            Select::new("nested")
+                .options([
+                    SelectOption::new("top", "Top"),
+                    SelectOption::group("In process", [("draft", "Draft"), ("review", "Review")]),
+                ])
+                .disable_option_when(|_, value: String, _| async move { Ok(value == "review") }),
+            Select::new("grouped").options([SelectOption::group(
+                "Reviewed",
+                [
+                    SelectOption::new("published", "Published"),
+                    SelectOption::new("rejected", "Rejected").disabled(true),
+                ],
+            )]),
+        )),
     );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.props.options",
+            json!([
+                { "value": "top", "label": "Top" },
+                {
+                    "label": "In process",
+                    "options": [
+                        { "value": "draft", "label": "Draft" },
+                        { "value": "review", "label": "Review", "disabled": true },
+                    ],
+                },
+            ]),
+        )
+        .equals(
+            "page.schema.0.schema.1.props.options.0.options.1",
+            json!({ "value": "rejected", "label": "Rejected", "disabled": true }),
+        );
+
+    for invalid in ["review", "In process"] {
+        app.post(METHODS)
+            .json(common::submit(
+                json!({ "nested": invalid, "grouped": "published" }),
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("errors.nested", "The selected nested is invalid.");
+    }
+
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "nested": "draft", "grouped": "rejected" }),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("errors.grouped", "The selected grouped is invalid.");
+
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "nested": "draft", "grouped": "published" }),
+        ))
+        .await
+        .assert_submitted();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "nested": "draft", "grouped": "published" }))
+    );
+}
+
+#[test]
+fn select_options_round_trip_through_json_as_options_and_groups() {
+    let options = vec![
+        SelectOption::new("top", "Top").disabled(true),
+        SelectOption::group("Group", [("a", "A")]),
+    ];
+    let encoded = json!([
+        { "value": "top", "label": "Top", "disabled": true },
+        { "label": "Group", "options": [{ "value": "a", "label": "A" }] },
+    ]);
+
+    assert_eq!(serde_json::to_value(&options).expect("serializes"), encoded);
+    assert_eq!(
+        serde_json::from_value::<Vec<SelectOption>>(encoded).expect("deserializes"),
+        options
+    );
+    assert!(serde_json::from_value::<SelectOption>(json!({ "label": "No value" })).is_err());
+}
+
+#[laravel::test]
+async fn a_select_fails_to_render_options_from_a_closure_with_a_group_inside_a_group() {
+    let field = Select::new("status").options(|_: Context| async {
+        Ok(vec![SelectOption::group(
+            "Outer",
+            [SelectOption::group("Inner", [("a", "A")])],
+        )])
+    });
+    let app = common::form_app(Form::new("settings").schema([field]));
+
+    app.get(PAGE).await.assert_status(500);
+}
+
+#[laravel::test]
+async fn a_select_rejects_values_of_the_wrong_shape() {
+    let app = common::form_app(Form::new("settings").schema((
+        Select::new("status").options([("1", "One")]),
+        Select::new("tags").multiple(true).options([("1", "One")]),
+    )));
 
     for (status, tags, invalid, valid) in [
         (json!(1), json!([]), "status", "tags"),
@@ -269,14 +400,13 @@ async fn a_select_rejects_values_of_the_wrong_shape() {
 #[laravel::test]
 async fn a_required_select_needs_a_choice() {
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(Select::new("status").required(true).options([("1", "One")])),
+        Form::new("settings").schema((
+            Select::new("status").required(true).options([("1", "One")]),
             Select::new("tags")
                 .required(true)
                 .multiple(true)
-                .options([("1", "One")])
-                .into(),
-        ]),
+                .options([("1", "One")]),
+        )),
     );
 
     app.post(METHODS)
@@ -298,16 +428,13 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "country": "fr" })) })
-            .schema([
-                Component::from(
-                    Select::new("country")
-                        .options([("fr", "France"), ("us", "United States")])
-                        .disabled(true),
-                ),
+            .schema((
+                Select::new("country")
+                    .options([("fr", "France"), ("us", "United States")])
+                    .disabled(true),
                 Select::new("city")
-                    .options(|context: Context| async move { Ok(common::cities(&context)) })
-                    .into(),
-            ]),
+                    .options(|context: Context| async move { Ok(common::cities(&context)) }),
+            )),
     );
 
     app.get(PAGE).await.assert_inertia().equals(
@@ -335,10 +462,10 @@ fn people(lookups: &Arc<AtomicUsize>) -> Select {
 
     Select::new("owners")
         .multiple(true)
-        .search_options_using(|_, search: String| async move {
+        .get_search_results_using(|_, search: String| async move {
             Ok(vec![SelectOption::new("1", format!("Person {search}"))])
         })
-        .resolve_options_using(move |_, values: Vec<String>| {
+        .get_option_labels_using(move |_, values: Vec<String>| {
             lookups.fetch_add(1, Ordering::SeqCst);
             async move {
                 Ok(values
@@ -484,20 +611,15 @@ async fn each_callback_gets_its_own_copy_of_the_state() {
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "country": "fr", "first": "a", "second": "a" })) })
-            .schema([
-                Component::from(TextInput::new("country")),
+            .schema((
+                TextInput::new("country"),
                 CustomComponent::new("vandal", |context: Context| async move {
                     context.set("country", "changed");
                     Ok(())
-                })
-                .into(),
-                Select::new("first")
-                    .options(vandal(Arc::clone(&seen)))
-                    .into(),
-                Select::new("second")
-                    .options(vandal(Arc::clone(&seen)))
-                    .into(),
-            ]),
+                }),
+                Select::new("first").options(vandal(Arc::clone(&seen))),
+                Select::new("second").options(vandal(Arc::clone(&seen))),
+            )),
     );
 
     app.get(PAGE)

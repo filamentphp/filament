@@ -2,12 +2,12 @@ use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::schemas::{Component, Section, Text};
-use filament::{Context, Page};
+use filament::{Context, Page, Subject};
 
 use crate::models::{Project, ProjectBrief, Task};
 
 pub fn page() -> Page {
-    Page::new("projects").title("Projects").schema([
+    Page::new("projects").title("Projects").content([
         Section::new("Your project")
             .description("Create a project and its tasks. Changes are saved to the database for this browser session.")
             .schema(project_form),
@@ -22,7 +22,7 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
         owner
     });
     let authorized_owner = owner.clone();
-    let mut persistence = ModelPersistence::<Project>::new()
+    let persistence = ModelPersistence::<Project>::new()
         .value(Project::owner, owner.clone())
         .authorize_using(move |context: Context, _| {
             let owner = authorized_owner.clone();
@@ -42,8 +42,9 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
             Ok(())
         });
 
+    let mut subject = Subject::of::<Project>();
     if let Some(selected) = session.get::<u64>("project-id") {
-        persistence = persistence.record_using(move |_: Context| {
+        subject = subject.resolve_using(move |_: Context| {
             let owner = owner.clone();
             async move {
                 let project = Project::query()
@@ -57,38 +58,31 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
 
     Ok(vec![
         Form::new("project")
+            .subject(subject)
             .persistence(persistence)
             .submit_action_label("Save project")
-            .schema([
-                Component::from(
-                    TextInput::new(Project::name)
-                        .label("Project name")
-                        .required(true)
-                        .max_length(100),
-                ),
+            .schema((
+                TextInput::new(Project::name)
+                    .label("Project name")
+                    .required(true)
+                    .max_length(100),
                 Repeater::new("tasks")
-                    .relationship(
-                        Relationship::new(Project::tasks).persistence(
-                            ModelPersistence::<Task>::new().order_column(Task::position),
-                        ),
-                    )
+                    .relationship(Project::tasks)
+                    .order_column(Task::position)
                     .add_action_label("Add task")
-                    .item_limit(20)
+                    .max_items_for_processing(20)
                     .schema([TextInput::new(Task::name)
                         .label("Task name")
                         .required(true)
-                        .max_length(100)])
-                    .into(),
-                project_brief().into(),
-                Text::new("")
-                    .content(|context: Context| async move {
-                        Ok(context.subject::<Project>()?.map_or_else(
-                            || "No project saved yet.".to_owned(),
-                            |project| format!("Editing project {}", project.id),
-                        ))
-                    })
-                    .into(),
-            ])
+                        .max_length(100)]),
+                project_brief(),
+                Text::new(|context: Context| async move {
+                    Ok(context.subject::<Project>()?.map_or_else(
+                        || "No project saved yet.".to_owned(),
+                        |project| format!("Editing project {}", project.id),
+                    ))
+                }),
+            ))
             .into(),
     ])
 }
@@ -112,24 +106,20 @@ fn project_brief() -> Section {
         .state_path("brief")
         .relationship(Relationship::new(Project::brief).persistence(persistence))
         .relationship_condition(state("brief.summary").is_filled())
-        .schema([
-            Component::from(
-                TextInput::new(ProjectBrief::summary)
-                    .label("Brief summary")
-                    .max_length(255),
-            ),
-            Text::new("")
-                .content(|context: Context| async move {
-                    Ok(if context
-                        .subject::<ProjectBrief>()?
-                        .is_some_and(|brief| brief.is_locked)
-                    {
-                        "This brief is locked against deletion."
-                    } else {
-                        "Only your project can load or change this brief."
-                    }
-                    .to_owned())
-                })
-                .into(),
-        ])
+        .schema((
+            TextInput::new(ProjectBrief::summary)
+                .label("Brief summary")
+                .max_length(255),
+            Text::new(|context: Context| async move {
+                Ok(if context
+                    .subject::<ProjectBrief>()?
+                    .is_some_and(|brief| brief.is_locked)
+                {
+                    "This brief is locked against deletion."
+                } else {
+                    "Only your project can load or change this brief."
+                }
+                .to_owned())
+            }),
+        ))
 }

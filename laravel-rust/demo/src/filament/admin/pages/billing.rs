@@ -1,13 +1,13 @@
 use filament::Page;
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, TextInput};
-use filament::schemas::{Component, Section, Text};
+use filament::schemas::{Section, Text};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {
     Page::new("billing")
         .title("Billing")
-        .schema([Form::new("billing")
+        .content([Form::new("billing")
             .submit_action_label("Save billing details")
             .fill_using(|context| async move {
                 let billing = context.request().session()?.get::<Value>("billing");
@@ -26,30 +26,25 @@ pub fn page() -> Page {
             .schema([Section::new("Subscription")
                 .key("subscription")
                 .description("Manage your plan and invoice details.")
-                .header([Text::new("")
-                    .content(when(
-                        state("../plan").is("annual"),
-                        "Annual plan · £240 per year",
-                        "Monthly plan · £24 per month",
-                    ))
-                    .key("summary")
-                    .visible(state("../plan").is_in(["monthly", "annual"]))])
-                .schema([
-                    Component::from(
-                        Select::new("plan")
-                            .options([("monthly", "Monthly"), ("annual", "Annual")])
-                            .required(true),
-                    ),
+                .after_header([Text::new(when(
+                    state("../plan").is("annual"),
+                    "Annual plan · £240 per year",
+                    "Monthly plan · £24 per month",
+                ))
+                .key("summary")
+                .visible(state("../plan").is_in(["monthly", "annual"]))])
+                .schema((
+                    Select::new("plan")
+                        .options([("monthly", "Monthly"), ("annual", "Annual")])
+                        .required(true),
                     TextInput::new("company")
                         .label("Company name")
-                        .required(true)
-                        .into(),
+                        .required(true),
                     TextInput::new("email")
                         .label("Billing email")
                         .email()
-                        .required(true)
-                        .into(),
-                ])
+                        .required(true),
+                ))
                 .footer([Text::new(
                     "Prices exclude tax. Your invoice will show the final total.",
                 )])])])

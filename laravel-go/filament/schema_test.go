@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -45,7 +46,7 @@ func TestDynamicSlotsDoNotRepeatAncestorVisibilityCallbacksPerItem(t *testing.T)
 				schemas.NewSection("Outer").
 					Hidden(func(*filament.Context) (bool, error) { calls++; return false, nil }).
 					Schema([]filament.Component{forms.NewRepeater("rows").Schema([]filament.Component{
-						schemas.NewSection("Row").Header(func(*filament.Context) ([]filament.Component, error) {
+						schemas.NewSection("Row").AfterHeader(func(*filament.Context) ([]filament.Component, error) {
 							return []filament.Component{schemas.NewText("Summary")}, nil
 						}).Schema([]filament.Component{forms.NewTextInput("label")}),
 					})}),
@@ -151,7 +152,7 @@ func TestLayoutAndButtonLabelsCanComeFromCallbacks(t *testing.T) {
 			schemas.NewSection("Plan").
 				Heading(func(ctx *filament.Context) (string, error) { return "The " + plan(ctx) + " plan", nil }).
 				Description(func(*filament.Context) (string, error) { return "", nil }).
-				Schema([]filament.Component{schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+				Schema([]filament.Component{schemas.NewText(func(ctx *filament.Context) (string, error) {
 					return "You're on " + plan(ctx) + ".", nil
 				})}),
 			forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}).AddActionLabel(func(ctx *filament.Context) (string, error) {
@@ -284,17 +285,17 @@ func TestTextRejectsUnsupportedStylingWithTheValueInTheError(t *testing.T) {
 		{
 			name: "size", want: `filament: unsupported text size ["huge"]`,
 			texts: []*schemas.Text{
-				schemas.NewText("Invalid").Size(schemas.TextSize("huge")),
-				schemas.NewText("Invalid").Size(func(*filament.Context) (schemas.TextSize, error) { return schemas.TextSize("huge"), nil }),
-				schemas.NewText("Invalid").Size(filament.When(filament.Value(true).Is(true), schemas.TextSize("huge"), schemas.TextSizeLg)),
+				schemas.NewText("Invalid").Size(filament.TextSize("huge")),
+				schemas.NewText("Invalid").Size(func(*filament.Context) (filament.TextSize, error) { return filament.TextSize("huge"), nil }),
+				schemas.NewText("Invalid").Size(filament.When(filament.Value(true).Is(true), filament.TextSizeLarge, filament.TextSize("huge"))),
 			},
 		},
 		{
-			name: "weight", want: `filament: unsupported text weight ["heavy"]`,
+			name: "weight", want: `filament: unsupported font weight ["heavy"]`,
 			texts: []*schemas.Text{
-				schemas.NewText("Invalid").Weight(schemas.TextWeight("heavy")),
-				schemas.NewText("Invalid").Weight(func(*filament.Context) (schemas.TextWeight, error) { return schemas.TextWeight("heavy"), nil }),
-				schemas.NewText("Invalid").Weight(filament.When(filament.Value(true).Is(true), schemas.TextWeight("heavy"), schemas.TextWeightBold)),
+				schemas.NewText("Invalid").Weight(filament.FontWeight("heavy")),
+				schemas.NewText("Invalid").Weight(func(*filament.Context) (filament.FontWeight, error) { return filament.FontWeight("heavy"), nil }),
+				schemas.NewText("Invalid").Weight(filament.When(filament.Value(true).Is(true), filament.FontWeightBold, filament.FontWeight("heavy"))),
 			},
 		},
 	} {
@@ -305,6 +306,45 @@ func TestTextRejectsUnsupportedStylingWithTheValueInTheError(t *testing.T) {
 				}
 				newPage(t, text).Get(editPage).AssertInternalServerError()
 			})
+		}
+	}
+}
+
+func TestSectionsRejectIconSizesTheIconCannotDraw(t *testing.T) {
+	ctx := &filament.Context{Context: context.Background(), State: filament.NewFormState(nil)}
+	const want = `filament: unsupported section icon size ["2xl"]`
+	for index, section := range []*schemas.Section{
+		schemas.NewSection("Billing").IconSize(filament.IconSizeTwoExtraLarge),
+		schemas.NewSection("Billing").IconSize(func(*filament.Context) (filament.IconSize, error) { return filament.IconSizeTwoExtraLarge, nil }),
+		schemas.NewSection("Billing").IconSize(filament.When(filament.Value(true).Is(true), filament.IconSizeLarge, filament.IconSizeTwoExtraLarge)),
+	} {
+		t.Run([]string{"fixed", "callback", "expression"}[index], func(t *testing.T) {
+			if _, err := section.Icon(filament.HeroiconCreditCard).Render(ctx); err == nil || err.Error() != want {
+				t.Fatalf("got %v, want %s", err, want)
+			}
+			newPage(t, section).Get(editPage).AssertInternalServerError()
+		})
+	}
+}
+
+func TestSectionsNeedAKeyToPersistWhetherTheyAreCollapsed(t *testing.T) {
+	const want = "it persists its collapsed state, so it needs Key()"
+	for _, persist := range []*schemas.Section{
+		schemas.NewSection("Billing").Collapsible(true).PersistCollapsed(true),
+		schemas.NewSection("Billing").PersistCollapsed(func(*filament.Context) (bool, error) { panic("persistence ran at startup") }),
+	} {
+		err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{persist})))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want error containing %q", err, want)
+		}
+	}
+
+	for _, section := range []*schemas.Section{
+		schemas.NewSection("Billing").Key("billing").Collapsible(true).PersistCollapsed(true),
+		schemas.NewSection("Billing").PersistCollapsed(true).PersistCollapsed(false),
+	} {
+		if err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{section}))); err != nil {
+			t.Errorf("got %v, want no startup error", err)
 		}
 	}
 }
@@ -553,7 +593,7 @@ func TestSubjectScopesStayLocalToVisibilityAndDisabledCallbacks(t *testing.T) {
 			input("outer", "outer"),
 		}),
 		schemas.NewSection("Sibling").Subject(bind("sibling")).Schema([]filament.Component{input("sibling", "sibling")}),
-		schemas.NewSection("Cleared").Subject(nil).Schema([]filament.Component{input("cleared", "none")}),
+		schemas.NewSection("Cleared").WithoutSubject().Schema([]filament.Component{input("cleared", "none")}),
 		input("root", "root"),
 	}))
 	client.Get(editPage).AssertOK()

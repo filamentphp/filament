@@ -14,7 +14,7 @@ import (
 )
 
 func Projects() *filament.Page {
-	return filament.NewPage("projects").Title("Projects").Schema([]filament.Component{
+	return filament.NewPage("projects").Title("Projects").Content([]filament.Component{
 		schemas.NewSection("Your project").
 			Description("Create a project and its tasks. Changes are saved to the database for this browser session.").
 			Schema(projectForm),
@@ -47,8 +47,9 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 
 			return nil
 		})
+	subject := filament.NewSubject[models.Project]()
 	if selected := session.Get("project-id"); selected != nil {
-		persistence.RecordUsing(func(ctx *filament.Context) (*models.Project, error) {
+		subject.ResolveUsing(func(ctx *filament.Context) (*models.Project, error) {
 			project, err := model.Query[models.Project]().Where("owner", "=", owner).Find(ctx, selected)
 			if err != nil {
 				return nil, err
@@ -59,14 +60,14 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 	}
 
 	return []filament.Component{
-		forms.NewForm("project").Persistence(persistence).SubmitActionLabel("Save project").Schema([]filament.Component{
+		forms.NewForm("project").Subject(subject).Persistence(persistence).SubmitActionLabel("Save project").Schema([]filament.Component{
 			forms.NewTextInput("name").Label("Project name").Required(true).MaxLength(100),
 			forms.NewRepeater("tasks").
-				Relationship[models.Project]("Tasks", filament.NewModelPersistence[models.Task]().OrderColumn("position")).
-				AddActionLabel("Add task").ItemLimit(20).
+				Relationship[models.Project, models.Task]("Tasks").OrderColumn("position").
+				AddActionLabel("Add task").MaxItemsForProcessing(20).
 				Schema([]filament.Component{forms.NewTextInput("name").Label("Task name").Required(true).MaxLength(100)}),
 			projectBrief(),
-			schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
 				project, err := ctx.Subject[models.Project]()
 				if err != nil || project == nil {
 					return "No project saved yet.", err
@@ -95,7 +96,7 @@ func projectBrief() *schemas.Section {
 		RelationshipCondition(filament.State("brief.summary").IsFilled()).
 		Schema([]filament.Component{
 			forms.NewTextInput("summary").Label("Brief summary").MaxLength(255),
-			schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
 				brief, err := ctx.Subject[models.ProjectBrief]()
 				if err != nil {
 					return "", err

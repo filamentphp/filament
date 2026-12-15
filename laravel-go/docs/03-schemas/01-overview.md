@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-A schema is a list of components that make up a page or part of another component:
+A schema is a list of components that make up a page's content, or the content of another component:
 
 ```go
 import (
@@ -13,7 +13,7 @@ import (
 )
 
 filament.NewPage("dashboard").
-	Schema([]filament.Component{
+	Content([]filament.Component{
 		schemas.NewSection("Welcome").
 			Schema([]filament.Component{
 				schemas.NewText("Choose a page from the navigation to get started."),
@@ -25,39 +25,18 @@ Filament provides these components:
 
 - [Sections](sections) group components under a heading.
 - [Actions](../actions/overview) navigate, run server methods or open modal editors.
-- Text shows a paragraph, with `schemas.NewText("...")`. Change it with `Content()`. It has the `Key()`, `Hidden()` and `Visible()` methods a section has.
+- [Infolist entries](../infolists/overview) display labelled, read-only values.
+- [Text](primes) shows a paragraph, with `schemas.NewText("...")`. Change it with `Content()`. It has the `Key()`, `Hidden()` and `Visible()` methods a section has.
 - [Unordered lists](primes#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
-- [Infolist entries](../infolists/overview) display labelled, read-only values.
 
 You may also build your own [custom components](custom-components).
 
-<DynamicSetting language="go" methods="Content()" expressions="browser" />
-
-## Mixing component types
-
-Every component implements the `Component` interface, which `Schema()` methods accept. Use a `[]filament.Component` slice to mix component types without conversions:
-
-```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
-)
-
-schemas.NewSection("General").
-	Schema([]filament.Component{
-		forms.NewTextInput("site_name"),
-		forms.NewSelect("country").
-			Options([]forms.SelectOption{
-				forms.NewSelectOption("gb", "United Kingdom"),
-			}),
-	})
-```
+Schema components live in the `schemas` package; forms and fields live in the `forms` package. Every component implements `filament.Component`, so a `[]filament.Component` slice mixes them.
 
 ## Setting columns
 
-By default, components stack in one column. Call `Columns()` directly on a section, unordered list, form, repeater or custom container that embeds `ComponentBase`. `Columns(2)` places these fields side by side at viewport widths of 64rem and above, and stacks them on narrower screens:
+Call `Columns()` and `Gap()` on a section, unordered list, form, repeater or custom component to arrange its immediate children. For example, `Columns(2)` puts these fields side by side at viewport widths of 64rem and above. On narrower screens they stack in one column:
 
 ```go
 import (
@@ -66,35 +45,24 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
-schemas.NewSection("Contact").
+schemas.NewSection("Address").
 	Columns(2).
+	Dense(true).
 	Schema([]filament.Component{
-		forms.NewTextInput("first_name"),
-		forms.NewTextInput("last_name"),
+		forms.NewTextInput("city"),
+		forms.NewTextInput("country"),
 	})
 ```
 
-Columns and gaps apply only to immediate children. Nested schemas and named slots have their own layout. On a repeater, the schema arranges the fields inside each item, not the list of items. `schemas.Text` has no children and rejects `Columns()` and `Gap()`. Layout does not change component keys, state paths or subjects. Each form still owns its state and persistence independently.
+Each schema starts with one column and the usual spacing. Nested schemas and named slots have independent layouts. On a repeater, these methods arrange the fields inside each item, not the list of items. `schemas.Text` panics on a child layout, and fields such as `forms.TextInput` and `forms.Select` have no layout methods.
 
-You can also pass a `*filament.Schema` with its own layout to `Schema()`. Use this approach for a page, which has no `Columns()` or `Gap()` methods:
+You can also set `Columns()` and `Gap()` on a `*filament.Schema` and pass it to `Schema()`, such as `filament.NewSchema(components).Columns(2)`. Use this approach for a page's layout or to reuse a layout. A schema doesn't add a key or state path. It inherits its [subject](../forms/subjects) unless you set `Subject()` on it. Each form still owns its state and persistence independently.
 
-```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
-)
-
-filament.NewPage("dashboard").
-	Schema(filament.NewSchema([]filament.Component{
-		schemas.NewSection("Orders"),
-		schemas.NewSection("Customers"),
-	}).
-		Columns(2))
-```
+Each setting on the component overrides only the matching setting on the `Schema`, even if you call `Schema()` later or return the `Schema` from a callback. For example, calling `Columns(1)` on a section forces one column but keeps the schema's gap. The last call to each method wins.
 
 ### Spanning columns at different widths
 
-Use `filament.Columns` to set the column count at different breakpoints. Use `ColumnSpan()` on a component to choose how many of its parent's columns it occupies. In this contact form, the email field takes a full row from 48rem. From 80rem it takes two of the four columns, fitting alongside both name fields:
+Use `ColumnSpan()` on a component to set how many columns it occupies in its parent schema. You can set both counts and spans at specific breakpoints, with `filament.Columns` and `filament.ColumnSpans`. This contact form has one column by default, two from 48rem and four from 80rem:
 
 ```go
 import (
@@ -103,9 +71,8 @@ import (
 )
 
 forms.NewForm("contact").
-	ColumnSpanFull().
 	Columns(filament.Columns{"md": 2, "xl": 4}).
-	Gap(filament.GapCompact).
+	Dense(true).
 	Schema([]filament.Component{
 		forms.NewTextInput("first_name"),
 		forms.NewTextInput("last_name"),
@@ -115,28 +82,26 @@ forms.NewForm("contact").
 				"md": {Full: true},
 				"xl": {Count: 2},
 			}),
+		forms.NewTextInput("street_address").
+			ColumnSpanFull(),
 	})
 ```
 
-Both maps use minimum viewport widths: `default` (all widths), `sm` (40rem), `md` (48rem), `lg` (64rem), `xl` (80rem) and `2xl` (96rem). Counts and spans start at one and carry forward until the next breakpoint you set. Set an explicit `1` to return to one at a breakpoint. A span never exceeds the available columns.
+At `md` the email field fills its own row. At `xl` it shares a row with both names. `ColumnSpanFull()` gives the street address a full row at every width. You can also call these methods on the form itself to set its width in the surrounding schema.
 
-`ColumnSpan(2)` applies from `lg`, just like `Columns(2)`. `ColumnSpanFull()` spans the full row at every width. Here it applies to the form itself, independently of the columns inside it. Custom components and fields get the same methods by embedding `ComponentBase` or `FieldBase`.
+Each setting starts at one and applies from the specified viewport width until you override it at a larger breakpoint. Use `default` for all widths, `sm` for 40rem, `md` for 48rem, `lg` for 64rem, `xl` for 80rem or `2xl` for 96rem. A single number, such as `ColumnSpan(2)`, applies from `lg`. A component never spans more columns than its parent has.
 
-### Adjusting the gap between components
+Each call replaces the previous setting, including all its breakpoints. Use `Columns(1)` or `ColumnSpan(1)` to reset it, or specify one at a breakpoint to switch back to a single column from that width. Both methods panic on zero counts and empty breakpoint maps, and each `filament.ColumnSpans` entry sets either `Count` or `Full`, not both.
 
-`Gap(filament.GapCompact)` halves the normal spacing between rows and columns. Use `filament.GapNone` to remove it or `filament.GapDefault` to restore it.
+### Adjusting the gap
 
-### Replacing layout settings
+Use `Dense(true)` to halve the usual spacing between rows and columns, or `Gap(false)` to remove it. `Dense(false)` and `Gap(true)` undo them. The gap applies even in a single column.
 
-Setting `Columns()` or `Gap()` directly on a container overrides just that setting on its schema, whether you call it before or after `Schema()`. This also applies to schemas returned by callbacks. For example, `Columns(1)` on a section forces one column but keeps the gap its callback returns.
-
-Calling the same method again replaces its previous value, including all breakpoints. `ColumnSpan(1)` clears any span, including `ColumnSpanFull()`. Empty maps, unknown breakpoints or gaps, and non-positive counts panic. For each `filament.ColumnSpans` entry, set either a positive `Count` or `Full: true`, never both.
-
-Layout settings take fixed values, not callbacks or expressions. To vary the layout by request, [return a schema from a callback](#working-out-components-from-the-forms-state). Filament copies breakpoint maps when you set them and keeps the layout and component list a schema had when assigned or returned by a callback. Components themselves remain shared: configure them before serving requests, and do not mutate them from request callbacks.
+Columns, spans and gaps take fixed values. To change the layout with form state, return a `*filament.Schema` from a [schema callback](#working-out-components-from-the-forms-state).
 
 ## Setting component keys
 
-A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components#adding-methods) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:
+A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:
 
 ```go
 import (
@@ -150,7 +115,9 @@ forms.NewForm("settings").
 	Schema([]filament.Component{
 		schemas.NewSection("Billing").
 			Key("billing").
-			Schema([]filament.Component{forms.NewTextInput("city")}),
+			Schema([]filament.Component{
+				forms.NewTextInput("city"),
+			}),
 	})
 ```
 
@@ -159,11 +126,9 @@ forms.NewForm("settings").
 - Components without a key, such as most sections, add nothing to the keys inside them.
 - The page is the root, with no key.
 
-Two components with the same absolute key couldn't be told apart, so the panel reports them when the app starts.
+Two components with the same absolute key couldn't be told apart, so Filament rejects them.
 
 ## Nesting state
-
-Keys and state paths are fixed configuration, not callbacks or expressions.
 
 A field's state path says where its value lives in its form's state. It's the field's name, after the state paths of the components around it, and starts again at each form:
 
@@ -179,15 +144,17 @@ forms.NewForm("settings").
 	Schema([]filament.Component{
 		schemas.NewSection("Address").
 			StatePath("address").
-			Schema([]filament.Component{forms.NewTextInput("city")}),
+			Schema([]filament.Component{
+				forms.NewTextInput("city"),
+			}),
 	})
 ```
 
-The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `StatePath("address")`, the submit handler receives `{ "address": { "city": "York" } }`.
+The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `StatePath("address")`, the submit handler receives `{"address": {"city": "York"}}`. A field's state path is its name, so fields and forms have no `StatePath()` method.
 
-An [entry](../infolists/overview#sharing-a-subject-and-nesting-entries) named `city` inside the same section also reads `address.city` from an inherited map subject. Binding a subject on the section or its schema starts entry lookups at that subject's root without changing field paths.
+The same section also nests [read-only entries](../infolists/overview#sharing-a-subject-and-nesting-entries). A `city` entry reads `address.city` from an inherited subject, even outside a form. Binding a new subject on the section or its schema makes the entry read `city` from that subject instead, without changing the field's path.
 
-Keys and state paths are separate on purpose: a section can nest the state of its fields without changing their keys, or have a key without nesting their state.
+A section can nest its fields' state without changing their keys, or have a key without nesting their state. Keys and state paths take fixed values, not callbacks or expressions.
 
 ### Sharing a state path between fields
 
@@ -214,7 +181,7 @@ import (
 }
 ```
 
-Each field runs its own hook. A field whose state path holds another's, such as `address` and `address.city`, is reported when the app starts.
+Each field runs its own hook.
 
 ## Hiding components
 
@@ -227,9 +194,7 @@ schemas.NewSection("Advanced").
 	Hidden(true)
 ```
 
-A hidden component keeps its place in the schema. Filament skips its content and child-schema callbacks when rendering, and you can't call its methods while it's hidden.
-
-By default, hidden fields don't submit. A [repeater](../forms/repeater) that opts in with `SubmittedWhenHidden(true)` is an exception: Filament resolves its item schemas even while hidden, including nested items. This lets server callbacks read the same protected values when filling, editing and submitting the form. A conditional opt-in also needs these values to evaluate the condition. Filament still withholds the hidden items from the browser.
+A hidden component keeps its place in the schema. Filament doesn't render its content, and you can't call its methods while it's hidden.
 
 <DynamicSetting language="go" methods="Hidden() Visible()" expressions="browser" />
 
@@ -247,7 +212,7 @@ schemas.NewSection("Company").
 	})
 ```
 
-A custom component has the same methods by embedding [`ComponentBase`](custom-components#hiding-and-disabling-a-custom-component).
+A custom component has the same methods by embedding `filament.ComponentBase`, as the [custom components documentation](custom-components) explains.
 
 > [!WARNING]
 > The form's state comes from the browser, so decide what a user may see or change from the request, as [authorizing users](../security/authorizing-users) explains.
@@ -267,11 +232,9 @@ Its fields keep their values, and their writing methods, such as a repeater's `a
 
 <DynamicSetting language="go" methods="Disabled()" expressions="browser" />
 
-A form nested inside an expression-disabled section does not follow that outer expression in the browser. The server still refuses its submission. Put the expression on fields inside the form, or use a callback on the outer section.
-
 ## Working out components from the form's state
 
-The same `Schema()` method accepts a component slice or a callback. Use a callback to work out the components inside a section, unordered list or custom component from the form's state, such as different fields for each type of account:
+The same `Schema()` method on a section, unordered list or custom component accepts a slice, a `*filament.Schema`, or a callback that returns either. It doesn't accept expressions. Use a callback to work out the components from the form's state, such as different fields for each type of account:
 
 ```go
 import (
@@ -283,7 +246,7 @@ import (
 schemas.NewSection("Billing").
 	Key("billing").
 	Schema(func(ctx *filament.Context) ([]filament.Component, error) {
-		fields := []filament.Component{
+		components := []filament.Component{
 			forms.NewSelect("billing_type").
 				Options([]forms.SelectOption{
 					forms.NewSelectOption("person", "Person"),
@@ -293,24 +256,20 @@ schemas.NewSection("Billing").
 		}
 
 		if ctx.String("billing_type") == "company" {
-			fields = append(fields, forms.NewTextInput("company_name").
+			components = append(components, forms.NewTextInput("company_name").
 				Required(true))
 		}
 
-		return fields, nil
+		return components, nil
 	})
 ```
 
 Make the fields it reads [`Live()`](../forms/live-updates) to show the change at once.
 
-Return a `*filament.Schema` instead of a slice to set columns or spacing along with its components, such as `return filament.NewSchema(fields).Columns(2), nil`. Sections, unordered lists and custom components accept slices, `*filament.Schema` values, or callbacks returning either, never expressions.
+To vary the [layout](#setting-columns) with the form's state, return a `*filament.Schema` instead of the slice. Leave the setting you want to vary off the section itself.
 
-Each `Schema()` call replaces the previous schema, not the [layout settings on the container](#replacing-layout-settings). Page and form schemas accept only fixed component slices or `*filament.Schema` values; put a section inside them for request-dependent content.
+Page and form schemas take fixed components only, so put a section inside them for components that change.
 
 <DynamicSetting language="go" methods="Schema()" expressions="none" />
 
-[Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept callbacks, resolved inside each item.
-
-A field that appears uses its default only if it has no value to fill. When editing a [persisted record](../forms/persistence#mapping-allowed-attributes), Filament checks the stored attribute before using the default. A field that disappears leaves the form's state, validation and submission.
-
-Filament can't check the components returned by a callback when the app starts, so two with the same key fail the request instead.
+A field that appears starts with its [default](../forms/overview#setting-the-default-value-of-a-field), or its stored attribute when editing a [persisted record](../forms/persistence#mapping-allowed-attributes). A field that disappears leaves the form's state, validation and submission. [Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept callbacks, resolved inside each item.
