@@ -388,6 +388,34 @@ forms.NewRepeater("comments").
 
 For manual forms, `RecordIdentity(true)` carries each item's `_record` without loading or saving the relationship. Your handlers must resolve and authorize those selectors themselves.
 
+### Integrating with a `BelongsToMany` Eloquent relationship
+
+The repeater saves its items to the related model, not to the pivot table, so it can't use a `belongs_to_many` relationship. To edit each row of a pivot table as an item, use a `has_many` relationship to a pivot model, such as an `OrderProducts` relationship on an `Order` model.
+
+The pivot model needs its own primary key column, such as `ID`, so Filament can tell which rows to create, update and delete.
+
+Then use that relationship with the repeater:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+forms.NewRepeater("order_products").
+	Relationship[models.Order, models.OrderProduct]("OrderProducts").
+	Schema([]filament.Component{
+		forms.NewTextInput("product_id").
+			Integer().
+			Required(true),
+		forms.NewTextInput("quantity").
+			Integer().
+			Required(true),
+	})
+```
+
 ### Reordering items in a relationship
 
 By default, relationship items can't be reordered, because the related model needs a column to store their order. To enable reordering, use the `OrderColumn()` method, passing in the name of an integer column on your related model:

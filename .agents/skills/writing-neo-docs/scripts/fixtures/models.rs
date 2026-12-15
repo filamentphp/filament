@@ -52,6 +52,21 @@ pub struct PostNote {
     pub body: String,
 }
 
+#[model]
+pub struct Order {
+    pub id: u64,
+    #[has_many]
+    pub order_products: HasMany<OrderProduct>,
+}
+
+#[model]
+pub struct OrderProduct {
+    pub id: u64,
+    pub order_id: u64,
+    pub product_id: u64,
+    pub quantity: i64,
+}
+
 pub struct PostPolicy;
 
 #[policy]
