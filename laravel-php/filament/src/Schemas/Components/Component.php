@@ -455,6 +455,7 @@ abstract class Component
                 $settings['default'], $settings['rules'], $settings['validationMessages'], $settings['validationAttribute'],
                 $settings['isValidated'], $settings['isSubmitted'], $settings['isSubmittedWhenHidden'], $settings['isSubmittedWhenDisabled'],
                 $settings['componentsToPartiallyRenderAfterStateUpdated'], $settings['isPartiallyRenderedAfterStateUpdated'],
+                $settings['regexPattern'], $settings['inValidationRuleValues'], $settings['shouldUniqueValidationIgnoreRecordByDefault'],
             );
         }
 

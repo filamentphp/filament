@@ -135,6 +135,12 @@ class TextInput extends Field
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
+    public function currentPassword(bool | Expression | Closure $condition = true, ?string $guard = null): static
+    {
+        return $this->rule(filled($guard) ? "current_password:{$guard}" : 'current_password', $condition);
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
     public function numeric(bool | Expression | Closure $condition = true): static
     {
         return $this->typeWhen('numeric', $condition);

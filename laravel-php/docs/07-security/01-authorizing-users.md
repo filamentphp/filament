@@ -8,7 +8,7 @@ A panel's [middleware](../panels/overview#protecting-a-panel) decides who may op
 
 ## Treating browser input as untrusted
 
-Validation checks values against your fields' settings and [rules](../forms/overview#validating-fields), not the user's permissions. A user can send any values, call any method of a visible component, and make any branch of a [`schema()` callback](../schemas/overview#working-out-components-from-the-forms-state) appear. Treat these as untrusted:
+Validation checks values against your fields' settings and [rules](../forms/validation), not the user's permissions. A user can send any values, call any method of a visible component, and make any branch of a [`schema()` callback](../schemas/overview#working-out-components-from-the-forms-state) appear. Treat these as untrusted:
 
 - The form's state, which every callback reads, and the `$data` your submit handler receives.
 - A method's `$arguments`, and a select's search.

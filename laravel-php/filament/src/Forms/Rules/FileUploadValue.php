@@ -38,13 +38,13 @@ class FileUploadValue implements ValidationRule
         }
 
         if (count($files) < $this->field->getMinFiles($this->context)) {
-            $fail(str_replace(':min', (string) $this->field->getMinFiles($this->context), $messages['min_files'] ?? 'The :attribute field must have at least :min files.'));
+            $fail(str_replace(':min', (string) $this->field->getMinFiles($this->context), $messages['min'] ?? 'The :attribute field must have at least :min files.'));
 
             return;
         }
 
         if (count($files) > $this->field->getMaxFiles($this->context)) {
-            $fail(str_replace(':max', (string) $this->field->getMaxFiles($this->context), $messages['max_files'] ?? 'The :attribute field must not have more than :max files.'));
+            $fail(str_replace(':max', (string) $this->field->getMaxFiles($this->context), $messages['max'] ?? 'The :attribute field must not have more than :max files.'));
 
             return;
         }

@@ -574,4 +574,4 @@ FileUpload::make('attachments')
 
 <DynamicSetting language="php" methods="minFiles() maxFiles()" expressions="none" />
 
-You can customize the error messages with `validationMessages()`, using the `file`, `min_files`, `max_files` and `dimensions` keys.
+You can customize the error messages with `validationMessages()`, using the `file`, `min`, `max` and `dimensions` keys.

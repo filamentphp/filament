@@ -5,6 +5,7 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Concerns\CanBeValidated;
 use Filament\Forms\Concerns\HasContentSlots;
 use Filament\Forms\Concerns\HasHint;
 use Filament\Schema;
@@ -19,6 +20,7 @@ use stdClass;
 
 abstract class Field extends Component
 {
+    use CanBeValidated;
     use CanLimitItemsForProcessing;
     use HasContentSlots;
     use HasHint;
@@ -473,7 +475,7 @@ abstract class Field extends Component
     /** @return list<mixed> */
     public function getRules(Context $context): array
     {
-        $rules = [$this->isRequired($context) ? 'required' : 'nullable', ...$this->getTypeRules($context)];
+        $rules = [$this->isRequired($context) ? 'required' : 'nullable', ...$this->getTypeRules($context), ...$this->getShortcutRules($context)];
 
         foreach ($this->rules as [$rule, $condition]) {
             if (! $this->evaluateBoolean($condition, $context)) {

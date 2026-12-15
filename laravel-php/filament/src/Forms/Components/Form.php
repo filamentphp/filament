@@ -24,6 +24,7 @@ use Filament\Schemas\Tree;
 use Filament\Upload;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\ValidationRuleParser;
 use LogicException;
@@ -1241,11 +1242,13 @@ class Form extends Component
                 $data = $entry->container === '' ? $validationValues->all() : $validationValues->get($entry->container);
                 $data = is_array($data) ? $data : [];
                 Arr::set($data, $name, $value);
+                $attributes = [$name => $field->getValidationAttribute($here)];
+                $rules = static::resolveRulePaths(['bail', ...$submissionRules, ...$field->getRules($here)], $entry->container, $validationValues, $data, $attributes);
                 $validator = Validator::make(
                     $data,
-                    [$name => ['bail', ...$submissionRules, ...$field->getRules($here)]],
+                    [$name => $rules],
                     Arr::prependKeysWith($field->getValidationMessages($here), $name . '.'),
-                    [$name => $field->getValidationAttribute($here)],
+                    $attributes,
                 );
 
                 // Let Laravel expand conditional rules before moving exclusions ahead of required/type checks.
@@ -1504,5 +1507,54 @@ class Form extends Component
         }
 
         return ['nodes' => (object) $nodes];
+    }
+
+    /**
+     * Rewrites rule paths that leave the field's container, such as `same:../email` or `required_if:/type,business`,
+     * to keys holding the values they name, since each field validates against its container.
+     *
+     * @param  list<mixed>  $rules
+     * @param  array<array-key, mixed>  $data
+     * @param  array<string, string>  $attributes
+     * @return list<mixed>
+     */
+    protected static function resolveRulePaths(array $rules, string $container, FormState $values, array &$data, array &$attributes): array
+    {
+        foreach ($rules as $index => $rule) {
+            if (! is_string($rule) || ! str_contains($rule, ':')) {
+                continue;
+            }
+
+            [$ruleName, $parameters] = ValidationRuleParser::parse($rule);
+            $parameters = is_array($parameters) ? array_map(static fn (mixed $parameter): string => is_scalar($parameter) ? (string) $parameter : '', $parameters) : [];
+            $count = match ($ruleName) {
+                'Same', 'Different', 'Gt', 'Gte', 'Lt', 'Lte', 'After', 'AfterOrEqual', 'Before', 'BeforeOrEqual', 'DateEquals', 'Confirmed',
+                'RequiredIf', 'RequiredUnless', 'RequiredIfAccepted', 'RequiredIfDeclined', 'ProhibitedIf', 'ProhibitedUnless', 'ProhibitedIfAccepted', 'ProhibitedIfDeclined',
+                'AcceptedIf', 'DeclinedIf', 'ExcludeIf', 'ExcludeUnless', 'MissingIf', 'MissingUnless', 'PresentIf', 'PresentUnless' => 1,
+                'RequiredWith', 'RequiredWithAll', 'RequiredWithout', 'RequiredWithoutAll', 'Prohibits', 'PresentWith', 'PresentWithAll',
+                'MissingWith', 'MissingWithAll', 'ExcludeWith', 'ExcludeWithout' => count($parameters),
+                default => 0,
+            };
+            $isChanged = false;
+
+            foreach (array_slice($parameters, 0, $count, preserve_keys: true) as $position => $path) {
+                if (! (str_starts_with($path, '/') || str_starts_with($path, '../'))) {
+                    continue;
+                }
+
+                $path = FormState::relative($container, $path);
+                $key = '__filament_path_' . count($attributes);
+                $data[$key] = $values->get($path);
+                $attributes[$key] = str_replace('_', ' ', Str::snake(Str::afterLast($path, '.')));
+                $parameters[$position] = $key;
+                $isChanged = true;
+            }
+
+            if ($isChanged) {
+                $rules[$index] = Str::before($rule, ':') . ':' . implode(',', $parameters);
+            }
+        }
+
+        return $rules;
     }
 }

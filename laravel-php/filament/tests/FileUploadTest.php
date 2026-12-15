@@ -331,7 +331,7 @@ it('checks counts, names and distinct references before any file reads and prese
     $submitted = null;
     $form = Form::make('files')->schema([
         FileUpload::make('photos')->upload($this->upload)->multiple()->minFiles(1)->maxFiles(2)->withFileNames()->storeFiles(false)
-            ->validationMessages(['file' => 'Invalid :attribute.', 'min_files' => 'Minimum :min.', 'max_files' => 'Maximum :max.']),
+            ->validationMessages(['file' => 'Invalid :attribute.', 'min' => 'Minimum :min.', 'max' => 'Maximum :max.']),
     ])->submitUsing(static function (array $data) use (&$submitted): void {
         $submitted = $data;
     });

@@ -35,7 +35,7 @@ class Rating extends Field
 }
 ```
 
-Register the [React rating field](../../../ui/docs/04-custom-fields.md#binding-a-field-to-its-state) under the same `rating` type. `parent::getProps()` supplies the standard field props, including the state path. `stars` tells the control how many choices to show. The browser sends a number, so `getTypeRules()` checks both the type and range on the server. Filament applies these checks alongside `required()` and any [additional rules](01-overview.md#adding-validation-rules).
+Register the [React rating field](../../../ui/docs/04-custom-fields.md#binding-a-field-to-its-state) under the same `rating` type. `parent::getProps()` supplies the standard field props, including the state path. `stars` tells the control how many choices to show. The browser sends a number, so `getTypeRules()` checks both the type and range on the server. Filament applies these checks alongside `required()` and any [additional rules](11-validation.md#other-rules).
 
 For checks that must also run on submitted server-protected values, such as authorizing a file reference, override `getSubmissionRules(Context $context, mixed $wireValue): array`. Returning rules opts these values into validation. These rules run after exclusions and before ordinary field rules. Validate the rule's value, not `$wireValue`: the latter preserves JSON objects for unchanged browser input and is `null` otherwise.
 

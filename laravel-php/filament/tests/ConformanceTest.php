@@ -443,7 +443,7 @@ class ConformanceFixture
                 ['_record' => 7, 'body' => 'First', 'parts' => [['_record' => 21, 'body' => 'Nested']]],
                 ['_record' => 13, 'body' => 'Second', 'parts' => []],
             ]])]),
-            static::regressionsPage(), static::validationPage(),
+            static::regressionsPage(), static::validationPage(), static::validationShortcutsPage(),
             Page::make('text-inputs')->content([
                 Form::make('clipboard')->schema([
                     TextInput::make('mode')->live(),
@@ -716,6 +716,25 @@ class ConformanceFixture
             TextInput::make('token')->submitted(false)->validated(false)->rules(['min:10']),
             TextInput::make('pin')->submitted(false)->rules(['min:4']),
             TextInput::make('lead')->rules(['same:members.k1.email'])->validationMessages(['same' => 'The lead must match the first member.']),
+        ])]);
+    }
+
+    protected static function validationShortcutsPage(): Page
+    {
+        return Page::make('validation-shortcuts')->content([static::recordingForm('shortcuts', [
+            TextInput::make('type'),
+            TextInput::make('email'),
+            Section::make('Billing')->statePath('billing')->schema([
+                TextInput::make('company')->requiredIf('../type', 'business'),
+                TextInput::make('contact_email')->different('/email'),
+                TextInput::make('confirmation')->same('email', isStatePathAbsolute: true),
+            ]),
+            TextInput::make('username')->alphaDash()->startsWith(['user_'])->validationMessages(['starts_with' => 'Start with user_.']),
+            TextInput::make('status')->in(['draft', 'published']),
+            TextInput::make('code')->regex('/^[A-Z]{3}$/'),
+            TextInput::make('slug')->notIn(['admin']),
+            TextInput::make('min_price')->numeric(),
+            TextInput::make('max_price')->numeric()->gt('min_price'),
         ])]);
     }
 

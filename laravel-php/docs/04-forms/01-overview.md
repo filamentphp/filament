@@ -285,6 +285,8 @@ TextInput::make('site_name')
 
 Each field also validates its own value, such as a text input's `maxLength()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
 
+The [validation](11-validation.md) page lists every validation rule method, such as `in()`, `unique()` and `requiredIf()`.
+
 ### Marking a field as required
 
 Required fields show an asterisk after their label. You may hide it, or show it on a field that isn't required, using the `markAsRequired()` method. It doesn't change validation:
