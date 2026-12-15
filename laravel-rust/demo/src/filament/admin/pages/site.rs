@@ -40,7 +40,7 @@ pub fn page() -> Page {
                     TextInput::new("site_name")
                         .required(true)
                         .max_length(80)
-                        .live_on_blur()
+                        .live_on_blur(true)
                         .helper_text("The name your customers see.")
                         .after_state_updated(|context| async move {
                             let old_slug =

@@ -2486,30 +2486,28 @@ func conformanceLiveness() *forms.Form {
 		forms.NewTextInput("log"),
 		forms.NewTextInput("fixed_off").Live(true).Disabled(true),
 		forms.NewTextInput("expr_off").Live(true).Disabled(filament.State("lock").IsFilled()),
-		forms.NewTextInput("called").Live(func(*filament.Context) (*filament.Live, error) {
-			return &filament.Live{OnBlur: true}, nil
+		forms.NewTextInput("called").LiveOnBlur(func(*filament.Context) (bool, error) {
+			return true, nil
 		}),
-		forms.NewTextInput("both").Live(filament.Live{OnBlur: true, Debounce: 500 * time.Millisecond}),
-		forms.NewTextInput("zero").LiveDebounce(0),
+		forms.NewTextInput("both").LiveOnBlur(true).LiveDebounce(500*time.Millisecond),
+		forms.NewTextInput("zero").LiveDebounce(time.Duration(0)),
 		forms.NewTextInput("shown").Live(true).Hidden(filament.State("hide").IsFilled()).AfterStateUpdated(note("shown")),
 		forms.NewTextInput("concealed").Live(true).Hidden(conformanceHidden).AfterStateUpdated(note("concealed")),
 		schemas.NewSection("Locks").Key("locks").Disabled(filament.State("lock").IsFilled()).Schema([]filament.Component{
 			forms.NewTextInput("inside").Live(true),
 		}),
-		forms.NewTextInput("reset").Live(filament.Live{OnBlur: true, Debounce: 500 * time.Millisecond}).Live(true),
-		forms.NewTextInput("blur_then_debounce").LiveOnBlur().LiveDebounce(750*time.Millisecond),
-		forms.NewTextInput("debounce_then_blur").LiveDebounce(750*time.Millisecond).LiveOnBlur(),
-		forms.NewTextInput("disabled").LiveOnBlur().Live(false),
-		forms.NewTextInput("reenabled").Live(false).LiveOnBlur(),
-		forms.NewTextInput("callback_replaced").Live(func(*filament.Context) (*filament.Live, error) {
-			return nil, errors.New("replaced live callback")
-		}).LiveDebounce(250*time.Millisecond),
-		forms.NewTextInput("dynamic").Live(func(ctx *filament.Context) (*filament.Live, error) {
-			if ctx.String("lock") == "yes" {
-				return nil, nil
-			}
-
-			return &filament.Live{OnBlur: true, Debounce: 350 * time.Millisecond}, nil
+		forms.NewTextInput("reset").LiveOnBlur(true).LiveDebounce(500*time.Millisecond).Live(true),
+		forms.NewTextInput("blur_then_debounce").LiveOnBlur(true).Live(true).LiveDebounce(750*time.Millisecond),
+		forms.NewTextInput("debounce_then_blur").LiveDebounce(750*time.Millisecond).Live(true).LiveOnBlur(true),
+		forms.NewTextInput("disabled").LiveOnBlur(true).Live(false),
+		forms.NewTextInput("reenabled").Live(false).LiveOnBlur(true),
+		forms.NewTextInput("callback_replaced").Live(func(*filament.Context) (bool, error) {
+			return false, errors.New("replaced live callback")
+		}).Live(true).LiveDebounce(250*time.Millisecond),
+		forms.NewTextInput("dynamic").Live(func(ctx *filament.Context) (bool, error) {
+			return ctx.String("lock") != "yes", nil
+		}).LiveOnBlur(true).LiveDebounce(func(*filament.Context) (time.Duration, error) {
+			return 350 * time.Millisecond, nil
 		}),
 		forms.NewTextInput("minimum").LiveDebounce(time.Millisecond),
 	)
@@ -2618,7 +2616,7 @@ func conformanceChoices() *forms.Form {
 // Schema, and hidden by a callback.
 func conformanceCustoms() *forms.Form {
 	return recordingConformanceForm("customs",
-		newConformanceStars("score").Required(true).Label("Score").LiveOnBlur().
+		newConformanceStars("score").Required(true).Label("Score").LiveOnBlur(true).
 			AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.Set("summary", encode(ctx.Old)+" to "+encode(ctx.Get("score")))
 

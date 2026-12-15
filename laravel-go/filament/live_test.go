@@ -163,7 +163,7 @@ func contact() *forms.TextInput {
 	method := func(ctx *filament.Context) string { return ctx.State.String("method") }
 
 	return forms.NewTextInput("contact").
-		LiveOnBlur().
+		LiveOnBlur(true).
 		Label(func(ctx *filament.Context) (string, error) {
 			if method(ctx) == "email" {
 				return "Email address", nil
@@ -201,17 +201,18 @@ func TestWhetherAFieldIsLiveAndWhatItRendersCanComeFromCallbacks(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewTextInput("mode"),
 		forms.NewTextInput("title").
-			Live(func(ctx *filament.Context) (*filament.Live, error) {
-				switch ctx.String("mode") {
-				case "blur":
-					return &filament.Live{OnBlur: true}, nil
-				case "slow":
-					return &filament.Live{OnBlur: true, Debounce: 900 * time.Millisecond}, nil
-				case "off":
-					return nil, nil
-				default:
-					return &filament.Live{}, nil
+			Live(func(ctx *filament.Context) (bool, error) {
+				return ctx.String("mode") != "off", nil
+			}).
+			LiveOnBlur(func(ctx *filament.Context) (bool, error) {
+				return ctx.String("mode") == "blur" || ctx.String("mode") == "slow", nil
+			}).
+			LiveDebounce(func(ctx *filament.Context) (time.Duration, error) {
+				if ctx.String("mode") == "slow" {
+					return 900 * time.Millisecond, nil
 				}
+
+				return 0, nil
 			}).
 			PartiallyRenderComponentsAfterStateUpdated(func(ctx *filament.Context) ([]string, error) {
 				if ctx.String("title") == "all" {
@@ -252,8 +253,8 @@ func TestLiveRejectsInvalidDelaysFromValuesAndCallbacks(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/dynamic=%t", debounce, dynamic), func(t *testing.T) {
 				field := forms.NewTextInput("title").LiveDebounce(debounce)
 				if dynamic {
-					field.Live(func(*filament.Context) (*filament.Live, error) {
-						return &filament.Live{Debounce: debounce}, nil
+					field.LiveDebounce(func(*filament.Context) (time.Duration, error) {
+						return debounce, nil
 					})
 				}
 
@@ -267,9 +268,9 @@ func TestLiveRejectsInvalidDelaysFromValuesAndCallbacks(t *testing.T) {
 func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewTextInput("off").Live(false),
-		forms.NewTextInput("blur").Live(filament.Live{OnBlur: true}),
+		forms.NewTextInput("blur").LiveOnBlur(true),
 		// The setter replaces what a shortcut set.
-		forms.NewTextInput("reset").LiveOnBlur().Live(false),
+		forms.NewTextInput("reset").LiveOnBlur(true).Live(false),
 		forms.NewTextInput("title").
 			Live(true).
 			PartiallyRenderAfterStateUpdated(true).

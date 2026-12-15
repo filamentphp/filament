@@ -122,17 +122,6 @@ type Field interface {
 // unless [FieldBase.MaxItemsForProcessing] sets another.
 const DefaultMaxItemsForProcessing = 100
 
-// Live is how a live field sends its changes, which Live takes:
-// as the user types, debounced by the field, as Live does; when the user
-// leaves the field, with OnBlur, as LiveOnBlur does; or once the user stops
-// typing for Debounce, as LiveDebounce does. For text, OnBlur takes precedence
-// over Debounce; a chosen value uses Debounce regardless of OnBlur. A zero
-// Debounce leaves it to the field; other delays must be at least a millisecond.
-type Live struct {
-	OnBlur   bool
-	Debounce time.Duration
-}
-
 // liveProps is how a live field sends its changes, as its React component
 // receives it. A nil Debounce leaves it to the field.
 type liveProps struct {
@@ -246,7 +235,9 @@ type fieldSettings struct {
 	fillUsing                func(ctx *Context, value any) (any, error)
 	submitUsing              func(ctx *Context, value any) (any, error)
 	afterUpdated             func(ctx *Context) error
-	live                     Prop[*Live]
+	live                     Prop[bool]
+	liveOnBlur               Prop[bool]
+	liveDebounce             Prop[time.Duration]
 	partialItself            Prop[bool]
 	partialKeys              Prop[[]string]
 	maxItemsForProcessing    Prop[int]
@@ -588,38 +579,47 @@ func (f *FieldBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self 
 // it in the browser without it.
 //
 // It takes true, which sends text once the user stops typing for 300
-// milliseconds, false for a field that isn't live, a [Live] to choose how it
-// sends its changes, or a callback that works it out from ctx each time the
-// form renders, returning nil for a field that isn't live. LiveOnBlur and
-// LiveDebounce are shortcuts. Each call replaces the previous live configuration,
-// including a callback, without running it.
-func (f *FieldBase[Self]) Live[V bool | Live | func(ctx *Context) (*Live, error)](live V) Self {
-	switch live := any(live).(type) {
-	case bool:
-		f.live = fixed[*Live](nil)
-		if live {
-			f.live = fixed(&Live{})
-		}
-	case Live:
-		f.live = fixed(&live)
-	case func(ctx *Context) (*Live, error):
-		f.live = Prop[*Live]{using: live}
-	}
+// milliseconds and chosen values at once, false for a field that isn't live,
+// or a callback that works it out from ctx each time the form renders. It
+// resets [FieldBase.LiveOnBlur] and [FieldBase.LiveDebounce], and replaces an
+// earlier callback without running it.
+func (f *FieldBase[Self]) Live[V bool | func(ctx *Context) (bool, error)](condition V) Self {
+	f.live = NewProp[bool](condition)
+	f.liveOnBlur = Prop[bool]{}
+	f.liveDebounce = Prop[time.Duration]{}
 
 	return f.self
 }
 
-// LiveOnBlur makes the field Live, sending its changes when the user leaves
-// it instead of as they type. A select sends its change when the user
-// chooses a value.
-func (f *FieldBase[Self]) LiveOnBlur() Self {
-	return f.Live(Live{OnBlur: true})
+// LiveOnBlur sets whether the [FieldBase.Live] field sends its text when the
+// user leaves it instead of as they type: a bool, or a callback that works it
+// out from ctx. A field that isn't live becomes live. A select sends its
+// change when the user chooses a value either way.
+func (f *FieldBase[Self]) LiveOnBlur[V bool | func(ctx *Context) (bool, error)](condition V) Self {
+	f.liveOnBlur = NewProp[bool](condition)
+	f.makeLive()
+
+	return f.self
 }
 
-// LiveDebounce makes the field Live, sending its changes once the user stops
-// typing for debounce.
-func (f *FieldBase[Self]) LiveDebounce(debounce time.Duration) Self {
-	return f.Live(Live{Debounce: debounce})
+// LiveDebounce sets how long the [FieldBase.Live] field waits after the user
+// stops typing before it sends its changes, which also delays chosen values:
+// a duration, or a callback that works it out from ctx. Zero uses the field's
+// default, other delays must be at least a millisecond, and a field that isn't
+// live becomes live. Text sends on blur without waiting when
+// [FieldBase.LiveOnBlur] is set too.
+func (f *FieldBase[Self]) LiveDebounce[V time.Duration | func(ctx *Context) (time.Duration, error)](debounce V) Self {
+	f.liveDebounce = NewProp[time.Duration](debounce)
+	f.makeLive()
+
+	return f.self
+}
+
+// makeLive makes a field that isn't live live, keeping a callback that Live set.
+func (f *FieldBase[Self]) makeLive() {
+	if live, isFixed := f.live.Value(); isFixed && !live {
+		f.live = fixed(true)
+	}
 }
 
 // PartiallyRenderAfterStateUpdated sets whether only this field renders again when its

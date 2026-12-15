@@ -366,19 +366,29 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	var live *liveProps
 
 	if !locked {
-		config, err := f.live.resolve(ctx, ctx.State)
+		isLive, err := f.live.resolve(ctx, ctx.State)
 		if err != nil {
 			return wireNode{}, err
 		}
 
-		if config != nil {
-			if config.Debounce < 0 || config.Debounce > 0 && config.Debounce < time.Millisecond {
+		if isLive {
+			onBlur, err := f.liveOnBlur.resolve(ctx, ctx.State)
+			if err != nil {
+				return wireNode{}, err
+			}
+
+			debounce, err := f.liveDebounce.resolve(ctx, ctx.State)
+			if err != nil {
+				return wireNode{}, err
+			}
+
+			if debounce < 0 || debounce > 0 && debounce < time.Millisecond {
 				return wireNode{}, fmt.Errorf("filament: live debounce for field %q must be zero or at least one millisecond", resolved.path)
 			}
-			live = &liveProps{OnBlur: config.OnBlur}
+			live = &liveProps{OnBlur: onBlur}
 
-			if config.Debounce > 0 {
-				milliseconds := config.Debounce.Milliseconds()
+			if debounce > 0 {
+				milliseconds := debounce.Milliseconds()
 				live.Debounce = &milliseconds
 			}
 		}

@@ -24,7 +24,7 @@ The sibling `slug` field must be in the same form. Changes from hooks return to 
 
 `live()` sends text changes after a 300 ms typing pause and chosen values, such as select options, immediately. Use `live(onBlur: true)` to send text when the field loses focus, or `live(debounce: 750)` to choose a delay in milliseconds. A debounce also delays chosen values. With both options, text sends immediately on blur, while chosen values use the debounce without waiting for blur.
 
-Use `live(false)` to disable live updates. Each call replaces every argument, so `live(onBlur: true)->live()` restores the default timing.
+Use `live(false)` to disable live updates. Each call replaces every argument, so `live(onBlur: true)->live()` restores the default timing, and `live(onBlur: true)->live(false)` leaves the field not live.
 
 The `condition`, `onBlur` and `debounce` parameters each accept a server callback with [contextual injection](overview#field-callbacks):
 

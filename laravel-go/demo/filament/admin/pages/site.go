@@ -36,7 +36,7 @@ func Site() *filament.Page {
 					}).
 					Columns(2).
 					Schema(filament.NewSchema([]filament.Component{
-						forms.NewTextInput("site_name").Required(true).MaxLength(80).LiveOnBlur().
+						forms.NewTextInput("site_name").Required(true).MaxLength(80).LiveOnBlur(true).
 							HelperText("The name your customers see.").
 							AfterStateUpdated(func(ctx *filament.Context) error {
 								oldName, _ := ctx.Old.(string)

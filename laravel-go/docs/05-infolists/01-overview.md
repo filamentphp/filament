@@ -299,7 +299,7 @@ import (
 forms.NewForm("edit").
 	Schema([]filament.Component{
 		forms.NewTextInput("city").
-			LiveOnBlur(),
+			LiveOnBlur(true),
 		infolists.NewTextEntry("summary").
 			State(func(ctx *filament.Context) (any, error) {
 				return "City: " + ctx.String("city"), nil

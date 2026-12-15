@@ -362,6 +362,9 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
         TextInput::new("trimmed")
             .trim(filament::expression::state("mode").is("on"))
             .into(),
+        TextInput::new("pulse")
+            .live_on_blur(state("mode").is("on"))
+            .into(),
         TextInput::new("title").max_items_for_processing(5).into(),
         Repeater::new("members").max_items_for_processing(5).into(),
         Repeater::new("crew").default(json!([])).into(),
@@ -381,6 +384,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
             r#"panel "admin", page "settings", form "settings", field "dynamic": search_debounce() takes a duration or a closure, not an expression"#,
             r#"panel "admin", page "settings", form "settings", field "phone": its tel_regex() isn't a valid pattern: unclosed group"#,
             r#"panel "admin", page "settings", form "settings", field "trimmed": trim() takes a fixed value or a closure, not an expression"#,
+            r#"panel "admin", page "settings", form "settings", field "pulse": live(), live_on_blur() and live_debounce() take fixed values or closures, not expressions"#,
             r#"panel "admin", page "settings", form "settings", field "title": max_items_for_processing() only applies to a field with items, such as a repeater"#,
             r#"panel "admin", page "settings", form "settings", field "crew": it has default(), which a field with items doesn't support yet"#,
             r#"panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another key()"#,

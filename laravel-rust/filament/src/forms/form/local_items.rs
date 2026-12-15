@@ -247,7 +247,7 @@ impl LocalItems {
                     || !base.label.is_local()
                     || !base.helper_text.is_local()
                     || !base.required.is_local()
-                    || base.live.value().is_none()
+                    || !base.has_fixed_live()
                     || base
                         .extra_input_attributes
                         .iter()

@@ -349,32 +349,44 @@ macro_rules! field_builders {
             /// follow the form in the browser without it.
             ///
             /// It takes `true`, which sends text once the user stops typing for 300
-            /// milliseconds, `false` for a field that isn't live, a
-            /// [`Live`]($crate::forms::Live) to choose how it sends its changes, or a closure
-            /// that works it out from the [`Context`]($crate::Context) each time the form
-            /// renders, returning `None` for a field that isn't live.
-            /// [`live_on_blur()`](Self::live_on_blur) and
-            /// [`live_debounce()`](Self::live_debounce) are shortcuts. Each call replaces the
-            /// previous live configuration, including a closure, without running it.
+            /// milliseconds and chosen values at once, `false` for a field that isn't live, or
+            /// a closure that works it out from the [`Context`]($crate::Context) each time the
+            /// form renders. It resets [`live_on_blur()`](Self::live_on_blur) and
+            /// [`live_debounce()`](Self::live_debounce), and replaces an earlier closure
+            /// without running it.
             #[must_use]
-            pub fn live(mut self, live: impl Into<$crate::props::Prop<Option<$crate::forms::Live>>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).live = live.into();
+            pub fn live(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                let base = $crate::forms::Field::base_mut(&mut self);
+                base.live = condition.into();
+                base.live_on_blur = None;
+                base.live_debounce = None;
                 self
             }
 
-            /// Makes the field [`live()`](Self::live), sending its changes when the user leaves
-            /// it instead of as they type. A select sends its change when the user chooses a
-            /// value.
+            /// Sets whether the [`live()`](Self::live) field sends its text when the user
+            /// leaves it instead of as they type: a `bool`, or a closure that works it out from
+            /// the [`Context`]($crate::Context). A field that isn't live becomes live. A select
+            /// sends its change when the user chooses a value either way.
             #[must_use]
-            pub fn live_on_blur(self) -> Self {
-                self.live($crate::forms::Live::default().on_blur())
+            pub fn live_on_blur(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                let base = $crate::forms::Field::base_mut(&mut self);
+                base.live_on_blur = Some(Box::new(condition.into()));
+                base.make_live();
+                self
             }
 
-            /// Makes the field [`live()`](Self::live), sending its changes once the user stops
-            /// typing for `debounce`.
+            /// Sets how long the [`live()`](Self::live) field waits after the user stops
+            /// typing before it sends its changes, which also delays chosen values: a
+            /// [`Duration`](std::time::Duration), or a closure that works it out from the
+            /// [`Context`]($crate::Context). Zero uses the field's default, and a field that
+            /// isn't live becomes live. Text sends on blur without waiting when
+            /// [`live_on_blur()`](Self::live_on_blur) is set too.
             #[must_use]
-            pub fn live_debounce(self, debounce: std::time::Duration) -> Self {
-                self.live($crate::forms::Live::default().debounce(debounce))
+            pub fn live_debounce(mut self, debounce: impl Into<$crate::props::Prop<std::time::Duration>>) -> Self {
+                let base = $crate::forms::Field::base_mut(&mut self);
+                base.live_debounce = Some(Box::new(debounce.into()));
+                base.make_live();
+                self
             }
 
             /// Sets whether only this field renders again when its change reaches the server,
@@ -451,7 +463,7 @@ pub use after_state_updated::AfterStateUpdated;
 #[doc(hidden)]
 pub use field::FieldTransform;
 pub(crate) use field::valid_item_key;
-pub use field::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Field, FieldBase, Live, ResolvedField};
+pub use field::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Field, FieldBase, ResolvedField};
 pub use field_name::FieldName;
 pub use file_upload::{Dimensions, FileUpload, FileUploadPanelLayout, FileUploadResizeMode};
 pub(crate) use form::disabled_component;

@@ -139,7 +139,7 @@ fn form(submitted: &Submitted) -> Form {
             Rating::new("score")
                 .required(true)
                 .label("Score")
-                .live_on_blur()
+                .live_on_blur(true)
                 .stars(|context: Context| async move {
                     Ok(if context.get_string("scale").as_deref() == Some("10") {
                         10

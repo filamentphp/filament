@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use filament::Context;
 use filament::expression::{state, when};
-use filament::forms::{Form, InputType, Live, Select, SelectOption, TextInput};
+use filament::forms::{Form, InputType, Select, SelectOption, TextInput};
 use filament::props::{Prop, Props};
 use filament::schemas::{Component, CustomComponent, Section, Text};
 use laravel::testing::prelude::*;
@@ -191,15 +191,18 @@ async fn whether_a_field_is_live_and_what_it_renders_can_come_from_callbacks() {
             Component::from(TextInput::new("mode")),
             TextInput::new("title")
                 .live(|context: Context| async move {
+                    Ok(context.get_string("mode").as_deref() != Some("off"))
+                })
+                .live_on_blur(|context: Context| async move {
+                    Ok(matches!(
+                        context.get_string("mode").as_deref(),
+                        Some("blur" | "slow")
+                    ))
+                })
+                .live_debounce(|context: Context| async move {
                     Ok(match context.get_string("mode").as_deref() {
-                        Some("blur") => Some(Live::default().on_blur()),
-                        Some("slow") => Some(
-                            Live::default()
-                                .on_blur()
-                                .debounce(Duration::from_millis(900)),
-                        ),
-                        Some("off") => None,
-                        _ => Some(Live::default()),
+                        Some("slow") => Duration::from_millis(900),
+                        _ => Duration::ZERO,
                     })
                 })
                 .partially_render_components_after_state_updated(|context: Context| async move {
@@ -275,9 +278,7 @@ async fn live_rejects_positive_submillisecond_delays_from_values_and_callbacks()
         for dynamic in [false, true] {
             let field = TextInput::new("title");
             let field = if dynamic {
-                field.live(
-                    move |_: Context| async move { Ok(Some(Live::default().debounce(debounce))) },
-                )
+                field.live_debounce(move |_: Context| async move { Ok(debounce) })
             } else {
                 field.live_debounce(debounce)
             };
@@ -293,11 +294,12 @@ async fn one_setter_takes_each_form_of_live_and_its_keys() {
     let app = common::form_app(
         Form::new("settings").schema([
             Component::from(TextInput::new("off").live(false)),
-            TextInput::new("blur")
-                .live(Live::default().on_blur())
-                .into(),
+            TextInput::new("blur").live_on_blur(true).into(),
             // The setter replaces what a shortcut set.
-            TextInput::new("reset").live_on_blur().live(false).into(),
+            TextInput::new("reset")
+                .live_on_blur(true)
+                .live(false)
+                .into(),
             TextInput::new("title")
                 .live(true)
                 .partially_render_after_state_updated(true)
@@ -411,7 +413,7 @@ async fn partially_render_after_state_updated_takes_false_or_a_closure_that_read
 /// A contact field whose settings follow the contact method.
 fn contact() -> TextInput {
     TextInput::new("contact")
-        .live_on_blur()
+        .live_on_blur(true)
         .label(|context: Context| async move {
             Ok(match context.state().get_string("method").as_deref() {
                 Some("email") => "Email address".to_owned(),

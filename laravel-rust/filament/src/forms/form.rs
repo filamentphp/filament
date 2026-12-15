@@ -1500,6 +1500,13 @@ impl Form {
                 ));
             }
 
+            if field.base().has_live_expression() {
+                problems.push(format!(
+                    "field \"{path}\": {}",
+                    super::field::LIVE_EXPRESSION_PROBLEM
+                ));
+            }
+
             if field.item_schema().is_none() && field.base().max_items_for_processing.is_some() {
                 problems.push(format!(
                     "field \"{path}\": max_items_for_processing() only applies to a field with items, such as a repeater"

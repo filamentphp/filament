@@ -114,7 +114,7 @@ func ratingForm(submitted *map[string]any) *forms.Form {
 		newRating("score").
 			Required(true).
 			Label("Score").
-			LiveOnBlur().
+			LiveOnBlur(true).
 			Stars(func(ctx *filament.Context) (int, error) {
 				if ctx.String("scale") == "10" {
 					return 10, nil

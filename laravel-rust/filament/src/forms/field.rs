@@ -366,7 +366,14 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub after_state_updated: Option<AfterStateUpdated>,
     #[doc(hidden)]
-    pub live: Prop<Option<Live>>,
+    pub live: Prop<bool>,
+    /// The value given to `live_on_blur()`, or `None` for `false`. Boxed, as the debounce is,
+    /// since few fields set one.
+    #[doc(hidden)]
+    pub live_on_blur: Option<Box<Prop<bool>>>,
+    /// The delay given to `live_debounce()`, or `None` for the field's own.
+    #[doc(hidden)]
+    pub live_debounce: Option<Box<Prop<Duration>>>,
     #[doc(hidden)]
     pub partially_render_after_state_updated: Prop<bool>,
     #[doc(hidden)]
@@ -391,7 +398,48 @@ pub struct FieldBase {
     pub validated: Prop<bool>,
 }
 
+/// The problem with an [`Expression`](crate::expression::Expression) given to `live()`,
+/// `live_on_blur()` or `live_debounce()`, which only the server resolves.
+pub(crate) const LIVE_EXPRESSION_PROBLEM: &str =
+    "live(), live_on_blur() and live_debounce() take fixed values or closures, not expressions";
+
 impl FieldBase {
+    /// Makes a field that isn't live live, keeping a closure that [`live()`] set.
+    ///
+    /// [`live()`]: super::TextInput::live
+    #[doc(hidden)]
+    pub fn make_live(&mut self) {
+        if self.live.value() == Some(&false) {
+            self.live = Prop::fixed(true);
+        }
+    }
+
+    /// Whether `live()`, `live_on_blur()` or `live_debounce()` holds an expression.
+    pub(crate) fn has_live_expression(&self) -> bool {
+        self.live.is_expression()
+            || self
+                .live_on_blur
+                .as_ref()
+                .is_some_and(|on_blur| on_blur.is_expression())
+            || self
+                .live_debounce
+                .as_ref()
+                .is_some_and(|debounce| debounce.is_expression())
+    }
+
+    /// Whether `live()`, `live_on_blur()` and `live_debounce()` all hold fixed values.
+    pub(crate) fn has_fixed_live(&self) -> bool {
+        self.live.value().is_some()
+            && self
+                .live_on_blur
+                .as_ref()
+                .is_none_or(|on_blur| on_blur.value().is_some())
+            && self
+                .live_debounce
+                .as_ref()
+                .is_none_or(|debounce| debounce.value().is_some())
+    }
+
     #[doc(hidden)]
     pub fn surface(&mut self, name: String, modal: Option<Modal>) {
         self.surfaces.set(name, modal);
@@ -434,7 +482,9 @@ impl FieldBase {
             store_uploads: None,
             saves_file_ids: false,
             after_state_updated: None,
-            live: Prop::fixed(None),
+            live: Prop::fixed(false),
+            live_on_blur: None,
+            live_debounce: None,
             partially_render_after_state_updated: Prop::fixed(false),
             partially_render_components_after_state_updated: Prop::fixed(Vec::new()),
             extra_input_attributes: Vec::new(),
@@ -560,47 +610,6 @@ impl FieldRules {
     /// and only `regex()` adds `regex`.
     fn is_shortcut(&self, rule: &str) -> bool {
         matches!(self, Self::Shortcut(shortcut) if shortcut.rule == Some(rule))
-    }
-}
-
-/// How a live field sends its changes, which [`live()`](super::TextInput::live) takes:
-/// [`Live::default`] as `live(true)` does, changed by [`Live::on_blur`] and
-/// [`Live::debounce`], which combine in this value. For text, blur takes precedence over
-/// debounce; a chosen value uses debounce regardless of blur.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Live {
-    pub(crate) on_blur: bool,
-    pub(crate) debounce: Option<Duration>,
-}
-
-impl From<bool> for Prop<Option<Live>> {
-    fn from(live: bool) -> Self {
-        Self::fixed(live.then(Live::default))
-    }
-}
-
-impl From<Live> for Prop<Option<Live>> {
-    fn from(live: Live) -> Self {
-        Self::fixed(Some(live))
-    }
-}
-
-impl Live {
-    /// Sends the field's changes when the user leaves it, as
-    /// [`live_on_blur()`](super::TextInput::live_on_blur) does.
-    #[must_use]
-    pub fn on_blur(mut self) -> Self {
-        self.on_blur = true;
-        self
-    }
-
-    /// Sends the field's changes once the user stops typing for `debounce`, as
-    /// [`live_debounce()`](super::TextInput::live_debounce) does. Zero leaves the debounce to
-    /// the field.
-    #[must_use]
-    pub fn debounce(mut self, debounce: Duration) -> Self {
-        self.debounce = Some(debounce);
-        self
     }
 }
 
@@ -991,19 +1000,27 @@ impl dyn Field {
         // Whether the user can't change the field whatever they do in the form, which the
         // browser can't follow.
         let locked = inherited.locked || own.disabled && own.disabled_when.is_none();
-        let live = if locked {
+        if base.has_live_expression() {
+            return Err(laravel::Error::msg(LIVE_EXPRESSION_PROBLEM));
+        }
+        let live = if locked || !base.live.resolve_in(context, state).await? {
             None
         } else {
-            base.live.resolve_in(context, state).await?
+            let on_blur = match &base.live_on_blur {
+                Some(on_blur) => on_blur.resolve_in(context, state).await?,
+                None => false,
+            };
+            let debounce = match &base.live_debounce {
+                Some(debounce) => debounce.resolve_in(context, state).await?,
+                None => Duration::ZERO,
+            };
+            if !debounce.is_zero() && debounce < Duration::from_millis(1) {
+                return Err(laravel::Error::msg(
+                    "live debounce must be zero or at least one millisecond",
+                ));
+            }
+            Some((on_blur, debounce))
         };
-        if live
-            .and_then(|live| live.debounce)
-            .is_some_and(|debounce| !debounce.is_zero() && debounce < Duration::from_millis(1))
-        {
-            return Err(laravel::Error::msg(
-                "live debounce must be zero or at least one millisecond",
-            ));
-        }
         let mut shared = Props::new()
             .insert("name", &resolved.path)
             .resolved("label", &resolved.label, &base.label, context)
@@ -1017,10 +1034,10 @@ impl dyn Field {
             .insert("disabled", resolved.disabled)
             .insert(
                 "live",
-                live.map(|live| {
+                live.map(|(on_blur, debounce)| {
                     json!({
-                        "onBlur": live.on_blur,
-                        "debounce": live.debounce.filter(|debounce| !debounce.is_zero()).map(|debounce| debounce.as_millis()),
+                        "onBlur": on_blur,
+                        "debounce": (!debounce.is_zero()).then_some(debounce.as_millis()),
                     })
                 }),
             );

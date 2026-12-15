@@ -14,7 +14,7 @@ import (
 )
 
 forms.NewTextInput("title").
-	LiveOnBlur().
+	LiveOnBlur(true).
 	AfterStateUpdated(func(ctx *filament.Context) error {
 		ctx.Set("slug", str.Slug(ctx.String("title")))
 
@@ -26,7 +26,11 @@ The sibling `slug` field must be in the same form. Changes from hooks return to 
 
 ## Making a field live
 
-`Live(true)` sends text changes after a 300 ms typing pause and chosen values, such as select options, immediately. Use `LiveOnBlur()` to send text when the field loses focus, or `LiveDebounce(750 * time.Millisecond)` to choose a delay. A debounce also delays chosen values. With both options, set in a `filament.Live`, text sends immediately on blur, while chosen values use the debounce without waiting for blur:
+`Live(true)` sends text changes after a 300 ms typing pause and chosen values, such as select options, immediately. Use `LiveOnBlur(true)` to send text when the field loses focus, or `LiveDebounce(750 * time.Millisecond)` to choose a delay. Either makes the field live. A debounce also delays chosen values. With both options, text sends immediately on blur, while chosen values use the debounce without waiting for blur.
+
+Use `Live(false)` to disable live updates. `Live()` resets both options, so `LiveOnBlur(true).Live(true)` restores the default timing, and `LiveOnBlur(true).Live(false)` leaves the field not live.
+
+The `Live()`, `LiveOnBlur()` and `LiveDebounce()` methods each accept a server callback, which reads [`ctx`](overview#field-callbacks):
 
 ```go
 import (
@@ -37,37 +41,22 @@ import (
 )
 
 forms.NewTextInput("title").
-	Live(filament.Live{OnBlur: true, Debounce: 750 * time.Millisecond})
-```
-
-Use `Live(false)` to disable live updates. Each call replaces the whole live configuration, so `LiveOnBlur()` followed by `Live(true)` restores the default timing.
-
-The `Live()` method also accepts a server callback, which reads [`ctx`](overview#field-callbacks) and returns a `*filament.Live`, or `nil` for a field that isn't live:
-
-```go
-import (
-	"time"
-
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/forms"
-)
-
-forms.NewTextInput("title").
-	Live(func(ctx *filament.Context) (*filament.Live, error) {
-		if ctx.String("mode") == "manual" {
-			return nil, nil
-		}
-
-		debounce := 300 * time.Millisecond
+	Live(func(ctx *filament.Context) (bool, error) {
+		return ctx.String("mode") != "manual", nil
+	}).
+	LiveOnBlur(func(ctx *filament.Context) (bool, error) {
+		return ctx.String("mode") == "review", nil
+	}).
+	LiveDebounce(func(ctx *filament.Context) (time.Duration, error) {
 		if ctx.String("speed") == "slow" {
-			debounce = 750 * time.Millisecond
+			return 750 * time.Millisecond, nil
 		}
 
-		return &filament.Live{OnBlur: ctx.String("mode") == "review", Debounce: debounce}, nil
+		return 300 * time.Millisecond, nil
 	})
 ```
 
-<DynamicSetting language="go" methods="Live()" expressions="none" />
+<DynamicSetting language="go" methods="Live() LiveOnBlur() LiveDebounce()" expressions="none" />
 
 These callbacks run when the server renders the field, not as the user types. Pass a zero debounce to use the default delay.
 
@@ -90,7 +79,7 @@ import (
 )
 
 forms.NewTextInput("email").
-	LiveOnBlur().
+	LiveOnBlur(true).
 	AfterStateUpdated(func(ctx *filament.Context) error {
 		ctx.Set("previous_email", ctx.Old)
 

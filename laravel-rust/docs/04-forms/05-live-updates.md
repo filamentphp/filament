@@ -14,7 +14,7 @@ fn slug(title: &str) -> String {
 }
 
 TextInput::new("title")
-    .live_on_blur()
+    .live_on_blur(true)
     .after_state_updated(|context| async move {
         context.set("slug", slug(&context.get_string("title").unwrap_or_default()));
 
@@ -26,39 +26,34 @@ The sibling `slug` field must be in the same form. Changes from hooks return to 
 
 ## Making a field live
 
-`live(true)` sends text changes after a 300 ms typing pause and chosen values, such as select options, immediately. Use `live_on_blur()` to send text when the field loses focus, or `live_debounce(Duration::from_millis(750))` to choose a delay. A debounce also delays chosen values. To combine both options, pass `Live::default().on_blur().debounce(duration)` to `live()`: text sends immediately on blur, while chosen values use the debounce without waiting for blur.
+`live(true)` sends text changes after a 300 ms typing pause and chosen values, such as select options, immediately. Use `live_on_blur(true)` to send text when the field loses focus, or `live_debounce(Duration::from_millis(750))` to choose a delay. Either makes the field live. A debounce also delays chosen values. With both options, text sends immediately on blur, while chosen values use the debounce without waiting for blur.
 
-Use `live(false)` to disable live updates. Each call replaces the whole live configuration, so `live_on_blur().live(true)` restores the default timing.
+Use `live(false)` to disable live updates. `live()` resets both options, so `live_on_blur(true).live(true)` restores the default timing, and `live_on_blur(true).live(false)` leaves the field not live.
 
-The `live()` method also accepts a server closure that reads the [`Context`](overview#field-callbacks) and returns a `Live`, or `None` for a field that isn't live:
+The `live()`, `live_on_blur()` and `live_debounce()` methods each accept a server closure that reads the [`Context`](overview#field-callbacks):
 
 ```rust
 use std::time::Duration;
 
 use filament::Context;
-use filament::forms::{Live, TextInput};
+use filament::forms::TextInput;
 
 TextInput::new("title")
     .live(|context: Context| async move {
-        if context.get_string("mode").as_deref() == Some("manual") {
-            return Ok(None);
-        }
-
-        let mut live = Live::default();
-
-        if context.get_string("mode").as_deref() == Some("review") {
-            live = live.on_blur();
-        }
-
-        if context.get_string("speed").as_deref() == Some("slow") {
-            live = live.debounce(Duration::from_millis(750));
-        }
-
-        Ok(Some(live))
+        Ok(context.get_string("mode").as_deref() != Some("manual"))
+    })
+    .live_on_blur(|context: Context| async move {
+        Ok(context.get_string("mode").as_deref() == Some("review"))
+    })
+    .live_debounce(|context: Context| async move {
+        Ok(match context.get_string("speed").as_deref() {
+            Some("slow") => Duration::from_millis(750),
+            _ => Duration::from_millis(300),
+        })
     })
 ```
 
-<DynamicSetting language="rust" methods="live()" expressions="none" />
+<DynamicSetting language="rust" methods="live() live_on_blur() live_debounce()" expressions="none" />
 
 These closures run when the server renders the field, not as the user types. A zero debounce uses the default delay.
 
@@ -78,7 +73,7 @@ You may read the field's value before the change with `context.old()`. A missing
 use filament::forms::TextInput;
 
 TextInput::new("email")
-    .live_on_blur()
+    .live_on_blur(true)
     .after_state_updated(|context| async move {
         context.set("previous_email", context.old().clone());
 
