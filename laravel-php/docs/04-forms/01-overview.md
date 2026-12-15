@@ -328,7 +328,7 @@ TextInput::make('seats')
 
 <DynamicSetting language="php" methods="rules()" expressions="none" />
 
-A rule that names another field, such as `same:email` or `required_if:plan,team`, reads it relative to the object holding the field, as `Get` does. Inside a [repeater](repeater) item, `same:email` reads the item's `email`, not the form's. Rules can't reach a field outside that object, such as with `../`. Read it with `Get` in a `rules()` callback instead.
+A rule that names another field, such as `same:email` or `required_if:plan,team`, reads it relative to the object holding the field, as `Get` does. Inside a [repeater](repeater) item, `same:email` reads the item's `email`, not the form's. Use `../` to go up a level, or a leading `/` to start from the form, as [comparing with other fields](validation#comparing-with-other-fields) explains. Rule objects, such as `Rule::when()`, don't read paths this way; read the field with `Get` in a `rules()` callback instead.
 
 Rules read values after each field's built-in conversion, such as an empty text input to `null`, and before any `submitUsing()` callback. They include fields left out of the submission with `submitted(false)`. A disabled field or one hidden by a fixed value or callback contributes its protected server value. A field hidden by an expression retains the browser's value. A repeater inside the object holds its items as an array keyed by item key, not as a list.
 

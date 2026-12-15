@@ -181,7 +181,7 @@ use filament::schemas::Section;
 
 Section::new("Company")
     .visible(|context: Context| async move {
-        Ok(context.get_string("billing_type").as_deref() == Some("company"))
+        Ok(context.get("billing_type") == "company")
     })
 ```
 
@@ -223,7 +223,7 @@ Section::new("Billing")
                 .live(true),
         )];
 
-        if context.get_string("billing_type").as_deref() == Some("company") {
+        if context.get("billing_type") == "company" {
             fields.push(
                 TextInput::new("company_name")
                     .required(true)

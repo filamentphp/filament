@@ -43,7 +43,7 @@ TextInput::new("title")
         Ok(context.get_string("mode").as_deref() != Some("manual"))
     })
     .live_on_blur(|context: Context| async move {
-        Ok(context.get_string("mode").as_deref() == Some("review"))
+        Ok(context.get("mode") == "review")
     })
     .live_debounce(|context: Context| async move {
         Ok(match context.get_string("speed").as_deref() {

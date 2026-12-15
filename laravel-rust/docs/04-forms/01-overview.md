@@ -259,7 +259,7 @@ use laravel::validation::Rule;
 
 TextInput::new("seats")
     .rules(|context: Context| async move {
-        Ok(if context.get_string("plan").as_deref() == Some("team") {
+        Ok(if context.get("plan") == "team" {
             vec![Rule::required()]
         } else {
             Vec::new()
