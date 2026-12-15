@@ -332,6 +332,10 @@ class Modal extends Surface
 
     protected function presentation(Context $context): array
     {
+        if ($this->isSlideOver instanceof Expression) {
+            $this->isSlideOver->assertBooleanResult();
+        }
+
         $context = $context->inside('');
         $props = [
             'slideOver' => $context->prop('slideOver', $this->isSlideOver),
@@ -347,6 +351,10 @@ class Modal extends Surface
         }
 
         foreach ($this->options as $name => $value) {
+            if ($value instanceof Expression && in_array($name, ['stickyHeader', 'stickyFooter', 'closeButton', 'closeByClickingAway', 'closeByEscaping', 'autofocus'], true)) {
+                $value->assertBooleanResult();
+            }
+
             if ($value !== null) {
                 $props[$name] = $context->prop($name, $value);
             }

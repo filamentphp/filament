@@ -184,13 +184,17 @@ it('replaces `Text` styling callbacks and clears optional typography', function 
         ->assertJsonPath('props.page.schema.2.props.badge', true);
 });
 
-it('rejects non-boolean expression branches for `Text` and `Section` flags', function (string $componentClass, string $setting, Expression $expression): void {
+it('rejects non-boolean expression branches for boolean settings', function (string $componentClass, string $setting, Expression $expression): void {
     $this->withoutExceptionHandling();
 
     expect(function () use ($componentClass, $setting, $expression): void {
         Panel::make('admin')->pages([
             Page::make('dashboard')->schema([
-                $componentClass::make('Published')->{$setting}($expression),
+                match ($componentClass) {
+                    Action::class => Action::make('help')->url('/help')->{$setting}($expression),
+                    Modal::class => Action::make('details')->modal(Modal::make()->{$setting}($expression)),
+                    default => $componentClass::make('Published')->{$setting}($expression),
+                },
             ]),
         ])->register();
 
@@ -203,6 +207,15 @@ it('rejects non-boolean expression branches for `Text` and `Section` flags', fun
     [Section::class, 'collapsed'],
     [Section::class, 'hidden'],
     [Section::class, 'visible'],
+    [Action::class, 'requiresConfirmation'],
+    [Action::class, 'outlined'],
+    [Modal::class, 'slideOver'],
+    [Modal::class, 'stickyHeader'],
+    [Modal::class, 'stickyFooter'],
+    [Modal::class, 'closeButton'],
+    [Modal::class, 'closeByClickingAway'],
+    [Modal::class, 'closeByEscaping'],
+    [Modal::class, 'autofocus'],
 ])->with([
     'selected string' => [Expression::when(Expression::all(), then: '0', otherwise: '1')],
     'unselected then' => [Expression::when(Expression::any(), then: 'false', otherwise: false)],
@@ -233,6 +246,8 @@ it('keeps explicit boolean logic and replaced visibility declarations', function
             ->visible(Expression::switch(Expression::value('chosen'), cases: [['chosen', true]], otherwise: false)),
         Section::make('Replaced')->hidden($text)->visible(static fn (): string => 'yes')->hidden(false),
         Section::make('Callback')->visible(static fn (): string => '0'),
+        Action::make('details')->requiresConfirmation($text)->outlined($text->not())->badge($text)
+            ->modal(Modal::make()->stickyFooter($text)->stickyFooter(Expression::any($text))->eyebrow($text)),
     ])])->register();
 
     $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
@@ -242,7 +257,12 @@ it('keeps explicit boolean logic and replaced visibility declarations', function
         ->assertJsonStructure(['props' => ['page' => ['schema' => [0 => ['hiddenWhen', 'expressions' => ['aside', 'collapsible', 'collapsed']]]]]])
         ->assertJsonMissingPath('props.page.schema.1.hiddenWhen')
         ->assertJsonPath('props.page.schema.1.props.heading', 'Replaced')
-        ->assertJsonPath('props.page.schema.2.hidden', true);
+        ->assertJsonPath('props.page.schema.2.hidden', true)
+        ->assertJsonMissingPath('props.page.schema.3.props.requiresConfirmation')
+        ->assertJsonPath('props.page.schema.3.props.outlined', true)
+        ->assertJsonPath('props.page.schema.3.props.badge', 'false')
+        ->assertJsonPath('props.page.schema.3.surfaces.modal.props.stickyFooter', false)
+        ->assertJsonPath('props.page.schema.3.surfaces.modal.props.eyebrow', 'false');
 });
 
 it('includes rejected `Text` styling values in errors', function (string $setting, string $value, string $source): void {

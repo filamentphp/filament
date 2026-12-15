@@ -414,6 +414,10 @@ class Action extends ActionTrigger
         }
 
         foreach ($this->options as $name => $option) {
+            if ($name === 'outlined' && $option instanceof Expression) {
+                $option->assertBooleanResult();
+            }
+
             $value = $context->prop($name, $option, $this);
             $props[$name] = in_array($name, ['arguments', 'extraAttributes'], true) ? (object) $value : $value;
         }
@@ -421,6 +425,10 @@ class Action extends ActionTrigger
         $hasModal = $this->hasModal();
         $conditional = $this->requiresConfirmation !== null && $hasModal && $this->hasOperation() && $this->actionSchema === null
             && (! isset($this->surfaces['modal']) || ! $this->configuredModal()->hasBody());
+
+        if ($conditional && $this->requiresConfirmation instanceof Expression) {
+            $this->requiresConfirmation->assertBooleanResult();
+        }
 
         return [
             ...$props,
