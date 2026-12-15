@@ -63,6 +63,23 @@ func TestSlotsRetainStartupChecksWithoutEvaluatingCallbacks(t *testing.T) {
 	}
 }
 
+func TestSectionSlotRemoversDropOnlyTheirOwnSlot(t *testing.T) {
+	invalid := func() *schemas.Section {
+		return schemas.NewSection("Billing").Key("billing").
+			AfterLabel([]filament.Component{schemas.NewText("First").Key("same"), schemas.NewText("Second").Key("same")}).
+			BelowContent([]filament.Component{schemas.NewText("Kept")})
+	}
+	page := func(section *schemas.Section) *filament.Panel {
+		return filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{section}))
+	}
+	if err := startupError(page(invalid().WithoutBelowContent())); err == nil {
+		t.Fatal("removing another slot dropped the invalid after-label slot")
+	}
+	if err := startupError(page(invalid().WithoutAfterLabel())); err != nil {
+		t.Fatalf("the removed after-label slot still failed startup: %v", err)
+	}
+}
+
 func TestTextRejectsChildrenAndSchemaCallbacksWithoutRunningThem(t *testing.T) {
 	for _, test := range []struct {
 		name      string

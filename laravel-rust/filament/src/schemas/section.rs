@@ -209,10 +209,24 @@ impl Section {
         self
     }
 
+    /// Removes the content after the heading and description.
+    #[must_use]
+    pub fn without_after_header(mut self) -> Self {
+        self.component = self.component.without_slot("afterHeader");
+        self
+    }
+
     /// Sets schema content below the section body.
     #[must_use]
     pub fn footer<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
         self.component = self.component.slot("footer", components);
+        self
+    }
+
+    /// Removes the content below the section body.
+    #[must_use]
+    pub fn without_footer(mut self) -> Self {
+        self.component = self.component.without_slot("footer");
         self
     }
 
@@ -223,10 +237,24 @@ impl Section {
         self
     }
 
+    /// Removes the content before the [`Section::label`].
+    #[must_use]
+    pub fn without_before_label(mut self) -> Self {
+        self.component = self.component.without_slot("beforeLabel");
+        self
+    }
+
     /// Sets schema content after the [`Section::label`].
     #[must_use]
     pub fn after_label<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
         self.component = self.component.slot("afterLabel", components);
+        self
+    }
+
+    /// Removes the content after the [`Section::label`].
+    #[must_use]
+    pub fn without_after_label(mut self) -> Self {
+        self.component = self.component.without_slot("afterLabel");
         self
     }
 
@@ -237,10 +265,24 @@ impl Section {
         self
     }
 
+    /// Removes the content above the section.
+    #[must_use]
+    pub fn without_above_content(mut self) -> Self {
+        self.component = self.component.without_slot("aboveContent");
+        self
+    }
+
     /// Sets schema content below the section.
     #[must_use]
     pub fn below_content<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
         self.component = self.component.slot("belowContent", components);
+        self
+    }
+
+    /// Removes the content below the section.
+    #[must_use]
+    pub fn without_below_content(mut self) -> Self {
+        self.component = self.component.without_slot("belowContent");
         self
     }
 }

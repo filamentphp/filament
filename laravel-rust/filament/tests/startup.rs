@@ -190,6 +190,30 @@ async fn slots_retain_startup_checks_without_evaluating_callbacks() {
     assert!(!error.contains("slot callback ran"), "{error}");
 }
 
+#[laravel::test]
+async fn section_slot_removers_drop_only_their_own_slot() {
+    let invalid = || {
+        Section::new("Billing")
+            .key("billing")
+            .after_label([
+                Text::new("First").key("same"),
+                Text::new("Second").key("same"),
+            ])
+            .below_content([Text::new("Kept")])
+    };
+    let panel =
+        |section: Section| Panel::new("admin").pages([Page::new("settings").content([section])]);
+
+    let error = boot_error(panel(invalid().without_below_content())).await;
+    assert!(error.contains("billing.afterLabel.same"), "{error}");
+
+    common::configure([panel(invalid().without_after_label())])
+        .create()
+        .boot()
+        .await
+        .expect("the removed after-label slot no longer fails startup");
+}
+
 #[test]
 #[should_panic(expected = "text does not support child schemas")]
 fn text_rejects_named_slots() {

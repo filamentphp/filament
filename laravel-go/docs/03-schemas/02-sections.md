@@ -332,7 +332,7 @@ schemas.NewSection("").
 
 <DynamicSetting language="go" methods="Label()" expressions="browser" />
 
-Each of these positions accepts components, a `*filament.Schema` or a callback returning either. Calling the method again replaces that position. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `AfterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
+Each of these positions accepts components, a `*filament.Schema` or a callback returning either. Calling the method again replaces that position. Each position has a remover named after it, such as `WithoutAfterLabel()`, which removes it. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `AfterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
 
 ## Using grid columns within a section
 

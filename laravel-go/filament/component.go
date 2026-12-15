@@ -4,6 +4,8 @@ import (
 	"slices"
 
 	"go.laravel.com/db"
+
+	"github.com/filamentphp/filament-laravel-go/internal/slots"
 )
 
 // componentSettings are what every component that isn't a field or a form
@@ -224,6 +226,17 @@ func (c *ComponentBase[Self]) Slot[V []Component | *Schema | func(ctx *Context) 
 	}
 
 	return c.self
+}
+
+// withoutSlot removes the slot called name, if there is one.
+func (c *ComponentBase[Self]) withoutSlot(name string) {
+	c.slots = slices.DeleteFunc(c.slots, func(existing *slot) bool { return existing.name == name })
+}
+
+type slotRemover interface{ withoutSlot(name string) }
+
+func init() {
+	slots.Without = func(component any, name string) { component.(slotRemover).withoutSlot(name) }
 }
 
 func slotLetter(character byte) bool {

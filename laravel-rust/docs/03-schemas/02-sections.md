@@ -248,7 +248,7 @@ Section::new("")
 
 <DynamicSetting language="rust" methods="label()" expressions="browser" />
 
-Each of these positions accepts components, a `Schema` or a callback returning either. Calling the method again replaces that position. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `after_header()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
+Each of these positions accepts components, a `Schema` or a callback returning either. Calling the method again replaces that position. Each position has a remover named after it, such as `without_after_label()`, which removes it. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `after_header()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
 
 ## Using grid columns within a section
 

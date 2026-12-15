@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/slots"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -199,9 +200,23 @@ func (s *Section) AfterHeader[V []filament.Component | *filament.Schema | func(c
 	return s.Slot("afterHeader", schema)
 }
 
+// WithoutAfterHeader removes the content after the heading and description.
+func (s *Section) WithoutAfterHeader() *Section {
+	slots.Without(s, "afterHeader")
+
+	return s
+}
+
 // Footer sets schema content below the section body.
 func (s *Section) Footer[V []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](schema V) *Section {
 	return s.Slot("footer", schema)
+}
+
+// WithoutFooter removes the content below the section body.
+func (s *Section) WithoutFooter() *Section {
+	slots.Without(s, "footer")
+
+	return s
 }
 
 // BeforeLabel sets schema content before the label, above the section.
@@ -209,9 +224,23 @@ func (s *Section) BeforeLabel[V []filament.Component | *filament.Schema | func(c
 	return s.Slot("beforeLabel", schema)
 }
 
+// WithoutBeforeLabel removes the content before the label.
+func (s *Section) WithoutBeforeLabel() *Section {
+	slots.Without(s, "beforeLabel")
+
+	return s
+}
+
 // AfterLabel sets schema content after the label, above the section.
 func (s *Section) AfterLabel[V []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](schema V) *Section {
 	return s.Slot("afterLabel", schema)
+}
+
+// WithoutAfterLabel removes the content after the label.
+func (s *Section) WithoutAfterLabel() *Section {
+	slots.Without(s, "afterLabel")
+
+	return s
 }
 
 // AboveContent sets schema content above the section.
@@ -219,9 +248,23 @@ func (s *Section) AboveContent[V []filament.Component | *filament.Schema | func(
 	return s.Slot("aboveContent", schema)
 }
 
+// WithoutAboveContent removes the content above the section.
+func (s *Section) WithoutAboveContent() *Section {
+	slots.Without(s, "aboveContent")
+
+	return s
+}
+
 // BelowContent sets schema content below the section.
 func (s *Section) BelowContent[V []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](schema V) *Section {
 	return s.Slot("belowContent", schema)
+}
+
+// WithoutBelowContent removes the content below the section.
+func (s *Section) WithoutBelowContent() *Section {
+	slots.Without(s, "belowContent")
+
+	return s
 }
 
 // Validate reports a section that persists whether it's collapsed without a

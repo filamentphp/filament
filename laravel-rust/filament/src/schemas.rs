@@ -1051,6 +1051,15 @@ impl CustomComponent {
         }
         self
     }
+
+    /// Removes the slot called `name`, if there is one.
+    #[must_use]
+    pub(crate) fn without_slot(mut self, name: &str) -> Self {
+        self.slots.retain(
+            |component| !matches!(&*component.0, Inner::Node(node) if node.key.as_deref() == Some(name)),
+        );
+        self
+    }
 }
 
 impl From<CustomComponent> for Component {
