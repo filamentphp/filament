@@ -157,7 +157,7 @@ forms.NewRepeater("members").
 
 <DynamicSetting language="go" methods="Addable()" expressions="browser" />
 
-`Addable()`, `Deletable()`, `Cloneable()` and `Reorderable()` control the repeater's buttons, not what the form submits. To enforce a rule on the saved items, use [`MinItems()` and `MaxItems()`](#number-of-items-validation) or validation.
+`Addable()`, `Deletable()`, `Cloneable()` and `Reorderable()` control the repeater's buttons. To limit the number of submitted items, use [`MinItems()` and `MaxItems()`](#number-of-items-validation).
 
 ### Adding items between others
 
@@ -437,6 +437,8 @@ forms.NewRepeater("comments").
 ```
 
 See [saving related row order](persistence#saving-related-row-order) for how positions are written.
+
+When saving a relationship, Filament checks `Deletable()` against each removed item's stored data. With an `OrderColumn()`, it also rejects changes to the relative order of saved items when `Reorderable()` returns `false`.
 
 ### Mutating related item data before filling the field
 

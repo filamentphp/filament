@@ -816,6 +816,22 @@ class Repeater extends Field
         return [...parent::getMethods(), ...$methods];
     }
 
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    public function canDeleteItem(Context $itemContext): bool
+    {
+        return $this->evaluateBoolean($this->isDeletable, $itemContext, parameters: ['state' => $itemContext->get('../')]);
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    public function canReorderItems(Context $context): bool
+    {
+        return $this->isReorderable($context->inside(''));
+    }
+
     protected function isAllowed(string $operation, Context $context, ?Context $itemContext, bool $isBetween, int $count): bool
     {
         $here = $context->inside('');
@@ -830,8 +846,8 @@ class Repeater extends Field
 
         return (bool) match ($operation) {
             'add' => $this->evaluateBoolean($this->isAddable, $here) && (! $isBetween || $this->evaluateBoolean($this->canAddBetween, $here)),
-            'reorder' => $this->isReorderable($here),
-            'delete' => $itemContext !== null && $this->evaluateBoolean($this->isDeletable, $itemContext, parameters: ['state' => $itemContext->get('../')]),
+            'reorder' => $this->canReorderItems($context),
+            'delete' => $itemContext !== null && $this->canDeleteItem($itemContext),
             'clone' => $itemContext !== null && $this->evaluateBoolean($this->isCloneable, $itemContext, parameters: ['state' => $itemContext->get('../')]),
             default => false,
         };

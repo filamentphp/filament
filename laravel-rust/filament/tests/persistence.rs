@@ -2475,6 +2475,7 @@ async fn deleting_an_item_deletes_the_children_its_nested_relationship_query_fil
                     Component::from(TextInput::new(Note::body)),
                     Repeater::new("annotations")
                         .relationship(Note::annotations)
+                        .deletable(false)
                         .relationship_persistence(
                             ModelPersistence::<Annotation>::new().modify_query_using(|query| {
                                 query.filter(Annotation::content.ne("hidden"))
@@ -2518,6 +2519,20 @@ async fn deleting_an_item_deletes_the_children_its_nested_relationship_query_fil
             .content("hidden")
             .await
             .expect("other");
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "notes": ["kept", "removed"],
+                "notes.kept._record": kept.id, "notes.kept.body": "Kept",
+                "notes.kept.annotations": [],
+                "notes.removed._record": removed.id, "notes.removed.body": "Removed",
+                "notes.removed.annotations": [],
+            })))
+            .await
+            .assert_ok()
+            .assert_json_path(
+                "errors",
+                json!({"notes.removed.annotations": "The items cannot be deleted."}),
+            );
         app.post(METHODS)
             .json(common::submit(json!({
                 "notes": ["kept"], "notes.kept._record": kept.id, "notes.kept.body": "Kept",
@@ -2995,6 +3010,83 @@ async fn repeater_delete_guards_use_the_related_record_and_parent_for_rendering_
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["key"], "settings.notes.locked-browser");
         assert_eq!(items[0]["props"]["deletable"], false);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn saving_rejects_dropping_an_item_deletable_protects_or_reordering_past_reorderable_false() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let editing = Arc::clone(&selected);
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
+        Form::new("settings")
+            .subject(selected_article(&editing))
+            .persistence(mapping())
+            .schema([Repeater::new("notes")
+                .relationship(Article::notes)
+                .order_column(Note::position)
+                .deletable(
+                    |context: Context| async move { Ok(context.get("body") != json!("locked")) },
+                )
+                .reorderable(false)
+                .schema([TextInput::new(Note::body)])]),
+    ])])])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Article")
+            .owner("server")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        let mut notes = Vec::new();
+        for (position, body) in [(1, "locked"), (2, "first"), (3, "second")] {
+            notes.push(
+                article
+                    .notes()
+                    .create()
+                    .body(body)
+                    .position(position)
+                    .await
+                    .expect("note"),
+            );
+        }
+        let [locked, first, second] = &notes[..] else {
+            unreachable!()
+        };
+        let submit = |records: &[&Note]| {
+            let mut state = json!({ "notes": records.iter().map(|note| note.body.clone()).collect::<Vec<_>>() });
+            for note in records {
+                state[format!("notes.{}._record", note.body)] = json!(note.id);
+                state[format!("notes.{}.body", note.body)] = json!(note.body);
+            }
+            app.post(METHODS).json(common::submit(state))
+        };
+        let bodies = async || {
+            article
+                .notes()
+                .order_by(Note::position.asc())
+                .get()
+                .await
+                .expect("notes")
+                .into_iter()
+                .map(|note| note.body)
+                .collect::<Vec<_>>()
+        };
+
+        submit(&[first, second])
+            .await
+            .assert_ok()
+            .assert_json_path("errors.notes", json!("The items cannot be deleted."));
+        submit(&[locked, second, first])
+            .await
+            .assert_ok()
+            .assert_json_path("errors.notes", json!("The items cannot be reordered."));
+        assert_eq!(bodies().await, ["locked", "first", "second"]);
+
+        submit(&[locked, second]).await.assert_submitted();
+        assert_eq!(bodies().await, ["locked", "second"]);
     })
     .await;
 }

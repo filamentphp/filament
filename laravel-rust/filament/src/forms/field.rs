@@ -321,6 +321,9 @@ pub struct FieldBase {
     relationship_binding: crate::persistence::model::RelationshipBinding,
     #[cfg(feature = "database")]
     order_column: Option<crate::persistence::OrderColumn>,
+    /// What a repeater's settings allow, which saving its relationship checks.
+    #[cfg(feature = "database")]
+    pub(crate) item_permissions: Option<super::ItemPermissions>,
     #[doc(hidden)]
     pub subject: Option<Subject>,
     /// The `type` of the field's React component.
@@ -606,6 +609,8 @@ impl FieldBase {
             relationship_binding: crate::persistence::model::RelationshipBinding::default(),
             #[cfg(feature = "database")]
             order_column: None,
+            #[cfg(feature = "database")]
+            item_permissions: None,
             subject: None,
             surfaces: Surfaces::default(),
             kind: kind.into(),

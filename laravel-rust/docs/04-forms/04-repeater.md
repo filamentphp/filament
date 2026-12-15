@@ -123,7 +123,7 @@ Repeater::new("members")
 
 <DynamicSetting language="rust" methods="addable()" expressions="browser" />
 
-`addable()`, `deletable()`, `cloneable()` and `reorderable()` control the repeater's buttons, not what the form submits. To enforce a rule on the saved items, use [`min_items()` and `max_items()`](#number-of-items-validation) or validation.
+`addable()`, `deletable()`, `cloneable()` and `reorderable()` control the repeater's buttons. To limit the number of submitted items, use [`min_items()` and `max_items()`](#number-of-items-validation).
 
 ### Adding items between others
 
@@ -343,6 +343,8 @@ Repeater::new("comments")
 ```
 
 See [saving related row order](persistence#saving-related-row-order) for how positions are written.
+
+When saving a relationship, Filament checks `deletable()` against each removed item's stored data. With an `order_column()`, it also rejects changes to the relative order of saved items when `reorderable()` returns `false`.
 
 ### Mutating related item data before filling the field
 

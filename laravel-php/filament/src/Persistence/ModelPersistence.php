@@ -7,6 +7,7 @@ use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\FormState;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
@@ -617,6 +618,27 @@ class ModelPersistence
                 }
             }
 
+            $component = $configuration['component'];
+            $repeaterPath = FormState::relative($source->getContainer(), $path);
+            $repeaterContext = $source->at($source->state, $repeaterPath);
+            // A submission can't drop or reorder saved items past the repeater's settings, as its own methods can't.
+            $canDelete = $component instanceof Repeater ? static function (Context $itemContext) use ($component, $repeaterPath): void {
+                if (! $component->canDeleteItem($itemContext)) {
+                    throw ValidationException::withMessages([$repeaterPath => 'The items cannot be deleted.']);
+                }
+            } : null;
+
+            if ($component instanceof Repeater && $mapping->orderColumn !== null && ! $component->canReorderItems($repeaterContext)) {
+                $submittedOrder = array_values(array_filter(
+                    array_map(static fn (mixed $item): ?string => is_array($item) && (is_int($item['_record'] ?? null) || is_string($item['_record'] ?? null)) ? (string) $item['_record'] : null, $value),
+                    static fn (?string $selector): bool => $selector !== null && isset($loaded[$selector]),
+                ));
+
+                if ($submittedOrder !== array_values(array_filter(array_map(strval(...), array_keys($loaded)), static fn (string $key): bool => in_array($key, $submittedOrder, true)))) {
+                    throw ValidationException::withMessages([$repeaterPath => 'The items cannot be reordered.']);
+                }
+            }
+
             foreach ($value as $index => $item) {
                 if (! is_array($item)) {
                     throw ValidationException::withMessages([$path => 'The related item must be an object.']);
@@ -661,7 +683,7 @@ class ModelPersistence
                     }
                     $childSource = $source->at($source->state, FormState::relative($source->getContainer(), $path . '.' . $itemKey))
                         ->withItem((string) $itemKey, $sourcePositions[$sourceKey] ?? $index);
-                    $mapping->remove($context, $existing, $connection, $childSource);
+                    $mapping->remove($context, $existing, $connection, $childSource, $canDelete);
                 }
             }
         }
@@ -669,7 +691,10 @@ class ModelPersistence
         return $saved;
     }
 
-    protected function remove(Context $parent, Model $record, Connection $connection, ?Context $source = null): void
+    /**
+     * @param  (Closure(Context): void) | null  $canDelete  Throws when the removed item, refilled from its record, may not be deleted.
+     */
+    protected function remove(Context $parent, Model $record, Connection $connection, ?Context $source = null, ?Closure $canDelete = null): void
     {
         $this->checkedRecord($record, $connection);
         $source ??= $parent;
@@ -690,6 +715,9 @@ class ModelPersistence
             }
         }
 
+        if ($canDelete !== null) {
+            $canDelete($context);
+        }
         $context = $context->withoutItem();
 
         foreach ($mapping['relationships'] as $path => $configuration) {
@@ -819,7 +847,7 @@ class ModelPersistence
 
     /**
      * @param  array<string, array<string, list<int>>>  $submitted
-     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, condition: Closure(): bool}>}
+     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>}
      */
     protected function resolvedMapping(Tree $tree, Context $source, array $submitted): array
     {
@@ -841,6 +869,7 @@ class ModelPersistence
                     'name' => $relationship['name'],
                     'many' => $component instanceof Field && $component->getItemSchema() !== null,
                     'mapping' => $mapping,
+                    'component' => $component,
                     'condition' => static fn (): bool => $component->getRelationshipCondition($entry->context($source, $source->state)),
                 ];
             } elseif ($component instanceof Field) {
@@ -859,7 +888,7 @@ class ModelPersistence
     /**
      * @param  list<Component> | Schema | null  $schema
      * @param  list<Component>  $slots
-     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, condition: Closure(): bool}>}
+     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>}
      */
     protected function mapping(?Context $context = null, ?Model $loading = null, array | Schema | null $schema = null, string $container = '', bool $insideAttributeCollection = false, bool $reconstruct = false, bool $hidden = false, bool $disabled = false, bool $schemasHidden = false, array $slots = [], ?SubjectScope $owner = null): array
     {
@@ -965,6 +994,7 @@ class ModelPersistence
                     'name' => $relationship['name'],
                     'many' => $component instanceof Field && $component->getItemSchema() !== null,
                     'mapping' => $mapping,
+                    'component' => $component,
                     'condition' => static fn (): bool => $context === null || $component->getRelationshipCondition($component->bindSubjectContext(
                         $context->withSubjectScope($owner)->at(clone $context->state, FormState::relative($context->getContainer(), $container)),
                         'persistence:' . FormState::relative($context->getContainer(), $path),

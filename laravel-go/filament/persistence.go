@@ -53,6 +53,7 @@ type ModelPersistence[T any] struct {
 	itemSchemas   [][]Component
 	itemSelectors []any
 	deleting      bool
+	deletedState  *FormState
 	source        *Context
 	collection    bool
 	reconstruct   bool
@@ -125,7 +126,7 @@ func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], c
 			}
 			if value == nil || !condition {
 				if record != nil {
-					return mapping.delete(mapping.scoped(ctx, record, 0), record)
+					return mapping.delete(mapping.scoped(ctx, record, 0), record, nil)
 				}
 
 				return nil
@@ -151,7 +152,7 @@ func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], c
 				return err
 			}
 			for index := range records {
-				if err := mapping.delete(mapping.scoped(ctx, &records[index], index), &records[index]); err != nil {
+				if err := mapping.delete(mapping.scoped(ctx, &records[index], index), &records[index], nil); err != nil {
 					return err
 				}
 			}
@@ -161,7 +162,7 @@ func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], c
 	}
 }
 
-func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) persistedRelation[T] {
+func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], guards collectionGuards) persistedRelation[T] {
 	return persistedRelation[T]{
 		path: path,
 		check: func() error {
@@ -202,6 +203,41 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) 
 			loaded := make(map[string]*R, len(records))
 			for index := range records {
 				loaded[persistenceKey(&records[index])] = &records[index]
+			}
+			// A submission can't drop or reorder saved items past the collection's settings, as its own methods can't.
+			var canDelete func(*Context) error
+			if guards.canDeleteItem != nil {
+				canDelete = func(itemContext *Context) error {
+					if allowed, err := guards.canDeleteItem(itemContext); !allowed || err != nil {
+						return cmp.Or(err, wire.InvalidArguments(mapping.source.where.path, "The items cannot be deleted."))
+					}
+
+					return nil
+				}
+			}
+			if guards.canReorderItems != nil && mapping.orderColumn != "" {
+				allowed, err := guards.canReorderItems(mapping.source)
+				if err != nil {
+					return err
+				}
+				if !allowed {
+					var submitted []string
+					for _, item := range items {
+						values, _ := item.(map[string]any)
+						if selector, err := persistenceSelector[R](values["_record"]); values["_record"] != nil && err == nil && loaded[fmt.Sprint(selector)] != nil {
+							submitted = append(submitted, fmt.Sprint(selector))
+						}
+					}
+					var saved []string
+					for index := range records {
+						if key := persistenceKey(&records[index]); slices.Contains(submitted, key) {
+							saved = append(saved, key)
+						}
+					}
+					if !slices.Equal(submitted, saved) {
+						return wire.InvalidArguments(mapping.source.where.path, "The items cannot be reordered.")
+					}
+				}
 			}
 			retained := map[string]bool{}
 			consumed := map[int]bool{}
@@ -264,7 +300,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) 
 			}
 			for index := range records {
 				if !retained[persistenceKey(&records[index])] {
-					if err := mapping.delete(mapping.scoped(ctx, &records[index], index), &records[index]); err != nil {
+					if err := mapping.delete(mapping.scoped(ctx, &records[index], index), &records[index], canDelete); err != nil {
 						return err
 					}
 				}
@@ -279,7 +315,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) 
 				return err
 			}
 			for index := range records {
-				if err := mapping.delete(mapping.scoped(ctx, &records[index], index), &records[index]); err != nil {
+				if err := mapping.delete(mapping.scoped(ctx, &records[index], index), &records[index], nil); err != nil {
 					return err
 				}
 			}
@@ -710,7 +746,9 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 	return saved, nil
 }
 
-func (p *ModelPersistence[T]) delete(parent *Context, record *T) error {
+// delete removes record and its children. canDelete, if set, checks the
+// record's item once its state is reconstructed from the record.
+func (p *ModelPersistence[T]) delete(parent *Context, record *T, canDelete func(itemContext *Context) error) error {
 	ctx := recordContext(parent, record)
 	if err := p.authorizeRecord(ctx, PersistenceOperationDelete); err != nil {
 		return err
@@ -722,6 +760,13 @@ func (p *ModelPersistence[T]) delete(parent *Context, record *T) error {
 		return err
 	}
 	p = configured
+	if canDelete != nil {
+		here := *ctx
+		here.State = p.deletedState
+		if err := canDelete(&here); err != nil {
+			return err
+		}
+	}
 	for _, relation := range p.related {
 		if err := relation.remove(ctx, record); err != nil {
 			return err
@@ -823,7 +868,7 @@ type persistedRelation[T any] struct {
 type relationshipSetting struct {
 	err            error
 	parent         reflect.Type
-	build          func(string, []Component, [][]Component, []any, *Context, bool, bool) any
+	build          func(string, []Component, [][]Component, []any, *Context, bool, bool, collectionGuards) any
 	subject        *Subject
 	itemSchemas    [][]Component
 	itemSelectors  []any
@@ -972,7 +1017,7 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 		local.source = ctx
 		local.collection = collection
 		local.orderColumn = setting.orderColumn
-		relation := hasMany[Parent]("", name, &local)
+		relation := hasMany[Parent]("", name, &local, collectionGuards{})
 		if err := relation.check(); err != nil {
 			return nil, false, err
 		}
@@ -980,7 +1025,7 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 
 		return value, true, err
 	}
-	setting.build = func(path string, schema []Component, itemSchemas [][]Component, itemSelectors []any, source *Context, reconstruct, condition bool) any {
+	setting.build = func(path string, schema []Component, itemSchemas [][]Component, itemSelectors []any, source *Context, reconstruct, condition bool, guards collectionGuards) any {
 		local := *policy
 		local.schema = schema
 		local.itemSchemas = itemSchemas
@@ -990,7 +1035,7 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 		local.reconstruct = reconstruct
 		local.orderColumn = setting.orderColumn
 		if collection {
-			return hasMany[Parent](path, name, &local)
+			return hasMany[Parent](path, name, &local, guards)
 		}
 
 		return hasOne[Parent](path, name, &local, condition)
@@ -1458,7 +1503,15 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 						return err
 					}
 				}
-				relation := relationship.build(path, body.children(), relationship.itemSchemas, relationship.itemSelectors, source, p.reconstruct, condition).(persistedRelation[T])
+				var guards collectionGuards
+				owner := component
+				if snapshot, ok := component.(*persistenceField); ok {
+					owner = snapshot.Field
+				}
+				if collection, ok := owner.(interface{ collectionGuards() *collectionGuards }); ok {
+					guards = *collection.collectionGuards()
+				}
+				relation := relationship.build(path, body.children(), relationship.itemSchemas, relationship.itemSelectors, source, p.reconstruct, condition, guards).(persistedRelation[T])
 				if relationship.excluded && !p.deleting {
 					relation.save = func(*Context, *T, any) error { return nil }
 				}
@@ -1517,6 +1570,9 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 	}
 	if err := local.check(); err != nil {
 		return nil, err
+	}
+	if p.deleting {
+		local.deletedState = state
 	}
 
 	return &local, nil

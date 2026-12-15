@@ -1,10 +1,12 @@
 package filament
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"slices"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -26,38 +28,59 @@ var actionLabels = map[string]string{
 	"collapse": "Collapse", "expand": "Expand", "collapseAll": "Collapse all", "expandAll": "Expand all",
 }
 
-// CollectionActionUsing binds a custom button to a collection method, or
-// restores the default with a nil configure. The developer's label for add or
-// addBetween stays in the collection's scope, falls back to the default label
-// when blank, and configure's label wins over it.
-func (r *CollectionBase[Self]) CollectionActionUsing[Button actionBuilder[Button], V func(Button) Button | func(ctx *Context, action Button) (Component, error)](operation string, label *Prop[string], newAction func(string) Button, configure V) Self {
+// collectionButton is an action a collection configures as one of its
+// built-in buttons, whatever the action's concrete type.
+type collectionButton interface {
+	Component
+	asCollectionButton(label anyProp, defaultLabel string, link bool, disabled bool, handler func(button collectionButton) Method)
+	hasActionSchema() bool
+}
+
+func (a *ActionBase[Self]) asCollectionButton(label anyProp, defaultLabel string, link bool, disabled bool, handler func(button collectionButton) Method) {
+	if label != nil {
+		a.label = label
+	} else {
+		a.Label(defaultLabel)
+	}
+	if link {
+		a.Link()
+	}
+	a.Disabled(disabled)
+	a.Action(handler(any(a.self).(collectionButton)))
+}
+
+func (a *ActionBase[Self]) hasActionSchema() bool { return a.actionSchema != nil }
+
+// collectionActionUsing binds a custom button to a collection method, or
+// restores the default with a nil configure, which returns nil to keep the
+// supplied action. The developer's label for add or addBetween stays in the
+// collection's scope, falls back to the default label when blank, and
+// configure's label wins over it.
+func (r *CollectionBase[Self]) collectionActionUsing(operation string, label *Prop[string], newAction func() collectionButton, configure func(ctx *Context, action Component) (Component, error)) {
 	if configure == nil {
 		delete(r.buttons, operation)
 
-		return r.self
+		return
 	}
 	if r.buttons == nil {
 		r.buttons = collectionButtons{}
 	}
 	r.buttons[operation] = func(ctx *Context, owner, count int) ([]Component, error) {
-		action := newAction("button")
-		base := action.actionBase()
+		action := newAction()
 		item := ctx.ItemKey()
+		var custom anyProp
 		if label != nil {
-			base.label = buttonLabel{label: *label, owner: owner, between: operation == "addBetween"}
-		} else {
-			base.Label(actionLabels[operation])
+			custom = buttonLabel{label: *label, owner: owner, between: operation == "addBetween"}
 		}
-		if item != "" && operation != "addBetween" {
-			base.Link()
-		}
+		browser := slices.Contains(browserOperations, operation)
+		disabled := !browser && (operation == "moveUp" && ctx.ItemIndex() == 0 || operation == "moveDown" && ctx.ItemIndex() == count-1)
+		action.asCollectionButton(custom, actionLabels[operation], item != "" && operation != "addBetween", disabled, func(button collectionButton) Method {
+			if browser {
+				return Method{writes: true, repeaterOperation: operation, call: func(*Context, map[string]any) (any, error) { return false, nil }}
+			}
 
-		if slices.Contains(browserOperations, operation) {
-			base.Action(Method{writes: true, repeaterOperation: operation, call: func(*Context, map[string]any) (any, error) { return false, nil }})
-		} else {
-			base.Disabled(operation == "moveUp" && ctx.ItemIndex() == 0 || operation == "moveDown" && ctx.ItemIndex() == count-1)
-			base.Action(Method{writes: true, repeaterOperation: operation, call: func(ctx *Context, arguments map[string]any) (any, error) {
-				if base.actionSchema != nil {
+			return Method{writes: true, repeaterOperation: operation, call: func(ctx *Context, arguments map[string]any) (any, error) {
+				if button.hasActionSchema() {
 					arguments = ctx.mount
 				}
 				collection := &ctx.where.tree.entries[owner]
@@ -68,25 +91,33 @@ func (r *CollectionBase[Self]) CollectionActionUsing[Button actionBuilder[Button
 				}
 
 				return collection.runButton(ctx.where.tree.contextFor(ctx, owner, ctx.State), operation, item, arguments)
-			}})
-		}
+			}}
+		})
 
-		switch callback := any(configure).(type) {
-		case func(Button) Button:
-			var zero Button
-			if replacement := callback(action); replacement != zero {
-				return []Component{replacement}, nil
-			}
-		case func(ctx *Context, action Button) (Component, error):
-			if replacement, err := callback(ctx, action); replacement != nil || err != nil {
-				return []Component{replacement}, err
-			}
+		if replacement, err := configure(ctx, action); replacement != nil || err != nil {
+			return []Component{replacement}, err
 		}
 
 		return []Component{action}, nil
 	}
+}
 
-	return r.self
+func init() {
+	fields.CollectionActionUsing = func(collection any, operation string, label any, newAction func() any, configure func(ctx context.Context, action any) (any, error)) {
+		var configured func(*Context, Component) (Component, error)
+		if configure != nil {
+			configured = func(ctx *Context, action Component) (Component, error) {
+				replacement, err := configure(ctx, action)
+				component, _ := replacement.(Component)
+
+				return component, err
+			}
+		}
+		text, _ := label.(*Prop[string])
+		collection.(interface {
+			collectionActionUsing(string, *Prop[string], func() collectionButton, func(*Context, Component) (Component, error))
+		}).collectionActionUsing(operation, text, func() collectionButton { return newAction().(collectionButton) }, configured)
+	}
 }
 
 // ExtraItemActionsUsing adds actions to each item, which resolve and run in

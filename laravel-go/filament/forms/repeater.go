@@ -2,6 +2,7 @@ package forms
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/web"
@@ -92,6 +94,11 @@ func NewRepeater(name string) *Repeater {
 		defaultItems:               filament.NewProp[int](1),
 	}
 	repeater.CollectionBase = filament.NewCollectionBase(repeater, "repeater", name)
+	fields.CollectionGuards(repeater, func(itemContext context.Context) (bool, error) {
+		return repeater.deletable.Resolve(itemContext.(*filament.Context))
+	}, func(ctx context.Context) (bool, error) {
+		return repeater.reorderableSetting().Resolve(ctx.(*filament.Context))
+	})
 
 	return repeater
 }
@@ -114,7 +121,7 @@ func (r *Repeater) customizeAction[V actionCustomizer](method, operation string,
 		r.invalidActions[method] = "its " + method + " " + problem
 	}
 
-	var restore func(*actions.Action) *actions.Action
+	var customize func(ctx context.Context, action any) (any, error)
 	switch configure := any(configure).(type) {
 	case bool:
 		if !configure {
@@ -123,18 +130,29 @@ func (r *Repeater) customizeAction[V actionCustomizer](method, operation string,
 	case func(*actions.Action) *actions.Action:
 		if configure == nil {
 			invalid("callback is nil: pass true to restore the default button")
-		}
 
-		return r.CollectionActionUsing(operation, label, actions.NewAction, configure)
+			break
+		}
+		customize = func(_ context.Context, action any) (any, error) {
+			if replacement := configure(action.(*actions.Action)); replacement != nil {
+				return replacement, nil
+			}
+
+			return nil, nil
+		}
 	case func(ctx *filament.Context, action *actions.Action) (filament.Component, error):
 		if configure == nil {
 			invalid("callback is nil: pass true to restore the default button")
+
+			break
 		}
-
-		return r.CollectionActionUsing(operation, label, actions.NewAction, configure)
+		customize = func(ctx context.Context, action any) (any, error) {
+			return configure(ctx.(*filament.Context), action.(*actions.Action))
+		}
 	}
+	fields.CollectionActionUsing(r, operation, label, func() any { return actions.NewAction("button") }, customize)
 
-	return r.CollectionActionUsing(operation, label, actions.NewAction, restore)
+	return r
 }
 
 // AddAction customizes the button beneath the items with a callback, or

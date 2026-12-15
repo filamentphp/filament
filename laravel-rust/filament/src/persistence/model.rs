@@ -15,7 +15,8 @@ use serde_json::{Map, Value};
 
 use super::PersistentForm;
 use crate::forms::{
-    CallbackFuture, FormState, RESOLVE_LIMIT, get_path, set_path, submitted_anyway,
+    CallbackFuture, FormState, ItemPermissions, RESOLVE_LIMIT, get_path, join, set_path,
+    submitted_anyway,
 };
 use crate::infolists::EntryScope;
 use crate::props::Prop;
@@ -224,6 +225,9 @@ pub struct ModelPersistence<M: Model> {
     plans: Vec<Plan>,
     order_column: Option<Arc<dyn Attribute<M>>>,
     position: Option<usize>,
+    /// Where this mapping's values are in the submitted form, by position, which its
+    /// relationships' validation errors are keyed under.
+    values_path: String,
     collection: bool,
 }
 
@@ -252,6 +256,7 @@ impl<M: Model> ModelPersistence<M> {
             plans: Vec::new(),
             order_column: None,
             position: None,
+            values_path: String::new(),
             collection: false,
         }
     }
@@ -368,7 +373,7 @@ impl<M: Model> ModelPersistence<M> {
                     match value {
                         Value::Null => {
                             if let Some(record) = record {
-                                mapping.delete(context, record).await?;
+                                mapping.delete(context, record, None).await?;
                             }
                         }
                         Value::Object(values) => {
@@ -395,7 +400,7 @@ impl<M: Model> ModelPersistence<M> {
                 Box::pin(async move {
                     // Deleting a record deletes all its children, including those the relationship's query filters out.
                     for record in relation(&parent).get().await? {
-                        mapping.delete(context.clone(), record).await?;
+                        mapping.delete(context.clone(), record, None).await?;
                     }
                     Ok(())
                 })
@@ -483,6 +488,31 @@ impl<M: Model> ModelPersistence<M> {
                         .iter()
                         .map(|record| (N::META.key.get(record).clone(), record.clone()))
                         .collect();
+                    // A submission can't drop or reorder saved items past the repeater's
+                    // settings, as its own methods can't.
+                    let permissions = mapping.schema.item_permissions.as_ref();
+                    if let Some(permissions) = permissions
+                        && mapping.order_column.is_some()
+                        && !permissions.can_reorder_items(&source).await?
+                    {
+                        let submitted: Vec<N::Key> = items
+                            .iter()
+                            .filter_map(|item| record_key::<N>(item.get("_record")?).ok())
+                            .filter(|key| loaded_by_key.contains_key(key))
+                            .collect();
+                        if loaded
+                            .iter()
+                            .map(|record| N::META.key.get(record))
+                            .filter(|key| submitted.contains(key))
+                            .ne(submitted.iter())
+                        {
+                            return Err(InvalidInput::new()
+                                .with(&mapping.values_path, "The items cannot be reordered.")
+                                .into());
+                        }
+                    }
+                    let guard = permissions
+                        .map(|permissions| (permissions.clone(), mapping.values_path.clone()));
                     let mut retained = HashSet::new();
                     let mut consumed = HashSet::new();
                     for (position, value) in items.into_iter().enumerate() {
@@ -528,6 +558,8 @@ impl<M: Model> ModelPersistence<M> {
                         };
                         let mut item_mapping = (*mapping).clone();
                         item_mapping.position = Some(position + 1);
+                        item_mapping.values_path =
+                            join(&mapping.values_path, &position.to_string());
                         item_mapping.source = Some(if let Some(plan) = &plan {
                             Source {
                                 values: source.state().snapshot(),
@@ -565,7 +597,7 @@ impl<M: Model> ModelPersistence<M> {
                                 &path,
                                 Some((&key, format!("__deleted_{position}"), position)),
                             );
-                            mapping.delete(context, record).await?;
+                            mapping.delete(context, record, guard.clone()).await?;
                         }
                     }
                     Ok(())
@@ -583,7 +615,7 @@ impl<M: Model> ModelPersistence<M> {
                             &path,
                             Some((&key, format!("__deleted_{position}"), position)),
                         );
-                        mapping.delete(source, record).await?;
+                        mapping.delete(source, record, None).await?;
                     }
                     Ok(())
                 })
@@ -1111,7 +1143,14 @@ impl<M: Model> ModelPersistence<M> {
         })
     }
 
-    fn delete(self: &Arc<Self>, parent: Context, record: M) -> CallbackFuture<()> {
+    /// Deletes `record` and its children. With `guard`, a repeater's permissions and the path
+    /// of its items, it first checks the item, refilled from `record`, may be deleted.
+    fn delete(
+        self: &Arc<Self>,
+        parent: Context,
+        record: M,
+        guard: Option<(ItemPermissions, String)>,
+    ) -> CallbackFuture<()> {
         let mut mapping = (**self).clone();
         mapping.plans.clear();
         mapping.source = Some(Source::new(&parent));
@@ -1127,6 +1166,13 @@ impl<M: Model> ModelPersistence<M> {
             )
             .await?;
             let context = mapping.reconstruct(&context, Map::new(), true).await?;
+            if let Some((permissions, path)) = guard
+                && !permissions.can_delete_item(&context).await?
+            {
+                return Err(InvalidInput::new()
+                    .with(&path, "The items cannot be deleted.")
+                    .into());
+            }
             let mut mapping = (*mapping).clone();
             mapping.source = Some(Source::new(&context));
             let mapping = mapping
@@ -1298,6 +1344,7 @@ impl<M: Model> ModelPersistence<M> {
                     schema,
                     if writing { children } else { Vec::new() },
                     self.source.clone(),
+                    &self.values_path,
                 );
                 relation.condition = entry.condition;
                 mapping.related.push(relation);
@@ -1362,8 +1409,9 @@ struct MappedColumn<M, T> {
 }
 
 type AttributeFactory<M> = Arc<dyn Fn(String) -> Arc<dyn Attribute<M>> + Send + Sync>;
-type RelatedFactory<M> =
-    Arc<dyn Fn(String, RetainedSchema, Vec<Plan>, Option<Source>) -> Related<M> + Send + Sync>;
+type RelatedFactory<M> = Arc<
+    dyn Fn(String, RetainedSchema, Vec<Plan>, Option<Source>, &str) -> Related<M> + Send + Sync,
+>;
 
 #[derive(Clone)]
 struct RetainedSchema {
@@ -1375,6 +1423,8 @@ struct RetainedSchema {
     hidden: Prop<bool>,
     inherited_hidden: bool,
     may_submit_when_hidden: bool,
+    /// The owning repeater's `deletable()` and `reorderable()`, which saving checks.
+    item_permissions: Option<ItemPermissions>,
 }
 
 impl RetainedSchema {
@@ -1387,6 +1437,7 @@ impl RetainedSchema {
             hidden: Prop::fixed(false),
             inherited_hidden: false,
             may_submit_when_hidden: false,
+            item_permissions: None,
         }
     }
 
@@ -1406,6 +1457,7 @@ impl RetainedSchema {
                 inherited_hidden: inherited_hidden
                     || entry.parent.is_some_and(|parent| hidden.contains(&parent)),
                 may_submit_when_hidden: entry.may_submit_when_hidden,
+                item_permissions: None,
             },
             Some(Inner::Field(field)) => Self {
                 owner: None,
@@ -1418,6 +1470,7 @@ impl RetainedSchema {
                 hidden: Prop::fixed(false),
                 inherited_hidden: inherited_hidden || hidden.contains(&index),
                 may_submit_when_hidden: entry.may_submit_when_hidden,
+                item_permissions: field.base().item_permissions.clone(),
             },
             _ => Self::fixed(Schema::default()),
         }
@@ -1780,8 +1833,9 @@ impl RelationshipSubject {
                 Ok(record)
             }
         });
-        let factory: RelatedFactory<M> = Arc::new(move |path, schema, plans, source| {
+        let factory: RelatedFactory<M> = Arc::new(move |path, schema, plans, source, values| {
             let mut persistence = persistence.clone();
+            persistence.values_path = join(values, &path);
             persistence.schema = schema;
             persistence.source = source;
             persistence.plans = plans;
@@ -1803,7 +1857,7 @@ impl RelationshipSubject {
         Self {
             factory: Box::new(factory),
             load_items: Box::new(move |context, path, schema| {
-                let related = load(path, schema, Vec::new(), None);
+                let related = load(path, schema, Vec::new(), None, "");
                 Box::pin(async move {
                     let Some(parent) = context.subject::<M>()? else {
                         return Ok(None);

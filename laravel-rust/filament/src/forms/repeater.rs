@@ -527,11 +527,12 @@ impl Repeater {
     /// Sets whether the user can delete an item, `true` until it's set: a `bool`, a closure, or
     /// an [`Expression`](crate::expression::Expression) that the browser follows. It's worked out
     /// for each item, inside it, so `context.get("status")` reads the item's `status`. The
-    /// server checks it again for a `delete` request, not when submitting the list.
+    /// server checks it again for a `delete` request, and for each saved item a submission
+    /// drops when a `relationship()` saves, not otherwise when submitting the list.
     #[must_use]
     pub fn deletable(mut self, deletable: impl Into<Prop<bool>>) -> Self {
         self.deletable = deletable.into();
-        self
+        self.with_item_permissions()
     }
 
     /// Sets whether the user can clone an item, `false` until it's set, for each item as
@@ -545,11 +546,12 @@ impl Repeater {
     /// Sets whether the user can reorder the items: a `bool`, a closure, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows. Until it's set,
     /// they can, unless the repeater has a `relationship()` without an `order_column()`. The server checks it again for a `reorder`
-    /// request, not when submitting the list.
+    /// request, and for the order of saved items when a `relationship()` with an
+    /// `order_column()` saves, not otherwise when submitting the list.
     #[must_use]
     pub fn reorderable(mut self, reorderable: impl Into<Prop<bool>>) -> Self {
         self.reorderable = Some(reorderable.into());
-        self
+        self.with_item_permissions()
     }
 
     /// Sets whether the user can drag items to reorder them, `true` until it's set: a `bool`, a
@@ -641,7 +643,7 @@ impl Repeater {
     #[must_use]
     pub fn order_column(mut self, column: impl Into<crate::persistence::OrderColumn>) -> Self {
         self.field.order_column(column);
-        self
+        self.with_item_permissions()
     }
 
     /// Carries each item's untrusted `_record` selector for an owned collection mapping.
@@ -663,6 +665,47 @@ impl Repeater {
         self.reorderable.clone().unwrap_or_else(|| {
             Prop::fixed(!self.field.has_relationship() || self.field.has_order_column())
         })
+    }
+
+    fn item_permissions(&self) -> ItemPermissions {
+        ItemPermissions {
+            deletable: self.deletable.clone(),
+            reorderable: self.reorderable_setting(),
+        }
+    }
+
+    /// Keeps the copy that saving the relationship checks current. Only an `order_column()`
+    /// makes saving check the order, and the default `reorderable()` allows it then, so
+    /// `relationship()` doesn't need to refresh it.
+    #[cfg(feature = "database")]
+    fn with_item_permissions(mut self) -> Self {
+        self.field.item_permissions = Some(self.item_permissions());
+        self
+    }
+
+    #[cfg(not(feature = "database"))]
+    fn with_item_permissions(self) -> Self {
+        self
+    }
+}
+
+/// What a repeater's `deletable()` and `reorderable()` allow, which its `delete` and `reorder`
+/// methods and saving its relationship evaluate alike.
+#[derive(Clone, Debug)]
+pub(crate) struct ItemPermissions {
+    deletable: Prop<bool>,
+    reorderable: Prop<bool>,
+}
+
+impl ItemPermissions {
+    /// Whether the item that `item_context` is inside may be deleted.
+    pub(crate) async fn can_delete_item(&self, item_context: &Context) -> laravel::Result<bool> {
+        self.deletable.resolve(item_context).await
+    }
+
+    /// Whether the items of the repeater in `context`'s container may be reordered.
+    pub(crate) async fn can_reorder_items(&self, context: &Context) -> laravel::Result<bool> {
+        self.reorderable.resolve(context).await
     }
 }
 
@@ -1155,13 +1198,16 @@ impl Repeater {
 
     fn delete(&self) -> Method {
         let identity = self.item_identity().map(ToOwned::to_owned);
-        let (path, name, deletable) =
-            (self.path(), self.field.name.clone(), self.deletable.clone());
+        let (path, name, permissions) = (
+            self.path(),
+            self.field.name.clone(),
+            self.item_permissions(),
+        );
 
         Method::write(move |context: Context, Item { item, arguments }: Item| {
             let identity = identity.clone();
             let path = path(&context);
-            let (name, deletable) = (name.clone(), deletable.clone());
+            let (name, permissions) = (name.clone(), permissions.clone());
             async move {
                 let mut items = items(&context, &path);
 
@@ -1175,8 +1221,8 @@ impl Repeater {
                 {
                     return Err(changed_item());
                 }
-                if !deletable
-                    .resolve(&inside(&context, &name, &item, position))
+                if !permissions
+                    .can_delete_item(&inside(&context, &name, &item, position))
                     .await?
                 {
                     return Ok(Value::Null);
@@ -1239,13 +1285,13 @@ impl Repeater {
             items: Vec<String>,
         }
 
-        let (path, reorderable) = (self.path(), self.reorderable_setting());
+        let (path, permissions) = (self.path(), self.item_permissions());
 
         Method::write(move |context: Context, Items { items: order }: Items| {
             let path = path(&context);
-            let reorderable = reorderable.clone();
+            let permissions = permissions.clone();
             async move {
-                if !reorderable.resolve(&context).await? {
+                if !permissions.can_reorder_items(&context).await? {
                     return Ok(Value::Null);
                 }
 

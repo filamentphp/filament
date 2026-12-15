@@ -2162,6 +2162,32 @@ it('rejects query and record modifiers on a singular relationship, which would h
         ->toThrow(LogicException::class, 'A singular relationship does not support `modifyQueryUsing()` or `modifyRecordsUsing()`.');
 })->with(['modifyQueryUsing', 'modifyRecordsUsing']);
 
+it('rejects a submission that drops an item `deletable()` protects or reorders items past `reorderable(false)`', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $locked = $post->comments()->create(['body' => 'locked', 'position' => 1]);
+    $first = $post->comments()->create(['body' => 'first', 'position' => 2]);
+    $second = $post->comments()->create(['body' => 'second', 'position' => 3]);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        Repeater::make('comments')->relationship('comments')->orderColumn('position')
+            ->deletable(static fn (Get $get): bool => $get('body') !== 'locked')
+            ->reorderable(false)
+            ->schema([TextInput::make('body')]),
+    ]));
+    $submit = fn (array $records) => $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'comments' => array_map(strval(...), array_keys($records)),
+        ...array_merge(...array_map(static fn (int $key, PersistedComment $record): array => [
+            "comments.{$key}._record" => $record->id, "comments.{$key}.body" => $record->body,
+        ], array_keys($records), $records)),
+    ]]);
+
+    $submit([$first, $second])->assertOk()->assertJsonPath('errors.comments', 'The items cannot be deleted.');
+    $submit([$locked, $second, $first])->assertOk()->assertJsonPath('errors.comments', 'The items cannot be reordered.');
+    expect($post->comments()->orderBy('position')->pluck('body')->all())->toBe(['locked', 'first', 'second']);
+
+    $submit([$locked, $second])->assertOk()->assertJsonMissingPath('errors');
+    expect($post->comments()->orderBy('position')->pluck('body')->all())->toBe(['locked', 'second']);
+});
+
 it('only updates related records the repeater loaded, and deletes every child of a removed item', function (): void {
     $post = PersistedPost::create(['title' => 'Post']);
     $comment = $post->comments()->create(['body' => 'comment']);

@@ -1,6 +1,11 @@
 package filament
 
-import "errors"
+import (
+	"context"
+	"errors"
+
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
+)
 
 // ItemSchemaValidator checks the number of immediate components, including
 // hidden ones, in a collection or display item. Fixed schemas are checked at
@@ -39,6 +44,25 @@ type CollectionBase[Self any] struct {
 	FieldBase[Self]
 	schema     Prop[*Schema]
 	simpleItem string
+	guards     collectionGuards
+}
+
+// collectionGuards are the checks a collection's own methods make before
+// deleting an item or reordering items. Saving its relationship applies them
+// to the submitted items, so a submission can't do what the methods refuse.
+type collectionGuards struct {
+	canDeleteItem   func(itemContext *Context) (bool, error)
+	canReorderItems func(ctx *Context) (bool, error)
+}
+
+func (r *CollectionBase[Self]) collectionGuards() *collectionGuards { return &r.guards }
+
+func init() {
+	fields.CollectionGuards = func(collection any, canDeleteItem func(context.Context) (bool, error), canReorderItems func(context.Context) (bool, error)) {
+		guards := collection.(interface{ collectionGuards() *collectionGuards }).collectionGuards()
+		guards.canDeleteItem = func(itemContext *Context) (bool, error) { return canDeleteItem(itemContext) }
+		guards.canReorderItems = func(ctx *Context) (bool, error) { return canReorderItems(ctx) }
+	}
 }
 
 // NewCollectionBase creates a collection field with an empty item schema.

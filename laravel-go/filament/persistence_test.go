@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -1078,6 +1079,68 @@ func TestPersistenceBindsRepeaterDeleteGuardsToTheRelatedRecordAndParent(t *test
 	}
 	assertJSONEqual(t, items[0].(map[string]any)["key"], "form.notes.locked-browser")
 	assertJSONEqual(t, items[0].(map[string]any)["props"].(map[string]any)["deletable"], false)
+}
+
+func TestPersistenceRejectsASubmissionThatDropsAProtectedItemOrReordersPastReorderableFalse(t *testing.T) {
+	var selected int64
+	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+		record, err := model.Find[persistedArticle](ctx, selected)
+		return &record, err
+	})).Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(allow)).Schema([]filament.Component{
+		forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").OrderColumn("position").
+			Deletable(func(ctx *filament.Context) (bool, error) { return ctx.String("body") != "locked", nil }).
+			Reorderable(false).
+			Schema([]filament.Component{forms.NewTextInput("body")}),
+	}))
+	ctx := client.Context()
+	article := persistedArticle{Title: "Article", Owner: "Owner"}
+	if err := model.Create(ctx, &article); err != nil {
+		t.Fatal(err)
+	}
+	selected = article.ID
+	notes := []persistedNote{{Body: "locked", Position: 1}, {Body: "first", Position: 2}, {Body: "second", Position: 3}}
+	for index := range notes {
+		if err := model.CreateRelated(ctx, &article, "notes", &notes[index]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	locked, first, second := notes[0], notes[1], notes[2]
+	submit := func(records ...persistedNote) *webtest.Response {
+		state := map[string]any{}
+		keys := []string{}
+		for index, record := range records {
+			key := strconv.Itoa(index)
+			keys = append(keys, key)
+			state["notes."+key+"._record"], state["notes."+key+".body"] = record.ID, record.Body
+		}
+		state["notes"] = keys
+
+		return client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": state})
+	}
+	bodies := func() []string {
+		records, err := model.Related[persistedNote](&article, "notes").OrderBy("position").Get(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bodies := []string{}
+		for _, record := range records {
+			bodies = append(bodies, record.Body)
+		}
+
+		return bodies
+	}
+
+	assertJSONEqual(t, assertErrors(t, submit(first, second), "notes")["notes"], "The items cannot be deleted.")
+	assertJSONEqual(t, assertErrors(t, submit(locked, second, first), "notes")["notes"], "The items cannot be reordered.")
+	if got := bodies(); !slices.Equal(got, []string{"locked", "first", "second"}) {
+		t.Fatalf("got the notes %q, want them unchanged", got)
+	}
+
+	assertSubmitted(t, submit(locked, second))
+	if got := bodies(); !slices.Equal(got, []string{"locked", "second"}) {
+		t.Fatalf("got the notes %q, want the deletable note deleted", got)
+	}
 }
 
 func TestPersistenceBoundsProtectedHelperFillsWhenSubmittingUnchangedState(t *testing.T) {
