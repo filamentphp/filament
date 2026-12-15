@@ -176,7 +176,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Actions\Modal;
 
 ActionGroup::make('tools')
-    ->schema([
+    ->actions([
         Action::make('invite')
             ->schema([
                 TextInput::make('email')

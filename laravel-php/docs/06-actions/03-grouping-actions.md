@@ -12,7 +12,7 @@ use Filament\Actions\ActionGroup;
 
 ActionGroup::make('tools')
     ->label('Team tools')
-    ->schema([
+    ->actions([
         Action::make('help')
             ->url('/help'),
         Action::make('home')
@@ -22,7 +22,7 @@ ActionGroup::make('tools')
 
 ## Grouping and styling actions
 
-Use a keyed `ActionGroup` for a dropdown, or call `buttonGroup()` to display the actions together. Its `schema()` can contain only actions and other action groups. The group key becomes part of each child's address, not its state path.
+Use a keyed `ActionGroup` for a dropdown, or call `buttonGroup()` to display the actions together. Its `actions()` can contain only actions and other action groups. The group key becomes part of each child's address, not its state path.
 
 ```php
 use Filament\Heroicon;
@@ -32,7 +32,7 @@ use Filament\Actions\ActionGroup;
 ActionGroup::make('tools')
     ->label('Team tools')
     ->buttonGroup()
-    ->schema([
+    ->actions([
         Action::make('help')
             ->outlined()
             ->size('sm')

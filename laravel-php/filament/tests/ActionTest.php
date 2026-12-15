@@ -34,8 +34,8 @@ enum NumericIcon: int
 
 it('renders nested action groups and keeps submitter defaults separate from opening arguments', function (): void {
     Panel::make('admin')->pages([Page::make('dashboard')->content([
-        ActionGroup::make('tools')->color('primary')->schema([
-            ActionGroup::make('more')->buttonGroup()->schema(static fn (): array => [
+        ActionGroup::make('tools')->color('primary')->actions([
+            ActionGroup::make('more')->buttonGroup()->actions(static fn (): array => [
                 Action::make('invite')->arguments(['source' => 'teams'])->openFromUrl()
                     ->icon('heroicon-plus')->iconPosition('after')->size('sm')->outlined()->labeledFrom('md')
                     ->badge(static fn (): string => 'New')->tooltip('Add member')->keyBindings(['ctrl+i'])
@@ -76,7 +76,7 @@ it('renders nested action groups and keeps submitter defaults separate from open
 
 it('resolves string-backed icons on actions, groups and dialogs', function (): void {
     Panel::make('admin')->pages([Page::make('dashboard')->content([
-        ActionGroup::make('tools')->icon(TeamIcon::Invite)->schema([
+        ActionGroup::make('tools')->icon(TeamIcon::Invite)->actions([
             Action::make('remove')->iconButton()->icon(static fn (): Heroicon => Heroicon::Trash)
                 ->modal(Modal::make()->icon(Expression::when(Expression::state('mode')->is('archive'), then: 'archive', otherwise: Heroicon::OutlinedTrash))),
             Action::make('invite')->icon(TeamIcon::Invite)->icon(null)->modal(Modal::make()->icon(static fn (): TeamIcon => TeamIcon::Invite)),
@@ -113,8 +113,8 @@ it('omits only the dialog trigger without hiding its content from preparation', 
 
 it('rejects non-action children in static and resolved groups', function (): void {
     $group = ActionGroup::make('tools');
-    expect(fn () => Schema::validate([$group->schema([Text::make('Content')])]))->toThrow(LogicException::class, 'only contain actions')
-        ->and(fn () => Schema::render([$group->schema(static fn (): array => [Text::make('Content')])], new Context(request())))->toThrow(LogicException::class, 'only contain actions');
+    expect(fn () => Schema::validate([$group->actions([Text::make('Content')])]))->toThrow(LogicException::class, 'only contain actions')
+        ->and(fn () => Schema::render([$group->actions(static fn (): array => [Text::make('Content')])], new Context(request())))->toThrow(LogicException::class, 'only contain actions');
 });
 
 it('authorizes actions even with browser visibility and checks access again before mounting', function (): void {
@@ -169,8 +169,8 @@ it('runs hooks and rate limits only after validation without trusting argument d
 it('limits each action by its owning path, sharing a limit across repeater items', function (): void {
     $send = Action::make('send')->rateLimit(1)->action(static fn (): string => 'Sent');
     Panel::make('admin')->pages([Page::make('dashboard')->content([
-        ActionGroup::make('billing')->schema([$send]),
-        ActionGroup::make('reports')->schema([$send]),
+        ActionGroup::make('billing')->actions([$send]),
+        ActionGroup::make('reports')->actions([$send]),
         Form::make('settings')->schema([Repeater::make('members')->schema([$send])]),
     ])])->register();
 
@@ -291,7 +291,7 @@ it('stops direct and validated actions without publishing draft changes and roll
 })->with([true, false])->with(['halt', 'cancel'])->with([true, false]);
 
 it('reserves the primary footer key even after removing the submit action', function (): void {
-    $modal = Modal::make()->modifySubmitActionUsing(static fn (): false => false)
+    $modal = Modal::make()->submitAction(false)
         ->extraFooterActions([Action::make('submit')->submit()->resetFormAfterSubmit()]);
 
     expect(fn () => Schema::validate([Action::make('edit')->submit()->modal($modal)]))
@@ -341,14 +341,14 @@ it('checks fixed footer form targets without evaluating dynamic schemas', functi
     $editor = Action::make('edit')->schema([TextInput::make('title')])->action(static fn (): bool => true);
     expect(fn () => Schema::validate([$editor->modal(Modal::make()->extraFooterActions([(clone $review)->parentForm('missing')]))]))
         ->toThrow(LogicException::class, 'parentForm() must address a local form [missing]');
-    expect(fn () => Schema::validate([$editor->modal(Modal::make()->extraFooterActions([ActionGroup::make('tools')->parentForm(false)->schema([$review])]))]))
+    expect(fn () => Schema::validate([$editor->modal(Modal::make()->extraFooterActions([ActionGroup::make('tools')->parentForm(false)->actions([$review])]))]))
         ->toThrow(LogicException::class, 'validateParentForm() requires a writing action inside a form');
-    expect(fn () => Schema::validate([$editor->modal(Modal::make()->footer([Section::make('Tools')->slot('header', [$review])]))]))
+    expect(fn () => Schema::validate([$editor->modal(Modal::make()->footerActions([Section::make('Tools')->slot('header', [$review])]))]))
         ->toThrow(LogicException::class, 'validateParentForm() requires a writing action inside a form');
 
     Schema::validate([Action::make('edit')->modal(Modal::make()->schema([
         Section::make('Details')->key('details')->schema(static fn (): never => throw new RuntimeException('Unexpected evaluation')),
-    ])->footer([$review->parentForm('details.editor')]))]);
+    ])->footerActions([$review->parentForm('details.editor')]))]);
 });
 
 it('rejects a replacement writer when a pending field hook changes the validation requirement', function (): void {
@@ -356,7 +356,7 @@ it('rejects a replacement writer when a pending field hook changes the validatio
         Form::make('settings')->schema([
             TextInput::make('title')->required()->afterStateUpdated(static fn (Context $context) => $context->set('mode', 'other')),
             TextInput::make('mode'),
-            ActionGroup::make('tools')->schema(static fn (Get $get): array => [
+            ActionGroup::make('tools')->actions(static fn (Get $get): array => [
                 Action::make('review')->validateParentForm($get('mode') !== 'other')->action(static fn (): never => throw new RuntimeException('Unexpected execution')),
             ]),
         ]),
@@ -438,7 +438,7 @@ it('binds footer groups to the selected local form without changing other mounts
     ])->submitUsing(static fn (): never => throw new RuntimeException('Unexpected save'));
     $tools = ActionGroup::make('tools')->parentForm(false)->parentForm('details.editor')
         ->disabled(Expression::state('title')->is('Locked'))
-        ->schema(static fn (): array => [
+        ->actions(static fn (): array => [
             Action::make('rename')->validateParentForm()->schema([TextInput::make('title')->required()])
                 ->action(static function (Get $get, Set $set, array $parentData, array $data): array {
                     $before = $get('title');

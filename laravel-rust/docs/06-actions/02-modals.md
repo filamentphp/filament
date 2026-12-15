@@ -122,32 +122,32 @@ Serialized content is exposed while closed and has no opening arguments during r
 
 ### Customizing the footer
 
-The default footer offers Cancel and Confirm for confirmation, Cancel and Submit for an editor with a primary form, otherwise Close. On `Modal`, use `modify_cancel_action_using()` and `modify_submit_action_using()` to customize the default actions. Return `Some(action)` to keep the action or `None` to remove it. `extra_footer_actions()` replaces the actions between them:
+The default footer offers Cancel and Confirm for confirmation, Cancel and Submit for an editor with a primary form, otherwise Close. On `Modal`, use `cancel_action()` and `submit_action()` to customize the default actions. Each callback receives a fresh `Action` and returns it or a replacement `Action`. Pass `false` to remove the action, or `true` to restore the default. `extra_footer_actions()` replaces the actions between them:
 
 ```rust
 use filament::Heroicon;
 use filament::actions::{Action, Modal};
 
 Modal::new()
-    .modify_cancel_action_using(|action| Some(action.link()))
+    .cancel_action(|action: Action| action.link())
     .extra_footer_actions([
         Action::new("viewHistory")
             .url("/admin/history"),
     ])
-    .modify_submit_action_using(|action| Some(action.icon(Heroicon::ArrowRight)))
+    .submit_action(|action: Action| action.icon(Heroicon::ArrowRight))
 ```
 
 The default actions keep their `cancel` and `submit` keys. Give extra actions unique keys. The default footer reserves `submit` even if you remove the primary action, so pressing Enter never triggers an alternative submission.
 
 Calling `label()` on a default action overrides its modal label. For labels that depend on the opening action's state, use `cancel_action_label()` and `submit_action_label()` on the modal instead. Keep the footer callbacks free of side effects: Filament can build the footer during schema validation and again when mounting it. Without a submit operation, the submit callback doesn't run.
 
-`footer()` replaces the entire footer with a fixed schema, ignoring extra actions and skipping both customization callbacks regardless of call order:
+`footer_actions()` replaces the entire footer with a fixed schema, ignoring extra actions and skipping both customization callbacks regardless of call order:
 
 ```rust
 use filament::actions::{Action, Modal};
 
 Modal::new()
-    .footer([
+    .footer_actions([
         Action::new("submit")
             .label("Apply title")
             .requires_confirmation(true)
@@ -171,7 +171,7 @@ Dismissal discards edits; reopening creates a fresh instance. Changing the modal
 
 ### Using a modal draft in footer actions
 
-Actions and groups placed directly in `extra_footer_actions()` or `footer()` share the modal's primary form. This doesn't automatically validate or submit it. For example, add this action to the title editor to validate the draft before asking for confirmation, then capitalize the title without submitting:
+Actions and groups placed directly in `extra_footer_actions()` or `footer_actions()` share the modal's primary form. This doesn't automatically validate or submit it. For example, add this action to the title editor to validate the draft before asking for confirmation, then capitalize the title without submitting:
 
 ```rust
 use filament::Context;

@@ -98,7 +98,7 @@ class Teams extends Page
 
     protected function tools(): ActionGroup
     {
-        return ActionGroup::make('tools')->label('Team tools')->schema([
+        return ActionGroup::make('tools')->label('Team tools')->actions([
             Action::make('invite')
                 ->label('Invite member')
                 ->icon(Heroicon::Plus)
@@ -135,7 +135,7 @@ class Teams extends Page
                 ->schema(static fn (array $arguments): array => [
                     Text::make(is_string($arguments['email'] ?? null) ? 'Prepared for ' . $arguments['email'] : 'No recipient selected.'),
                 ]),
-            ActionGroup::make('more')->label('More')->schema([
+            ActionGroup::make('more')->label('More')->actions([
                 Action::make('guide')->label('Team guide')->link()->url('/admin/teams?action=team-drafts-help')->openUrlInNewTab(),
             ]),
         ]);
@@ -143,7 +143,7 @@ class Teams extends Page
 
     protected function shortcuts(): ActionGroup
     {
-        return ActionGroup::make('shortcuts')->label('Shortcuts')->buttonGroup()->schema([
+        return ActionGroup::make('shortcuts')->label('Shortcuts')->buttonGroup()->actions([
             $this->tools(),
             Action::make('help')
                 ->label('Help')
@@ -168,7 +168,7 @@ class Teams extends Page
             ->modal(Modal::make()
                 ->heading('Edit member name')
                 ->lazy(false)
-                ->footer([
+                ->footerActions([
                     Action::make('applyName')->submit(),
                     Action::make('cancel')->close(),
                 ]))
@@ -219,7 +219,7 @@ class Teams extends Page
                     ->lazy(false)
                     ->schema([Text::make('Only this member is removed. The rest of your unsaved team draft is kept.')])
                     ->cancelActionLabel('Keep member')
-                    ->modifyCancelActionUsing(static fn (Action $action) => $action->link())
+                    ->cancelAction(static fn (Action $action) => $action->link())
                     ->submitActionLabel('Remove member')))
             ->table([
                 TableColumn::make('Member')->markAsRequired(),

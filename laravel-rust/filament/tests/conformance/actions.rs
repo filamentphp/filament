@@ -45,7 +45,7 @@ fn title_editor() -> Action {
                 .lazy(false)
                 .unsaved_changes_alert(true)
                 .close_after_submit(false)
-                .footer([
+                .footer_actions([
                     Action::new("apply").submit(),
                     Action::new("cancel").close(),
                     Action::new("review")
@@ -120,7 +120,7 @@ fn reset_action() -> Action {
         .color(Color::Danger)
         .modal(
             Modal::new()
-                .modify_submit_action_using(|action| Some(action.link()))
+                .submit_action(|action: Action| action.link())
                 .extra_footer_actions([Action::new("delete")
                     .requires_confirmation(true)
                     .cancel_parent_actions("reset")
@@ -190,9 +190,9 @@ fn settings() -> Form {
                 .icon("heroicon-plus")
                 .color(Color::Warning)
                 .disabled(state("title").is("Locked"))
-                .schema([ActionGroup::new("reports")
+                .actions([ActionGroup::new("reports")
                     .button_group(true)
-                    .schema(
+                    .actions(
                         [Action::new("export").arguments([("format", "csv")]).action(
                             Method::write(|context: Context, _: IgnoredAny| async move {
                                 let Some(format) = context.arguments().get("format") else {

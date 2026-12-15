@@ -84,7 +84,7 @@ Action::make('reset-title')
         ->alignment(Alignment::Center)
         ->lazy(false)
         ->schema([Text::make('Your other unsaved fields will remain unchanged.')])
-        ->footer([
+        ->footerActions([
             Action::make('keep-title')->close(),
             Action::make('reset-title')->submit(),
         ]));
@@ -150,22 +150,22 @@ The default footer reserves the `submit` key for the primary action, even if you
 
 The default footer contains Cancel and Confirm for a confirmation, Cancel and Submit with an action form or `applyUsing()`, otherwise Close. On `Modal`, `submitActionLabel()` and `cancelActionLabel()` customize these labels in the opening component's state scope. Pass `null` to restore the default.
 
-Use `modifyCancelActionUsing()` and `modifySubmitActionUsing()` to customize the default actions. `extraFooterActions()` inserts actions after Cancel or Close and before any submit action:
+Use `cancelAction()` and `submitAction()` to customize the default actions. `extraFooterActions()` inserts actions after Cancel or Close and before any submit action:
 
 ```php
 use Filament\Actions\Action;
 use Filament\Actions\Modal;
 
 Modal::make()
-    ->modifyCancelActionUsing(static fn (Action $action): Action => $action->link())
+    ->cancelAction(static fn (Action $action): Action => $action->link())
     ->extraFooterActions([
         Action::make('preview')
             ->submit('previewForm'),
     ])
-    ->modifySubmitActionUsing(static fn (Action $action): Action => $action->color('success'));
+    ->submitAction(static fn (Action $action): Action => $action->color('success'));
 ```
 
-Use this example with a primary form and a separate `previewForm` in the same modal. Each callback receives a fresh `Action`. Modify it without returning anything, return it fluently, return a replacement `Action` or return `false` to remove it. The keys stay `cancel` and `submit`. Calling `label()` on the action overrides the modal's label. A replacement action supplies its own operation. Pass `null` to either customization method to restore the default. These callbacks can run during schema validation and again when mounting, so keep them free of side effects. A modal without a submit action skips its callback.
+Use this example with a primary form and a separate `previewForm` in the same modal. Each callback receives a fresh `Action`. Modify it without returning anything, return it fluently or return a replacement `Action`. The keys stay `cancel` and `submit`. Calling `label()` on the action overrides the modal's label. A replacement action supplies its own operation. Pass `false` to remove the action, or `null` to restore the default. These callbacks can run during schema validation and again when mounting, so keep them free of side effects. A modal without a submit action skips its callback.
 
 To keep an editor open for another submission, call `resetFormAfterSubmit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, or `null` to disable the reset. For example, keep the selected role for the next invitation:
 
@@ -179,14 +179,14 @@ Action::make('another')
     ->resetFormAfterSubmit(retain: ['role']);
 ```
 
-To replace the whole footer, pass an array or `Schema` to `footer()`. This skips the default action callbacks and ignores extra footer actions, regardless of call order:
+To replace the whole footer, pass an array or `Schema` to `footerActions()`. This skips the default action callbacks and ignores extra footer actions, regardless of call order:
 
 ```php
 use Filament\Actions\Action;
 use Filament\Actions\Modal;
 
 Modal::make()
-    ->footer([
+    ->footerActions([
         Action::make('submit')
             ->label('Use title')
             ->requiresConfirmation()

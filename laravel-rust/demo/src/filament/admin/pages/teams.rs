@@ -180,13 +180,13 @@ fn tools() -> ActionGroup {
     );
     let more = ActionGroup::new("more")
         .label("More")
-        .schema([Action::new("guide")
+        .actions([Action::new("guide")
             .label("Team guide")
             .link()
             .url("/admin/teams?action=team-drafts-help")
             .open_url_in_new_tab(true)]);
 
-    ActionGroup::new("tools").label("Team tools").schema([
+    ActionGroup::new("tools").label("Team tools").actions([
         ActionGroupItem::from(invite),
         review.into(),
         more.into(),
@@ -197,7 +197,7 @@ fn shortcuts() -> ActionGroup {
     ActionGroup::new("shortcuts")
         .label("Shortcuts")
         .button_group(true)
-        .schema([
+        .actions([
             ActionGroupItem::from(tools()),
             Action::new("help")
                 .label("Help")
@@ -234,7 +234,7 @@ fn members() -> Repeater {
             Modal::new()
                 .heading("Edit member name")
                 .lazy(false)
-                .footer([
+                .footer_actions([
                     Action::new("applyName").submit(),
                     Action::new("cancel").close(),
                 ]),
@@ -308,6 +308,6 @@ fn removal_confirmation() -> Modal {
             "Only this member is removed. The rest of your unsaved team draft is kept.",
         )])
         .cancel_action_label("Keep member")
-        .modify_cancel_action_using(|action| Some(action.link()))
+        .cancel_action(|action: Action| action.link())
         .submit_action_label("Remove member")
 }

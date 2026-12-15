@@ -32,7 +32,7 @@ func actionsConformancePage() *filament.Page {
 			Alignment(filament.AlignmentCenter).SlideOverPosition("start").
 			StickyHeader(true).StickyFooter(true).CloseButton(false).CloseByClickingAway(false).
 			CloseByEscaping(false).Autofocus(false).Icon("pencil").Eyebrow("Settings").
-			Footer([]filament.Component{
+			FooterActions([]filament.Component{
 				actions.NewAction("apply").Submit(), actions.NewAction("cancel").Close(),
 				actions.NewAction("review").RequiresConfirmation(true).ValidateParentForm(true).
 					Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
@@ -88,7 +88,7 @@ func actionsConformancePage() *filament.Page {
 		forms.NewTextInput("other").Required(true),
 		actions.NewAction("reset").IconButton().Icon("heroicon-trash").Color(filament.ColorDanger).
 			Modal(actions.NewModal().
-				ModifySubmitActionUsing(func(action *actions.Action) *actions.Action { return action.Link() }).
+				SubmitAction(func(action *actions.Action) *actions.Action { return action.Link() }).
 				ExtraFooterActions(actions.NewAction("delete").RequiresConfirmation(true).
 					CancelParentActions("reset").CancelParentActionsOnClose(true).
 					Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })))).
@@ -131,8 +131,8 @@ func actionsConformancePage() *filament.Page {
 			return nil
 		}),
 		actions.NewActionGroup("tools").Icon("heroicon-plus").Color(filament.ColorWarning).
-			Disabled(filament.State("title").Is("Locked")).Schema([]filament.Component{
-			actions.NewActionGroup("reports").ButtonGroup(true).Schema([]filament.Component{
+			Disabled(filament.State("title").Is("Locked")).Actions([]filament.Component{
+			actions.NewActionGroup("reports").ButtonGroup(true).Actions([]filament.Component{
 				actions.NewAction("export").Arguments(map[string]any{"format": "csv"}).
 					Action(filament.NewWriteMethod(func(context *filament.Context, _ struct{}) (any, error) {
 						format, present := context.MountArguments()["format"]

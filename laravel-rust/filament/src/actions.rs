@@ -4,6 +4,6 @@ mod action;
 mod action_group;
 mod modal;
 
-pub use action::{Action, ActionSize, ParentActions, ParentForm};
+pub use action::{Action, ActionSize, FormFill, ParentActions, ParentForm};
 pub use action_group::{ActionGroup, ActionGroupItem};
-pub use modal::{Modal, ModalConfiguration, ModalWidth};
+pub use modal::{FooterAction, Modal, ModalConfiguration, ModalWidth};

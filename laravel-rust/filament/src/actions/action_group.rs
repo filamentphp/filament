@@ -64,7 +64,10 @@ impl ActionGroup {
 
     /// Replaces the group's actions and nested groups.
     #[must_use]
-    pub fn schema(mut self, actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>) -> Self {
+    pub fn actions(
+        mut self,
+        actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
+    ) -> Self {
         self.component = self.component.schema(
             actions
                 .into_iter()

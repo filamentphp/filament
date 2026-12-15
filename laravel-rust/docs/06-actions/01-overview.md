@@ -89,7 +89,7 @@ Use `validate_parent_form(true)` only on a writing action (`Method::write()`) in
 
 If the action opens a confirmation or an editor, Filament runs pending field hooks and validates the owner **before opening**. Invalid input keeps you on the owning form. This check doesn't run the action, its `before()` or `after()` hooks, or consume its rate limit. Filament validates the current draft again when the action runs.
 
-In a nested editor, use `context.ancestor()` to read a detached snapshot of the next outer owner. Repeat it for deeper nesting. These drafts are untrusted.
+For nested actions, `context.ancestor_drafts()` returns snapshots of earlier surface owners, outermost first, excluding the current owner. These are **unvalidated drafts**, not submitted data. Use `context.get()` for the immediate owner.
 
 For both direct actions and action forms, Filament checks the limit after validation and returns HTTP 429 when it is exceeded. `before()` runs before your method and `after()` only after it succeeds. Both hooks require an action handler. Put them on the action that runs the method, not on a button that only submits a form, opens a dialog, navigates or closes a dialog.
 
@@ -188,7 +188,7 @@ Without an operation, `Action::schema()` displays [read-only content](modals#pre
 
 ### Loading initial values on the server
 
-Use `fill_form_using()` when initial values need the normal form fill conversions. Its callback receives the opening owner's context, including the untrusted opening arguments in `context.arguments()`. Authorize access before loading records. The callback returns the same data as `Form::fill_using()`:
+Pass a callback to `fill_form()` instead when initial values need the normal form fill conversions. The callback receives the opening owner's context, including the untrusted opening arguments in `context.arguments()`. Authorize access before loading records. The callback returns the same data as `Form::fill_using()`:
 
 ```rust
 use filament::Context;
@@ -204,7 +204,7 @@ struct Rename {
 }
 
 Action::new("duplicateTitle")
-    .fill_form_using(|context: Context| async move {
+    .fill_form(|context: Context| async move {
         let title = context.get_string("title").unwrap_or_default();
         Ok(json!({"title": format!("Copy of {title}")}))
     })
@@ -216,7 +216,7 @@ Action::new("duplicateTitle")
     }))
 ```
 
-The form loads on opening by default. Keep the callback read-only because Filament can reconstruct the form on later requests. `fill_form_using()` and `fill_form()` replace one another without changing `schema()`. Both require an action schema and a writing method.
+The form loads on opening by default. Keep the callback read-only because Filament can reconstruct the form on later requests. Each `fill_form()` call replaces the earlier bindings or callback without changing `schema()`. It requires an action schema and a writing method.
 
 ## Opening another action after success
 
@@ -236,7 +236,7 @@ struct Invitation {
 }
 
 ActionGroup::new("tools")
-    .schema([
+    .actions([
         Action::new("invite")
             .schema([TextInput::new("email")
                 .email()

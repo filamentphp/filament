@@ -196,7 +196,8 @@ export function Action({
         Boolean(formKey && targets?.saved.has(formKey))
     const modalText =
         modalLabel && scope.modalLabels?.[`${modalLabel}ActionLabel`]
-    const text = (modalText ?? label).trim() || 'Continue'
+    const text = (modalText ?? label).trim()
+    const accessibleText = text || 'Continue'
     const buttonColor =
         color ??
         (primary && scope.defaultFooter
@@ -204,12 +205,14 @@ export function Action({
             : undefined) ??
         scope.color ??
         (close ? 'gray' : 'primary')
-    const name = scope.labelSuffix ? `${text} ${scope.labelSuffix}` : text
+    const name = scope.labelSuffix
+        ? `${accessibleText} ${scope.labelSuffix}`
+        : accessibleText
     const safeUrl = navigationUrl(url)
     const keys = hiddenTrigger ? undefined : keyBindings?.join(' ')
     const hint = useShortcutHint(keys ?? '')
     useShortcut(unavailable ? null : keys, () => element.current?.click(), {
-        description: text,
+        description: accessibleText,
         layer: activity ? element : undefined,
     })
     const succeeded = (skipRedirect: boolean) => {

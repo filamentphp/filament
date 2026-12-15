@@ -56,7 +56,7 @@ abstract class Surface
     }
 
     /** @param list<Component> | Schema $components */
-    public function footer(array | Schema $components): static
+    public function footerActions(array | Schema $components): static
     {
         $this->footer = Schema::from($components);
 

@@ -1,5 +1,6 @@
 use std::fmt;
 use std::future::Future;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
@@ -65,12 +66,62 @@ impl<F: FnOnce(Modal) -> Modal> ModalConfiguration for F {
     }
 }
 
-#[derive(Clone)]
-struct Customize(Arc<dyn Fn(Action) -> Option<Action> + Send + Sync>);
+/// A customization, removal or reset passed to [`Modal::submit_action`] and
+/// [`Modal::cancel_action`].
+///
+/// Pass a closure that receives the fresh default action and returns it or a replacement,
+/// `false` to remove the action, or `true` to restore the default. `Kind` is inferred.
+pub struct FooterAction<Kind>(DefaultAction, PhantomData<fn() -> Kind>);
 
-impl fmt::Debug for Customize {
+impl<Kind> fmt::Debug for FooterAction<Kind> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("Customize").finish_non_exhaustive()
+        self.0.fmt(formatter)
+    }
+}
+
+impl From<bool> for FooterAction<bool> {
+    fn from(enabled: bool) -> Self {
+        Self(
+            if enabled {
+                DefaultAction::Default
+            } else {
+                DefaultAction::Removed
+            },
+            PhantomData,
+        )
+    }
+}
+
+impl<F: Fn(Action) -> Action + Send + Sync + 'static> From<F> for FooterAction<Action> {
+    fn from(customize: F) -> Self {
+        Self(DefaultAction::Customized(Arc::new(customize)), PhantomData)
+    }
+}
+
+#[derive(Clone)]
+enum DefaultAction {
+    Default,
+    Removed,
+    Customized(Arc<dyn Fn(Action) -> Action + Send + Sync>),
+}
+
+impl DefaultAction {
+    fn resolve(&self, key: &'static str, action: Action) -> Option<Action> {
+        match self {
+            Self::Default => Some(action),
+            Self::Removed => None,
+            Self::Customized(customize) => Some(customize(action).footer_key(key)),
+        }
+    }
+}
+
+impl fmt::Debug for DefaultAction {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Default => formatter.write_str("Default"),
+            Self::Removed => formatter.write_str("Removed"),
+            Self::Customized(_) => formatter.debug_struct("Customized").finish_non_exhaustive(),
+        }
     }
 }
 
@@ -83,8 +134,8 @@ pub struct Modal {
     description: Prop<String>,
     submit_action_label: Option<Prop<String>>,
     cancel_action_label: Option<Prop<String>>,
-    submit_action: Option<Customize>,
-    cancel_action: Option<Customize>,
+    submit_action: DefaultAction,
+    cancel_action: DefaultAction,
     extra_footer_actions: Vec<Component>,
     settings: Box<ModalSettings>,
 }
@@ -127,8 +178,8 @@ impl Modal {
             description: "".into(),
             submit_action_label: None,
             cancel_action_label: None,
-            submit_action: None,
-            cancel_action: None,
+            submit_action: DefaultAction::Default,
+            cancel_action: DefaultAction::Default,
             extra_footer_actions: Vec::new(),
             settings: Box::default(),
         }
@@ -176,23 +227,19 @@ impl Modal {
         self
     }
 
-    /// Modifies the default submit action or removes it by returning `None`.
+    /// Customizes the default submit action with a closure, removes it with `false`, or
+    /// restores the default with `true`.
     #[must_use]
-    pub fn modify_submit_action_using(
-        mut self,
-        customize: impl Fn(Action) -> Option<Action> + Send + Sync + 'static,
-    ) -> Self {
-        self.submit_action = Some(Customize(Arc::new(customize)));
+    pub fn submit_action<Kind>(mut self, action: impl Into<FooterAction<Kind>>) -> Self {
+        self.submit_action = action.into().0;
         self
     }
 
-    /// Modifies the default cancel action or removes it by returning `None`.
+    /// Customizes the default cancel action with a closure, removes it with `false`, or
+    /// restores the default with `true`.
     #[must_use]
-    pub fn modify_cancel_action_using(
-        mut self,
-        customize: impl Fn(Action) -> Option<Action> + Send + Sync + 'static,
-    ) -> Self {
-        self.cancel_action = Some(Customize(Arc::new(customize)));
+    pub fn cancel_action<Kind>(mut self, action: impl Into<FooterAction<Kind>>) -> Self {
+        self.cancel_action = action.into().0;
         self
     }
 
@@ -208,7 +255,7 @@ impl Modal {
 
     /// Replaces the default footer with a fixed schema.
     #[must_use]
-    pub fn footer(mut self, schema: impl Into<Schema>) -> Self {
+    pub fn footer_actions(mut self, schema: impl Into<Schema>) -> Self {
         self.surface.footer = Some(schema.into());
         self
     }
@@ -316,20 +363,10 @@ impl Modal {
             return footer.clone();
         }
         let cancel = Action::modal_button("cancel", self.cancel_label()).close();
-        let cancel = match &self.cancel_action {
-            Some(Customize(customize)) => {
-                customize(cancel).map(|action| action.footer_key("cancel"))
-            }
-            None => Some(cancel),
-        };
+        let cancel = self.cancel_action.resolve("cancel", cancel);
         let submit = if self.has_submit() {
             let submit = Action::modal_button("submit", self.submit_label()).submit();
-            match &self.submit_action {
-                Some(Customize(customize)) => {
-                    customize(submit).map(|action| action.footer_key("submit"))
-                }
-                None => Some(submit),
-            }
+            self.submit_action.resolve("submit", submit)
         } else {
             None
         };

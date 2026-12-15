@@ -2,6 +2,7 @@
 
 namespace Filament\Actions;
 
+use Closure;
 use Filament\Context;
 use Filament\Schema;
 use LogicException;
@@ -15,6 +16,12 @@ class ActionGroup extends ActionTrigger
         $this->isButtonGroup = $condition;
 
         return $this;
+    }
+
+    /** @param list<Action | ActionGroup> | Closure(mixed ...): list<Action | ActionGroup> $actions */
+    public function actions(array | Closure $actions): static
+    {
+        return $this->schema($actions);
     }
 
     public function getType(): string

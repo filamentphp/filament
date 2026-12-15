@@ -13,7 +13,7 @@ import (
 )
 
 actions.NewActionGroup("tools").
-	Schema([]filament.Component{
+	Actions([]filament.Component{
 		actions.NewAction("help").
 			URL("/help"),
 	})
@@ -21,7 +21,7 @@ actions.NewActionGroup("tools").
 
 ## Grouping actions
 
-Give each group a local key. Its schema accepts only actions and other action groups. The following dropdown contains `tools.help` and `tools.home`:
+Give each group a local key. Its `Actions()` accepts only actions and other action groups. The following dropdown contains `tools.help` and `tools.home`:
 
 ```go
 import (
@@ -31,7 +31,7 @@ import (
 
 actions.NewActionGroup("tools").
 	Label("Team tools").
-	Schema([]filament.Component{
+	Actions([]filament.Component{
 		actions.NewAction("help").
 			Icon(filament.HeroiconArrowRight).
 			URL("/help"),

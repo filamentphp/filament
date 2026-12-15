@@ -203,7 +203,7 @@ it('rejects interactive components and persistence mappings even in nested slots
         'field' => TextInput::make('name'),
         'form' => Form::make('edit'),
         'action' => Action::make('visit')->url('/directory'),
-        'group' => ActionGroup::make('tools')->schema([Action::make('visit')->url('/directory')]),
+        'group' => ActionGroup::make('tools')->actions([Action::make('visit')->url('/directory')]),
         'surface' => Section::make()->key('details')->surface('help', Modal::make()),
         'relationship' => Section::make()->relationship('profile'),
         'method' => TextEntry::make('name')->key('name')->methods(['read' => Method::make(static fn (): string => 'Ada')]),

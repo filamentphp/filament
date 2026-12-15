@@ -143,6 +143,9 @@ export function Modal({
                             data-fi-sticky-footer={stickyFooter || undefined}
                             finalFocus={finalFocus}
                             initialFocus={initialFocus}
+                            aria-label={
+                                heading.trim() ? undefined : 'Details'
+                            }
                         >
                             <div className="fi-modal-header">
                                 <div className="fi-modal-header-content">
@@ -165,9 +168,11 @@ export function Modal({
                                             {eyebrow}
                                         </span>
                                     )}
-                                    <Title className="fi-modal-heading">
-                                        {heading.trim() || 'Details'}
-                                    </Title>
+                                    {heading.trim() && (
+                                        <Title className="fi-modal-heading">
+                                            {heading}
+                                        </Title>
+                                    )}
                                     {description && (
                                         <Description className="fi-modal-description">
                                             {description}

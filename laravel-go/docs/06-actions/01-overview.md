@@ -84,6 +84,8 @@ Return a Laravel `*auth.Denial`, for example from `auth.Allow(false)` or a polic
 
 Use `ValidateParentForm(true)` only on a writing action (`filament.NewWriteMethod()`) inside a form. Filament runs pending field hooks and fills defaults for any fields they reveal. It then validates and transforms the submission without saving or calling the form's submit handler. Invalid input halts the action and returns field errors to the owning form. Successful validation clears those errors. `ctx.ParentData()` returns a copy of the validated, transformed data. `ctx.Get()` still reads the draft.
 
+For nested actions, `ctx.AncestorDrafts()` returns copies of earlier surface owners' state, outermost first, excluding the current owner. These are **unvalidated drafts**, not submitted data. Use `ctx.Get()` for the immediate owner.
+
 If the action opens a confirmation or another modal, Filament first sends pending changes and validates the owning form. Invalid input keeps the modal closed. This check doesn't run the action's `Before()`, handler or `After()`, or count toward its `RateLimit()`. Filament validates again at execution, so keep submission transformations free of side effects.
 
 `RateLimit()` accepts Laravel rate limits and counts executions per page and action path for each signed-in user or guest IP. For example, `billing.send` and `reports.send` have separate limits, as do actions in different surfaces. All rows of a repeater share the limit for the same action. Call `RateLimit()` without arguments to clear the limits. Use a shared cache store in production. Throttled requests return HTTP 429.
@@ -225,7 +227,7 @@ import (
 )
 
 actions.NewActionGroup("tools").
-	Schema([]filament.Component{
+	Actions([]filament.Component{
 		actions.NewAction("invite").
 			Schema([]filament.Component{
 				forms.NewTextInput("email").

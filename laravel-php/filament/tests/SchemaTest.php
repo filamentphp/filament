@@ -581,9 +581,9 @@ it('keeps confirmation conditions independent when replacing or sharing a modal'
                 })
                 ->modal(static fn (Modal $modal): Modal => $modal
                     ->description('Save changes')->submitActionLabel('Save')->cancelActionLabel('Back')
-                    ->modifySubmitActionUsing(static fn (Action $action): Action => $action->link())
+                    ->submitAction(static fn (Action $action): Action => $action->link())
                     ->extraFooterActions([Action::make('help')->url('/help')])
-                    ->modifyCancelActionUsing(static fn (): false => false))
+                    ->cancelAction(false))
                 ->requiresConfirmation(Expression::state('status')->is('Published')),
             Action::make('leave')->url('/')->requiresConfirmation(static fn (Get $get): bool => $get('status') === 'Draft')
                 ->modal(Modal::make()->heading('Replaced')->slideOver())->modal($modal),
@@ -636,15 +636,15 @@ it('customizes default modal actions without changing their addresses', function
     $unused = static fn (): never => throw new RuntimeException('Unused customization ran');
     Panel::make('admin')->pages([Page::make('dashboard')->content([
         Action::make('archive')->submit()->modal(Modal::make()
-            ->modifyCancelActionUsing(static function (Action $action): void {
+            ->cancelAction(static function (Action $action): void {
                 $action->key('changed')->label('Keep');
             })
             ->extraFooterActions([Action::make('help')->url('/help')])
-            ->modifySubmitActionUsing($unused)->modifySubmitActionUsing(null)),
-        Action::make('help')->modal(Modal::make()->modifySubmitActionUsing($unused)->modifyCancelActionUsing($unused)->modifyCancelActionUsing(null)),
+            ->submitAction($unused)->submitAction(null)),
+        Action::make('help')->modal(Modal::make()->submitAction($unused)->cancelAction($unused)->cancelAction(null)),
         Action::make('publish')->submit()->modal(Modal::make()
-            ->modifyCancelActionUsing(static fn (): false => false)
-            ->modifySubmitActionUsing(static fn (): Action => Action::make('publish-now')->submit())),
+            ->cancelAction(false)
+            ->submitAction(static fn (): Action => Action::make('publish-now')->submit())),
     ])])->register();
 
     $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
@@ -665,9 +665,9 @@ it('customizes default modal actions without changing their addresses', function
 it('uses confirmation content and custom footers in either call order', function (bool $modalFirst): void {
     $action = Action::make('archive');
     $modal = Modal::make()->lazy(false)->heading('Archive this project?')->schema([Text::make('Existing files remain available.')])
-        ->modifySubmitActionUsing(static fn (): never => throw new RuntimeException('Unused customization ran'))
+        ->submitAction(static fn (): never => throw new RuntimeException('Unused customization ran'))
         ->extraFooterActions([Action::make('keep-project')])
-        ->footer([Action::make('keep-project')->close(), Action::make('archive-project')->submit()]);
+        ->footerActions([Action::make('keep-project')->close(), Action::make('archive-project')->submit()]);
 
     if ($modalFirst) {
         $action->modal($modal)->action(static fn (): string => 'Archived');
@@ -1379,7 +1379,7 @@ it('retains the normalized browser draft when a surface stays open without refil
                         Text::make(static fn (Get $get): string => $get('title'))->key('preview'),
                     ]),
             ])
-            ->footer([Action::make('save')->submit('editor'), Action::make('cancel')->close()])
+            ->footerActions([Action::make('save')->submit('editor'), Action::make('cancel')->close()])
             ->applyUsing(form: 'editor', callback: static fn (array $data): string => $data['title'])),
     ])])->register();
 
@@ -1416,7 +1416,7 @@ it('checks surface keys and fixed footer addresses at registration', function ()
 
     expect(fn () => Schema::validate([Action::make('help')->modal(Modal::make()
         ->schema([Text::make('Help')->key('footer.more')])
-        ->footer([Action::make('more')->url('/help')]))]))
+        ->footerActions([Action::make('more')->url('/help')]))]))
         ->toThrow(LogicException::class, 'More than one component has the key [footer.more]');
 });
 

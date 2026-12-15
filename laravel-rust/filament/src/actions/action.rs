@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::future::Future;
+use std::marker::PhantomData;
 use std::mem;
 use std::sync::Arc;
 
@@ -151,6 +153,51 @@ enum Operation {
     Navigate(Prop<String>),
     Submit(Option<String>),
     Close,
+}
+
+/// Initial values passed to [`Action::fill_form`]: browser bindings by editable field path,
+/// or a loader in the opening owner's context. `Kind` is inferred.
+pub struct FormFill<Kind>(Fill, PhantomData<fn() -> Kind>);
+
+impl<Kind> fmt::Debug for FormFill<Kind> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl<I, P, V> From<I> for FormFill<()>
+where
+    I: IntoIterator<Item = (P, V)>,
+    P: Into<String>,
+    V: Into<Operand>,
+{
+    fn from(values: I) -> Self {
+        Self(
+            Fill::Browser(
+                values
+                    .into_iter()
+                    .map(|(path, value)| (path.into(), value.into()))
+                    .collect(),
+            ),
+            PhantomData,
+        )
+    }
+}
+
+impl<F, Fut, T> From<F> for FormFill<(Fut, T)>
+where
+    T: Serialize,
+    F: Fn(Context) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<T>> + Send + 'static,
+{
+    fn from(fill: F) -> Self {
+        Self(
+            Fill::Server(Box::new(
+                Form::new("form").fill_using(move |context| fill(context.mount_owner())),
+            )),
+            PhantomData,
+        )
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -527,32 +574,11 @@ impl Action {
         self
     }
 
-    /// Replaces the initial fill with browser bindings applied on opening.
+    /// Replaces the initial fill with browser bindings applied on opening, or with a loader
+    /// in the opening owner's context.
     #[must_use]
-    pub fn fill_form(
-        mut self,
-        values: impl IntoIterator<Item = (impl Into<String>, impl Into<Operand>)>,
-    ) -> Self {
-        self.fill = Some(Fill::Browser(
-            values
-                .into_iter()
-                .map(|(path, value)| (path.into(), value.into()))
-                .collect(),
-        ));
-        self
-    }
-
-    /// Replaces the initial fill with a loader in the opening owner's context.
-    #[must_use]
-    pub fn fill_form_using<T, F, Fut>(mut self, fill: F) -> Self
-    where
-        T: Serialize,
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<T>> + Send + 'static,
-    {
-        self.fill = Some(Fill::Server(Box::new(
-            Form::new("form").fill_using(move |context| fill(context.mount_owner())),
-        )));
+    pub fn fill_form<Kind>(mut self, fill: impl Into<FormFill<Kind>>) -> Self {
+        self.fill = Some(fill.into().0);
         self
     }
 

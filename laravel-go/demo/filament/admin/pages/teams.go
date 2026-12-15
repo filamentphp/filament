@@ -78,8 +78,8 @@ func Teams() *filament.Page {
 }
 
 func teamShortcuts() *actions.ActionGroup {
-	return actions.NewActionGroup("shortcuts").Label("Shortcuts").ButtonGroup(true).Schema([]filament.Component{
-		actions.NewActionGroup("tools").Label("Team tools").Schema([]filament.Component{
+	return actions.NewActionGroup("shortcuts").Label("Shortcuts").ButtonGroup(true).Actions([]filament.Component{
+		actions.NewActionGroup("tools").Label("Team tools").Actions([]filament.Component{
 			actions.NewAction("invite").Label("Invite member").Icon(filament.HeroiconPlus).OpenFromURL(true).
 				Schema([]filament.Component{forms.NewTextInput("email").Label("Email").Email().Required(true)}).
 				Modal(actions.NewModal().Heading("Invite member").Width("lg").StickyFooter(true).CloseButton(true).
@@ -105,7 +105,7 @@ func teamShortcuts() *actions.ActionGroup {
 						return "Prepared for " + email, nil
 					}),
 				}),
-			actions.NewActionGroup("more").Label("More").Schema([]filament.Component{
+			actions.NewActionGroup("more").Label("More").Actions([]filament.Component{
 				actions.NewAction("guide").Label("Team guide").Link().URL("/admin/teams?action=team-drafts-help").OpenURLInNewTab(true),
 			}),
 		}),
@@ -122,7 +122,7 @@ func teamMembers() *forms.Repeater {
 		forms.NewSelectOption("member", "Member"), forms.NewSelectOption("lead", "Team lead"),
 	})
 	rename := actions.NewAction("editNameSeparately").Link().
-		Modal(actions.NewModal().Heading("Edit member name").Lazy(false).Footer([]filament.Component{
+		Modal(actions.NewModal().Heading("Edit member name").Lazy(false).FooterActions([]filament.Component{
 			actions.NewAction("applyName").Submit(), actions.NewAction("cancel").Close(),
 		})).
 		Schema([]filament.Component{name}).FillForm(map[string]any{"name": filament.State("name")}).
@@ -166,7 +166,7 @@ func teamMembers() *forms.Repeater {
 					Description(filament.When(filament.State("role").Is("lead"), "This removes a team lead. Save the form to apply the change.", "Save the form to apply the change.")).
 					Schema([]filament.Component{schemas.NewText("Only this member is removed. The rest of your unsaved team draft is kept.")}).
 					CancelActionLabel("Keep member").
-					ModifyCancelActionUsing(func(action *actions.Action) *actions.Action { return action.Link() }).
+					CancelAction(func(action *actions.Action) *actions.Action { return action.Link() }).
 					SubmitActionLabel("Remove member"))
 		}).
 		Table([]schemas.TableColumn{

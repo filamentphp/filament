@@ -215,12 +215,18 @@ impl Context {
         Ok(())
     }
 
-    /// A detached snapshot of the enclosing surface's owner, if any.
+    /// The unvalidated drafts of earlier surface owners, outermost first, excluding the
+    /// current draft. Read the current draft with [`Context::get`].
     #[must_use]
-    pub fn ancestor(&self) -> Option<Self> {
-        self.mount_owner
-            .as_ref()
-            .map(|owner| owner.with_state(owner.state.snapshot()))
+    pub fn ancestor_drafts(&self) -> Vec<Value> {
+        let mut drafts = Vec::new();
+        let mut owner = self.mount_owner.as_deref();
+        while let Some(context) = owner {
+            drafts.push(Value::Object(Map::clone(&context.state.snapshot())));
+            owner = context.mount_owner.as_deref();
+        }
+        drafts.reverse();
+        drafts
     }
 
     /// The validated owner form data when `validate_parent_form(true)` was requested.

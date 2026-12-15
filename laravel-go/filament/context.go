@@ -3,6 +3,7 @@ package filament
 import (
 	"context"
 	"reflect"
+	"slices"
 
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/web"
@@ -88,21 +89,16 @@ func (c *Context) ParentData() map[string]any {
 	return c.parentData.All()
 }
 
-// AncestorDraft returns a copy of an outer surface owner's unvalidated state,
-// starting at one for the immediate owner, or nil if that level doesn't exist.
-func (c *Context) AncestorDraft(level int) *FormState {
-	if level < 1 {
-		return nil
+// AncestorDrafts returns copies of the unvalidated state of earlier surface
+// owners, outermost first, excluding the current state.
+func (c *Context) AncestorDrafts() []map[string]any {
+	var drafts []map[string]any
+	for memo := memoOf(c); memo != nil && memo.owner != nil; memo = memoOf(memo.owner) {
+		drafts = append(drafts, copyState(memo.owner.State).All())
 	}
-	for range level {
-		memo := memoOf(c)
-		if memo == nil || memo.owner == nil {
-			return nil
-		}
-		c = memo.owner
-	}
+	slices.Reverse(drafts)
 
-	return copyState(c.State)
+	return drafts
 }
 
 // Clone gives a setting callback its own copy of the current form state,

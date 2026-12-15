@@ -93,27 +93,25 @@ Once persistence, `SubmitUsing()` or `SubmitResultUsing()` succeeds, a rejected 
 
 Form callbacks use their own state and subject. `ctx.MountArguments()` returns a copy of the opening arguments separately from validated data. When applying the primary form, the browser merges the submitter's arguments into the opening arguments for that request, including the handoff. For independent forms, only the [submit handler](../forms/overview#submitting-a-form) receives the overrides. Treat them as untrusted selectors. Keep schema and fill callbacks read-only and authorize before exposing data: requests reconstruct the surface and can run these callbacks again.
 
-`ctx.AncestorDraft(1)` returns a copy of the draft that owns the current surface. Increase the level to read outer drafts. Missing levels return `nil`. In an action form's handler, `ctx.State` is already the immediate owner, so level one reads the next owner out. Treat all drafts as unvalidated input.
-
 ### Customizing the footer
 
-The default footer offers Cancel and Confirm for a confirmation, Cancel and Submit for an editor with a handoff, otherwise Close. Use `ModifyCancelActionUsing()` and `ModifySubmitActionUsing()` to modify the supplied actions. `ExtraFooterActions()` places additional actions and action groups between them. For example, add these settings to the title editor's modal:
+The default footer offers Cancel and Confirm for a confirmation, Cancel and Submit for an editor with a handoff, otherwise Close. Use `CancelAction()` and `SubmitAction()` to customize the default actions. `ExtraFooterActions()` places additional actions and action groups between them. For example, add these settings to the title editor's modal:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/actions"
 
 actions.NewModal().
-	ModifyCancelActionUsing(func(action *actions.Action) *actions.Action {
+	CancelAction(func(action *actions.Action) *actions.Action {
 		return action.Link()
 	}).
 	ExtraFooterActions(actions.NewAction("preview").
 		URL("/admin/preview")).
-	ModifySubmitActionUsing(func(action *actions.Action) *actions.Action {
+	SubmitAction(func(action *actions.Action) *actions.Action {
 		return action.Label("Save changes")
 	})
 ```
 
-Return `nil` from `ModifyCancelActionUsing()` or `ModifySubmitActionUsing()` to remove a control. Filament keeps the local keys `cancel` and `submit`. The default footer reserves `submit` even if you remove the primary action. Give extra actions distinct keys so pressing Enter never triggers an alternative submission.
+Each callback receives a fresh action. Modify it and return it, return `nil` to keep the modified action or return a replacement. Pass `false` to remove the action, or `true` to restore the default. Filament keeps the local keys `cancel` and `submit`. The default footer reserves `submit` even if you remove the primary action. Give extra actions distinct keys so pressing Enter never triggers an alternative submission.
 
 An explicit `Label()` overrides the corresponding modal label; otherwise the label follows the opening action's state. The submit callback only runs if the modal has an operation or a primary form. Keep these callbacks free of side effects: they run when Filament checks or builds the schema, not on click.
 
@@ -129,7 +127,7 @@ actions.NewAction("another").
 	ResetFormAfterSubmit([]string{"role"})
 ```
 
-`Footer()` replaces the entire footer with a component slice or `*Schema` whose actions own their labels. It takes precedence over the extra actions and skips both customization callbacks:
+`FooterActions()` replaces the entire footer with a component slice or `*Schema` whose actions own their labels. It takes precedence over the extra actions and skips both customization callbacks:
 
 ```go
 import (
@@ -138,7 +136,7 @@ import (
 )
 
 actions.NewModal().
-	Footer([]filament.Component{
+	FooterActions([]filament.Component{
 		actions.NewAction("submit").
 			Label("Use title").
 			RequiresConfirmation(true).
@@ -152,11 +150,11 @@ actions.NewModal().
 
 Add this footer to the explicit editor above. `Submit("editor")` targets that exact local key. In a form body, `Submit()` targets the enclosing form. In a modal footer, `Submit()` runs the opening operation or submits the primary form configured by the action's `Schema()` or the modal's `ApplyUsing()`. `Close()` dismisses only the current surface and honors `UnsavedChangesAlert(true)`.
 
-If the form hides its built-in Save button with `SubmitActionLabel("")`, give the submitting action directly in `Footer()` the key `submit` to make it the Enter key target for that form. Filament doesn't infer an Enter target from other action names.
+If the form hides its built-in Save button with `SubmitActionLabel("")`, give the submitting action directly in `FooterActions()` the key `submit` to make it the Enter key target for that form. Filament doesn't infer an Enter target from other action names.
 
 ### Using a modal draft in footer actions
 
-Each action or action group you place directly in `ExtraFooterActions()` or `Footer()` inherits the modal's primary form, except `Submit()` and `Close()` commands. A footer action with its own handler can change that draft without submitting it or closing the editor. For example, add this action to the title editor to validate the title before asking for confirmation:
+Each action or action group you place directly in `ExtraFooterActions()` or `FooterActions()` inherits the modal's primary form, except `Submit()` and `Close()` commands. A footer action with its own handler can change that draft without submitting it or closing the editor. For example, add this action to the title editor to validate the title before asking for confirmation:
 
 ```go
 import (

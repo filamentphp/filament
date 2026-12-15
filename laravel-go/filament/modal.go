@@ -80,8 +80,8 @@ func (m *ModalBase[Self, Button]) Schema[V []Component | *Schema | func(ctx *Con
 	return m.self
 }
 
-// Footer replaces the default controls with a fixed local schema.
-func (m *ModalBase[Self, Button]) Footer[V []Component | *Schema](schema V) Self {
+// FooterActions replaces the default controls with a fixed local schema.
+func (m *ModalBase[Self, Button]) FooterActions[V []Component | *Schema](schema V) Self {
 	m.footer = fixedSchema(schema)
 
 	return m.self
@@ -94,16 +94,18 @@ func (m *ModalBase[Self, Button]) ExtraFooterActions(actions ...FooterAction) Se
 	return m.self
 }
 
-// ModifySubmitActionUsing customizes the default submit action. Return nil to remove it.
-func (m *ModalBase[Self, Button]) ModifySubmitActionUsing(configure func(Button) Button) Self {
-	m.submitButton = m.newFooter("submit", configure)
+// SubmitAction customizes a fresh default submit action. The callback returns
+// the action or a replacement; nil keeps the action it modified. Pass false to
+// remove the action, or nil or true to restore the default.
+func (m *ModalBase[Self, Button]) SubmitAction[V func(Button) Button | bool](action V) Self {
+	m.submitButton = footerButton(m.newFooter, "submit", action)
 
 	return m.self
 }
 
-// ModifyCancelActionUsing customizes the default cancel action. Return nil to remove it.
-func (m *ModalBase[Self, Button]) ModifyCancelActionUsing(configure func(Button) Button) Self {
-	m.cancelButton = m.newFooter("cancel", configure)
+// CancelAction customizes the default cancel or close action like [ModalBase.SubmitAction].
+func (m *ModalBase[Self, Button]) CancelAction[V func(Button) Button | bool](action V) Self {
+	m.cancelButton = footerButton(m.newFooter, "cancel", action)
 
 	return m.self
 }
@@ -297,11 +299,7 @@ func footerActions[Button actionBuilder[Button]](newAction func(string) Button) 
 				base.Close()
 			}
 			if configure != nil {
-				configured := configure(action)
-				var zero Button
-				if configured == zero {
-					return nil
-				}
+				configured := cmp.Or(configure(action), action)
 				// Keep the local key without mutating a shared replacement action.
 				*base = *configured.actionBase()
 				base.self, base.key = action, key
@@ -310,6 +308,15 @@ func footerActions[Button actionBuilder[Button]](newAction func(string) Button) 
 			return action
 		}
 	}
+}
+
+func footerButton[Button any, V func(Button) Button | bool](build footerBuilder[Button], key string, action V) func(label string) FooterAction {
+	if any(action) == false {
+		return func(string) FooterAction { return nil }
+	}
+	configure, _ := any(action).(func(Button) Button)
+
+	return build(key, configure)
 }
 
 func (m *modalSettings) footerSchema() *Schema {

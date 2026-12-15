@@ -1790,7 +1790,7 @@ class ConformanceFixture
                 TextInput::make('other')->required(),
                 Action::make('reset')->iconButton()->icon('heroicon-trash')->color('danger')
                     ->modal(Modal::make()
-                        ->modifySubmitActionUsing(static fn (Action $action): Action => $action->link())
+                        ->submitAction(static fn (Action $action): Action => $action->link())
                         ->extraFooterActions([
                             Action::make('delete')->requiresConfirmation()->cancelParentActions('reset')->cancelParentActionsOnClose()
                                 ->action(static fn (): bool => true),
@@ -1808,7 +1808,7 @@ class ConformanceFixture
                         ->alignment(Alignment::Center)->slideOverPosition('start')
                         ->stickyHeader()->stickyFooter()->closeButton(false)->closeByClickingAway(false)
                         ->closeByEscaping(false)->autofocus(false)->icon('pencil')->eyebrow('Settings')
-                        ->footer([
+                        ->footerActions([
                             Action::make('apply')->submit(),
                             Action::make('cancel')->close(),
                             Action::make('review')->requiresConfirmation()->validateParentForm()->action(static function (Context $context, array $parentData): string {
@@ -1864,8 +1864,8 @@ class ConformanceFixture
                     $context->set('other', 'Finished');
                 }),
                 ActionGroup::make('tools')->icon('heroicon-plus')->color('warning')
-                    ->disabled(Expression::state('title')->is('Locked'))->schema([
-                        ActionGroup::make('reports')->buttonGroup()->schema([
+                    ->disabled(Expression::state('title')->is('Locked'))->actions([
+                        ActionGroup::make('reports')->buttonGroup()->actions([
                             Action::make('export')->arguments(['format' => 'csv'])
                                 ->action(static function (Context $context, Action $action, array $arguments): mixed {
                                     if (! array_key_exists('format', $arguments)) {

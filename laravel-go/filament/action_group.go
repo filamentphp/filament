@@ -21,6 +21,12 @@ func NewActionGroupBase[Self any](self Self, key string) ActionGroupBase[Self] {
 
 func (g *ActionGroupBase[Self]) actionGroup() {}
 
+// Actions sets the group's actions and nested action groups, with the same
+// inputs as Schema.
+func (g *ActionGroupBase[Self]) Actions[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](actions V) Self {
+	return g.Schema(actions)
+}
+
 // Label names the group or its dropdown trigger.
 func (g *ActionGroupBase[Self]) Label[V textSetting](label V) Self {
 	g.label = NewProp[string](label)

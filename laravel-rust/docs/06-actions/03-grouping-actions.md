@@ -10,13 +10,13 @@ Use `ActionGroup` to show several actions in a dropdown:
 use filament::actions::{Action, ActionGroup};
 
 ActionGroup::new("more")
-    .schema([Action::new("home")
+    .actions([Action::new("home")
         .url("/")])
 ```
 
 ## Grouping actions
 
-Use `ActionGroup` for a dropdown. Its key prefixes each child's address. Its `schema()` accepts only actions and groups. For a mixed list, convert the first item using `ActionGroupItem::from()` and the rest using `.into()`:
+Use `ActionGroup` for a dropdown. Its key prefixes each child's address. Its `actions()` accepts only actions and groups. For a mixed list, convert the first item using `ActionGroupItem::from()` and the rest using `.into()`:
 
 ```rust
 use filament::Heroicon;
@@ -35,12 +35,12 @@ let help = Action::new("help")
     .open_url_in_new_tab(true);
 
 let more = ActionGroup::new("more")
-    .schema([Action::new("home")
+    .actions([Action::new("home")
         .url("/")]);
 
 ActionGroup::new("tools")
     .label("Team tools")
-    .schema([ActionGroupItem::from(help), more.into()])
+    .actions([ActionGroupItem::from(help), more.into()])
 ```
 
 Use `button_group(true)` for adjacent buttons instead. Set `icon()` and `color()` on the group to style the trigger. `hidden()` and `disabled()` apply to the group and its children. On individual actions, use `key_bindings(["mod+i"])` for shortcuts and `extra_attributes([("data-testid", "invite")])` for additional attributes. Use `post_to_url(true)` for a POST destination instead of following a link. Authorize the destination itself.

@@ -38,9 +38,9 @@ class Modal extends Surface
     /** @var list<Action | ActionGroup> */
     protected array $extraFooterActions = [];
 
-    protected ?Closure $modifySubmitActionUsing = null;
+    protected Closure | false | null $submitAction = null;
 
-    protected ?Closure $modifyCancelActionUsing = null;
+    protected Closure | false | null $cancelAction = null;
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $heading = null;
@@ -187,16 +187,16 @@ class Modal extends Surface
         return $this;
     }
 
-    public function modifySubmitActionUsing(?Closure $callback): static
+    public function submitAction(Closure | false | null $action): static
     {
-        $this->modifySubmitActionUsing = $callback;
+        $this->submitAction = $action;
 
         return $this;
     }
 
-    public function modifyCancelActionUsing(?Closure $callback): static
+    public function cancelAction(Closure | false | null $action): static
     {
-        $this->modifyCancelActionUsing = $callback;
+        $this->cancelAction = $action;
 
         return $this;
     }
@@ -209,9 +209,9 @@ class Modal extends Surface
             }
         }
 
-        $cancel = $this->footerAction('cancel', Action::make('cancel')->close()->modalLabel('cancel', $this->defaultCancelLabel()), $this->modifyCancelActionUsing);
+        $cancel = $this->footerAction('cancel', Action::make('cancel')->close()->modalLabel('cancel', $this->defaultCancelLabel()), $this->cancelAction);
         $submit = $this->hasOperation || $this->applyForm !== null
-            ? $this->footerAction('submit', Action::make('submit')->submit()->modalLabel('submit', $this->defaultSubmitLabel()), $this->modifySubmitActionUsing)
+            ? $this->footerAction('submit', Action::make('submit')->submit()->modalLabel('submit', $this->defaultSubmitLabel()), $this->submitAction)
             : null;
 
         return Schema::make()->components([
@@ -221,20 +221,20 @@ class Modal extends Surface
         ]);
     }
 
-    protected function footerAction(string $key, Action $action, ?Closure $callback): ?Action
+    protected function footerAction(string $key, Action $action, Closure | false | null $callback): ?Action
     {
+        if ($callback === false) {
+            return null;
+        }
+
         if ($callback === null) {
             return $action;
         }
 
         $result = $callback($action);
 
-        if ($result === false) {
-            return null;
-        }
-
         if ($result !== null && ! $result instanceof Action) {
-            throw new LogicException('A modal action callback must return an action, false or nothing.');
+            throw new LogicException('A modal action callback must return an action or nothing.');
         }
 
         return ($result === null ? $action : clone $result)->key($key);
