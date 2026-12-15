@@ -27,7 +27,7 @@ void createInertiaApp({
 })
 ```
 
-Registering a built-in `type`, such as `text-input`, replaces Filament's component with yours. The replacement doesn't inherit the built-in's [`convertValue`](custom-fields#converting-values-when-props-change), [`canDuplicateValue`](custom-fields#controlling-repeater-duplication) or `hideWhenEmpty`, so attach them yourself, such as `canDuplicateFiles` for `file-upload`.
+Registering a built-in `type`, such as `text-input`, replaces Filament's component with yours. The replacement doesn't inherit the built-in's [`convertValue`](custom-fields#converting-values-when-props-change), [`canCloneValue`](custom-fields#controlling-repeater-cloning) or `hideWhenEmpty`, so attach them yourself, such as `canCloneFiles` for `file-upload`.
 
 An app page that renders a `Schema` itself, outside a panel, calls `registerComponents()` with the same map before it renders.
 

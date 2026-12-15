@@ -160,7 +160,7 @@ Make `BrowserState()` idempotent, since Filament also runs it on values already 
 
 ### Supporting local repeater edits
 
-By default, a custom field needs the server to [create or duplicate a repeater item](repeater#editing-items-without-a-request). Implement `LocalItemSupport() filament.LocalItemSupport` only if the browser can reuse your rendering for any item, and return the zero value for unsupported settings. Set `Component` to the receiver only when rendering needs no application callbacks or server-only data, which `filament.HasCallbacks()` checks without resolving your props.
+By default, a custom field needs the server to [create or clone a repeater item](repeater#editing-items-without-a-request). Implement `LocalItemSupport() filament.LocalItemSupport` only if the browser can reuse your rendering for any item, and return the zero value for unsupported settings. Set `Component` to the receiver only when rendering needs no application callbacks or server-only data, which `filament.HasCallbacks()` checks without resolving your props.
 
 For a scalar field, set `FixedDefault` to `true` only if `DefaultState()` and `BrowserState()` produce a constant default without application callbacks, since Filament sends it to the browser even when the repeater is empty.
 

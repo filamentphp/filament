@@ -540,7 +540,7 @@ function canClone(
 ): boolean {
     return schema.every((component) => {
         if (component.hidden) return true
-        const check = components.get(component.type)?.canDuplicateValue
+        const check = components.get(component.type)?.canCloneValue
         const { props } = component
         if (
             check &&

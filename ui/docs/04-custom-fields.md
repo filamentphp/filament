@@ -157,9 +157,9 @@ export const components = { rating }
 
 The function may run more than once as expressions settle, so it must not call `setValue()` or send requests.
 
-## Controlling repeater duplication
+## Controlling repeater cloning
 
-If a field's value belongs to one repeater item, attach a pure `canDuplicateValue(value)` function to its renderer. Returning `false` disables Clone for that item. For example, `FileUpload` uses [`canDuplicateFiles`](uploads#reusing-the-file-picker) while its value holds temporary uploads. Validate duplicated values on the server too.
+If a field's value belongs to one repeater item, attach a pure `canCloneValue(value)` function to its renderer. Returning `false` disables Clone for that item. For example, `FileUpload` uses [`canCloneFiles`](uploads#reusing-the-file-picker) while its value holds temporary uploads. Validate cloned values on the server too.
 
 ## Editing items without a request
 
@@ -176,7 +176,7 @@ function deleteItem(name: string, item: string) {
 }
 ```
 
-Use `{ name }` to append, `{ name, after: item }` to insert, `{ name, copy: item }` to duplicate, or `{ name, order: items }` with the full new order. `name` is the repeater's state path.
+Use `{ name }` to append, `{ name, after: item }` to insert, `{ name, copy: item }` to clone, or `{ name, order: items }` with the full new order. `name` is the repeater's state path.
 
 A local edit resolves to `result: true` without running the method, or `result: false` when it reaches the item limit. Omit the edit for a live field, or when the method does more than change the list.
 

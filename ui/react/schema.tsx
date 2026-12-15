@@ -40,7 +40,7 @@ import { convertSelectValue, SelectField } from './select'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
 import { UnorderedList } from './unordered-list'
-import { canDuplicateFiles } from './upload-queue'
+import { canCloneFiles } from './upload-queue'
 import { type SurfaceAnchor, SurfaceOwner, SurfaceTrigger } from './use-surface'
 
 registerBuiltIns({
@@ -148,7 +148,7 @@ registerBuiltIns({
         ((props, _children, _schema, key, _layout, slots) => (
             <FileUpload {...props} componentKey={key} slots={slots} />
         )) satisfies ComponentRenderer<SchemaComponentProps['file-upload']>,
-        { canDuplicateValue: canDuplicateFiles },
+        { canCloneValue: canCloneFiles },
     ),
     select: Object.assign(
         ((props, _children, _schema, key, _layout, slots) => (

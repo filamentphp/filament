@@ -81,7 +81,7 @@ export function sizeLimits({ minSize, maxSize }: FileUploadFieldProps) {
     }
 }
 
-export function canDuplicateFiles(value: FormValue) {
+export function canCloneFiles(value: FormValue) {
     return initialEntries(value).every(
         (entry) => !entry.saved?.reference.startsWith('tmp:'),
     )
