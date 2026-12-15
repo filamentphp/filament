@@ -14,7 +14,8 @@
                     "props": {
                         "$etc": true,
                         "page": {
-                            "title": "schema-layout",
+                            "title": "Schema Layout",
+                            "heading": "Schema Layout",
                             "methodsUrl": "/admin/schema-layout",
                             "schemaLayout": {
                                 "columns": { "md": 2, "xl": 3 },

@@ -11,7 +11,7 @@ import (
 )
 
 func repeatableEntriesConformancePage() *filament.Page {
-	return filament.NewPage("repeatable-entries").Schema(filament.NewSchema([]filament.Component{
+	return filament.NewPage("repeatable-entries").Content(filament.NewSchema([]filament.Component{
 		infolists.NewRepeatableEntry("account.teams").Grid(2).Columns(2).Schema([]filament.Component{
 			infolists.NewTextEntry("name"),
 			infolists.NewRepeatableEntry("members").Contained(false).Placeholder("Nobody").Schema([]filament.Component{
@@ -62,7 +62,7 @@ func repeatableEntriesConformancePage() *filament.Page {
 }
 
 func entriesConformancePage() *filament.Page {
-	return filament.NewPage("entries").Schema(filament.NewSchema([]filament.Component{
+	return filament.NewPage("entries").Content(filament.NewSchema([]filament.Component{
 		infolists.NewTextEntry("customer.contacts.0.display_name").Key("customer").
 			Default(func(*filament.Context) (any, error) { return nil, errors.New("unused default evaluated") }).
 			InlineLabel(true).Alignment(filament.AlignmentEnd).

@@ -7,5 +7,5 @@ pub fn panel() -> Panel {
     Panel::new("app")
         .brand_name("App")
         .middleware(Authenticate)
-        .pages([Page::new("dashboard").title("Dashboard"), posts::page()])
+        .pages([Page::new("dashboard"), posts::page()])
 }

@@ -7,7 +7,7 @@ import (
 )
 
 func schemaLayoutConformancePage() *filament.Page {
-	return filament.NewPage("schema-layout").Schema(filament.NewSchema([]filament.Component{
+	return filament.NewPage("schema-layout").Content(filament.NewSchema([]filament.Component{
 		schemas.NewSection("Empty").Key("empty").Columns(4),
 		schemas.NewSection("Hidden").Key("hidden").Hidden(true).ColumnSpanFull().
 			Columns(4).Schema([]filament.Component{schemas.NewText("Never sent")}),

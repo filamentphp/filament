@@ -394,7 +394,7 @@ func TestPersistenceRejectsPrimaryKeyOrderColumns(t *testing.T) {
 
 func TestAnOrderColumnWithoutARelationshipStopsTheApp(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(
-		filament.NewPage("settings").Schema([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{
+		filament.NewPage("settings").Content([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{
 			forms.NewRepeater("notes").OrderColumn("position").Schema([]filament.Component{forms.NewTextInput("body")}),
 		})}),
 	))
@@ -1113,7 +1113,7 @@ func TestPersistenceBoundsProtectedHelperFillsWhenSubmittingUnchangedState(t *te
 }
 
 func TestPersistenceRejectsRelationshipsInsidePlainCollections(t *testing.T) {
-	page := filament.NewPage("settings").Schema([]filament.Component{
+	page := filament.NewPage("settings").Content([]filament.Component{
 		forms.NewForm("form").Schema([]filament.Component{
 			forms.NewRepeater("plain").Schema([]filament.Component{
 				schemas.NewSection("").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]()),
@@ -1303,7 +1303,7 @@ func TestAPersistentFormsSubjectMustResolveASavedRecord(t *testing.T) {
 }
 
 func TestAPersistentFormsSubjectMustHaveItsModelsType(t *testing.T) {
-	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("posts").Schema([]filament.Component{
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("posts").Content([]filament.Component{
 		forms.NewForm("post").
 			Subject(filament.NewSubject[persistedNote]()).
 			Persistence(filament.NewModelPersistence[persistedArticle]().

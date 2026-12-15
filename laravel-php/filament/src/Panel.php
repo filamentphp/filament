@@ -2,6 +2,7 @@
 
 namespace Filament;
 
+use BackedEnum;
 use Filament\Http\MethodController;
 use Filament\Http\PageController;
 use Illuminate\Http\RedirectResponse;
@@ -15,7 +16,7 @@ class Panel
 {
     protected string $path;
 
-    protected string $brandName;
+    protected ?string $brandName = null;
 
     protected string $viteTheme = 'node_modules/@filament-hq/ui/core/theme.css';
 
@@ -30,8 +31,7 @@ class Panel
     public function __construct(protected string $id)
     {
         $this->path = '/' . trim($id, '/');
-        $this->brandName = $id;
-        $this->pages = [Page::make('dashboard')->title('Dashboard')];
+        $this->pages = [Page::make('dashboard')];
     }
 
     public static function make(string $id): static
@@ -46,7 +46,7 @@ class Panel
         return $this;
     }
 
-    public function brandName(string $brandName): static
+    public function brandName(?string $brandName): static
     {
         $this->brandName = $brandName;
 
@@ -110,8 +110,9 @@ class Panel
             ->name('filament.' . $this->id)
             ->group(function (): void {
                 if ($this->pages !== []) {
-                    $first = $this->url($this->pages[0]);
-                    Route::get($this->path, static fn (): RedirectResponse => app(RedirectResponse::class, ['url' => $first]))->name('');
+                    // Like Classic, the panel's path goes to the first navigation item.
+                    $first = $this->url(array_values($this->getNavigationGroups())[0][0] ?? $this->pages[0]);
+                    Route::get($this->path, static fn (): RedirectResponse => app(RedirectResponse::class, ['url' => $first]))->name('.home');
                 }
 
                 foreach ($this->pages as $page) {
@@ -169,18 +170,63 @@ class Panel
         abort(404);
     }
 
-    /** @return array{id: string, path: string, brandName: string, navigation: list<array{label: string, url: string, active: bool}>} */
+    public function getBrandName(): string
+    {
+        return filled($this->brandName) ? $this->brandName : config()->string('app.name');
+    }
+
+    /**
+     * The pages in the navigation, by group label, with ungrouped pages first under `''`.
+     *
+     * @return array<string, list<Page>>
+     */
+    public function getNavigationGroups(): array
+    {
+        $pages = array_values(array_filter($this->pages, static fn (Page $page): bool => $page->shouldRegisterNavigation()));
+        // Like Classic, pages without a sort count as -1, and equal sorts keep their registration order.
+        usort($pages, static fn (Page $first, Page $second): int => ($first->getNavigationSort() ?? -1) <=> ($second->getNavigationSort() ?? -1));
+
+        // Ungrouped pages come before the groups, as in Classic.
+        $groups = ['' => []];
+
+        foreach ($pages as $page) {
+            $groups[$page->getNavigationGroup() ?? ''][] = $page;
+        }
+
+        if ($groups[''] === []) {
+            unset($groups['']);
+        }
+
+        return $groups;
+    }
+
+    /** @return array{id: string, path: string, brandName: string, navigation: list<array{label?: string, items: list<array{label: string, url: string, icon?: string, active: bool}>}>} */
     public function getProps(Page $current): array
     {
+        $navigation = [];
+
+        foreach ($this->getNavigationGroups() as $label => $pages) {
+            $navigation[] = [
+                ...($label === '' ? [] : ['label' => (string) $label]),
+                'items' => array_map(function (Page $page) use ($current): array {
+                    $active = $page === $current;
+                    $icon = $active ? $page->getActiveNavigationIcon() : $page->getNavigationIcon();
+
+                    return [
+                        'label' => $page->getNavigationLabel(),
+                        'url' => $this->url($page),
+                        ...($icon === null ? [] : ['icon' => $icon instanceof BackedEnum ? (string) $icon->value : $icon]),
+                        'active' => $active,
+                    ];
+                }, $pages),
+            ];
+        }
+
         return [
             'id' => $this->id,
             'path' => $this->path,
-            'brandName' => $this->brandName,
-            'navigation' => array_map(fn (Page $page): array => [
-                'label' => $page->getTitle(),
-                'url' => $this->url($page),
-                'active' => $page === $current,
-            ], $this->pages),
+            'brandName' => $this->getBrandName(),
+            'navigation' => $navigation,
         ];
     }
 }

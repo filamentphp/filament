@@ -32,7 +32,7 @@ func TestRepeatableEntriesScopeDynamicSchemasToSortedMapItemsWithoutPublishingTh
 			}).Columns(ctx.ItemIndex() + 2), nil
 		})
 	grid["md"] = 3
-	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema(filament.NewSchema([]filament.Component{
+	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema([]filament.Component{
 		schemas.NewSection("Directory").StatePath("account").Schema([]filament.Component{
 			entry, infolists.NewRepeatableEntry("teams").Schema([]filament.Component{infolists.NewTextEntry("name").Key("name")}),
 		}),
@@ -313,7 +313,7 @@ func TestRepeatableEntriesRejectInteractiveRowsAndMismatchedColumnsAtStartupOrRe
 			if test.error == "columns" {
 				entry.Table([]schemas.TableColumn{schemas.NewTableColumn("Name"), schemas.NewTableColumn("Role")})
 			}
-			err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{entry})))
+			err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{entry})))
 			if err == nil || !strings.Contains(err.Error(), test.error) {
 				t.Fatalf("got %v, want an error about %s", err, test.error)
 			}

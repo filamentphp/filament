@@ -73,8 +73,8 @@ func uploadPanel(id string, policy *filament.Upload, avatars ...*filament.Upload
 	form := forms.NewForm("form").Schema(fields)
 
 	return filament.NewPanel(id).Pages(
-		filament.NewPage("edit").Schema([]filament.Component{form}),
-		filament.NewPage("other").Schema([]filament.Component{form}),
+		filament.NewPage("edit").Content([]filament.Component{form}),
+		filament.NewPage("other").Content([]filament.Component{form}),
 	)
 }
 
@@ -170,7 +170,7 @@ func uploadStoreClient(t *testing.T, upload *filament.Upload, stored *string) *l
 			return err
 		})
 
-	return newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{form})))
+	return newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{form})))
 }
 
 func assertUploadFiles(t *testing.T, client *laraveltest.Client, disk string, want ...string) {
@@ -225,7 +225,7 @@ func TestUploadsRejectInvalidConfigurationAtStartup(t *testing.T) {
 	}
 
 	form := forms.NewForm("form").Schema([]filament.Component{receipt(documents())})
-	panel := filament.NewPanel("admin").Pages(filament.NewPage("uploads/documents").Schema([]filament.Component{form}))
+	panel := filament.NewPanel("admin").Pages(filament.NewPage("uploads/documents").Content([]filament.Component{form}))
 	if err := startupError(panel); err != nil {
 		t.Errorf("an upload policy must not reserve a page route: %v", err)
 	}
@@ -623,7 +623,7 @@ func TestUploadsPublishOnlyTheApprovedBytesFromASignedPut(t *testing.T) {
 
 			return err
 		})
-	client := s3UploadClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{form})))
+	client := s3UploadClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{form})))
 	response := client.WithHeader("X-Filament-Upload", "sign").PostJSON(methodsURL, map[string]any{"component": "form.reference", "size": len(image.Content)}).AssertOK()
 	signed := response.JSON[signedUpload]()
 	response.AssertExactJSON(map[string]any{"ticket": signed.Ticket, "url": signed.URL, "headers": map[string]string{}})
@@ -914,7 +914,7 @@ func TestUploadsBindReferencesToTheOwnerNameAndExpiry(t *testing.T) {
 func TestUploadsUseTheCurrentPanelForURLsResolutionAndFormHandoff(t *testing.T) {
 	accepted := true
 	upload := documents().AcceptUsing(func(*filament.Context, []byte, string) (bool, error) { return accepted, nil })
-	page := filament.NewPage("edit").Schema([]filament.Component{
+	page := filament.NewPage("edit").Content([]filament.Component{
 		forms.NewForm("form").Schema([]filament.Component{receipt(upload)}).
 			SubmitUsing(func(ctx *filament.Context, values map[string]string) error {
 				_, err := ctx.Upload("form.reference").Temporary(values["reference"])
@@ -1016,7 +1016,7 @@ func TestUploadsOnlyResolveAndLinkAuthorizedExistingFiles(t *testing.T) {
 
 			return err
 		})
-	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{form})))
+	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{form})))
 	image := webtest.FakeImage("file", "receipt.png", 8, 8)
 	if err := client.Disk("public").Put(client.Context(), name, image.Content); err != nil {
 		t.Fatal(err)
@@ -1130,7 +1130,7 @@ func TestUploadsCanBeProcessedAndCopiedAgainAfterAFailedSubmit(t *testing.T) {
 
 			return err
 		})
-	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{form})))
+	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{form})))
 	image := webtest.FakeImage("file", "receipt.png", 8, 8)
 	file := uploadFile(client, methodsURL, "form.reference", image).AssertCreated().JSON[filament.UploadFile]()
 	body := map[string]any{"reference": file.Reference}

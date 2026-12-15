@@ -7,7 +7,7 @@ use filament::{Context, Page, Subject};
 use crate::models::{Project, ProjectBrief, Task};
 
 pub fn page() -> Page {
-    Page::new("projects").title("Projects").schema([
+    Page::new("projects").title("Projects").content([
         Section::new("Your project")
             .description("Create a project and its tasks. Changes are saved to the database for this browser session.")
             .schema(project_form),

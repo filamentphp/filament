@@ -24,7 +24,7 @@ import (
 )
 
 func fileUploadPanel(form *forms.Form) *filament.Panel {
-	return filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{form}))
+	return filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{form}))
 }
 
 func TestFileUploadsUseThePageURLAndReplaceSettingsIndependently(t *testing.T) {

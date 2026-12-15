@@ -113,7 +113,7 @@ func fillCallbacksConformancePage() *filament.Page {
 				}),
 		})
 
-	return filament.NewPage("fill-callbacks").Schema([]filament.Component{items, defaults, restored})
+	return filament.NewPage("fill-callbacks").Content([]filament.Component{items, defaults, restored})
 }
 
 func fillCallbackSource(ctx *filament.Context) any {
@@ -137,7 +137,7 @@ func rejectFilledRows(_ *filament.Context, values map[string]any) error {
 }
 
 func fillCallbackErrorsConformancePage() *filament.Page {
-	return filament.NewPage("fill-callback-errors").Schema([]filament.Component{
+	return filament.NewPage("fill-callback-errors").Content([]filament.Component{
 		forms.NewForm("failing").Schema([]filament.Component{
 			forms.NewRepeater("rows").FillUsing(func(*filament.Context, any) (any, error) {
 				return nil, errors.New("cannot fill items")

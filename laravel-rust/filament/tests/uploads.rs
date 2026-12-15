@@ -64,8 +64,8 @@ fn panel(id: &str, policies: impl IntoIterator<Item = Upload>) -> Panel {
     }
     let form = Form::new("settings").schema(fields);
     Panel::new(id).pages([
-        Page::new("settings").schema([form.clone()]),
-        Page::new("another").schema([form]),
+        Page::new("settings").content([form.clone()]),
+        Page::new("another").content([form]),
     ])
 }
 
@@ -229,9 +229,9 @@ async fn custom_fields_use_their_keys_and_respect_visibility_and_disabling_throu
             .into(),
     ]);
     let app = common::app([Panel::new("admin").pages([
-        Page::new("settings").schema([form.clone()]),
-        Page::new("locked").schema([Section::new("Locked").disabled(true).schema([form.clone()])]),
-        Page::new("private").schema([Section::new("Private").hidden(true).schema([form])]),
+        Page::new("settings").content([form.clone()]),
+        Page::new("locked").content([Section::new("Locked").disabled(true).schema([form.clone()])]),
+        Page::new("private").content([Section::new("Private").hidden(true).schema([form])]),
     ])]);
     app.scope(async || {
         storage::fake("local")
@@ -283,7 +283,7 @@ async fn the_explicit_form_selects_dynamic_children_and_scopes_references_even_w
     let dynamic = Section::new("Current").schema(move |_: Context| async move {
         Ok(Schema::new([editor("archive.body", "current")]))
     });
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([
         Component::from(Form::new("settings").schema([dynamic])),
         Form::new("settings.archive")
             .schema([editor("body", "archive")])
@@ -407,7 +407,7 @@ async fn uploads_resolve_protected_row_state_without_hooks_and_bind_the_referenc
     let app = common::app([Panel::new("admin")
         .middleware(TrimStrings::default())
         .middleware(ConvertEmptyStringsToNull::default())
-        .pages([Page::new("settings").schema([form])])]);
+        .pages([Page::new("settings").content([form])])]);
     let disk = app
         .scope(async || storage::fake("local").expect("local"))
         .await;
@@ -950,7 +950,7 @@ impl Saved {
 
     fn page(&self, documents: Upload) -> Page {
         let paths = self.clone();
-        Page::new("settings").schema([Form::new("settings")
+        Page::new("settings").content([Form::new("settings")
             .schema([
                 Component::from(TextInput::new("reference")),
                 TextInput::new("action").into(),
@@ -1740,12 +1740,12 @@ async fn the_advertised_route_preserves_query_context_and_uses_panel_middleware_
     let app = common::app([Panel::new("admin")
         .path("/")
         .middleware(require_pass)
-        .pages(
-            [Page::new("edit").schema([CustomComponent::new("editor", ())
+        .pages([
+            Page::new("edit").content([CustomComponent::new("editor", ())
                 .key("editor")
                 .upload(Upload::new("replaced"))
-                .upload(upload("documents"))])],
-        )]);
+                .upload(upload("documents"))]),
+        ])]);
     let url = "/edit?record=project%2F42";
     app.get("/edit?record=project%2F42")
         .header("x-pass", "1")

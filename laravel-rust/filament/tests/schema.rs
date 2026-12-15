@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 use common::{METHODS, PAGE, Submission, Submitted};
 
 fn app(schema: Vec<Component>) -> Application {
-    common::app([Panel::new("admin").pages([Page::new("home").schema(schema)])])
+    common::app([Panel::new("admin").pages([Page::new("home").content(schema)])])
 }
 
 #[laravel::test]
@@ -367,7 +367,7 @@ async fn custom_display_items_reject_duplicate_keys_and_interactive_children() {
     let method = CustomComponent::new("action", ())
         .key("action")
         .method("ping", |_: Context, _: IgnoredAny| async { Ok("pong") });
-    let page = Page::new("home").schema([directory.clone().schema([method])]);
+    let page = Page::new("home").content([directory.clone().schema([method])]);
     let error = common::configure([Panel::new("admin").pages([page])])
         .create()
         .boot()
@@ -441,7 +441,7 @@ impl From<Callout> for Component {
 #[laravel::test]
 async fn a_component_built_outside_the_crate_reports_its_problems_at_startup_or_on_the_request_that_resolves_it()
  {
-    let error = common::configure([Panel::new("admin").pages([Page::new("home").schema([
+    let error = common::configure([Panel::new("admin").pages([Page::new("home").content([
         Component::from(Callout::new().tone("")),
         Component::from(Callout::new().key("keyed").tone("")),
         Component::from(Callout::new().tone("info")),
@@ -749,7 +749,7 @@ async fn a_section_hides_or_disables_everything_inside_it() {
     let company = |context: Context| async move {
         Ok(context.get_string("type").as_deref() == Some("company"))
     };
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([
         Component::from(
             submitted
                 .form()
@@ -834,7 +834,7 @@ async fn a_section_hides_or_disables_everything_inside_it() {
 #[laravel::test]
 async fn a_form_inside_a_disabled_component_is_disabled() {
     let submitted = Submitted::default();
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([
         Section::new("Locked").disabled(true).schema([submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "plan": "free" })) })

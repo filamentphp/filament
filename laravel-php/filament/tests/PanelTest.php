@@ -3,6 +3,7 @@
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
+use Filament\Heroicon;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
@@ -23,21 +24,23 @@ it('registers the default dashboard and panel redirect', function (): void {
         ->assertJsonPath('props.panel', [
             'id' => 'admin',
             'path' => '/admin',
-            'brandName' => 'admin',
-            'navigation' => [['label' => 'Dashboard', 'url' => '/admin/dashboard', 'active' => true]],
+            'brandName' => 'Laravel',
+            'navigation' => [['items' => [['label' => 'Dashboard', 'url' => '/admin/dashboard', 'active' => true]]]],
         ])
         ->assertJsonPath('props.page', [
             'title' => 'Dashboard',
+            'heading' => 'Dashboard',
             'methodsUrl' => '/admin/dashboard',
             'schema' => [],
         ]);
 
+    expect(route('filament.admin.home', absolute: false))->toBe('/admin');
     expect(route('filament.admin.pages.dashboard', absolute: false))->toBe('/admin/dashboard');
     expect(route('filament.admin.pages.dashboard.methods', absolute: false))->toBe('/admin/dashboard');
 });
 
 it('keeps page query inputs in the advertised method URL for record resolution through cached routes', function (): void {
-    Panel::make('admin')->path('staff')->pages([Page::make('edit')->schema([
+    Panel::make('admin')->path('staff')->pages([Page::make('edit')->content([
         Form::make('form')
             ->subject(static fn (Request $request): RoutedRecord => new RoutedRecord($request->query('record')))
             ->schema([
@@ -102,10 +105,59 @@ it('keeps panel paths, branding and ordered page navigation independent', functi
     $this->get('/staff/settings', ['X-Inertia' => 'true'])
         ->assertOk()
         ->assertJsonPath('props.panel.brandName', 'Acme Admin')
-        ->assertJsonPath('props.panel.navigation', [
+        ->assertJsonPath('props.panel.navigation', [['items' => [
             ['label' => 'Reports', 'url' => '/staff/reports', 'active' => false],
             ['label' => 'Settings', 'url' => '/staff/settings', 'active' => true],
+        ]]]);
+});
+
+it('sorts, groups and hides navigation items and sends page headings', function (): void {
+    config(['app.name' => 'Acme']);
+
+    Panel::make('admin')->pages([
+        Page::make('site-settings')->navigationGroup('Settings')->navigationIcon('heroicon-o-cog')->activeNavigationIcon('heroicon-s-cog'),
+        Page::make('billing')->navigationGroup('Settings')->navigationSort(-2),
+        Page::make('reports')->navigationLabel('All reports')->navigationIcon(Heroicon::ChartBar)->navigationSort(2),
+        Page::make('audit')->registerNavigation(false),
+        Page::make('home')->title('Overview')->heading('Welcome back')->subheading('Here is what changed.')->navigationSort(1),
+        Page::make('help'),
+    ])->register();
+
+    $this->get('/admin/site-settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.panel.brandName', 'Acme')
+        ->assertJsonPath('props.page.title', 'Site Settings')
+        ->assertJsonPath('props.page.heading', 'Site Settings')
+        ->assertJsonMissingPath('props.page.subheading')
+        ->assertJsonPath('props.panel.navigation', [
+            ['items' => [
+                ['label' => 'Help', 'url' => '/admin/help', 'active' => false],
+                ['label' => 'Overview', 'url' => '/admin/home', 'active' => false],
+                ['label' => 'All reports', 'url' => '/admin/reports', 'icon' => 'heroicon-chart-bar', 'active' => false],
+            ]],
+            ['label' => 'Settings', 'items' => [
+                ['label' => 'Billing', 'url' => '/admin/billing', 'active' => false],
+                ['label' => 'Site Settings', 'url' => '/admin/site-settings', 'icon' => 'heroicon-s-cog', 'active' => true],
+            ]],
         ]);
+
+    $this->get('/admin/home', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.title', 'Overview')
+        ->assertJsonPath('props.page.heading', 'Welcome back')
+        ->assertJsonPath('props.page.subheading', 'Here is what changed.')
+        ->assertJsonPath('props.panel.navigation.1.items.1.icon', 'heroicon-o-cog');
+    // A page hidden from navigation is still served, and the panel path goes to the first navigation item.
+    $this->get('/admin/audit', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.title', 'Audit');
+    $this->get('/admin')->assertRedirect('/admin/help');
+
+    Panel::make('staff')->pages([Page::make('audit')->registerNavigation(false), Page::make('reports')])->register();
+    $this->get('/staff')->assertRedirect('/staff/reports');
+    Panel::make('hidden')->pages([Page::make('audit')->registerNavigation(false)])->register();
+    $this->get('/hidden')->assertRedirect('/hidden/audit');
+
+    // A numeric group label stays a label after the ungrouped pages are placed first.
+    Panel::make('archive')->pages([Page::make('report')->navigationGroup('2024'), Page::make('help')])->register();
+    $this->get('/archive/help', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.panel.navigation.1.label', '2024');
 });
 
 it('runs application middleware on panel pages and the redirect', function (): void {
@@ -120,7 +172,7 @@ it('runs application middleware on panel pages and the redirect', function (): v
 
 it('uses runtime configuration and middleware for methods after route caching', function (): void {
     Route::aliasMiddleware('panel-access', PanelAccessMiddleware::class);
-    Panel::make('admin')->middleware(['panel-access'])->pages([Page::make('settings')->schema([
+    Panel::make('admin')->middleware(['panel-access'])->pages([Page::make('settings')->content([
         Form::make('profile')->schema([TextInput::make('name')->required()]),
     ])])->register();
     $routes = Route::getRoutes();
@@ -154,7 +206,7 @@ it('replaces only the selected panel middleware group while retaining additions 
         ->middlewareGroup('unused')
         ->middlewareGroup('staff-web')
         ->middleware([PanelMiddlewareTrace::class . ':second'])
-        ->pages([Page::make('settings')->schema([
+        ->pages([Page::make('settings')->content([
             Form::make('settings')
                 ->fillUsing(static fn (Request $request): array => ['name' => $request->session()->get('staff.name', 'Initial')])
                 ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('staff.name', $data['name']))
@@ -199,7 +251,7 @@ it('replaces only the selected panel middleware group while retaining additions 
 it('accepts page classes and instances and uses their overridden getters', function (): void {
     Panel::make('admin')->pages([Settings::class, Page::make('help')->title('Help')])->register();
     Panel::make('app')->pages([
-        Settings::make()->title('Ignored title')->schema([Text::make('Ignored schema')]),
+        Settings::make()->title('Ignored title')->content([Text::make('Ignored schema')]),
     ])->register();
 
     $this->get('/admin')->assertHeader('Location', '/admin/settings');
@@ -210,12 +262,12 @@ it('accepts page classes and instances and uses their overridden getters', funct
             ->assertJsonPath('props.page.schemaLayout', ['columns' => ['lg' => 2]])
             ->assertJsonCount(1, 'props.page.schema')
             ->assertJsonPath('props.page.schema.0.props.content', 'Configure your workspace.')
-            ->assertJsonPath('props.panel.navigation.0.label', 'Site settings');
+            ->assertJsonPath('props.panel.navigation.0.items.0.label', 'Site settings');
     }
 
     $this->get('/admin/help', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.title', 'Help')
-        ->assertJsonPath('props.panel.navigation.1.active', true);
+        ->assertJsonPath('props.panel.navigation.0.items.1.active', true);
 });
 
 it('rejects duplicate page slugs before registering routes', function (): void {
@@ -251,8 +303,8 @@ it('serves panel pages and request callbacks through Laravel cached routes', fun
 
     foreach (['First', 'Second'] as $content) {
         $this->get('/admin/weekly-reports', ['X-Inertia' => 'true', 'X-Content' => $content])->assertOk()
-            ->assertJsonPath('props.page.title', 'weekly-reports')
-            ->assertJsonPath('props.panel.navigation.0.active', true)
+            ->assertJsonPath('props.page.title', 'Weekly Reports')
+            ->assertJsonPath('props.panel.navigation.0.items.0.active', true)
             ->assertJsonPath('props.page.schema.0.props.content', $content);
     }
 });
@@ -292,7 +344,7 @@ class Settings extends Page
         return 'Site settings';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->columns(2)->components([Text::make('Configure your workspace.')]);
     }
@@ -305,7 +357,7 @@ class Reports extends Page
         return 'weekly-reports';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([Text::make(static fn (Context $context): string => $context->request->header('X-Content', 'Ready'))]);
     }

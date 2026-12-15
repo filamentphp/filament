@@ -12,15 +12,18 @@ func Panel(documents *filament.Upload) *filament.Panel {
 		BrandName("Admin").
 		ViteTheme("resources/css/filament/admin/theme.css").
 		Pages(
-			pages.Dashboard(),
+			pages.Dashboard().
+				NavigationIcon(filament.HeroiconOutlinedHome).
+				ActiveNavigationIcon(filament.HeroiconHome).
+				Subheading("Your workspace at a glance."),
 			pages.Sections(),
-			pages.Site(),
 			pages.Contact(),
 			pages.Publishing(),
-			pages.Billing(),
 			pages.Teams(),
 			pages.Projects(),
 			pages.FileUploads(documents),
-			pages.Settings(),
+			pages.Site().NavigationGroup("Settings"),
+			pages.Billing().NavigationGroup("Settings"),
+			pages.Settings().NavigationGroup("Settings").NavigationLabel("Preferences"),
 		)
 }

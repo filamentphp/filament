@@ -11,7 +11,7 @@ use filament::Page;
 use filament::schemas::{Section, Text};
 
 Page::new("dashboard")
-    .schema([Section::new("Welcome")
+    .content([Section::new("Welcome")
         .schema([Text::new("Choose a page from the navigation to get started.")])])
 ```
 

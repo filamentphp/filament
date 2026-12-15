@@ -14,7 +14,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 
 it('fills selects in browser representation and labels the first enabled option for each value', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['status' => 2, 'tags' => [1, '1', true, false], 'single' => ['2', '1']])->schema([
             Select::make('status')->options(static fn (): never => throw new RuntimeException('Replaced options ran'))->options([
                 SelectOption::make('2', 'Disabled')->disabled(),
@@ -52,7 +52,7 @@ it('rejects children and schema callbacks on selects without evaluating them', f
 
 it('uses current scoped options for submission and preserves native application validation', function (): void {
     $submitted = null;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->submitUsing(function (array $data) use (&$submitted): void {
             $submitted = $data;
         })->schema([
@@ -80,7 +80,7 @@ it('uses current scoped options for submission and preserves native application 
 it('uses literal `in` and `max` messages for built-in select validation', function (): void {
     app('translator')->handleMissingKeysUsing(static fn (string $key): string => str_contains($key, ':attribute') ? 'Missing translation' : $key);
 
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             Select::make('city')->options(['paris' => 'Paris'])->validationAttribute('destination')
                 ->validationMessages(['in' => 'Pick an available :attribute.']),
@@ -110,7 +110,7 @@ it('uses overridden `getMinItems()` and `getMaxItems()` for rendering and valida
         }
     };
 
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             $select->multiple()->maxItems(1)->options(['news' => 'News', 'guides' => 'Guides', 'releases' => 'Releases']),
         ]),
@@ -131,7 +131,7 @@ it('uses overridden `getMinItems()` and `getMaxItems()` for rendering and valida
 
 it('rejects malformed, disabled, forged and duplicate browser choices', function (bool $multiple, mixed $value): void {
     $submitted = false;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->submitUsing(function () use (&$submitted): void {
             $submitted = true;
         })->schema([
@@ -155,7 +155,7 @@ it('rejects malformed, disabled, forged and duplicate browser choices', function
 
 it('submits empty selects as null or an empty list', function (): void {
     $submitted = null;
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([Select::make('single'), Select::make('multiple')->multiple()])
             ->submitUsing(function (array $data) use (&$submitted): void {
                 $submitted = $data;
@@ -167,7 +167,7 @@ it('submits empty selects as null or an empty list', function (): void {
 });
 
 it('normalizes outgoing select state without normalizing malformed input before validation', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             TextInput::make('mode'),
             Select::make('choice')->multiple(Expression::state('mode')->is('many'))->options(['a' => 'A', 'b' => 'B']),
@@ -184,7 +184,7 @@ it('searches with injected search text and scoped protected state without runnin
     $labels = 0;
     $renders = 0;
     $searches = [];
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             Section::make('Address')->key('address')->statePath('address')->schema([
                 TextInput::make('country')->default('fr')->disabled()->afterStateUpdated(static fn (): never => throw new RuntimeException('Read ran a hook')),
@@ -232,7 +232,7 @@ it('searches with injected search text and scoped protected state without runnin
 
 it('uses the remote resolver for labels and eligibility even for initial options', function (): void {
     $initial = [SelectOption::make('1', 'Ada'), SelectOption::make('2', 'Grace')];
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             Select::make('owner')->default('1')
                 ->options(Expression::when(Expression::state('owner')->isFilled(), then: $initial, otherwise: []))
@@ -251,7 +251,7 @@ it('uses the remote resolver for labels and eligibility even for initial options
 
 it('bounds label queries and rejects oversized or duplicate submissions before looking up labels', function (): void {
     $lookups = [];
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             TextInput::make('country')->default('fr'),
             Section::make('Address')->key('address')->statePath('address')->schema([
@@ -289,7 +289,7 @@ it('bounds label queries and rejects oversized or duplicate submissions before l
 });
 
 it('registers `Select` expressions and checks the selected branch on submission', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             TextInput::make('country')->default('fr'),
             Select::make('city')->options(Expression::when(Expression::state('country')->is('fr'), then: [SelectOption::make('paris', 'Paris')], otherwise: [SelectOption::make('london', 'London')]))
@@ -315,7 +315,7 @@ it('keeps the language of native translation fallbacks in `Select` result messag
     $this->app['translator']->setFallback('en');
     $this->app->setLocale('pl');
 
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             Select::make('fixed')->searchResultsMessage(trans('select.results')),
             Select::make('translated')
@@ -331,7 +331,7 @@ it('keeps the language of native translation fallbacks in `Select` result messag
 });
 
 it('checks invalid fixed `Select` configuration without evaluating callbacks', function (Closure $configure): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$configure(Select::make('choice'))])])])->register();
+    Panel::make('admin')->pages([Page::make('settings')->content([Form::make('form')->schema([$configure(Select::make('choice'))])])])->register();
 })->with([
     'missing resolver callback' => [static fn (Select $select): Select => $select->searchOptionsUsing(static fn (): array => [])],
     'missing search callback' => [static fn (Select $select): Select => $select->resolveOptionsUsing(static fn (): array => [])],
@@ -340,7 +340,7 @@ it('checks invalid fixed `Select` configuration without evaluating callbacks', f
 ])->throws(LogicException::class);
 
 it('leaves callback settings unevaluated at startup and checks dynamically introduced selects', function (): void {
-    Panel::make('admin')->pages([Page::make('settings')->schema([
+    Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             Select::make('choice')->options(static fn (): never => throw new RuntimeException('Startup options ran'))
                 ->multiple(static fn (): never => throw new RuntimeException('Startup multiple ran'))
@@ -358,11 +358,11 @@ it('leaves callback settings unevaluated at startup and checks dynamically intro
 it('rejects a fixed `optionsLimit()` below 1 at startup', function (): void {
     $select = Select::make('owner')->optionsLimit(0);
 
-    Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$select])])])->register();
+    Panel::make('admin')->pages([Page::make('settings')->content([Form::make('form')->schema([$select])])])->register();
 })->throws(LogicException::class, 'optionsLimit() must be a positive integer');
 
 it('rejects fixed item counts no selection satisfies at startup', function (Select $select, string $message): void {
-    expect(static fn () => Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$select])])])->register())
+    expect(static fn () => Panel::make('admin')->pages([Page::make('settings')->content([Form::make('form')->schema([$select])])])->register())
         ->toThrow(LogicException::class, $message);
 })->with([
     'negative minimum' => [fn (): Select => Select::make('tags')->multiple()->minItems(-1), 'minItems() must be a non-negative integer'],
@@ -374,7 +374,7 @@ it('protects search methods with field and ancestor visibility and disabling', f
     $select = Select::make('owner')->searchOptionsUsing(static fn (): array => ['1' => 'Ada'])->resolveOptionsUsing(static fn (): array => ['1' => 'Ada']);
     $component = $ancestor ? Section::make('Container')->key('container')->schema([$select]) : $select;
     $component->hidden($hidden)->disabled($disabled);
-    Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$component])])])->register();
+    Panel::make('admin')->pages([Page::make('settings')->content([Form::make('form')->schema([$component])])])->register();
 
     $this->postJson('/admin/settings', [
         'component' => $ancestor ? 'form.container.owner' : 'form.owner', 'method' => 'search', 'arguments' => ['search' => 'Ada'],

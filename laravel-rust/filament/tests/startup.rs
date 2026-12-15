@@ -28,24 +28,26 @@ async fn boot_error(panel: Panel) -> String {
 #[laravel::test]
 async fn a_well_configured_panel_boots() {
     common::configure([
-        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings").schema(
+        Panel::new("admin").pages(
             [
-                Component::from(
-                    Select::new("country")
-                        .options([("fr", "France")])
-                        .live(true)
-                        .partially_render_components_after_state_updated(["city", "preview"]),
-                ),
-                Select::new("city").into(),
-                CustomComponent::new("preview", json!({}))
-                    .key("preview")
-                    .into(),
-                Select::new("owner")
-                    .search_options_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })
-                    .resolve_options_using(|_, _| async { Ok(Vec::new()) })
-                    .into(),
+                Page::new("settings").content([Form::new("settings").schema([
+                    Component::from(
+                        Select::new("country")
+                            .options([("fr", "France")])
+                            .live(true)
+                            .partially_render_components_after_state_updated(["city", "preview"]),
+                    ),
+                    Select::new("city").into(),
+                    CustomComponent::new("preview", json!({}))
+                        .key("preview")
+                        .into(),
+                    Select::new("owner")
+                        .search_options_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })
+                        .resolve_options_using(|_, _| async { Ok(Vec::new()) })
+                        .into(),
+                ])]),
             ],
-        )])]),
+        ),
     ])
     .create()
     .boot()
@@ -111,7 +113,7 @@ async fn partial_render_targets_inside_dynamic_items_are_deferred_without_runnin
             Repeater::new("rows").schema([dynamic("cells")]),
         ),
     ] {
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([
             Form::new("settings").schema([
                 Component::from(
                     TextInput::new("trigger")
@@ -136,7 +138,7 @@ async fn dynamic_items_do_not_allow_partial_render_targets_outside_their_scope()
         "other.stable.cells.0.name",
     ] {
         let error = boot_error(
-            Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            Panel::new("admin").pages([Page::new("settings").content([Form::new("settings")
                 .schema([
                     Component::from(
                         TextInput::new("trigger")
@@ -174,7 +176,7 @@ fn slot_names_reject_invalid_addresses() {
 #[laravel::test]
 async fn slots_retain_startup_checks_without_evaluating_callbacks() {
     let error = boot_error(
-        Panel::new("admin").pages([Page::new("settings").schema([Section::new("Billing")
+        Panel::new("admin").pages([Page::new("settings").content([Section::new("Billing")
             .key("billing")
             .after_header([
                 Text::new("First").key("same"),
@@ -243,14 +245,14 @@ async fn a_section_needs_a_key_to_persist_whether_it_is_collapsed() {
     ];
     for section in persisting {
         let error =
-            boot_error(Panel::new("admin").pages([Page::new("settings").schema([section])])).await;
+            boot_error(Panel::new("admin").pages([Page::new("settings").content([section])])).await;
         assert!(
             error.contains("it persists its collapsed state, so it needs key()"),
             "{error}"
         );
     }
 
-    common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Section::new("Billing")
             .key("billing")
             .persist_collapsed(true),
@@ -280,7 +282,7 @@ async fn schema_values_and_typed_shorthand_boot_without_running_schema_callbacks
         ))
     });
     common::configure([Panel::new("admin").pages([
-        Page::new("settings").schema(
+        Page::new("settings").content(
             Schema::new([
                 Component::from(Form::new("first").schema(fields.clone())),
                 Form::new("second")
@@ -301,8 +303,8 @@ async fn schema_values_and_typed_shorthand_boot_without_running_schema_callbacks
             ])
             .columns(2),
         ),
-        Page::new("vector").schema(vec![Form::new("third").schema([TextInput::new("name")])]),
-        Page::new("empty-text").schema([Text::new("Summary").schema(Schema::default())]),
+        Page::new("vector").content(vec![Form::new("third").schema([TextInput::new("name")])]),
+        Page::new("empty-text").content([Text::new("Summary").schema(Schema::default())]),
     ])])
     .create()
     .boot()
@@ -365,7 +367,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
         Repeater::new("crew").default(json!([])).into(),
     ]);
     let error =
-        boot_error(Panel::new("admin").pages([Page::new("settings").schema([settings])])).await;
+        boot_error(Panel::new("admin").pages([Page::new("settings").content([settings])])).await;
 
     assert_eq!(
         error,
@@ -398,7 +400,7 @@ async fn a_selects_problems_are_listed_in_order() {
         .partially_render_components_after_state_updated(["country"])
         .search_options_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })]);
     let error =
-        boot_error(Panel::new("admin").pages([Page::new("settings").schema([settings])])).await;
+        boot_error(Panel::new("admin").pages([Page::new("settings").content([settings])])).await;
 
     assert_eq!(
         error,
@@ -416,7 +418,7 @@ async fn a_repeated_slug_or_key_is_reported_once() {
         Form::new("settings").schema([Select::new("owner")
             .search_options_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })])
     };
-    let page = move || Page::new("settings").schema([form(), form()]);
+    let page = move || Page::new("settings").content([form(), form()]);
     let error = boot_error(Panel::new("admin").pages([page(), page(), page()])).await;
 
     assert_eq!(
@@ -431,6 +433,21 @@ async fn a_repeated_slug_or_key_is_reported_once() {
 }
 
 #[laravel::test]
+async fn two_panels_cannot_have_the_same_id() {
+    let error = common::configure([Panel::new("admin"), Panel::new("admin").path("backend")])
+        .create()
+        .boot()
+        .await
+        .expect_err("booting fails")
+        .to_string();
+
+    assert!(
+        error.ends_with(r#"panel "admin": another panel has the same ID"#),
+        "{error}"
+    );
+}
+
+#[laravel::test]
 async fn a_component_with_methods_needs_a_key_that_addresses_only_it() {
     let greeter = |key: &str| -> Component {
         CustomComponent::new("greeter", json!({}))
@@ -439,7 +456,7 @@ async fn a_component_with_methods_needs_a_key_that_addresses_only_it() {
             .into()
     };
     let error = boot_error(
-        Panel::new("admin").pages([Page::new("settings").schema([
+        Panel::new("admin").pages([Page::new("settings").content([
             greeter(""),
             // Outside the form, `city` doesn't clash with the form's city.
             greeter("city"),
@@ -466,24 +483,24 @@ async fn a_component_with_methods_needs_a_key_that_addresses_only_it() {
 
 #[laravel::test]
 async fn a_field_cant_hold_the_state_of_another() {
-    let error = boot_error(
-        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings").schema(
-            [
-                Component::from(TextInput::new("address")),
-                Section::new("Address")
-                    .key("billing")
-                    .state_path("address")
-                    .schema([TextInput::new("city")])
-                    .into(),
-                // Fields with different keys may share a state path, and a path that only starts
-                // with another's text is its own.
-                TextInput::new("address_line").into(),
-                TextInput::new("city").key("other_city").into(),
-                TextInput::new("city").into(),
-            ],
-        )])]),
-    )
-    .await;
+    let error =
+        boot_error(
+            Panel::new("admin").pages([Page::new("settings").content([Form::new("settings")
+                .schema([
+                    Component::from(TextInput::new("address")),
+                    Section::new("Address")
+                        .key("billing")
+                        .state_path("address")
+                        .schema([TextInput::new("city")])
+                        .into(),
+                    // Fields with different keys may share a state path, and a path that only starts
+                    // with another's text is its own.
+                    TextInput::new("address_line").into(),
+                    TextInput::new("city").key("other_city").into(),
+                    TextInput::new("city").into(),
+                ])])]),
+        )
+        .await;
 
     assert_eq!(
         error,
@@ -495,7 +512,7 @@ async fn a_field_cant_hold_the_state_of_another() {
 async fn a_form_without_a_key_is_reported() {
     let error =
         boot_error(Panel::new("admin").pages([
-            Page::new("settings").schema([Form::new("").schema([TextInput::new("name")])]),
+            Page::new("settings").content([Form::new("").schema([TextInput::new("name")])]),
         ]))
         .await;
 
@@ -508,7 +525,7 @@ async fn a_form_without_a_key_is_reported() {
 #[laravel::test]
 async fn forms_with_the_same_key_are_reported_once() {
     let form = || Form::new("settings").schema([TextInput::new("name")]);
-    let error = boot_error(Panel::new("admin").pages([Page::new("settings").schema([
+    let error = boot_error(Panel::new("admin").pages([Page::new("settings").content([
         form(),
         form(),
         form(),
@@ -527,7 +544,7 @@ async fn a_simple_repeater_with_record_identity_is_reported() {
         .simple(TextInput::new("email"))
         .record_identity(true)]);
     let error =
-        boot_error(Panel::new("admin").pages([Page::new("settings").schema([settings])])).await;
+        boot_error(Panel::new("admin").pages([Page::new("settings").content([settings])])).await;
 
     assert_eq!(
         error,

@@ -16,7 +16,7 @@ Panel::make('admin')
     ->pages([
         Page::make('settings')
             ->title('Settings')
-            ->schema([
+            ->content([
                 Form::make('settings')
                     ->schema([
                         TextInput::make('site_name')

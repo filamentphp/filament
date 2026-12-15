@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"context"
 	"strings"
 )
@@ -8,48 +9,144 @@ import (
 // Page is a page of a panel, served at the panel's path followed by its slug,
 // such as /admin/settings.
 type Page struct {
-	slug   string
-	title  string
-	schema *Schema
+	slug                 string
+	title                string
+	heading              string
+	subheading           string
+	navigationLabel      string
+	navigationIcon       string
+	activeNavigationIcon string
+	navigationSort       int
+	navigationGroup      string
+	hiddenFromNavigation bool
+	content              *Schema
 }
 
-// NewPage returns a page with this slug, which is also its title until
-// [Page.Title] sets one.
+// NewPage returns a page with this slug. Its title is the slug as a headline,
+// such as "Site Settings" for site-settings, until [Page.Title] sets one.
 func NewPage(slug string) *Page {
-	return &Page{slug: slug, title: slug}
+	return &Page{slug: slug, navigationSort: -1}
 }
 
-// Title sets the title shown at the top of the page and in the panel's
-// navigation.
+// Title sets the title of the page, which is also its heading and navigation
+// label unless [Page.Heading] or [Page.NavigationLabel] set them.
 func (p *Page) Title(title string) *Page {
 	p.title = title
 
 	return p
 }
 
-// Schema sets the components that make up the page's content.
-func (p *Page) Schema[V []Component | *Schema](components V) *Page {
-	p.schema = fixedSchema(components)
+// Heading sets the heading shown at the top of the page.
+func (p *Page) Heading(heading string) *Page {
+	p.heading = heading
 
 	return p
 }
 
+// Subheading sets the text shown below the page's heading.
+func (p *Page) Subheading(subheading string) *Page {
+	p.subheading = subheading
+
+	return p
+}
+
+// NavigationLabel sets the label of the page's item in the panel's
+// navigation.
+func (p *Page) NavigationLabel(label string) *Page {
+	p.navigationLabel = label
+
+	return p
+}
+
+// NavigationIcon sets the icon of the page's item in the panel's navigation,
+// such as [HeroiconOutlinedHome].
+func (p *Page) NavigationIcon(icon string) *Page {
+	p.navigationIcon = icon
+
+	return p
+}
+
+// ActiveNavigationIcon sets the icon of the page's navigation item while the
+// page is open, instead of its [Page.NavigationIcon].
+func (p *Page) ActiveNavigationIcon(icon string) *Page {
+	p.activeNavigationIcon = icon
+
+	return p
+}
+
+// NavigationSort sets the position of the page's item in the panel's
+// navigation. Items sort from the lowest number, and pages without one sort
+// as -1. Pages with the same number keep their order in [Panel.Pages].
+func (p *Page) NavigationSort(sort int) *Page {
+	p.navigationSort = sort
+
+	return p
+}
+
+// NavigationGroup puts the page's navigation item in the group with this
+// label.
+func (p *Page) NavigationGroup(group string) *Page {
+	p.navigationGroup = group
+
+	return p
+}
+
+// RegisterNavigation(false) leaves the page out of the panel's navigation.
+// The page is still served at its URL.
+func (p *Page) RegisterNavigation(condition bool) *Page {
+	p.hiddenFromNavigation = !condition
+
+	return p
+}
+
+// Content sets the components that make up the page's content.
+func (p *Page) Content[V []Component | *Schema](components V) *Page {
+	p.content = fixedSchema(components)
+
+	return p
+}
+
+func (p *Page) displayTitle() string {
+	if p.title != "" {
+		return p.title
+	}
+
+	words := strings.Split(p.slug, "-")
+	for index, word := range words {
+		if word != "" && 'a' <= word[0] && word[0] <= 'z' {
+			words[index] = string(word[0]-'a'+'A') + word[1:]
+		}
+	}
+
+	return strings.Join(words, " ")
+}
+
 type pageProps struct {
 	Title        string       `json:"title"`
+	Heading      string       `json:"heading"`
+	Subheading   string       `json:"subheading,omitempty"`
 	MethodsURL   string       `json:"methodsUrl"`
 	Schema       []wireNode   `json:"schema"`
 	SchemaLayout schemaLayout `json:"schemaLayout,omitzero"`
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
-	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
+	resolved, err := resolveTree(p.content, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
 	if err != nil {
 		return pageProps{}, err
 	}
 
 	schema, err := resolved.renderRoots(ctx, NewFormState(nil))
+	title := p.displayTitle()
 
-	return pageProps{Title: p.title, MethodsURL: url, Schema: schema, SchemaLayout: p.schema.wireLayout()}, err
+	return pageProps{
+		Title:        title,
+		Heading:      cmp.Or(p.heading, title),
+		Subheading:   p.subheading,
+		MethodsURL:   url,
+		Schema:       schema,
+		SchemaLayout: p.content.wireLayout(),
+	}, err
 }
 
 // methodResponse is what a component's method sends back, as
@@ -131,7 +228,7 @@ func (t *tree) requestTarget(component, form string) int {
 // its Result. ok is false when the page has no such component or method, or
 // the component is hidden.
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
-	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
+	resolved, err := resolveTree(p.content, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
 	if err != nil {
 		return response, true, err
 	}

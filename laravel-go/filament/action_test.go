@@ -63,7 +63,7 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{actions.NewAction("save").RequiresConfirmation(true).Submit("editor").CancelParentActions(true), "only an independent action"},
 		{schemas.NewSection("Details").Surface("details", actions.NewModal()), "needs a key"},
 	} {
-		err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{test.component})))
+		err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{test.component})))
 		if err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("got %v, want error containing %q", err, test.want)
 		}

@@ -55,7 +55,7 @@ fn fields() -> Vec<Component> {
 }
 
 pub(super) fn page() -> Page {
-    Page::new("persistence").schema([
+    Page::new("persistence").content([
         Form::new("create").persistence(mapping()).schema(fields()),
         Form::new("edit")
             .subject(Subject::of::<Article>().resolve_using(|_| async {

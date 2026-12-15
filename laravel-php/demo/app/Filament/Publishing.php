@@ -19,7 +19,7 @@ class Publishing extends Page
         return 'Publishing';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         $people = ['1' => 'Ada Lovelace', '2' => 'Alan Turing', '3' => 'Grace Hopper'];
 

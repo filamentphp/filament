@@ -33,7 +33,7 @@ enum NumericIcon: int
 }
 
 it('renders nested action groups and keeps submitter defaults separate from opening arguments', function (): void {
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         ActionGroup::make('tools')->color('primary')->schema([
             ActionGroup::make('more')->buttonGroup()->schema(static fn (): array => [
                 Action::make('invite')->arguments(['source' => 'teams'])->openFromUrl()
@@ -75,7 +75,7 @@ it('renders nested action groups and keeps submitter defaults separate from open
 });
 
 it('resolves string-backed icons on actions, groups and dialogs', function (): void {
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         ActionGroup::make('tools')->icon(TeamIcon::Invite)->schema([
             Action::make('remove')->iconButton()->icon(static fn (): Heroicon => Heroicon::Trash)
                 ->modal(Modal::make()->icon(Expression::when(Expression::state('mode')->is('archive'), then: 'archive', otherwise: Heroicon::OutlinedTrash))),
@@ -97,7 +97,7 @@ it('resolves string-backed icons on actions, groups and dialogs', function (): v
 });
 
 it('omits only the dialog trigger without hiding its content from preparation', function (): void {
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Action::make('review')->hiddenTrigger()->schema([Text::make('Details')]),
         Action::make('help')->modal(Modal::make()->heading('Help'))->hiddenTrigger()->hiddenTrigger(false),
         Action::make('home')->hiddenTrigger()->url('/'),
@@ -119,7 +119,7 @@ it('rejects non-action children in static and resolved groups', function (): voi
 
 it('authorizes actions even with browser visibility and checks access again before mounting', function (): void {
     Gate::define('invite', static fn (?object $user): bool => false);
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Action::make('invite')->authorize('invite')->hidden(Expression::state('name')->is('Hidden'))
             ->schema(static fn (): never => throw new RuntimeException('Unexpected preparation')),
         Action::make('send')->authorize(static fn (): bool => false)->action(static fn (): never => throw new RuntimeException('Unexpected execution')),
@@ -148,7 +148,7 @@ it('runs hooks and rate limits only after validation without trusting argument d
         $action->schema([TextInput::make('email')->required()]);
     }
 
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([$action])])->register();
+    Panel::make('admin')->pages([Page::make('dashboard')->content([$action])])->register();
     $arguments = ['source' => 'browser', 'data' => ['email' => 'forged'], 'action' => 'forged'];
     $invoke = fn (string $email) => $this->postJson('/admin/dashboard', [
         'component' => 'invite', 'method' => $editor ? 'applySurface' : 'action',
@@ -168,7 +168,7 @@ it('runs hooks and rate limits only after validation without trusting argument d
 
 it('limits each action by its owning path, sharing a limit across repeater items', function (): void {
     $send = Action::make('send')->rateLimit(1)->action(static fn (): string => 'Sent');
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         ActionGroup::make('billing')->schema([$send]),
         ActionGroup::make('reports')->schema([$send]),
         Form::make('settings')->schema([Repeater::make('members')->schema([$send])]),
@@ -186,7 +186,7 @@ it('limits each action by its owning path, sharing a limit across repeater items
 
 it('separates limits on identical local actions mounted by different surface owners', function (): void {
     $modal = Modal::make()->schema([Action::make('send')->rateLimit(1)->action(static fn (): string => 'Sent')]);
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Action::make('billing')->modal($modal),
         Action::make('reports')->modal($modal),
     ])])->register();
@@ -219,7 +219,7 @@ it('rejects `before()` and `after()` without an executable action handler', func
 
 it('keeps `replace()` local to the confirmed invocation without interrupting the transaction or changing the result', function (): void {
     DB::statement('create table events (name text)');
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Action::make('invite')->requiresConfirmation()->databaseTransaction()
             ->action(static function (Action $action, array $arguments): string {
                 if ($arguments['review'] ?? false) {
@@ -240,7 +240,7 @@ it('keeps `replace()` local to the confirmed invocation without interrupting the
 });
 
 it('returns a nested reading action replacement beside its result and omits empty arguments', function (): void {
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Action::make('editor')->schema([
             Action::make('inspect')->action(Method::make(static fn (): bool => false))
                 ->after(static function (Action $action): void {
@@ -275,7 +275,7 @@ it('stops direct and validated actions without publishing draft changes and roll
         $action->schema([TextInput::make('email')]);
     }
 
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Form::make('settings')->schema([TextInput::make('title'), $action]),
     ])])->register();
 
@@ -309,7 +309,7 @@ it('rejects `validateParentForm()` without a writing action during configuration
 });
 
 it('validates the parent without saving and provides earlier drafts to nested actions', function (): void {
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Form::make('settings')->submitUsing(static fn (): never => throw new RuntimeException('Unexpected save'))->schema([
             TextInput::make('title')->required()->submitUsing(static fn (string $state): string => strtoupper($state)),
             Action::make('preview')->validateParentForm()->action(static fn (array $parentData): array => $parentData),
@@ -352,7 +352,7 @@ it('checks fixed footer form targets without evaluating dynamic schemas', functi
 });
 
 it('rejects a replacement writer when a pending field hook changes the validation requirement', function (): void {
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Form::make('settings')->schema([
             TextInput::make('title')->required()->afterStateUpdated(static fn (Context $context) => $context->set('mode', 'other')),
             TextInput::make('mode'),
@@ -368,7 +368,7 @@ it('rejects a replacement writer when a pending field hook changes the validatio
 });
 
 it('bubbles a pending change once before a validating action writes in the same section', function (): void {
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Form::make('settings')->schema([
             TextInput::make('mode'),
             Section::make('Editor')->schema(static fn (Get $get): array => [
@@ -393,7 +393,7 @@ it('bubbles a pending change once before a validating action writes in the same 
 });
 
 it('resolves dependent defaults when an action changes a select mode', function (): void {
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Form::make('settings')->subject(['multiple' => false])->schema([
             TextInput::make('mode')->afterStateUpdated(static fn (Set $set) => $set('mode', 'one')),
             Section::make('Options')->schema(static fn (Get $get): array => $get('mode') === 'none' ? [] : [
@@ -448,7 +448,7 @@ it('binds footer groups to the selected local form without changing other mounts
                 }),
         ]);
     $body = [Form::make('other'), Section::make('Details')->key('details')->schema([$editor])];
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Action::make('edit')->modal(Modal::make()
             ->schema(static fn (): array => $body)
             ->applyUsing('other', static fn (): never => throw new RuntimeException('Unexpected apply'))

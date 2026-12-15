@@ -10,5 +10,5 @@ func Panel() *filament.Panel {
 	return filament.NewPanel("app").
 		BrandName("App").
 		Middleware(auth.Authenticate{}).
-		Pages(filament.NewPage("dashboard").Title("Dashboard"), posts())
+		Pages(filament.NewPage("dashboard"), posts())
 }

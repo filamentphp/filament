@@ -4,7 +4,7 @@ use filament::schemas::{Breakpoint, Section};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {
-    Page::new("contact").title("Contact").schema([Form::new("contact")
+    Page::new("contact").title("Contact").content([Form::new("contact")
         .submit_action_label("Save contact")
         .fill_using(|context| async move {
             let session = context.request().session()?;

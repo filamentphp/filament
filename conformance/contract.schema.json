@@ -16,8 +16,9 @@
                 "navigation": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/NavigationItem"
-                    }
+                        "$ref": "#/definitions/NavigationGroup"
+                    },
+                    "description": "Ungrouped pages first, then each group in the order of its first page."
                 }
             },
             "required": [
@@ -29,6 +30,26 @@
             "additionalProperties": false,
             "description": "The panel a page belongs to, sent as the `panel` prop."
         },
+        "NavigationGroup": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "description": "Absent for pages without a group."
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/NavigationItem"
+                    }
+                }
+            },
+            "required": [
+                "items"
+            ],
+            "additionalProperties": false,
+            "description": "Pages in the panel's navigation that share a group, or have none."
+        },
         "NavigationItem": {
             "type": "object",
             "properties": {
@@ -37,6 +58,10 @@
                 },
                 "url": {
                     "type": "string"
+                },
+                "icon": {
+                    "type": "string",
+                    "description": "The page's active icon when it's active, otherwise its icon."
                 },
                 "active": {
                     "type": "boolean"
@@ -277,6 +302,12 @@
                 "title": {
                     "type": "string"
                 },
+                "heading": {
+                    "type": "string"
+                },
+                "subheading": {
+                    "type": "string"
+                },
                 "methodsUrl": {
                     "type": "string",
                     "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any. Uploads POST to this same URL with `X-Filament-Upload`, the component key and current state. They don't submit changes or run update hooks."
@@ -293,6 +324,7 @@
             },
             "required": [
                 "title",
+                "heading",
                 "methodsUrl",
                 "schema"
             ],

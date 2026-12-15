@@ -12,7 +12,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 
 Page::make('dashboard')
-    ->schema([
+    ->content([
         Section::make('Welcome')
             ->schema([
                 Text::make('Choose a page from the navigation to get started.'),

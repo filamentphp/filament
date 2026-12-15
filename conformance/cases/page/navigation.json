@@ -1,0 +1,337 @@
+{
+    "description": "Pages sort, group and hide their navigation items, use their active icon when active or else their icon, and send their headings. Titles default to the headline of the slug, and empty text counts as unset.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/navigation/site-settings",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "panel": {
+                            "id": "navigation",
+                            "path": "/navigation",
+                            "brandName": "Acme",
+                            "navigation": [
+                                {
+                                    "items": [
+                                        {
+                                            "label": "Help",
+                                            "url": "/navigation/help",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "Overview",
+                                            "url": "/navigation/overview",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "All reports",
+                                            "url": "/navigation/reports",
+                                            "icon": "heroicon-chart-bar",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Settings",
+                                    "items": [
+                                        {
+                                            "label": "Billing",
+                                            "url": "/navigation/billing",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "Site Settings",
+                                            "url": "/navigation/site-settings",
+                                            "icon": "heroicon-s-cog-6-tooth",
+                                            "active": true
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "page": {
+                            "$etc": true,
+                            "title": "Site Settings",
+                            "heading": "Site Settings"
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/navigation/overview",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "panel": {
+                            "id": "navigation",
+                            "path": "/navigation",
+                            "brandName": "Acme",
+                            "navigation": [
+                                {
+                                    "items": [
+                                        {
+                                            "label": "Help",
+                                            "url": "/navigation/help",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "Overview",
+                                            "url": "/navigation/overview",
+                                            "active": true
+                                        },
+                                        {
+                                            "label": "All reports",
+                                            "url": "/navigation/reports",
+                                            "icon": "heroicon-chart-bar",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Settings",
+                                    "items": [
+                                        {
+                                            "label": "Billing",
+                                            "url": "/navigation/billing",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "Site Settings",
+                                            "url": "/navigation/site-settings",
+                                            "icon": "heroicon-o-cog-6-tooth",
+                                            "active": false
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "page": {
+                            "$etc": true,
+                            "title": "Overview",
+                            "heading": "Welcome back",
+                            "subheading": "Here is what changed."
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/navigation/audit",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "panel": {
+                            "id": "navigation",
+                            "path": "/navigation",
+                            "brandName": "Acme",
+                            "navigation": [
+                                {
+                                    "items": [
+                                        {
+                                            "label": "Help",
+                                            "url": "/navigation/help",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "Overview",
+                                            "url": "/navigation/overview",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "All reports",
+                                            "url": "/navigation/reports",
+                                            "icon": "heroicon-chart-bar",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Settings",
+                                    "items": [
+                                        {
+                                            "label": "Billing",
+                                            "url": "/navigation/billing",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "Site Settings",
+                                            "url": "/navigation/site-settings",
+                                            "icon": "heroicon-o-cog-6-tooth",
+                                            "active": false
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "page": {
+                            "$etc": true,
+                            "title": "Audit",
+                            "heading": "Audit"
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/navigation/reports",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "panel": {
+                            "id": "navigation",
+                            "path": "/navigation",
+                            "brandName": "Acme",
+                            "navigation": [
+                                {
+                                    "items": [
+                                        {
+                                            "label": "Help",
+                                            "url": "/navigation/help",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "Overview",
+                                            "url": "/navigation/overview",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "All reports",
+                                            "url": "/navigation/reports",
+                                            "icon": "heroicon-chart-bar",
+                                            "active": true
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Settings",
+                                    "items": [
+                                        {
+                                            "label": "Billing",
+                                            "url": "/navigation/billing",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "Site Settings",
+                                            "url": "/navigation/site-settings",
+                                            "icon": "heroicon-o-cog-6-tooth",
+                                            "active": false
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "page": {
+                            "$etc": true,
+                            "title": "Reports",
+                            "heading": "Reports"
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/navigation/help",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "panel": {
+                            "id": "navigation",
+                            "path": "/navigation",
+                            "brandName": "Acme",
+                            "navigation": [
+                                {
+                                    "items": [
+                                        {
+                                            "label": "Help",
+                                            "url": "/navigation/help",
+                                            "active": true
+                                        },
+                                        {
+                                            "label": "Overview",
+                                            "url": "/navigation/overview",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "All reports",
+                                            "url": "/navigation/reports",
+                                            "icon": "heroicon-chart-bar",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Settings",
+                                    "items": [
+                                        {
+                                            "label": "Billing",
+                                            "url": "/navigation/billing",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "Site Settings",
+                                            "url": "/navigation/site-settings",
+                                            "icon": "heroicon-o-cog-6-tooth",
+                                            "active": false
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "page": {
+                            "title": "Help",
+                            "heading": "Help",
+                            "methodsUrl": "/navigation/help",
+                            "schema": []
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

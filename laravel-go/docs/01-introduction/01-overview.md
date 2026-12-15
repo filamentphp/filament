@@ -16,7 +16,7 @@ filament.NewPanel("admin").
 	Pages(
 		filament.NewPage("settings").
 			Title("Settings").
-			Schema([]filament.Component{
+			Content([]filament.Component{
 				forms.NewForm("settings").
 					Schema([]filament.Component{
 						forms.NewTextInput("site_name").

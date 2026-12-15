@@ -191,20 +191,21 @@ async fn late_database_and_custom_save_failures_roll_back_the_whole_tree_and_all
                 },
             )
         };
-        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
-            Form::new("edit")
-                .subject(Subject::of::<Article>().resolve_using(move |_| {
-                    let selected = editing.load(Ordering::SeqCst);
-                    async move { Article::find_or_fail(selected).await }
-                }))
-                .persistence(mapping().after_save(move |_| {
-                    continuation.fetch_add(1, Ordering::SeqCst);
-                    async { Ok(()) }
-                }))
-                .schema(owned_fields(details)),
-        ])])])
-        .with_migrations(migrations())
-        .create();
+        let app =
+            common::configure([Panel::new("admin").pages([Page::new("settings").content([
+                Form::new("edit")
+                    .subject(Subject::of::<Article>().resolve_using(move |_| {
+                        let selected = editing.load(Ordering::SeqCst);
+                        async move { Article::find_or_fail(selected).await }
+                    }))
+                    .persistence(mapping().after_save(move |_| {
+                        continuation.fetch_add(1, Ordering::SeqCst);
+                        async { Ok(()) }
+                    }))
+                    .schema(owned_fields(details)),
+            ])])])
+            .with_migrations(migrations())
+            .create();
         app.scope(async || {
             let tree = seed_tree("Original").await;
             selected.store(tree.article.id, Ordering::SeqCst);
@@ -244,7 +245,7 @@ async fn a_reused_persistent_form_rejects_stale_related_selectors_after_switchin
     let editing = Arc::clone(&selected);
     let after_save = Arc::new(AtomicU64::new(0));
     let continuation = Arc::clone(&after_save);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("edit")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);

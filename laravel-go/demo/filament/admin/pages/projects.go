@@ -14,7 +14,7 @@ import (
 )
 
 func Projects() *filament.Page {
-	return filament.NewPage("projects").Title("Projects").Schema([]filament.Component{
+	return filament.NewPage("projects").Title("Projects").Content([]filament.Component{
 		schemas.NewSection("Your project").
 			Description("Create a project and its tasks. Changes are saved to the database for this browser session.").
 			Schema(projectForm),

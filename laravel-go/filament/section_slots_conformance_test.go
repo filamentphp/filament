@@ -13,7 +13,7 @@ func sectionSlotsConformancePage() *filament.Page {
 		return newConformanceSlotTool()
 	}
 
-	return filament.NewPage("section-slots").Schema([]filament.Component{recordingConformanceForm("slots",
+	return filament.NewPage("section-slots").Content([]filament.Component{recordingConformanceForm("slots",
 		schemas.NewSection("Billing").Key("billing").StatePath("billing").
 			AfterStateUpdated(func(ctx *filament.Context) error { ctx.Set("event", ctx.Get("billing.afterHeader.echo")); return nil }).
 			AfterHeader(func(*filament.Context) ([]filament.Component, error) {

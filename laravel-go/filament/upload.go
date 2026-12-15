@@ -701,7 +701,7 @@ func (p *Page) handleUpload(ctx context.Context, operations []string) *web.Respo
 			return web.Abort(http.StatusRequestEntityTooLarge)
 		}
 	}
-	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
+	resolved, err := resolveTree(p.content, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
 	if err != nil {
 		return uploadFailure(request, err)
 	}

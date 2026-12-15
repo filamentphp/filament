@@ -46,7 +46,7 @@ async fn keyed_subject_items_have_distinct_scopes_and_render_only_selected_value
                     .gap(false))
             }
         });
-    let page = Page::new("settings").schema(
+    let page = Page::new("settings").content(
         Schema::new([Section::new("Account")
             .state_path("account")
             .schema([teams.clone(), teams])])
@@ -523,7 +523,7 @@ async fn fixed_and_dynamic_display_rows_reject_interactive_components_and_mismat
         ),
     ] {
         let page =
-            Page::new("settings").schema([RepeatableEntry::new("teams").schema([child.clone()])]);
+            Page::new("settings").content([RepeatableEntry::new("teams").schema([child.clone()])]);
         let problem = common::configure([Panel::new("admin").pages([page])])
             .create()
             .boot()

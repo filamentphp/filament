@@ -1168,7 +1168,7 @@ async fn a_transaction_commits_the_action_and_hooks_together_unless_stopped() {
             context.replace_action("summary", json!({}))
         });
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([publish])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([publish])])])
             .with_migrations(migrations())
             .create();
     let request =
@@ -1746,7 +1746,7 @@ async fn invalid_actions_and_fixed_surface_schemas_fail_startup() {
             .into(),
     ] {
         let app =
-            common::app([Panel::new("admin").pages([Page::new("settings").schema([component])])]);
+            common::app([Panel::new("admin").pages([Page::new("settings").content([component])])]);
         let _ = app.boot().await.expect_err("invalid configuration");
     }
 }

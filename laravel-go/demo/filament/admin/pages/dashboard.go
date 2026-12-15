@@ -8,7 +8,7 @@ import (
 )
 
 func Dashboard() *filament.Page {
-	return filament.NewPage("dashboard").Title("Dashboard").Schema([]filament.Component{
+	return filament.NewPage("dashboard").Title("Dashboard").Content([]filament.Component{
 		schemas.NewSection("Welcome").
 			Description("Your workspace, built with Laravel Go.").
 			Schema([]filament.Component{schemas.NewText("Choose a page from the navigation to get started.")}),

@@ -37,7 +37,7 @@ it('renders one example of each empty nested item and its `fromState()` preview 
             ]),
         ])),
     ]);
-    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('teams')->content([$form])])->register();
     $node = $this->get('/admin/teams', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0');
     $local = $node['props']['localItems'];
     $members = $local['schema'][0]['schema'][0]['schema'][1];
@@ -99,7 +99,7 @@ it('defers `afterStateUpdated()` until the browser sends the changed collection'
             $changes[] = $state;
         })->simple(TextInput::make('name')),
     ]);
-    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('teams')->content([$form])])->register();
     $this->get('/admin/teams', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.localItems.fields.members.mode', 'create');
     expect($changes)->toBe([]);
 
@@ -111,7 +111,7 @@ it('defers `afterStateUpdated()` until the browser sends the changed collection'
 });
 
 it('prepares local items when opening an action form on a `POST` request', function (): void {
-    Panel::make('admin')->pages([Page::make('teams')->schema([
+    Panel::make('admin')->pages([Page::make('teams')->content([
         Action::make('invite')->schema([Repeater::make('members')->simple(TextInput::make('email'))])->action(static fn (array $data): array => $data),
     ])])->register();
 

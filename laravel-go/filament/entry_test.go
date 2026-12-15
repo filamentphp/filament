@@ -98,7 +98,7 @@ func TestACustomEntryResolvesItsStateOnceForCommonAndCustomPropsOnly(t *testing.
 }
 
 func TestEntriesSelectOnlyTheRequestedScalarAndSkipOverriddenData(t *testing.T) {
-	page := filament.NewPage("edit").Schema(filament.NewSchema([]filament.Component{
+	page := filament.NewPage("edit").Content(filament.NewSchema([]filament.Component{
 		infolists.NewTextEntry("contacts.0.name"),
 		infolists.NewTextEntry("contacts.0.name").State("Grace"),
 		infolists.NewTextEntry("contacts.1.name").Default("Unassigned"),
@@ -398,7 +398,7 @@ func TestEntriesSnapshotMapSubjectsWithoutNormalizingNativeScalarsOrSerializingR
 		infolists.NewTextEntry("contacts.0.record.secret"),
 		infolists.NewTextEntry("contacts.0.record").Hidden(true),
 	}).Subject(nil).Subject(filament.NewMapSubject(data)).InlineLabel(false).InlineLabel(true)
-	page := filament.NewPage("edit").Schema(schema)
+	page := filament.NewPage("edit").Content(schema)
 	schema.Subject(nil).InlineLabel(false)
 	contact["id"] = 1
 	newClient(t, filament.NewPanel("admin").Pages(page)).Get(editPage).AssertOK().
@@ -522,7 +522,7 @@ func TestEntriesInSlotsBodiesAndFormsKeepIndependentScopes(t *testing.T) {
 				"name": "Body", "details": map[string]any{"name": "Details"},
 			})).InlineLabel(false), err
 		})
-	page := filament.NewPage("edit").Schema(filament.NewSchema([]filament.Component{
+	page := filament.NewPage("edit").Content(filament.NewSchema([]filament.Component{
 		card,
 		newScore("name").InlineLabel(true).InlineLabel(false),
 		forms.NewForm("form").Schema([]filament.Component{forms.NewTextInput("name").Default("Field"), name}),

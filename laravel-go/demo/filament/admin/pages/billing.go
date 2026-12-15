@@ -7,7 +7,7 @@ import (
 )
 
 func Billing() *filament.Page {
-	return filament.NewPage("billing").Title("Billing").Schema([]filament.Component{
+	return filament.NewPage("billing").Title("Billing").Content([]filament.Component{
 		forms.NewForm("billing").
 			SubmitActionLabel("Save billing details").
 			FillUsing(fillFromSession("billing", map[string]any{

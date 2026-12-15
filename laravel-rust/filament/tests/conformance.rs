@@ -186,7 +186,7 @@ fn fixture() -> Panel {
     Panel::new("admin").pages([
         Page::new("conformance")
             .title("Conformance")
-            .schema(Schema::new(
+            .content(Schema::new(
                 [
                     Component::from(Text::new("Fill in the form.")),
                     form.into(),
@@ -204,17 +204,17 @@ fn fixture() -> Panel {
         entries::page(),
         entries::repeatable(),
         subjects::page(),
-        Page::new("numbers").title("Numbers").schema([numbers()]),
+        Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
         record_items(),
-        Page::new("text-colors").schema([text_colors()]),
-        Page::new("custom-colors").schema([custom_colors()]),
+        Page::new("text-colors").content([text_colors()]),
+        Page::new("custom-colors").content([custom_colors()]),
         selects(),
         select_counts(),
         option_predicates(),
         text_inputs(),
         field_bases(),
-        Page::new("upload-access").schema([
+        Page::new("upload-access").content([
             Form::new("files").schema([
                 Component::from(FileUpload::new("documents").upload(documents.clone())),
                 FileUpload::new("receipts").upload(receipts).into(),
@@ -228,7 +228,7 @@ fn fixture() -> Panel {
             ]),
             Form::new("files.archive").schema([FileUpload::new("documents").upload(documents.clone())]),
         ]),
-        Page::new("file-upload").schema([Form::new("files")
+        Page::new("file-upload").content([Form::new("files")
             .schema([
                 FileUpload::new("cover").upload(documents.clone()).required(true),
                 FileUpload::new("photos")
@@ -248,7 +248,7 @@ fn fixture() -> Panel {
         sections(),
         section_collapse(),
         unordered_list(),
-        Page::new("repeater-simple-invalid").schema([Form::new("form").schema([Section::new(
+        Page::new("repeater-simple-invalid").content([Form::new("form").schema([Section::new(
             "Dynamic",
         )
         .schema(|_| async {
@@ -261,12 +261,12 @@ fn fixture() -> Panel {
         fill_callbacks::page(),
         fill_callbacks::error_page(),
         expression_basics(),
-        Page::new("lock-resolution").schema([lock_resolution()]),
-        Page::new("validation").schema([validation()]),
+        Page::new("lock-resolution").content([lock_resolution()]),
+        Page::new("validation").content([validation()]),
         expression_reads(),
         regressions_page(),
         select_defaults::page(),
-        Page::new("protected-defaults").schema([
+        Page::new("protected-defaults").content([
             Component::from(recording(
                 "form",
                 vec![
@@ -702,7 +702,7 @@ fn fixture() -> Panel {
 }
 
 fn schema_layout() -> Page {
-    Page::new("schema-layout").title("schema-layout").schema(
+    Page::new("schema-layout").content(
         Schema::new([
             Component::from(Section::new("Empty").key("empty").columns(4)),
             Section::new("Hidden")
@@ -774,7 +774,7 @@ fn select_counts() -> Page {
     };
     let strict = || state("mode").is("strict");
 
-    Page::new("select-counts").schema([accepting(
+    Page::new("select-counts").content([accepting(
         "counts",
         vec![
             Component::from(TextInput::new("mode")),
@@ -864,7 +864,7 @@ fn selects() -> Page {
     )
     .fill_using(|_| async { Ok(json!({ "initial": "7", "limited": "b" })) });
 
-    Page::new("selects").schema([
+    Page::new("selects").content([
         Component::from(accepting(
             "messages",
             vec![
@@ -986,7 +986,7 @@ fn option_predicates() -> Page {
             .disable_option_when(disable)
     };
 
-    Page::new("option-predicates").schema([recording(
+    Page::new("option-predicates").content([recording(
         "choices",
         vec![
             Component::from(TextInput::new("mode").live(true)),
@@ -1092,7 +1092,7 @@ fn regressions_page() -> Page {
         recording(key, schema)
     };
 
-    Page::new("regressions").schema([
+    Page::new("regressions").content([
         Component::from(Form::new("partial").schema([
             Component::from(TextInput::new("mode").default("on").live(true)
                 .partially_render_components_after_state_updated(["vault.secret", "vault.rows", "control"])
@@ -1193,7 +1193,7 @@ fn dynamic_writer() -> Form {
 }
 
 fn expression_basics() -> Page {
-    Page::new("expression-basics").schema([recording(
+    Page::new("expression-basics").content([recording(
         "form",
         vec![
             TextInput::new("mode").into(),
@@ -1216,7 +1216,7 @@ fn expression_basics() -> Page {
 }
 
 fn expression_reads() -> Page {
-    Page::new("expression-reads").schema([Form::new("form").schema([
+    Page::new("expression-reads").content([Form::new("form").schema([
         Component::from(
             Section::new("Vault")
                 .state_path("vault")
@@ -1340,7 +1340,7 @@ fn text_inputs() -> Page {
         })
     };
 
-    Page::new("text-inputs").schema([
+    Page::new("text-inputs").content([
         Form::new("clipboard")
             .schema([
                 Component::from(TextInput::new("mode").live(true)),
@@ -1436,7 +1436,7 @@ fn repeater_operations() -> Page {
     let fixed_rows = rows(&["Ada", "Grace"]);
     let between_rows = rows(&["A", "B", "C"]);
 
-    Page::new("repeater-operations").schema([
+    Page::new("repeater-operations").content([
         Component::from(
             accepting(
                 "defaults",
@@ -1513,7 +1513,7 @@ fn repeater_operations() -> Page {
 /// Simple repeaters, each item holding one field: a text input, simple repeaters inside one, a
 /// custom field, and one whose items a hook sets.
 fn repeater_simple() -> Page {
-    Page::new("repeater-simple").schema([
+    Page::new("repeater-simple").content([
         recording(
             "emails",
             vec![
@@ -1715,7 +1715,7 @@ fn text_colors() -> Form {
 }
 
 fn record_items() -> Page {
-    Page::new("record-items").schema([recording(
+    Page::new("record-items").content([recording(
         "form",
         vec![
             Repeater::new("notes")
@@ -2033,7 +2033,7 @@ fn settled_defaults(key: &str, hidden_sibling: bool, via_helper: bool) -> Form {
 }
 
 fn sections() -> Page {
-    Page::new("sections").schema([
+    Page::new("sections").content([
         Component::from(Section::new("Default")),
         Section::new("").description("Description only").into(),
         Section::new("Billing")
@@ -2133,7 +2133,7 @@ fn sections() -> Page {
 }
 
 fn unordered_list() -> Page {
-    Page::new("unordered-list").schema([
+    Page::new("unordered-list").content([
         Component::from(UnorderedList::new()),
         UnorderedList::new()
             .size(TextSize::Medium)
@@ -2192,7 +2192,7 @@ fn unordered_list() -> Page {
 }
 
 fn section_collapse() -> Page {
-    Page::new("section-collapse").schema([recording(
+    Page::new("section-collapse").content([recording(
         "collapse",
         vec![
             TextInput::new("mode").default("closed").live(true).into(),
@@ -2257,7 +2257,7 @@ fn section_collapse() -> Page {
 /// A form whose submit handler keeps the values it receives, and whose last component, a text
 /// keyed `received`, lists them: each by its path, sorted, with its JSON value.
 fn field_bases() -> Page {
-    Page::new("field-bases").schema([recording(
+    Page::new("field-bases").content([recording(
         "bases",
         vec![
             TextInput::new("title")
@@ -2377,7 +2377,7 @@ fn partial() -> Form {
 }
 
 fn dynamic_items() -> Page {
-    Page::new("dynamic-items").schema([recording(
+    Page::new("dynamic-items").content([recording(
         "items",
         vec![
             TextInput::new("prefix").default("root").into(),
@@ -3114,7 +3114,7 @@ fn expressions() -> Form {
 /// that names it, kept apart from the `conformance` page so its cases don't shift those pages'
 /// indexes.
 fn combinations() -> Page {
-    Page::new("combinations").title("Combinations").schema([
+    Page::new("combinations").title("Combinations").content([
         Component::from(values()),
         checks().into(),
         shapes().into(),
@@ -4147,6 +4147,30 @@ fn bubbling() -> Form {
     )
 }
 
+/// The second fixture panel, whose pages sort, group and hide their navigation items.
+fn navigation() -> Panel {
+    Panel::new("navigation").brand_name("Acme").pages([
+        Page::new("site-settings")
+            .navigation_group("Settings")
+            .navigation_icon("heroicon-o-cog-6-tooth")
+            .active_navigation_icon("heroicon-s-cog-6-tooth"),
+        Page::new("billing")
+            .navigation_group("Settings")
+            .navigation_sort(-2),
+        Page::new("reports")
+            .navigation_label("All reports")
+            .navigation_icon(Heroicon::ChartBar)
+            .navigation_sort(2),
+        Page::new("audit").register_navigation(false),
+        Page::new("overview")
+            .title("Overview")
+            .heading("Welcome back")
+            .subheading("Here is what changed.")
+            .navigation_sort(1),
+        Page::new("help").subheading("").navigation_icon(""),
+    ])
+}
+
 #[laravel::test]
 async fn every_conformance_case_passes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
@@ -4169,7 +4193,7 @@ async fn every_conformance_case_passes() {
             .to_string();
         let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
-        let app = common::app([fixture()]);
+        let app = common::app([fixture(), navigation()]);
         let steps = case["steps"].as_array_mut().expect("steps");
         if steps
             .iter()

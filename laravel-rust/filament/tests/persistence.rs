@@ -120,7 +120,7 @@ fn mapping() -> ModelPersistence<Article> {
 async fn persistence_loads_and_writes_fields_in_root_and_related_section_slots() {
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
@@ -213,7 +213,7 @@ async fn relationship_item_selectors_are_visible_only_to_the_item_schema_and_its
         .persistence(mapping())
         .schema([notes]);
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
             .with_migrations(migrations())
             .create();
 
@@ -266,7 +266,7 @@ async fn repeatable_entries_display_native_relationship_results_without_mapping_
         .persistence(mapping())
         .schema([notes]);
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
             .with_migrations(migrations())
             .create();
 
@@ -296,7 +296,7 @@ async fn repeatable_entries_reject_owned_relationship_mappings_at_startup() {
     let details = Section::new("Details")
         .state_path("details")
         .relationship(Article::details);
-    let page = Page::new("settings").schema([RepeatableEntry::new("articles").schema([details])]);
+    let page = Page::new("settings").content([RepeatableEntry::new("articles").schema([details])]);
     let error = common::configure([Panel::new("admin").pages([page])])
         .create()
         .boot()
@@ -377,7 +377,7 @@ async fn retained_relationships_keep_record_ownership_and_scope_slot_and_body_su
         .persistence(mapping())
         .schema(schema);
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
             .with_migrations(migrations())
             .create();
 
@@ -423,7 +423,7 @@ async fn type_only_item_schemas_keep_each_related_record_as_their_parent_when_lo
         .persistence(mapping())
         .schema([notes]);
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
             .with_migrations(migrations())
             .create();
 
@@ -492,7 +492,7 @@ async fn hidden_relationship_repeaters_fill_from_stored_rows_without_exposing_th
         .persistence(mapping())
         .schema([notes]);
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
             .with_migrations(migrations())
             .create();
 
@@ -561,7 +561,7 @@ async fn loading_a_newly_revealed_relationship_defers_field_previews() {
         .persistence(mapping())
         .schema(schema);
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
             .with_migrations(migrations())
             .create();
 
@@ -592,7 +592,7 @@ async fn persistence_loads_fixed_hidden_slots_without_resolving_dynamic_slots_ac
         Err::<Vec<Component>, _>(laravel::Error::msg("a hidden dynamic slot ran"))
     };
     let summary = TextInput::new(Details::summary).submitted_when_hidden(true);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
@@ -753,7 +753,7 @@ async fn persistence_isolates_forms_and_atomically_saves_their_owned_trees() {
     let details_disabled = Arc::new(AtomicBool::new(false));
     let created = Arc::clone(&selected);
     let editing = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("create")
             .persistence(mapping().after_save(move |context: Context| {
                 let created = Arc::clone(&created);
@@ -899,7 +899,7 @@ async fn a_rejected_handoff_after_persistence_does_not_invite_another_insert() {
         });
     let outer = Modal::new().schema([Action::new("create").modal(modal)]);
     let app = common::configure([Panel::new("admin")
-        .pages([Page::new("settings").schema([Action::new("articles").modal(outer)])])])
+        .pages([Page::new("settings").content([Action::new("articles").modal(outer)])])])
     .with_migrations(migrations())
     .create();
     let apply = common::call(
@@ -937,7 +937,7 @@ async fn a_mounted_form_reloads_new_related_record_selectors_before_the_next_sav
             .schema([TextInput::new(Note::body)])]);
     let action = Action::new("edit").modal(Modal::new().close_after_submit(false).schema([editor]));
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([action])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([action])])])
             .with_migrations(migrations())
             .create();
     app.scope(async || {
@@ -1016,28 +1016,29 @@ async fn persistence_retains_related_row_order_and_rolls_it_back_on_denial() {
                 }
             });
         }
-        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
-            Form::new("settings")
-                .subject(Subject::of::<Article>().resolve_using(move |_| {
-                    let selected = editing.load(Ordering::SeqCst);
-                    async move { Article::find_or_fail(selected).await }
-                }))
-                .persistence(mapping())
-                .schema([
-                    Component::from(TextInput::new(Article::title)),
-                    Repeater::new("notes")
-                        .relationship(Relationship::new(Article::notes).persistence(policy))
-                        .order_column(Note::position)
-                        .submit_using(|_, mut value: Value| async move {
-                            value.as_array_mut().expect("submitted items").reverse();
-                            Ok(value)
-                        })
-                        .schema([TextInput::new(Note::body), TextInput::new(Note::position)])
-                        .into(),
-                ]),
-        ])])])
-        .with_migrations(migrations())
-        .create();
+        let app =
+            common::configure([Panel::new("admin").pages([Page::new("settings").content([
+                Form::new("settings")
+                    .subject(Subject::of::<Article>().resolve_using(move |_| {
+                        let selected = editing.load(Ordering::SeqCst);
+                        async move { Article::find_or_fail(selected).await }
+                    }))
+                    .persistence(mapping())
+                    .schema([
+                        Component::from(TextInput::new(Article::title)),
+                        Repeater::new("notes")
+                            .relationship(Relationship::new(Article::notes).persistence(policy))
+                            .order_column(Note::position)
+                            .submit_using(|_, mut value: Value| async move {
+                                value.as_array_mut().expect("submitted items").reverse();
+                                Ok(value)
+                            })
+                            .schema([TextInput::new(Note::body), TextInput::new(Note::position)])
+                            .into(),
+                    ]),
+            ])])])
+            .with_migrations(migrations())
+            .create();
         app.scope(async || {
             let article = Article::create()
                 .title("Original")
@@ -1128,7 +1129,7 @@ async fn persistence_rejects_primary_key_order_columns() {
             .into(),
     ]);
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
             .with_migrations(migrations())
             .create();
     app.scope(async || {
@@ -1159,7 +1160,7 @@ async fn persistence_rejects_primary_key_order_columns() {
 
 #[laravel::test]
 async fn persistence_replaces_values_for_the_same_column_without_running_replaced_callbacks() {
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .persistence(
                 ModelPersistence::<Article>::new()
@@ -1214,7 +1215,7 @@ async fn enclosing_transaction(request: Request, next: Next) -> laravel::Result<
 async fn a_failed_after_save_hook_does_not_invite_another_insert() {
     for deferred in [false, true] {
         let mut panel =
-            Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            Panel::new("admin").pages([Page::new("settings").content([Form::new("settings")
                 .persistence(mapping().after_save(|_| async {
                     Err(io::Error::other("private continuation failure").into())
                 }))
@@ -1253,7 +1254,7 @@ async fn persistence_defers_continuation_until_the_outermost_commit() {
     let continuation = Arc::clone(&continued);
     let app = common::configure([Panel::new("admin")
         .middleware(enclosing_transaction)
-        .pages([Page::new("settings").schema([Form::new("settings")
+        .pages([Page::new("settings").content([Form::new("settings")
             .persistence(
                 ModelPersistence::<Article>::new()
                     .authorize_using(|_, _| async { Ok(()) })
@@ -1305,7 +1306,7 @@ async fn persistence_defers_continuation_until_the_outermost_commit() {
 
 #[laravel::test]
 async fn persistence_rejects_records_from_another_database_connection() {
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(|_| async {
                 Article::query().connection("tenant").first_or_fail().await
@@ -1362,7 +1363,7 @@ async fn native_field_constructors_infer_typed_attributes_and_fill_without_submi
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
     let options = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("edit")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
@@ -1430,7 +1431,7 @@ async fn native_field_constructors_infer_typed_attributes_and_fill_without_submi
 async fn persistence_freezes_the_validated_dynamic_schema_before_projection_and_transforms() {
     let requested = Arc::new(AtomicBool::new(false));
     let resolving = Arc::clone(&requested);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings").persistence(mapping()).schema([
             Component::from(TextInput::new("driver").submitted(false)),
             TextInput::new("mode")
@@ -1537,7 +1538,7 @@ fn dynamic_notes(policy: Arc<AtomicBool>) -> Section {
 #[laravel::test]
 async fn revealing_an_owned_collection_loads_stored_rows_and_only_an_explicit_list_replaces_them() {
     let deny = Arc::new(AtomicBool::new(false));
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(
                 Subject::of::<Article>()
@@ -1651,20 +1652,21 @@ async fn a_helper_sharing_a_repeater_path_keeps_the_owned_rows_in_either_order()
                 vec![mapped, helper]
             })
         });
-        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
-            Form::new("settings")
-                .subject(
-                    Subject::of::<Article>()
-                        .resolve_using(|_| async { Article::query().first_or_fail().await }),
-                )
-                .persistence(mapping())
-                .schema([
-                    Component::from(TextInput::new("mode").live(true).submitted(false)),
-                    editor.into(),
-                ]),
-        ])])])
-        .with_migrations(migrations())
-        .create();
+        let app =
+            common::configure([Panel::new("admin").pages([Page::new("settings").content([
+                Form::new("settings")
+                    .subject(
+                        Subject::of::<Article>()
+                            .resolve_using(|_| async { Article::query().first_or_fail().await }),
+                    )
+                    .persistence(mapping())
+                    .schema([
+                        Component::from(TextInput::new("mode").live(true).submitted(false)),
+                        editor.into(),
+                    ]),
+            ])])])
+            .with_migrations(migrations())
+            .create();
         app.scope(async || {
             let article = Article::create().title("Original").owner("server").await.expect("article");
             let note = article.notes().create().body("Saved").await.expect("note");
@@ -1748,7 +1750,7 @@ fn hook_reveal_app(placement: HiddenHelper) -> Application {
         HiddenHelper::Absent => {}
     }
     common::configure([
-        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+        Panel::new("admin").pages([Page::new("settings").content([Form::new("settings")
             .max_items_for_processing(1)
             .subject(
                 Subject::of::<Article>()
@@ -1908,7 +1910,7 @@ fn partial_write_app() -> Application {
             trigger.into(),
             editor.into(),
         ]);
-    common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+    common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
         .with_migrations(migrations())
         .create()
 }
@@ -2067,7 +2069,7 @@ async fn an_action_revealing_a_relationship_keeps_loaded_rows_instead_of_a_popul
             reveal.into(),
         ]);
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
             .with_migrations(migrations())
             .create();
     app.scope(async || {
@@ -2225,7 +2227,7 @@ async fn protected_attributes_use_the_owned_record_even_when_a_layout_changes_th
     let notes = Repeater::new("notes")
         .relationship(Article::notes)
         .schema([Section::new("Wrapper").subject(other).schema([body])]);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(|_| async {
                 Article::query()
@@ -2272,7 +2274,7 @@ async fn protected_attributes_use_the_owned_record_even_when_a_layout_changes_th
 
 #[laravel::test]
 async fn malformed_collection_keys_never_turn_into_a_request_to_delete_stored_rows() {
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(
                 Subject::of::<Article>()
@@ -2332,7 +2334,7 @@ async fn malformed_collection_keys_never_turn_into_a_request_to_delete_stored_ro
 
 #[laravel::test]
 async fn revealing_a_nested_collection_keeps_edits_and_loads_only_missing_rows_for_each_parent() {
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(
                 Subject::of::<Article>()
@@ -2418,7 +2420,7 @@ async fn reopening_a_nested_collection_keeps_drafts_only_for_the_same_parent_rec
             notes.into(),
         ]);
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
             .with_migrations(migrations())
             .create();
     app.scope(async || {
@@ -2488,7 +2490,7 @@ async fn writing_a_nested_leaf_after_replacing_a_row_keeps_the_selected_records_
             editor.into(),
         ]);
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
             .with_migrations(migrations())
             .create();
     app.scope(async || {
@@ -2538,7 +2540,7 @@ async fn writing_a_nested_leaf_after_replacing_a_row_keeps_the_selected_records_
 async fn related_dynamic_schemas_keep_root_helpers_and_original_item_contexts() {
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
@@ -2692,7 +2694,7 @@ async fn omitted_items_reconstruct_native_values_and_defaults_before_recursive_d
             })
             .into(),
     ]);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
@@ -2770,7 +2772,7 @@ async fn omitted_items_reconstruct_native_values_and_defaults_before_recursive_d
 async fn repeater_delete_guards_use_the_related_record_and_parent_for_rendering_and_methods() {
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
@@ -2859,7 +2861,7 @@ async fn repeater_delete_guards_use_the_related_record_and_parent_for_rendering_
 
 #[laravel::test]
 async fn collection_transforms_can_reorder_items_with_dynamic_schemas() {
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings").persistence(mapping()).schema([
             Component::from(TextInput::new(Article::title)),
             Repeater::new("notes")
@@ -2899,7 +2901,7 @@ async fn collection_transforms_can_reorder_items_with_dynamic_schemas() {
 async fn transform_created_item_schemas_receive_their_own_key_and_submitted_index() {
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
@@ -2981,7 +2983,7 @@ async fn hidden_relationship_transforms_require_field_opt_ins_for_created_items(
         notes.into(),
     ]);
     let app =
-        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
             .with_migrations(migrations())
             .create();
 
@@ -3002,7 +3004,7 @@ async fn transform_created_items_never_borrow_an_existing_records_dynamic_schema
     let selected = Arc::new(AtomicU64::new(0));
     let creation_count = Arc::new(AtomicU64::new(0));
     let authorizing = Arc::clone(&creation_count);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(selected_article(&selected))
             .persistence(mapping())
@@ -3100,7 +3102,7 @@ async fn transform_created_items_never_borrow_an_existing_records_dynamic_schema
 async fn string_only_helpers_do_not_make_an_unsubmitted_native_attribute_writable() {
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
@@ -3149,7 +3151,7 @@ async fn string_only_helpers_do_not_make_an_unsubmitted_native_attribute_writabl
 async fn primary_keys_can_fill_when_the_field_is_not_submitted() {
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
@@ -3194,7 +3196,7 @@ async fn primary_keys_can_fill_when_the_field_is_not_submitted() {
 
 #[laravel::test]
 async fn relationships_beneath_plain_collections_fail_before_subject_or_writing() {
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .persistence(mapping())
             .schema([
@@ -3233,7 +3235,7 @@ async fn persistence_rejects_wrong_model_columns_and_primary_key_writes() {
         TextInput::new(Article::id),
     ] {
         let app = common::configure([Panel::new("admin").pages([Page::new("settings")
-            .schema([Form::new("settings").persistence(mapping()).schema([field])])])])
+            .content([Form::new("settings").persistence(mapping()).schema([field])])])])
         .with_migrations(migrations())
         .create();
         app.scope(async || {

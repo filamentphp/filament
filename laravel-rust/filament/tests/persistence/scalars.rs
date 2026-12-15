@@ -98,7 +98,7 @@ fn editor() -> Application {
             notes.into(),
             tool.into(),
         ]);
-    common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+    common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
         .with_migrations(migrations())
         .create()
 }

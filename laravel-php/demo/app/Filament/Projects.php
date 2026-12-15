@@ -24,7 +24,7 @@ class Projects extends Page
         return 'Projects';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([Section::make('Your project')
             ->description('Create a project and its tasks. Changes are saved to the database for this browser session.')

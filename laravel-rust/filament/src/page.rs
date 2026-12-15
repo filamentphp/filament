@@ -11,35 +11,115 @@ use crate::{Context, Schema};
 #[derive(Clone, Debug)]
 pub struct Page {
     slug: String,
-    title: String,
+    title: Option<String>,
+    heading: Option<String>,
+    subheading: Option<String>,
+    navigation_label: Option<String>,
+    navigation_icon: Option<String>,
+    active_navigation_icon: Option<String>,
+    navigation_sort: Option<i32>,
+    navigation_group: Option<String>,
+    registers_navigation: bool,
     schema: Schema,
 }
 
 impl Page {
-    /// Creates a page with this slug, which is also its title until [`Page::title`] sets one.
+    /// Creates a page with this slug. Its title is the slug as a headline, such as "Site
+    /// Settings" for `site-settings`, until [`Page::title`] sets one.
     #[must_use]
     pub fn new(slug: impl Into<String>) -> Self {
-        let slug = slug.into();
-
         Self {
-            title: slug.clone(),
-            slug,
+            slug: slug.into(),
+            title: None,
+            heading: None,
+            subheading: None,
+            navigation_label: None,
+            navigation_icon: None,
+            active_navigation_icon: None,
+            navigation_sort: None,
+            navigation_group: None,
+            registers_navigation: true,
             schema: Schema::default(),
         }
     }
 
-    /// Sets the title shown at the top of the page and in the panel's navigation.
+    /// Sets the page's title, which is also its heading and navigation label unless they're set.
     #[must_use]
     pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = title.into();
+        self.title = filled(title.into());
+        self
+    }
+
+    /// Sets the heading shown at the top of the page instead of its title.
+    #[must_use]
+    pub fn heading(mut self, heading: impl Into<String>) -> Self {
+        self.heading = filled(heading.into());
+        self
+    }
+
+    /// Sets the text shown under the page's heading.
+    #[must_use]
+    pub fn subheading(mut self, subheading: impl Into<String>) -> Self {
+        self.subheading = filled(subheading.into());
+        self
+    }
+
+    /// Sets the page's label in the panel's navigation instead of its title.
+    #[must_use]
+    pub fn navigation_label(mut self, label: impl Into<String>) -> Self {
+        self.navigation_label = filled(label.into());
+        self
+    }
+
+    /// Sets the icon beside the page in the panel's navigation, such as [`Heroicon`] or an icon
+    /// name.
+    ///
+    /// [`Heroicon`]: crate::Heroicon
+    #[must_use]
+    pub fn navigation_icon(mut self, icon: impl Into<String>) -> Self {
+        self.navigation_icon = filled(icon.into());
+        self
+    }
+
+    /// Sets the icon beside the page in the panel's navigation while it's open, instead of its
+    /// [`Page::navigation_icon`].
+    #[must_use]
+    pub fn active_navigation_icon(mut self, icon: impl Into<String>) -> Self {
+        self.active_navigation_icon = filled(icon.into());
+        self
+    }
+
+    /// Sets the page's position in the panel's navigation, lowest first. Pages without one sort
+    /// as `-1`, and pages that sort the same keep their order in [`Panel::pages`].
+    ///
+    /// [`Panel::pages`]: crate::Panel::pages
+    #[must_use]
+    pub fn navigation_sort(mut self, sort: i32) -> Self {
+        self.navigation_sort = Some(sort);
+        self
+    }
+
+    /// Puts the page in a group with this label in the panel's navigation. Pages without a group
+    /// come first, then each group in the order of its first page.
+    #[must_use]
+    pub fn navigation_group(mut self, group: impl Into<String>) -> Self {
+        self.navigation_group = filled(group.into());
+        self
+    }
+
+    /// Whether the page appears in the panel's navigation, which it does by default. A page left
+    /// out is still served at its URL.
+    #[must_use]
+    pub fn register_navigation(mut self, condition: bool) -> Self {
+        self.registers_navigation = condition;
         self
     }
 
     /// Sets the components that make up the page's content. Components of different types need
     /// `.into()`.
     #[must_use]
-    pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
-        self.schema = schema.into();
+    pub fn content(mut self, content: impl Into<Schema>) -> Self {
+        self.schema = content.into();
         self
     }
 
@@ -47,8 +127,33 @@ impl Page {
         &self.slug
     }
 
-    pub(crate) fn title_text(&self) -> &str {
-        &self.title
+    fn title_text(&self) -> String {
+        self.title.clone().unwrap_or_else(|| headline(&self.slug))
+    }
+
+    pub(crate) fn navigation_label_text(&self) -> String {
+        self.navigation_label
+            .clone()
+            .unwrap_or_else(|| self.title_text())
+    }
+
+    pub(crate) fn navigation_icon_name(&self, active: bool) -> Option<&str> {
+        active
+            .then_some(self.active_navigation_icon.as_deref())
+            .flatten()
+            .or(self.navigation_icon.as_deref())
+    }
+
+    pub(crate) fn navigation_sort_value(&self) -> i32 {
+        self.navigation_sort.unwrap_or(-1)
+    }
+
+    pub(crate) fn navigation_group_label(&self) -> Option<&str> {
+        self.navigation_group.as_deref()
+    }
+
+    pub(crate) fn registers_navigation(&self) -> bool {
+        self.registers_navigation
     }
 
     async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
@@ -68,8 +173,11 @@ impl Page {
 
     pub(crate) async fn props(&self, url: &str, context: &Context) -> laravel::Result<PageProps> {
         let tree = self.tree(context).await?;
+        let title = self.title_text();
         Ok(PageProps {
-            title: self.title.clone(),
+            heading: self.heading.clone().unwrap_or_else(|| title.clone()),
+            title,
+            subheading: self.subheading.clone(),
             methods_url: url.to_owned(),
             schema: tree
                 .render_all(&tree.roots, context, context.state())
@@ -345,8 +453,32 @@ impl Page {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PageProps {
     title: String,
+    heading: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subheading: Option<String>,
     methods_url: String,
     schema: Vec<Node>,
     #[serde(skip_serializing_if = "SchemaLayout::is_default")]
     schema_layout: SchemaLayout,
+}
+
+/// `value`, or `None` when it's empty, which leaves a setting unset.
+pub(crate) fn filled(value: String) -> Option<String> {
+    (!value.is_empty()).then_some(value)
+}
+
+/// `slug` with each `-`-separated word's first ASCII letter uppercased, joined by spaces, such as
+/// "Site Settings" for `site-settings`.
+fn headline(slug: &str) -> String {
+    slug.split('-')
+        .map(|word| {
+            let mut characters = word.chars();
+            characters.next().map_or_else(String::new, |first| {
+                let mut word = String::from(first.to_ascii_uppercase());
+                word.extend(characters);
+                word
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }

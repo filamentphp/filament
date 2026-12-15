@@ -5,7 +5,7 @@ use filament::schemas::{Component, HeadingLevel, Section, Text};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {
-    Page::new("sections").title("Sections").schema([
+    Page::new("sections").title("Sections").content([
         Component::from(
             Section::new("General")
                 .description("Your workspace details.")

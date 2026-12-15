@@ -179,7 +179,7 @@ it('rejects a non-scalar result before sending an unselected expression branch',
 })->throws(LogicException::class, 'An entry value must be a string, finite number, boolean or null.');
 
 it('inherits a layout subject and keeps named children and methods on the entry', function (): void {
-    Panel::make('admin')->pages([Page::make('account')->schema([
+    Panel::make('admin')->pages([Page::make('account')->content([
         Section::make('Account')->subject((object) ['profile' => ['name' => 'Ada'], 'secret' => 'Private'])->schema([
             TextEntry::make('profile.name')->key('contact')
                 ->schema([Text::make('Verified')])
@@ -360,7 +360,7 @@ it('does not read raw or partially resolved fields while building schemas or dec
     $form->submitUsing(static function (array $data) use (&$submitted): void {
         $submitted = $data;
     });
-    Panel::make('admin')->pages([Page::make('account')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('account')->content([$form])])->register();
     $this->postJson('/admin/account', ['component' => 'edit', 'method' => 'submit', 'state' => [
         'city' => 'York', 'region' => 'Yorkshire', 'district' => 'Unused', 'country' => 'England',
     ]])->assertOk();
@@ -376,7 +376,7 @@ it('starts independent form scopes and keeps item paths separate from state, met
             TextInput::make('name')->live()->partiallyRenderComponentsAfterStateUpdated(['summary', 'preview']), $name,
             Section::make('Draft')->schema(Schema::make()->fromState()->components([TextEntry::make('name')->key('preview')])),
         ]));
-    Panel::make('admin')->pages([Page::make('account')->schema(Schema::make()->subject(['name' => 'Private page'])->components([
+    Panel::make('admin')->pages([Page::make('account')->content(Schema::make()->subject(['name' => 'Private page'])->components([
         Section::make('Outer')->schema(Schema::make()->inlineLabel()->subject(['name' => 'Private section'])->components([
             Form::make('independent')->schema([$name]),
             Form::make('edit')->schema(Schema::make()->subject(['contacts' => [['name' => 'Ada'], ['name' => 'Grace']]])->components([$items])),
@@ -423,7 +423,7 @@ it('uses each item schema for `deletable()` and `duplicable()` when rendering an
         ->duplicable(static fn (Context $context): bool => $locked->getState($context) === true)
         ->schema(Schema::make()->subject(static fn (Context $context, array $subject): array => $subject['permissions'][$context->getItemIndex()] ?? [])
             ->components([TextInput::make('name'), $locked]));
-    Panel::make('admin')->pages([Page::make('account')->schema([
+    Panel::make('admin')->pages([Page::make('account')->content([
         Form::make('edit')->fillUsing(static fn (): array => ['rows' => [['name' => 'Ada'], ['name' => 'Grace']]])
             ->schema(Schema::make()->subject(['locked' => false, 'permissions' => [['locked' => true], ['locked' => false]]])->components([$rows])),
     ])])->register();

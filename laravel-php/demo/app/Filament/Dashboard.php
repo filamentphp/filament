@@ -20,7 +20,7 @@ class Dashboard extends Page
         return 'Dashboard';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Section::make('Welcome')

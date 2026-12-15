@@ -14,7 +14,7 @@ import (
 )
 
 func posts() *filament.Page {
-	return filament.NewPage("posts").Title("Post editor").Schema([]filament.Component{
+	return filament.NewPage("posts").Title("Post editor").Content([]filament.Component{
 		schemas.NewSection("Your post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			user := models.CurrentUser(ctx)
 			continuation := "post_editor." + strconv.FormatInt(user.ID, 10)

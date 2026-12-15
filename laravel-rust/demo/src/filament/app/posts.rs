@@ -10,7 +10,7 @@ use crate::models::{Post, PostNote, PostPolicy, User};
 pub fn page() -> Page {
     Page::new("posts")
         .title("Post editor")
-        .schema([
+        .content([
             Section::new("Your post").schema(|context: Context| async move {
                 let user = context.request().user::<User>().await?.or_abort(401)?;
                 let continuation = format!("post_editor.{}", user.id);

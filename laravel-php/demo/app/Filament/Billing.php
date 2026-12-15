@@ -19,7 +19,7 @@ class Billing extends Page
         return 'Billing';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Form::make('billing')

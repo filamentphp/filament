@@ -99,7 +99,7 @@ func cities(country string) []forms.SelectOption {
 }
 
 func Settings() *filament.Page {
-	return filament.NewPage("settings").Title("Settings").Schema([]filament.Component{
+	return filament.NewPage("settings").Title("Settings").Content([]filament.Component{
 		forms.NewForm("settings").
 			FillUsing(func(ctx *filament.Context) (any, error) {
 				return loadSettings(ctx)

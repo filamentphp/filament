@@ -29,7 +29,7 @@ class Teams extends Page
         return 'Teams';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Section::make('Workspace teams')

@@ -38,14 +38,13 @@ type Panel struct {
 	pages           []*Page
 }
 
-// NewPanel returns a panel served at /{id}, with the ID as its brand name and
-// one empty "Dashboard" page.
+// NewPanel returns a panel served at /{id}, with the app's name as its brand
+// name and one empty "Dashboard" page.
 func NewPanel(id string) *Panel {
 	return &Panel{
-		id:        id,
-		path:      normalizePath(id),
-		brandName: id,
-		pages:     []*Page{NewPage("dashboard").Title("Dashboard")},
+		id:    id,
+		path:  normalizePath(id),
+		pages: []*Page{NewPage("dashboard")},
 	}
 }
 
@@ -63,7 +62,8 @@ func normalizePath(path string) string {
 	return "/" + strings.Trim(path, "/")
 }
 
-// BrandName sets the name shown at the top of the panel.
+// BrandName sets the name shown at the top of the panel, instead of the app's
+// name from config.App.Name.
 func (p *Panel) BrandName(brandName string) *Panel {
 	p.brandName = brandName
 
@@ -100,7 +100,8 @@ func (p *Panel) Middleware(middleware ...web.Middleware) *Panel {
 }
 
 // Pages replaces the panel's pages. They appear in the navigation in this
-// order, and the panel's own path redirects to the first.
+// order unless [Page.NavigationSort] changes it, and the panel's own path
+// redirects to the first.
 func (p *Panel) Pages(pages ...*Page) *Panel {
 	p.pages = slices.Clone(pages)
 
@@ -131,11 +132,16 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		name := "filament." + p.id
 
 		if len(p.pages) > 0 {
+			// The panel's path goes to the first navigation item, or the first
+			// page when every page is left out of the navigation.
 			first := p.url(p.pages[0])
+			if navigation := p.navigation(nil); len(navigation) > 0 {
+				first = navigation[0].Items[0].URL
+			}
 
 			route.Get(p.path, func(*web.Request) *web.Response {
 				return web.Redirect(first)
-			}).Name(name)
+			}).Name(name + ".home")
 		}
 
 		for _, page := range p.pages {
@@ -159,7 +165,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				inertia.ViewData(r, "filament", p.viewData())
 
 				return inertia.Render("filament/Page", inertia.Props{
-					"panel": p.props(page),
+					"panel": p.props(r.Context(), page),
 					"page":  props,
 				})
 			}).Name(pageName)
@@ -188,29 +194,65 @@ func withQuery(request *web.Request, url string) string {
 }
 
 type panelProps struct {
-	ID         string           `json:"id"`
-	Path       string           `json:"path"`
-	BrandName  string           `json:"brandName"`
-	Navigation []navigationItem `json:"navigation"`
+	ID         string            `json:"id"`
+	Path       string            `json:"path"`
+	BrandName  string            `json:"brandName"`
+	Navigation []navigationGroup `json:"navigation"`
+}
+
+type navigationGroup struct {
+	Label string           `json:"label,omitempty"`
+	Items []navigationItem `json:"items"`
 }
 
 type navigationItem struct {
 	Label  string `json:"label"`
 	URL    string `json:"url"`
+	Icon   string `json:"icon,omitempty"`
 	Active bool   `json:"active"`
 }
 
-func (p *Panel) props(current *Page) panelProps {
-	navigation := make([]navigationItem, 0, len(p.pages))
-	for _, page := range p.pages {
-		navigation = append(navigation, navigationItem{
-			Label:  page.title,
+func (p *Panel) props(ctx context.Context, current *Page) panelProps {
+	return panelProps{
+		ID:         p.id,
+		Path:       p.path,
+		BrandName:  cmp.Or(p.brandName, config.From(ctx).App.Name),
+		Navigation: p.navigation(current),
+	}
+}
+
+// navigation returns the panel's navigation with current active. Pages
+// without a sort count as -1, and equal sorts keep their order in [Panel.Pages].
+func (p *Panel) navigation(current *Page) []navigationGroup {
+	pages := slices.DeleteFunc(slices.Clone(p.pages), func(page *Page) bool { return page.hiddenFromNavigation })
+	slices.SortStableFunc(pages, func(first, second *Page) int { return cmp.Compare(first.navigationSort, second.navigationSort) })
+
+	// Ungrouped pages come first, then each group in the order of its first page.
+	navigation := []navigationGroup{{}}
+	for _, page := range pages {
+		active := page == current
+		icon := page.navigationIcon
+		if active {
+			icon = cmp.Or(page.activeNavigationIcon, icon)
+		}
+
+		index := slices.IndexFunc(navigation, func(group navigationGroup) bool { return group.Label == page.navigationGroup })
+		if index < 0 {
+			index = len(navigation)
+			navigation = append(navigation, navigationGroup{Label: page.navigationGroup})
+		}
+		navigation[index].Items = append(navigation[index].Items, navigationItem{
+			Label:  cmp.Or(page.navigationLabel, page.displayTitle()),
 			URL:    p.url(page),
-			Active: page == current,
+			Icon:   icon,
+			Active: active,
 		})
 	}
+	if len(navigation[0].Items) == 0 {
+		navigation = navigation[1:]
+	}
 
-	return panelProps{ID: p.id, Path: p.path, BrandName: p.brandName, Navigation: navigation}
+	return navigation
 }
 
 // viewData is what the root view loads on a panel page, in place of the app's

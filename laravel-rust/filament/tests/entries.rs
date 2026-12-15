@@ -413,7 +413,7 @@ async fn slots_and_bodies_inherit_the_owners_subject_independently_and_forms_sta
         "belowContent": {"contact": {"name": "Bea"}}
     }}))
     .inline_label(true);
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema(schema)])]);
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content(schema)])]);
 
     app.get(PAGE)
         .await

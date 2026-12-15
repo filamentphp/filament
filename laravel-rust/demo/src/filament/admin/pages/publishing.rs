@@ -13,7 +13,7 @@ const PEOPLE: [(&str, &str); 3] = [
 pub fn page() -> Page {
     Page::new("publishing")
         .title("Publishing")
-        .schema([Section::new("Publication settings")
+        .content([Section::new("Publication settings")
             .description("Choose where your publication appears and who reviews it.")
             .schema([Form::new("publishing")
                 .submit_action_label("Save publication")

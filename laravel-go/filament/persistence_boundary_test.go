@@ -431,7 +431,7 @@ func TestRelationshipPoliciesRejectNilOrMultipleArguments(t *testing.T) {
 				if collection {
 					component = forms.NewRepeater("notes").Relationship[persistedArticle]("Notes", policies...).Schema([]filament.Component{forms.NewTextInput("body")})
 				}
-				err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{forms.NewForm("form").Schema([]filament.Component{component})})))
+				err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{forms.NewForm("form").Schema([]filament.Component{component})})))
 				if err == nil || !strings.Contains(err.Error(), "zero or one non-nil persistence policy") {
 					t.Fatalf("got %v, want invalid relationship policy configuration", err)
 				}

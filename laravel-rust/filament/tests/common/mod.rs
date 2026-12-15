@@ -84,7 +84,7 @@ pub const METHODS: &str = PAGE;
 
 /// An app with one panel page that holds `form`, whose key should be `settings`.
 pub fn form_app(form: Form) -> Application {
-    app([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+    app([Panel::new("admin").pages([Page::new("settings").content([form])])])
 }
 
 /// The values that the last valid submission passed to the submit handler.

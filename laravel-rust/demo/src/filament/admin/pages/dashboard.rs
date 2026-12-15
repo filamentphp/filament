@@ -5,7 +5,7 @@ use filament::{Color, FontWeight, Page, TextSize};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {
-    Page::new("dashboard").title("Dashboard").schema([
+    Page::new("dashboard").title("Dashboard").content([
         Component::from(
             Section::new("Welcome")
                 .description("Your workspace, built with Laravel Rust.")

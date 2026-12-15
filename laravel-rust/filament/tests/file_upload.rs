@@ -111,7 +111,7 @@ async fn a_field_uses_the_page_url_and_its_own_policy_and_presentation_settings(
             .image_editor_empty_fill_color("#fff"),
     ]);
     let app = common::configure([Panel::new("admin")
-        .pages([Page::new("settings").schema([form])])
+        .pages([Page::new("settings").content([form])])
         .path("/office/")])
     .with_config(|config, _| {
         config
@@ -1459,8 +1459,8 @@ async fn webp_requires_opt_in_and_ratios_and_dimension_rules_check_the_uploaded_
         .rules([Rule::from(Dimensions::new().min_width(12).max_height(16))])]);
     let defaults = Form::new("settings").schema([FileUpload::new("cover").upload(documents())]);
     let app = common::app([
-        Panel::new("admin").pages([Page::new("settings").schema([form])]),
-        Panel::new("other").pages([Page::new("settings").schema([defaults])]),
+        Panel::new("admin").pages([Page::new("settings").content([form])]),
+        Panel::new("other").pages([Page::new("settings").content([defaults])]),
     ]);
     app.get(PAGE)
         .await

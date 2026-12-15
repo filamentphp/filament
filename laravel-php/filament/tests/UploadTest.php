@@ -28,7 +28,7 @@ use Illuminate\Support\Facades\Storage;
 
 function uploadTestPage(Upload $documents, ?Upload $images = null, string $slug = 'edit'): Page
 {
-    return Page::make($slug)->schema([Form::make('files')->schema([
+    return Page::make($slug)->content([Form::make('files')->schema([
         FileUpload::make('document')->upload($documents),
         FileUpload::make('sibling')->upload($documents),
         ...($images === null ? [] : [FileUpload::make('image')->upload($images)]),
@@ -127,7 +127,7 @@ it('applies native CSRF protection to uploads and metadata lookups', function ()
 it('allows large form state without increasing file, framing or method limits', function (): void {
     $state = ['notes' => str_repeat('a', 100 * 1024)];
     $policy = Upload::make('documents')->scopeUsing(static fn (Get $get): ?string => $get('notes') === $state['notes'] ? 'member' : null)->maxSize(1);
-    Panel::make('admin')->pages([Page::make('edit')->schema([Form::make('files')->schema([
+    Panel::make('admin')->pages([Page::make('edit')->content([Form::make('files')->schema([
         TextInput::make('notes'),
         FileUpload::make('document')->upload($policy),
     ])])])->register();
@@ -206,7 +206,7 @@ it('uses protected state and component context without invoking methods, hooks o
     $outer = Section::make('Content')->schema([$form])
         ->hidden(static fn (Request $request): bool => $request->has('hidden'))
         ->disabled(static fn (Request $request): bool => $request->has('disabled'));
-    Panel::make('admin')->pages([Page::make('edit')->schema([$outer])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$outer])])->register();
     Storage::disk('local')->put('saved.png', $this->png);
     $target = ['component' => 'files.article.editor', 'method' => 'save', 'updated' => ['mode', 'body']];
     $file = UploadedFile::fake()->createWithContent('photo.png', $this->png);
@@ -235,7 +235,7 @@ it('binds a custom page editor only while it declares an upload', function (): v
     $editor->key('editor')->upload($this->upload)->methods([
         'read' => Method::make(static fn (Context $context, array $arguments): string => base64_encode($context->upload()->contents($arguments['reference']))),
     ]);
-    Panel::make('admin')->pages([Page::make('edit')->schema([$editor])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$editor])])->register();
     $component = 'editor';
     $file = UploadedFile::fake()->createWithContent('photo.png', $this->png);
     $reference = $this->post($this->url, compact('component', 'file'), $this->multipart)->assertCreated()->json('reference');
@@ -246,7 +246,7 @@ it('binds a custom page editor only while it declares an upload', function (): v
 
 it('binds a dynamic upload to its resolved form even when a sibling has the same absolute field key', function (): void {
     $policy = $this->upload;
-    Panel::make('admin')->pages([Page::make('edit')->schema([
+    Panel::make('admin')->pages([Page::make('edit')->content([
         Form::make('files')->schema([
             Section::make('Photos')->schema(static fn (): array => [
                 FileUpload::make('photo')->key('archive.photo')->upload($policy),
@@ -279,7 +279,7 @@ it('binds references to repeater component keys for validation, handoff and stor
         expect(static fn () => $other->store($reference))->toThrow(HttpResponseException::class);
         $saved = $context->upload('files.rows.first.photo')->store($reference);
     });
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $component = 'files.rows.first.photo';
     $state = ['rows' => ['first', 'second'], 'rows.first.kind' => 'photo', 'rows.second.kind' => 'photo'];
     $file = UploadedFile::fake()->createWithContent('photo.png', $this->png);
@@ -318,7 +318,7 @@ it('stores a nested repeater upload in the field transform with the nearest item
     ])->submitUsing(static function (array $data) use (&$submitted): void {
         $submitted = $data;
     });
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $component = 'files.expenses.travel.lines.taxi.receipt';
     $state = ['expenses' => ['travel'], 'expenses.travel.lines' => ['hotel', 'taxi']];
     $file = UploadedFile::fake()->createWithContent('photo.png', $this->png);
@@ -736,7 +736,7 @@ describe('S3 multipart uploads', function (): void {
                 $paths[] = $bound->store($reference);
                 $paths[] = $bound->move($reference);
             });
-        Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+        Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
         $source = tmpfile();
         fwrite($source, "%PDF-1.7\n");
         fseek($source, $size - 5);
@@ -1239,7 +1239,7 @@ it('hands off a temporary file and retries a failed permanent copy on a subseque
         ->submitUsing(static function (Context $context, array $data) use (&$paths): void {
             $paths[] = $context->upload('form.picture')->store($data['picture']);
         });
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $file = UploadedFile::fake()->createWithContent('photo.png', $this->png);
     $reference = $this->post($this->url, $this->target + compact('file'), $this->multipart)->assertCreated()->json('reference');
     $bound = boundTestUpload();
@@ -1274,7 +1274,7 @@ it('rechecks field access and file availability after a successful lookup before
     $this->target = ['component' => 'form.picture'];
     $form = Form::make('form')->schema([TextInput::make('picture')->upload($upload)->required()])
         ->submitUsing(static fn (Context $context, array $data): string => $context->upload('form.picture')->store($data['picture']));
-    Panel::make('admin')->pages([Page::make('edit')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $file = UploadedFile::fake()->createWithContent('picture.png', $this->png);
     $reference = $this->post($this->url, $this->target + compact('file'), $this->multipart)->assertCreated()->json('reference');
     $this->postJson($this->url, $this->target + compact('reference'), $this->metadata)->assertOk();

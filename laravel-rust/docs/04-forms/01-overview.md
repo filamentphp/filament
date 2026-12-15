@@ -20,7 +20,7 @@ struct Profile {
 }
 
 Page::new("settings")
-    .schema([Form::new("settings")
+    .content([Form::new("settings")
         .fill_using(|context: Context| async move {
             let user = context.request().user::<User>().await?.or_abort(401)?;
 

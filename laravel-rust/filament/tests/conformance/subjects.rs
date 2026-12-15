@@ -134,7 +134,7 @@ pub(super) fn page() -> Page {
             })
         });
 
-    Page::new("subjects").schema([
+    Page::new("subjects").content([
         Component::from(form),
         create.into(),
         Form::new("data").schema([snapshot()]).into(),

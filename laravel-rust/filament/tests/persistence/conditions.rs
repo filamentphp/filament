@@ -34,17 +34,18 @@ async fn duplicate_relationship_paths_are_rejected_independently_of_schema_order
         if reversed {
             sections.reverse();
         }
-        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
-            Form::new("form")
-                .subject(Subject::of::<Article>().resolve_using(move |_| {
-                    let identifier = editing.load(Ordering::SeqCst);
-                    async move { Article::find_or_fail(identifier).await }
-                }))
-                .persistence(mapping())
-                .schema(sections),
-        ])])])
-        .with_migrations(migrations())
-        .create();
+        let app =
+            common::configure([Panel::new("admin").pages([Page::new("settings").content([
+                Form::new("form")
+                    .subject(Subject::of::<Article>().resolve_using(move |_| {
+                        let identifier = editing.load(Ordering::SeqCst);
+                        async move { Article::find_or_fail(identifier).await }
+                    }))
+                    .persistence(mapping())
+                    .schema(sections),
+            ])])])
+            .with_migrations(migrations())
+            .create();
         app.scope(async || {
             let article = Article::create()
                 .title("Original")
@@ -80,7 +81,7 @@ async fn duplicate_relationship_paths_are_rejected_independently_of_schema_order
 
 #[laravel::test]
 async fn hidden_relationship_alternates_fail_before_creating_any_records() {
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("create").persistence(mapping()).schema([
             Component::from(TextInput::new(Article::title)),
             TextInput::new("mode").submitted(false).into(),
@@ -120,7 +121,7 @@ async fn hidden_relationship_alternates_fail_before_creating_any_records() {
 
 #[laravel::test]
 async fn singular_conditions_accept_fixed_values_and_expressions_on_public_components() {
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("fixed").persistence(mapping()).schema([
             Component::from(TextInput::new(Article::title)),
             CustomComponent::new("section", ())
@@ -225,9 +226,10 @@ async fn condition_callbacks_read_server_only_helpers_before_new_owners_exist_bu
                 .into(),
         ])
     });
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema(forms)])])
-        .with_migrations(migrations())
-        .create();
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content(forms)])])
+            .with_migrations(migrations())
+            .create();
     app.scope(async || {
         app.get(PAGE).await.assert_ok();
         assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -266,7 +268,7 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
     let excluding = Arc::clone(&excluded);
     let disabled = Arc::new(AtomicBool::new(false));
     let disabling = Arc::clone(&disabled);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
@@ -440,7 +442,7 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
     let checking_note = Arc::clone(&deny_note);
     let deny_annotation = Arc::new(AtomicBool::new(false));
     let checking_annotation = Arc::clone(&deny_annotation);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
@@ -548,7 +550,7 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
 
 #[laravel::test]
 async fn deleting_a_nested_singular_record_resolves_its_schema_beside_its_own_siblings() {
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(
                 Subject::of::<Article>()
@@ -621,7 +623,7 @@ async fn singular_conditions_keep_item_scopes_and_identity_across_collection_tra
     let calls = Arc::new(AtomicU64::new(0));
     let deciding = Arc::clone(&calls);
     let app = common::configure([
-        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+        Panel::new("admin").pages([Page::new("settings").content([Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }

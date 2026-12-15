@@ -5,12 +5,13 @@ use laravel::validation::InvalidInput;
 use serde_json::{Value, json};
 
 pub fn page() -> Page {
-    Page::new("fill-callbacks").schema([items(), defaults(), restored()])
+    Page::new("fill-callbacks").content([items(), defaults(), restored()])
 }
 
 pub fn error_page() -> Page {
-    Page::new("fill-callback-errors").schema([Form::new("failing").schema([Repeater::new("rows")
-        .fill_using(|_, _| async { Err(laravel::Error::msg("cannot fill items")) })])])
+    Page::new("fill-callback-errors")
+        .content([Form::new("failing").schema([Repeater::new("rows")
+            .fill_using(|_, _| async { Err(laravel::Error::msg("cannot fill items")) })])])
 }
 
 fn items() -> Form {

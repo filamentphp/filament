@@ -159,7 +159,7 @@ pub fn page(upload_documents_to_s3: bool) -> Page {
 
     Page::new("file-uploads")
         .title("File uploads")
-        .schema([
+        .content([
             Section::new("Profile photos")
                 .description("Crop your avatar and arrange your gallery. Photos are saved for this browser session.")
                 .schema([profile]),

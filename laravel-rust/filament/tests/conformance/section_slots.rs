@@ -14,7 +14,7 @@ fn tool() -> Component {
 }
 
 pub(super) fn page() -> Page {
-    Page::new("section-slots").schema([super::recording(
+    Page::new("section-slots").content([super::recording(
         "slots",
         vec![
             Section::new("Billing")

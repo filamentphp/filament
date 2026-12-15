@@ -161,7 +161,7 @@ async fn a_table_rejects_a_fixed_mismatch_at_startup_and_a_dynamic_mismatch_at_r
     let fixed = members
         .clone()
         .schema([TextInput::new("name"), TextInput::new("role").hidden(true)]);
-    let page = Page::new("settings").schema([Form::new("settings").schema([fixed])]);
+    let page = Page::new("settings").content([Form::new("settings").schema([fixed])]);
     let error = common::configure([Panel::new("admin").pages([page])])
         .create()
         .boot()

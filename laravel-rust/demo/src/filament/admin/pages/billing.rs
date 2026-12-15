@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 pub fn page() -> Page {
     Page::new("billing")
         .title("Billing")
-        .schema([Form::new("billing")
+        .content([Form::new("billing")
             .submit_action_label("Save billing details")
             .fill_using(|context| async move {
                 let billing = context.request().session()?.get::<Value>("billing");

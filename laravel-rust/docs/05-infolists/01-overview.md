@@ -11,7 +11,7 @@ use filament::Page;
 use filament::infolists::TextEntry;
 
 Page::new("account")
-    .schema([
+    .content([
         TextEntry::new("account_owner")
             .state("Ada Lovelace"),
     ])

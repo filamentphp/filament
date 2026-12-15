@@ -72,7 +72,7 @@ import (
 func Settings() *filament.Page {
 	return filament.NewPage("settings").
 		Title("Settings").
-		Schema([]filament.Component{
+		Content([]filament.Component{
 			forms.NewForm("settings").
 				FillUsing(func(ctx *filament.Context) (any, error) {
 					return settings.Load(ctx)

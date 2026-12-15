@@ -50,7 +50,7 @@ func Teams() *filament.Page {
 			}).FromState(true)),
 		})
 
-	return filament.NewPage("teams").Title("Teams").Schema([]filament.Component{
+	return filament.NewPage("teams").Title("Teams").Content([]filament.Component{
 		schemas.NewSection("Workspace teams").Description("Organize your teams and the people in each one.").Schema([]filament.Component{
 			form,
 			teamShortcuts(),

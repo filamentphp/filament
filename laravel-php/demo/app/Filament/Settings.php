@@ -33,7 +33,7 @@ class Settings extends Page
         return 'Settings';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Form::make('settings')

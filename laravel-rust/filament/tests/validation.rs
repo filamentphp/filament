@@ -555,24 +555,25 @@ mod database {
 
     #[laravel::test]
     async fn a_unique_rule_ignores_the_bound_record_from_the_server() {
-        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
-            Form::new("settings")
-                .subject(Subject::of::<Article>().resolve_using(|_| async {
-                    Article::query()
-                        .filter(Article::title.eq("Edited"))
-                        .first_or_fail()
-                        .await
-                }))
-                .schema([
-                    TextInput::new("title").rules(|context: Context| async move {
-                        let id = context.subject::<Article>()?.map(|article| article.id);
-                        Ok(vec![Rule::unique(Article::title).ignore(id).into()])
-                    }),
-                ])
-                .submit_using(|_, _: serde_json::Value| async { Ok(()) }),
-        ])])])
-        .with_migrations(migrations())
-        .create();
+        let app =
+            common::configure([Panel::new("admin").pages([Page::new("settings").content([
+                Form::new("settings")
+                    .subject(Subject::of::<Article>().resolve_using(|_| async {
+                        Article::query()
+                            .filter(Article::title.eq("Edited"))
+                            .first_or_fail()
+                            .await
+                    }))
+                    .schema([
+                        TextInput::new("title").rules(|context: Context| async move {
+                            let id = context.subject::<Article>()?.map(|article| article.id);
+                            Ok(vec![Rule::unique(Article::title).ignore(id).into()])
+                        }),
+                    ])
+                    .submit_using(|_, _: serde_json::Value| async { Ok(()) }),
+            ])])])
+            .with_migrations(migrations())
+            .create();
 
         app.scope(async || {
             for title in ["Edited", "Taken"] {

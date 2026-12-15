@@ -151,7 +151,7 @@ function persistenceForm(ModelPersistence $mapping, ?ModelPersistence $comments 
 
 function registerPersistenceForm(Form $form): void
 {
-    Panel::make('admin')->pages([Page::make('persistence')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('persistence')->content([$form])])->register();
 }
 
 function postMapping(): ModelPersistence
@@ -313,7 +313,7 @@ it('isolates models and schemas when forms share a `ModelPersistence` configurat
     $post = PersistedPost::create(['title' => 'Post title']);
     $comment = $post->comments()->create(['body' => 'Comment body']);
     $mapping = postMapping();
-    Panel::make('admin')->pages([Page::make('persistence')->schema([
+    Panel::make('admin')->pages([Page::make('persistence')->content([
         Form::make('post')->subject($post)->persistence($mapping)->schema([TextInput::make('value')->attribute('title')]),
         Form::make('comment')->subject($comment)->persistence($mapping)->schema([TextInput::make('value')->attribute('body')]),
     ])])->register();

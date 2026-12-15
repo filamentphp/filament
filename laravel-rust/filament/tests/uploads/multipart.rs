@@ -167,8 +167,8 @@ impl Bucket {
             });
         let app = common::configure([
             Panel::new("admin").pages([
-                Page::new("settings").schema([form.clone()]),
-                Page::new("another").schema([form]),
+                Page::new("settings").content([form.clone()]),
+                Page::new("another").content([form]),
             ]),
             panel("staff", [direct("documents")]),
         ])

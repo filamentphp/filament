@@ -40,10 +40,10 @@ async fn fields_without_a_filled_value_use_their_defaults() {
 #[laravel::test]
 async fn a_null_fill_uses_the_defaults_and_a_null_value_stays_null_except_for_a_multiple_select() {
     let app = common::app([Panel::new("admin").pages([
-        Page::new("settings").schema([Form::new("settings")
+        Page::new("settings").content([Form::new("settings")
             .fill_using(|_| async { Ok(json!(null)) })
             .schema([TextInput::new("site").default("Acme")])]),
-        Page::new("profile").schema([Form::new("profile")
+        Page::new("profile").content([Form::new("profile")
             .fill_using(|_| async { Ok(json!({ "site": null, "tags": null, "other": 1 })) })
             .schema([
                 Component::from(TextInput::new("site").default("Acme")),

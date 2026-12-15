@@ -538,7 +538,7 @@ func conformanceFixture() *filament.Panel {
 		ScopeUsing(func(*filament.Context) (string, error) { return "", nil })
 
 	return filament.NewPanel("admin").Pages(
-		filament.NewPage("conformance").Title("Conformance").Schema([]filament.Component{
+		filament.NewPage("conformance").Title("Conformance").Content([]filament.Component{
 			schemas.NewText("Fill in the form."), form, edges, expressions,
 			partial, dynamic, nested, submission, limits, custom, rejecting, converted, strict, quiet,
 			guardedConformanceForm("guarded_fixed", func(approved *forms.TextInput) filament.Component { return approved.Hidden(true) }),
@@ -556,13 +556,13 @@ func conformanceFixture() *filament.Panel {
 		conformanceCombinations(),
 		subjectConformancePage(),
 		selectDefaultsConformancePage(),
-		filament.NewPage("file-upload").Schema([]filament.Component{acceptingConformanceForm("files",
+		filament.NewPage("file-upload").Content([]filament.Component{acceptingConformanceForm("files",
 			forms.NewFileUpload("cover").Upload(policy).Required(true),
 			forms.NewFileUpload("photos").Upload(policy).Multiple(true).WithFileNames(true).
 				Reorderable(true).PanelLayout("grid").MaxFiles(2).MaxParallelUploads(1).
 				ImageEditor(true).ImageAspectRatio("1:1"),
 		)}),
-		filament.NewPage("upload-access").Schema([]filament.Component{
+		filament.NewPage("upload-access").Content([]filament.Component{
 			acceptingConformanceForm("files",
 				forms.NewFileUpload("documents").Upload(policy),
 				forms.NewFileUpload("receipts").Upload(receipts),
@@ -591,7 +591,7 @@ func conformanceFixture() *filament.Panel {
 		actionsConformancePage(),
 		entriesConformancePage(),
 		repeatableEntriesConformancePage(),
-		filament.NewPage("protected-defaults").Schema([]filament.Component{
+		filament.NewPage("protected-defaults").Content([]filament.Component{
 			recordingConformanceForm("form",
 				forms.NewRepeater("items").Schema([]filament.Component{
 					forms.NewTextInput("kind").Disabled(true).Default("K").SubmittedWhenDisabled(true),
@@ -825,7 +825,7 @@ func conformanceFixture() *filament.Panel {
 				return map[string]any{"mode": "draft", "source": "6", "choices": []any{7, 8}, "trigger": "7", "reverse": 23, "rows": []any{map[string]any{"quantity": "11"}}}, nil
 			}),
 		}),
-		filament.NewPage("expression-basics").Schema([]filament.Component{recordingConformanceForm("form",
+		filament.NewPage("expression-basics").Content([]filament.Component{recordingConformanceForm("form",
 			forms.NewTextInput("mode"),
 			forms.NewTextInput("secret").Default("server-only").Hidden(true),
 			forms.NewTextInput("token").Required(true).Hidden(filament.State("secret").IsFilled()),
@@ -833,8 +833,8 @@ func conformanceFixture() *filament.Panel {
 				Visible(filament.State("mode").Is("on")).
 				Schema([]filament.Component{forms.NewTextInput("email").Email().Required(true)}),
 		)}),
-		filament.NewPage("lock-resolution").Schema([]filament.Component{lockResolution}),
-		filament.NewPage("expression-reads").Schema([]filament.Component{forms.NewForm("form").Schema([]filament.Component{
+		filament.NewPage("lock-resolution").Content([]filament.Component{lockResolution}),
+		filament.NewPage("expression-reads").Content([]filament.Component{forms.NewForm("form").Schema([]filament.Component{
 			schemas.NewSection("Vault").StatePath("vault").Hidden(true).Schema([]filament.Component{forms.NewTextInput("pin").Default("4321")}),
 			forms.NewTextInput("email").Email().Required(true).Hidden(filament.State("vault").Is(map[string]any{"pin": "4321"})),
 			schemas.NewText("").Content(filament.When(filament.State("vault").Is(map[string]any{"pin": "4321"}), "exposed", "withheld")).Key("audit"),
@@ -846,7 +846,7 @@ func conformanceFixture() *filament.Panel {
 		fieldBasesConformancePage(),
 		repeaterOperationsConformancePage(),
 		repeaterSimpleConformancePage(),
-		filament.NewPage("repeater-simple-invalid").Schema([]filament.Component{
+		filament.NewPage("repeater-simple-invalid").Content([]filament.Component{
 			forms.NewForm("form").Schema([]filament.Component{
 				schemas.NewSection("Dynamic").Schema(func(*filament.Context) ([]filament.Component, error) {
 					return []filament.Component{
@@ -855,7 +855,7 @@ func conformanceFixture() *filament.Panel {
 				}),
 			}),
 		}),
-		filament.NewPage("record-items").Schema([]filament.Component{recordingConformanceForm("form",
+		filament.NewPage("record-items").Content([]filament.Component{recordingConformanceForm("form",
 			forms.NewRepeater("notes").RecordIdentity(true).
 				Duplicable(filament.State("body").IsNot("locked")).
 				AfterStateUpdated(func(ctx *filament.Context) error {
@@ -884,10 +884,10 @@ func conformanceFixture() *filament.Panel {
 			}}, nil
 		})}),
 		conformanceRegressionsPage(),
-		filament.NewPage("validation").Schema([]filament.Component{conformanceValidation()}),
-		filament.NewPage("numbers").Title("Numbers").Schema([]filament.Component{conformanceNumbers()}),
-		filament.NewPage("text-colors").Schema([]filament.Component{conformanceTextColors()}),
-		filament.NewPage("custom-colors").Schema([]filament.Component{conformanceCustomColors()}),
+		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
+		filament.NewPage("numbers").Title("Numbers").Content([]filament.Component{conformanceNumbers()}),
+		filament.NewPage("text-colors").Content([]filament.Component{conformanceTextColors()}),
+		filament.NewPage("custom-colors").Content([]filament.Component{conformanceCustomColors()}),
 	)
 }
 
@@ -1016,7 +1016,7 @@ func conformanceRegressionsPage() *filament.Page {
 
 	var saved atomic.Bool
 
-	return filament.NewPage("regressions").Schema([]filament.Component{
+	return filament.NewPage("regressions").Content([]filament.Component{
 		forms.NewForm("partial").Schema([]filament.Component{
 			forms.NewTextInput("mode").Default("on").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"vault.secret", "vault.rows", "control"}).
 				AfterStateUpdated(func(ctx *filament.Context) error {
@@ -1216,7 +1216,7 @@ func textInputsConformancePage() *filament.Page {
 		})
 	}
 
-	return filament.NewPage("text-inputs").Schema([]filament.Component{
+	return filament.NewPage("text-inputs").Content([]filament.Component{
 		forms.NewForm("clipboard").Schema([]filament.Component{
 			forms.NewTextInput("mode").Live(true),
 			forms.NewTextInput("defaults"),
@@ -1309,7 +1309,7 @@ func repeaterOperationsConformancePage() *filament.Page {
 		return []filament.Component{forms.NewTextInput("name")}
 	}
 
-	return filament.NewPage("repeater-operations").Schema([]filament.Component{
+	return filament.NewPage("repeater-operations").Content([]filament.Component{
 		acceptingConformanceForm("defaults", forms.NewRepeater("rows").Schema(name())).
 			FillUsing(rows("Ada")),
 		recordingConformanceForm("fixed",
@@ -1401,7 +1401,7 @@ func repeaterSimpleConformancePage() *filament.Page {
 		return func(*filament.Context) (any, error) { return values, nil }
 	}
 
-	return filament.NewPage("repeater-simple").Schema([]filament.Component{
+	return filament.NewPage("repeater-simple").Content([]filament.Component{
 		recordingConformanceForm("emails",
 			forms.NewRepeater("emails").
 				Simple(forms.NewTextInput("email").Email().Required(true)).
@@ -1569,7 +1569,7 @@ func conformanceSelectCounts() *filament.Page {
 	}
 	strict := func() filament.Expression[bool] { return filament.State("mode").Is("strict") }
 
-	return filament.NewPage("select-counts").Schema([]filament.Component{acceptingConformanceForm("counts",
+	return filament.NewPage("select-counts").Content([]filament.Component{acceptingConformanceForm("counts",
 		forms.NewTextInput("mode"),
 		forms.NewSelect("tags").Multiple(true).Options(options).MinItems(1).MaxItems(3),
 		forms.NewSelect("worded").
@@ -1615,7 +1615,7 @@ func conformanceSelects() *filament.Page {
 		return map[string]string{"locale": locale, "one": one, "other": other}
 	}
 
-	return filament.NewPage("selects").Schema([]filament.Component{acceptingConformanceForm("messages",
+	return filament.NewPage("selects").Content([]filament.Component{acceptingConformanceForm("messages",
 		forms.NewTextInput("mode"),
 		forms.NewSelect("plain").Options([]forms.SelectOption{forms.NewSelectOption("a", "A")}),
 		forms.NewSelect("worded").
@@ -1727,7 +1727,7 @@ func optionPredicatesConformancePage() *filament.Page {
 			}).DisableOptionWhen(disable)
 	}
 
-	return filament.NewPage("option-predicates").Schema([]filament.Component{recordingConformanceForm("choices",
+	return filament.NewPage("option-predicates").Content([]filament.Component{recordingConformanceForm("choices",
 		forms.NewTextInput("mode").Live(true),
 		forms.NewSelect("fixed").Options(options).
 			DisableOptionWhen(func(*filament.Context, string, string) (bool, error) {
@@ -1744,7 +1744,7 @@ func optionPredicatesConformancePage() *filament.Page {
 }
 
 func conformanceSections() *filament.Page {
-	return filament.NewPage("sections").Schema([]filament.Component{
+	return filament.NewPage("sections").Content([]filament.Component{
 		schemas.NewSection("Default"),
 		schemas.NewSection("").Description("Description only"),
 		schemas.NewSection("Billing").HeadingLevel(schemas.HeadingLevelH3).Aside(true),
@@ -1799,7 +1799,7 @@ func conformanceSections() *filament.Page {
 }
 
 func conformanceUnorderedList() *filament.Page {
-	return filament.NewPage("unordered-list").Schema([]filament.Component{
+	return filament.NewPage("unordered-list").Content([]filament.Component{
 		schemas.NewUnorderedList(),
 		schemas.NewUnorderedList().Size(filament.TextSizeMedium).Columns(2).Schema([]filament.Component{schemas.NewText("Terms")}),
 		recordingConformanceForm("plan",
@@ -1834,7 +1834,7 @@ func conformanceUnorderedList() *filament.Page {
 }
 
 func conformanceSectionCollapse() *filament.Page {
-	return filament.NewPage("section-collapse").Schema([]filament.Component{recordingConformanceForm("collapse",
+	return filament.NewPage("section-collapse").Content([]filament.Component{recordingConformanceForm("collapse",
 		forms.NewTextInput("mode").Default("closed").Live(true),
 		schemas.NewSection("Fixed").Key("fixed").Collapsible(true).Collapsed(true).PersistCollapsed(true).
 			AfterHeader([]filament.Component{forms.NewTextInput("note").Default("Header").Required(true)}).
@@ -1862,7 +1862,7 @@ func conformanceSectionCollapse() *filament.Page {
 // settings, one form for each case file in an area that names it, kept apart
 // from the conformance page so its cases don't shift that page's indexes.
 func conformanceCombinations() *filament.Page {
-	return filament.NewPage("combinations").Title("Combinations").Schema([]filament.Component{
+	return filament.NewPage("combinations").Title("Combinations").Content([]filament.Component{
 		conformanceValues(), conformanceChecks(), conformanceShapes(), conformanceBranches(),
 		conformancePaths(), conformanceContainers(), conformanceDefaults(), conformanceNestedSubmission(),
 		conformanceLiveness(), conformanceEverything(), conformanceChoices(), conformanceCustoms(),
@@ -2025,7 +2025,7 @@ func (*conformanceStars) ValidateState(_ *filament.Context, value any, field fil
 }
 
 func dynamicItemsConformancePage() *filament.Page {
-	return filament.NewPage("dynamic-items").Schema([]filament.Component{recordingConformanceForm("items",
+	return filament.NewPage("dynamic-items").Content([]filament.Component{recordingConformanceForm("items",
 		forms.NewTextInput("prefix").Default("root"),
 		forms.NewRepeater("rows").AddBetween(true).Gap(true).Dense(true).Schema(func(ctx *filament.Context) (*filament.Schema, error) {
 			kind := ctx.String("kind")
@@ -2660,7 +2660,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				t.Fatalf("the case isn't JSON: %v", err)
 			}
 
-			client := newApp(t, true, conformanceFixture())
+			client := newApp(t, true, conformanceFixture(), navigationConformancePanel())
 			var uploaded string
 
 			for index, step := range testCase.Steps {
@@ -2949,8 +2949,19 @@ func conforms(contract map[string]*jsonschema.Schema, name string, value any, at
 	return problems
 }
 
+func navigationConformancePanel() *filament.Panel {
+	return filament.NewPanel("navigation").BrandName("Acme").Pages(
+		filament.NewPage("site-settings").NavigationGroup("Settings").NavigationIcon("heroicon-o-cog-6-tooth").ActiveNavigationIcon("heroicon-s-cog-6-tooth"),
+		filament.NewPage("billing").NavigationGroup("Settings").NavigationSort(-2),
+		filament.NewPage("reports").NavigationLabel("All reports").NavigationIcon(filament.HeroiconChartBar).NavigationSort(2),
+		filament.NewPage("audit").RegisterNavigation(false),
+		filament.NewPage("overview").Title("Overview").Heading("Welcome back").Subheading("Here is what changed.").NavigationSort(1),
+		filament.NewPage("help").Subheading("").NavigationIcon(""),
+	)
+}
+
 func fieldBasesConformancePage() *filament.Page {
-	return filament.NewPage("field-bases").Schema([]filament.Component{recordingConformanceForm("bases",
+	return filament.NewPage("field-bases").Content([]filament.Component{recordingConformanceForm("bases",
 		forms.NewTextInput("title").
 			Live(true).
 			ExtraInputAttributes(map[string]string{"data-kind": "title", "class": "one"}).

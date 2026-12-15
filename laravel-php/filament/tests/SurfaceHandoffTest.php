@@ -31,7 +31,7 @@ it('publishes draft writes, subject replacements and the final result only after
         });
     }
 
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Form::make('settings')->subject((object) ['name' => 'Original'])->schema([
             TextInput::make('mode')->afterStateUpdated(static fn (Set $set) => $set('title', 'Pending')),
             TextInput::make('title'),
@@ -85,7 +85,7 @@ it('reports a completed `submitUsing()` only on the nested editor when its hando
             'item limit' => $set('members', ['one' => ['name' => 'Ada'], 'two' => ['name' => 'Grace']]),
         };
     }));
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Action::make('open')->modal(Modal::make()->schema([
             Form::make('owner')->maxItemsForProcessing(1)->schema([Repeater::make('members')->schema([TextInput::make('name')]), $edit]),
         ])),
@@ -122,7 +122,7 @@ it('keeps a primary editor open when another form submits', function (bool $hasP
     if ($hasPrimary) {
         $modal->applyUsing('editor', static fn (): never => throw new RuntimeException('Unexpected handoff'));
     }
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([Action::make('edit')->modal($modal)])])->register();
+    Panel::make('admin')->pages([Page::make('dashboard')->content([Action::make('edit')->modal($modal)])])->register();
 
     $this->postJson('/admin/dashboard', [
         'component' => 'edit', 'method' => 'surface',
@@ -135,7 +135,7 @@ it('keeps a primary editor open when another form submits', function (bool $hasP
 it('reports a completed action when its result cannot be encoded without marking validation failures saved', function (): void {
     Exceptions::fake();
     $writes = 0;
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Form::make('owner')->schema([
             Action::make('rename')->schema([TextInput::make('title')])->action(static function (array $data) use (&$writes): string {
                 if ($data['title'] === 'Taken') {
@@ -163,7 +163,7 @@ it('reports a completed action when its result cannot be encoded without marking
 });
 
 it('refreshes siblings after applying a surface owned by a collection field', function (): void {
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Form::make('settings')->schema([
             Repeater::make('members')->schema([TextInput::make('name')])->surface('edit', Modal::make()
                 ->schema([Form::make('editor')->schema([TextInput::make('title')])])
@@ -184,7 +184,7 @@ it('refreshes siblings after applying a surface owned by a collection field', fu
 it('resolves the same form key and subject callback independently for the owner and mounted surface', function (): void {
     $resolve = static fn (array $arguments): stdClass => (object) ['name' => $arguments['record'] ?? 'Owner'];
 
-    Panel::make('admin')->pages([Page::make('dashboard')->schema([
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
         Form::make('editor')->subject($resolve)->schema([
             Action::make('edit')->modal(Modal::make()
                 ->schema(static fn (stdClass $subject): array => [

@@ -203,7 +203,7 @@ func TestACustomFieldRunsItsHookAndItsMethods(t *testing.T) {
 
 func TestACustomFieldsProblemsStopTheApp(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(
-		filament.NewPage("settings").Schema([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{newRating("score").Stars(0)})}),
+		filament.NewPage("settings").Content([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{newRating("score").Stars(0)})}),
 	))
 
 	want := wantStartupError(`panel "admin", page "settings", form "settings", field "score": it has Stars(0), which shows no stars`)
@@ -249,7 +249,7 @@ func TestACustomFieldWithItemsCannotHaveADefaultYet(t *testing.T) {
 	field := &tasks{}
 	field.FieldBase = filament.NewFieldBase(field, "tasks", "tasks")
 	err := startupError(filament.NewPanel("admin").Pages(
-		filament.NewPage("settings").Schema([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{field.Default([]any{})})}),
+		filament.NewPage("settings").Content([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{field.Default([]any{})})}),
 	))
 
 	want := wantStartupError(`panel "admin", page "settings", form "settings", field "tasks": it has Default(), which a field with items doesn't support yet`)

@@ -9,7 +9,7 @@ use super::recording;
 const OPTIONS: [(&str, &str); 2] = [("a", "A"), ("b", "B")];
 
 pub fn page() -> Page {
-    Page::new("select-defaults").schema([defaults(), fill(), reactive(), invalid()])
+    Page::new("select-defaults").content([defaults(), fill(), reactive(), invalid()])
 }
 
 fn defaults() -> Form {

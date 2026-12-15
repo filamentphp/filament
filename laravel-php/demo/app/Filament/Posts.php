@@ -21,7 +21,7 @@ class Posts extends Page
         return 'Post editor';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Section::make('Your post')->schema(static function (Request $request): array {

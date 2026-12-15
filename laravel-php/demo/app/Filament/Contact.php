@@ -16,7 +16,7 @@ class Contact extends Page
         return 'Contact';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Form::make('contact')

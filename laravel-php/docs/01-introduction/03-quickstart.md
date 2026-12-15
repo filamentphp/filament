@@ -22,7 +22,7 @@ Panel::make('admin')
     ->pages([
         Page::make('settings')
             ->title('Settings')
-            ->schema([
+            ->content([
                 Form::make('settings')
                     ->fillUsing(static fn (): array => Cache::get('site.settings', []))
                     ->schema([

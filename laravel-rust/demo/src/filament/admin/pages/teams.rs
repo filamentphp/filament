@@ -121,7 +121,7 @@ pub fn page() -> Page {
             Text::new("Apply the member changes, then choose Save teams to keep them. Cancel an editor to leave its owner draft unchanged."),
         ]);
 
-    Page::new("teams").title("Teams").schema([Component::from(
+    Page::new("teams").title("Teams").content([Component::from(
         Section::new("Workspace teams")
             .description("Organize your teams and the people in each one.")
             .schema([

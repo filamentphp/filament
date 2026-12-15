@@ -82,5 +82,5 @@ func selectDefaultsConformancePage() *filament.Page {
 			ResolveOptionsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),
 	})
 
-	return filament.NewPage("select-defaults").Schema([]filament.Component{form, fill, reactive, invalid})
+	return filament.NewPage("select-defaults").Content([]filament.Component{form, fill, reactive, invalid})
 }

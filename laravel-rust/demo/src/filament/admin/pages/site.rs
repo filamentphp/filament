@@ -101,7 +101,7 @@ pub fn page() -> Page {
 
     Page::new("site")
         .title("Site settings")
-        .schema([Section::new("Site settings")
+        .content([Section::new("Site settings")
             .description("Configuration for your workspace.")
             .schema([form])])
 }

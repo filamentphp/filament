@@ -72,7 +72,7 @@ class FileUploads extends Page
         return $upload === $this->photos ? 'photo-paths' : 'document-paths';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Section::make('Profile photos')

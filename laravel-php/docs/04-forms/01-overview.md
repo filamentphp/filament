@@ -14,7 +14,7 @@ use Filament\Page;
 use Illuminate\Container\Attributes\CurrentUser;
 
 Page::make('settings')
-    ->schema([
+    ->content([
         Form::make('settings')
             ->fillUsing(static fn (#[CurrentUser] User $user): array => [
                 'name' => $user->name,

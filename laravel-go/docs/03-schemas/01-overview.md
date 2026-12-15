@@ -13,7 +13,7 @@ import (
 )
 
 filament.NewPage("dashboard").
-	Schema([]filament.Component{
+	Content([]filament.Component{
 		schemas.NewSection("Welcome").
 			Schema([]filament.Component{
 				schemas.NewText("Choose a page from the navigation to get started."),

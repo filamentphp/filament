@@ -141,7 +141,7 @@ fn greeter() -> Component {
 
 #[laravel::test]
 async fn a_custom_components_method_gets_its_arguments_and_its_forms_state() {
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([
         greeter(),
         Form::new("settings")
             .schema([
@@ -226,7 +226,8 @@ impl tracing::Subscriber for Logs {
 
 #[laravel::test]
 async fn a_methods_invalid_arguments_are_logged_without_their_values() {
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([greeter()])])]);
+    let app =
+        common::app([Panel::new("admin").pages([Page::new("settings").content([greeter()])])]);
     let logs = Logs::default();
     let _default = tracing::subscriber::set_default(logs.clone());
 
@@ -380,7 +381,7 @@ async fn a_method_requests_value_limit_follows_server_max_input_vars() {
     let app =
         common::configure([Panel::new("admin")
             .pages([Page::new("settings")
-                .schema([Form::new("settings").schema([TextInput::new("name")])])])])
+                .content([Form::new("settings").schema([TextInput::new("name")])])])])
         .with_env("SERVER_MAX_INPUT_VARS", "8")
         .create();
     let body = |updated: Value| json!({ "component": "settings", "method": "afterStateUpdated", "state": { "name": "x" }, "updated": updated });

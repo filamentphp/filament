@@ -249,7 +249,7 @@ pub(super) fn page() -> Page {
             }),
     );
 
-    Page::new("actions").schema([
+    Page::new("actions").content([
         Component::from(
             Action::new("viewProjects")
                 .link()

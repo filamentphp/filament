@@ -63,7 +63,7 @@ import (
 )
 
 filament.NewPage("account").
-	Schema(filament.NewSchema([]filament.Component{
+	Content(filament.NewSchema([]filament.Component{
 		infolists.NewTextEntry("name"),
 		schemas.NewSection("Primary contact").
 			StatePath("contacts.0").

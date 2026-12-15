@@ -10,8 +10,8 @@ Filament for Laravel PHP, Laravel Rust and Laravel Go send the same Inertia prop
 
 Every panel page renders the Inertia page `filament/Page`. It receives two props:
 
-- `panel`: the panel's `id`, `path`, `brandName` and `navigation`, a list of `{ label, url, active }`.
-- `page`: the page's `title`, `schema`, optional `schemaLayout`, and the `methodsUrl` its components [call methods](custom-components#calling-methods-on-the-server) through.
+- `panel`: the panel's `id`, `path`, `brandName` and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
+- `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout`, and the `methodsUrl` its components [call methods](custom-components#calling-methods-on-the-server) through.
 
 ### Resolving Filament's pages
 

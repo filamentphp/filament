@@ -37,6 +37,10 @@
     @apply gap-fi-control-gap rounded-fi px-fi-control-inline py-fi-item flex items-center justify-center no-underline;
 
     min-height: var(--fi-control-min-height);
+    border: 0;
+    background-color: transparent;
+    font: inherit;
+    cursor: pointer;
     outline: none;
     border-radius: max(
         0px,
@@ -55,6 +59,57 @@
     &:focus-visible {
         outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
         box-shadow: 0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+    }
+}
+
+.fi-topbar-item-icon {
+    @apply text-fi-label size-5 shrink-0;
+}
+
+.fi-topbar-group-toggle-icon {
+    @apply text-fi-label shrink-0;
+}
+
+.fi-dropdown-panel.fi-topbar-group-menu {
+    @apply p-fi-option-list min-w-44;
+
+    width: auto;
+    max-height: var(--available-height);
+}
+
+.fi-dropdown-list-item {
+    @apply rounded-fi-option p-fi-item gap-fi-control-gap flex items-center no-underline;
+
+    color: var(--fi-text-color);
+    outline: none;
+
+    &[data-highlighted] {
+        background-color: var(--fi-hover-fill);
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: calc(-1 * var(--fi-focus-width));
+    }
+}
+
+.fi-dropdown-list-item-icon {
+    @apply text-fi-label size-5 shrink-0;
+}
+
+.fi-dropdown-list-item-label {
+    @apply text-fi-tight;
+
+    font-weight: var(--font-weight-medium, 500);
+}
+
+.fi-dropdown-list-item.fi-active {
+    & .fi-dropdown-list-item-icon {
+        color: var(--fi-text-color);
+    }
+
+    & .fi-dropdown-list-item-label {
+        font-weight: var(--font-weight-semibold, 600);
     }
 }
 
@@ -90,7 +145,7 @@
 }
 
 .fi-main {
-    @apply gap-fi-schema mx-auto grid;
+    @apply mx-auto;
 
     padding-inline: var(--fi-page-padding);
     padding-block: calc(var(--fi-page-padding) * 2);
@@ -105,10 +160,21 @@
     }
 }
 
+.fi-page,
+.fi-page-content {
+    @apply gap-fi-schema grid;
+}
+
 .fi-header-heading {
     @apply text-fi-heading m-0;
 
     font-weight: var(--font-weight-semibold, 600);
     letter-spacing: var(--fi-letter-spacing-heading);
     text-wrap: balance;
+}
+
+.fi-header-subheading {
+    @apply text-fi-label mt-2 mb-0;
+
+    text-wrap: pretty;
 }

@@ -98,7 +98,7 @@ it('previews only declared keyed rows and shown leaves, including after nested d
             Repeater::make('members')->schema([TextInput::make('name')]),
         ]),
     ]));
-    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('teams')->content([$form])])->register();
 
     $this->postJson('/admin/teams', [
         'component' => 'edit.teams.design.members', 'method' => 'delete', 'arguments' => ['item' => 'b'], 'state' => [
@@ -123,7 +123,7 @@ it('clears a nested collection preview when its owning item is deleted', functio
             RepeatableEntry::make('teams.design.members')->placeholder('Empty')->schema([TextEntry::make('name')]),
         ])),
     ]);
-    Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
+    Panel::make('admin')->pages([Page::make('teams')->content([$form])])->register();
 
     $this->postJson('/admin/teams', [
         'component' => 'edit.teams', 'method' => 'delete', 'arguments' => ['item' => 'design'], 'state' => [

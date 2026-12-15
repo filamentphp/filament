@@ -12,7 +12,7 @@ import (
 )
 
 func Site() *filament.Page {
-	return filament.NewPage("site").Title("Site settings").Schema([]filament.Component{
+	return filament.NewPage("site").Title("Site settings").Content([]filament.Component{
 		schemas.NewSection("Site settings").
 			Description("Configuration for your workspace.").
 			Schema([]filament.Component{

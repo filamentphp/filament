@@ -16,7 +16,7 @@ func Publishing() *filament.Page {
 		forms.NewSelectOption("3", "Grace Hopper"),
 	}
 
-	return filament.NewPage("publishing").Title("Publishing").Schema([]filament.Component{
+	return filament.NewPage("publishing").Title("Publishing").Content([]filament.Component{
 		schemas.NewSection("Publication settings").
 			Description("Choose where your publication appears and who reviews it.").
 			Schema([]filament.Component{

@@ -139,7 +139,7 @@ func TestRepeaterTablesAndSimpleItemsReplaceEachOtherInBothOrders(t *testing.T) 
 func TestRepeaterTablesRejectMismatchedFixedAndDynamicItemSchemas(t *testing.T) {
 	repeater := members().Table([]schemas.TableColumn{schemas.NewTableColumn("Member")})
 	form := forms.NewForm("form").Schema([]filament.Component{repeater})
-	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{form})))
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{form})))
 	if err == nil || !strings.Contains(err.Error(), "columns") {
 		t.Fatalf("got %v, want an error about columns", err)
 	}

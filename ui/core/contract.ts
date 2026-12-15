@@ -5,13 +5,23 @@ export interface Panel {
     id: string
     path: string
     brandName: string
-    navigation: NavigationItem[]
+    /** Ungrouped pages first, then each group in the order of its first page. */
+    navigation: NavigationGroup[]
+}
+
+/** Pages in the panel's navigation that share a group, or have none. */
+export interface NavigationGroup {
+    /** Absent for pages without a group. */
+    label?: string
+    items: NavigationItem[]
 }
 
 /** A link in the panel's navigation. */
 export interface NavigationItem {
     label: string
     url: string
+    /** The page's active icon when it's active, otherwise its icon. */
+    icon?: string
     active: boolean
 }
 
@@ -79,6 +89,8 @@ export type ColumnSpan = Responsive<ColumnCount | 'full'>
 /** The panel page being shown, sent as the `page` prop. */
 export interface Page {
     title: string
+    heading: string
+    subheading?: string
     /**
      * The URL that runs a component's method from a POST whose JSON body holds
      * `component` (its absolute key, such as `settings.city`), `method`,

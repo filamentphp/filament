@@ -37,7 +37,7 @@ func (p *Panel) check(filesystems config.Filesystems) (map[*Page]int64, error) {
 			list(pageAt.problem("another page in the panel has the same slug"))
 		}
 
-		resolved, err := resolveTree(page.schema, nil, resolveMode{})
+		resolved, err := resolveTree(page.content, nil, resolveMode{})
 		if err != nil {
 			return nil, err
 		}

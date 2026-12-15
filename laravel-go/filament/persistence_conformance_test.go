@@ -52,7 +52,7 @@ func persistenceConformancePage() *filament.Page {
 		}
 	}
 
-	return filament.NewPage("persistence").Schema([]filament.Component{
+	return filament.NewPage("persistence").Content([]filament.Component{
 		forms.NewForm("create").Persistence(mapping()).Schema(fields()),
 		forms.NewForm("edit").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {
 			return &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}, nil

@@ -18,10 +18,8 @@ class FilamentServiceProvider extends ServiceProvider
         Panel::make('admin')
             ->brandName('Acme Admin')
             ->pages([
-                Page::make('dashboard')
-                    ->title('Dashboard'),
-                Page::make('settings')
-                    ->title('Settings'),
+                Page::make('dashboard'),
+                Page::make('settings'),
             ])
             ->register();
     }
@@ -30,7 +28,19 @@ class FilamentServiceProvider extends ServiceProvider
 
 Add this provider to your application's `bootstrap/providers.php`. Panel routes support Laravel's `route:cache`. Keep panel and page registration independent of the current user. Resolve request-dependent content through [component callbacks](../04-forms/01-overview.md#field-callbacks).
 
-A new panel uses `/{id}` as its path and its ID as its brand name, and starts with an empty "Dashboard" page. `pages()` replaces these pages. Navigation follows their configured order, and the panel path redirects to the first page. An empty page list registers no page routes or redirect.
+A new panel uses `/{id}` as its path and starts with an empty "Dashboard" page. `pages()` replaces these pages. The navigation follows the pages' order unless they [set a sort](02-pages.md#sorting-navigation-items), and the panel path redirects to its first item. An empty page list registers no page routes or redirect.
+
+## Changing the brand name
+
+The brand name is shown in the topbar and the browser tab. It's your application's name, from `config('app.name')`, by default. Use `brandName()` to change it:
+
+```php
+use Filament\Panel;
+
+Panel::make('admin')
+    ->brandName('Acme Admin')
+    ->register();
+```
 
 ## Changing the path
 
@@ -44,7 +54,7 @@ Panel::make('app')
     ->register();
 ```
 
-Each panel needs its own ID and non-overlapping routes. Routes are named `filament.{id}` for the panel redirect and `filament.{id}.pages.{slug}` for pages.
+Each panel needs its own ID and non-overlapping routes. Routes are named `filament.{id}.home` for the panel redirect and `filament.{id}.pages.{slug}` for pages.
 
 ## Protecting a panel
 
@@ -117,4 +127,4 @@ Method bodies are limited to 512 KiB, 64 nesting levels and 1,000 values, counti
 
 ## Checking the panel's setup
 
-Registration rejects duplicate panel IDs, page slugs and absolute component keys before adding routes. Callbacks are not evaluated at registration. Duplicate keys created by a `schema()` callback fail the request instead.
+Registration rejects duplicate panel IDs, page slugs and absolute component keys before adding routes. Callbacks are not evaluated at registration. Duplicate keys created by a callback fail the request instead.

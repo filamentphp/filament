@@ -71,7 +71,7 @@ func FileUploads(documents *filament.Upload) *filament.Page {
 		AcceptedFileTypes("image/jpeg", "image/png", "image/webp").
 		MaxSize(2 << 10)
 
-	return filament.NewPage("file-uploads").Title("File uploads").Schema([]filament.Component{
+	return filament.NewPage("file-uploads").Title("File uploads").Content([]filament.Component{
 		schemas.NewSection("Profile photos").
 			Description("Crop your avatar and arrange your gallery. Photos are saved for this browser session.").
 			Schema([]filament.Component{

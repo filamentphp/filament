@@ -22,7 +22,7 @@ class Sections extends Page
         return 'Sections';
     }
 
-    public function getSchema(): Schema
+    public function getContent(): Schema
     {
         return Schema::make()->components([
             Section::make('General')

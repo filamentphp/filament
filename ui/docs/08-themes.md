@@ -210,7 +210,7 @@ Dark mode follows the `dark` class on `<html>`, which your app sets. An override
 
 Each part of a component has a `fi-` class that you may style in your theme:
 
-- The panel: `.fi-layout`, `.fi-topbar`, `.fi-logo`, `.fi-topbar-item`, `.fi-topbar-item-btn`, `.fi-topbar-item-label`, `.fi-main` and `.fi-header-heading`. The current navigation item also has `.fi-active`.
+- The panel: `.fi-layout`, `.fi-topbar-ctn`, `.fi-topbar`, `.fi-topbar-start`, `.fi-logo`, `.fi-topbar-nav-groups`, `.fi-topbar-item`, `.fi-topbar-item-btn`, `.fi-topbar-item-icon`, `.fi-topbar-item-label`, `.fi-topbar-group-toggle-icon`, `.fi-main-ctn`, `.fi-main`, `.fi-page`, `.fi-header`, `.fi-header-heading`, `.fi-header-subheading` and `.fi-page-content`. A navigation group's menu is a `.fi-dropdown-panel.fi-topbar-group-menu` of `.fi-dropdown-list-item` links, with `.fi-dropdown-list-item-icon` and `.fi-dropdown-list-item-label`. The current navigation item, and the group that holds it, also have `.fi-active`.
 - Schemas: `.fi-sc`, `.fi-sc-item`, `.fi-sc-text` and `.fi-sc-unordered-list`.
 - Sections: `.fi-section`, `.fi-section-header`, `.fi-section-header-heading`, `.fi-section-header-description` and `.fi-section-content`.
 - Fields: `.fi-fo-field`, `.fi-fo-field-label`, `.fi-fo-field-label-required-mark`, `.fi-fo-field-wrp-helper-text`, `.fi-fo-field-wrp-error-message`, `.fi-input-wrp`, `.fi-input`, `.fi-input-wrp-prefix` and `.fi-input-wrp-suffix`.

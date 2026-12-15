@@ -56,7 +56,7 @@ use crate::settings::{Settings, load, save};
 pub fn page() -> Page {
     Page::new("settings")
         .title("Settings")
-        .schema([Form::new("settings")
+        .content([Form::new("settings")
             .fill_using(|_| load())
             .schema([
                 TextInput::new("site_name")

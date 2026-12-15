@@ -103,7 +103,7 @@ pub(super) fn page() -> Page {
         "secret": "Private"
     }));
 
-    Page::new("entries").schema(schema)
+    Page::new("entries").content(schema)
 }
 
 pub(super) fn repeatable() -> Page {
@@ -200,7 +200,7 @@ pub(super) fn repeatable() -> Page {
             .from_state(true),
         );
 
-    Page::new("repeatable-entries").schema(
+    Page::new("repeatable-entries").content(
         Schema::new([Component::from(teams), form.into(), conditional.into(), mixed.into(), pinned.into()]).subject(json!({
             "account": {"teams": [
                 {"name": "Design", "private": "secret", "members": [{"name": "Ada"}, {"name": "Grace"}]},

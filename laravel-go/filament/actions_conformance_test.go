@@ -174,7 +174,7 @@ func actionsConformancePage() *filament.Page {
 			}).Subject(filament.NewMapSubject(map[string]any{"title": title})).InlineLabel(true), nil
 		}))
 
-	return filament.NewPage("actions").Schema([]filament.Component{
+	return filament.NewPage("actions").Content([]filament.Component{
 		actions.NewAction("viewProjects").Link().Color(func(*filament.Context) (filament.Color, error) { return "navy", nil }).URL("/admin/projects"), settings, history,
 		actions.NewAction("settings.preview").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Preview", nil })),
 	})

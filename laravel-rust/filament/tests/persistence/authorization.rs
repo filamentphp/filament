@@ -38,7 +38,7 @@ fn owned_fields() -> Vec<Component> {
 async fn root_authorization_alone_allows_default_nested_creates_updates_and_recursive_deletes() {
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("create")
             .persistence(mapping())
             .schema(owned_fields()),
@@ -143,7 +143,7 @@ async fn a_create_that_cannot_be_read_back_returns_only_the_save_confirmation() 
             _ => Err(laravel::abort(403)),
         }
     });
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .persistence(persistence)
             .schema([TextInput::new(Article::title)]),
@@ -216,7 +216,7 @@ async fn root_denials_protect_all_descendant_writes_despite_permissive_custom_ch
             .schema([TextInput::new(Details::summary)])
             .into(),
     ];
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("create")
             .persistence(persistence.clone())
             .schema(fields.clone()),
@@ -299,7 +299,7 @@ async fn root_denials_protect_all_descendant_writes_despite_permissive_custom_ch
 async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied_operation() {
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
@@ -389,7 +389,7 @@ async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied
 async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standalone_root_policies()
 {
     let child = ModelPersistence::<Note>::new().save_using(custom_note_save);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Section::new("Editor").schema(move |context: Context| {
             let child = child.clone();
             async move {
@@ -453,7 +453,7 @@ async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standal
 
 fn passive_relationship_app(editing: Arc<AtomicU64>) -> Application {
     common::configure([
-        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+        Panel::new("admin").pages([Page::new("settings").content([Form::new("settings")
             .subject(
                 Subject::of::<Article>().resolve_using(move |context: Context| {
                     let selected = editing.load(Ordering::SeqCst);
