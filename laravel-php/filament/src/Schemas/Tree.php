@@ -121,6 +121,11 @@ class Tree
         $owner = $parent->persistenceOwner ?? $this->persistenceOwner;
 
         foreach ($components as $index => $component) {
+            // Slot visibility belongs to the owner, even when its children have their own state path.
+            if ($component instanceof Slot && $parent !== null && ($hidden = $component->getHiddenExpression())) {
+                $component = (clone $component)->hidden($hidden->scopedTo($parent->container));
+            }
+
             DisplayItems::validateComponent($component, $this->entryFields !== null);
             $component->validate();
             $component->getUpload()?->validate();

@@ -8,6 +8,32 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
+func sectionLabelsConformancePage() *filament.Page {
+	return filament.NewPage("section-labels").Content([]filament.Component{recordingConformanceForm("labels",
+		forms.NewTextInput("mode"),
+		schemas.NewSection("Absent").Key("absent").
+			AfterLabel([]filament.Component{forms.NewTextInput("missing").Required(true)}).
+			BeforeLabel([]filament.Component{forms.NewTextInput("kept").Default("Server").SubmittedWhenHidden(true)}),
+		schemas.NewSection("Blank").Key("blank").Label("   ").
+			BeforeLabel([]filament.Component{forms.NewTextInput("blank").Required(true)}).
+			AboveContent([]filament.Component{forms.NewTextInput("other").Required(true)}),
+		schemas.NewSection("Callback").Key("callback").StatePath("details").
+			BeforeLabel([]filament.Component{forms.NewTextInput("name").Required(true)}).
+			Label(func(ctx *filament.Context) (string, error) {
+				if ctx.String("mode") == "show" {
+					return "Name", nil
+				}
+
+				return "", nil
+			}),
+		schemas.NewSection("Expression").Key("expression").StatePath("shipping").
+			Label(filament.When(filament.State("mode").Is("show"), "Address", " ")).
+			AfterLabel([]filament.Component{forms.NewTextInput("street").Required(true)}),
+		schemas.NewSection("Visible").Key("visible").Label("0").
+			AfterLabel([]filament.Component{forms.NewTextInput("code").Required(true)}),
+	)})
+}
+
 func sectionSlotsConformancePage() *filament.Page {
 	tool := func() filament.Component {
 		return newConformanceSlotTool()

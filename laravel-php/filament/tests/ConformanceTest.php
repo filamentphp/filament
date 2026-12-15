@@ -515,6 +515,23 @@ class ConformanceFixture
             static::dynamicItemsPage(),
             static::repeaterSimplePage(),
             static::sectionSlotsPage(),
+            Page::make('section-labels')->content([static::recordingForm('labels', [
+                TextInput::make('mode'),
+                Section::make('Absent')->key('absent')
+                    ->afterLabel(TextInput::make('missing')->required())
+                    ->beforeLabel(TextInput::make('kept')->default('Server')->submittedWhenHidden()),
+                Section::make('Blank')->key('blank')->label(" \u{00A0} ")
+                    ->beforeLabel(TextInput::make('blank')->required())
+                    ->aboveContent(TextInput::make('other')->required()),
+                Section::make('Callback')->key('callback')->statePath('details')
+                    ->beforeLabel(TextInput::make('name')->required())
+                    ->label(static fn (Context $context): ?string => $context->get('mode') === 'show' ? 'Name' : null),
+                Section::make('Expression')->key('expression')->statePath('shipping')
+                    ->label(Expression::when(Expression::state('mode')->is('show'), 'Address', ' '))
+                    ->afterLabel(TextInput::make('street')->required()),
+                Section::make('Visible')->key('visible')->label('0')
+                    ->afterLabel(TextInput::make('code')->required()),
+            ])]),
             static::actionsPage(),
             Page::make('text-colors')->content([static::textColors()]),
             static::customColors(),

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Component, CustomComponent};
+use super::{Component, CustomComponent, Inner};
 use crate::expression::Node;
 use crate::forms::ContentSlot;
 use crate::props::{Prop, Props, non_empty};
@@ -319,6 +319,14 @@ impl From<Section> for Component {
         });
 
         component.supports_local_items = settings.is_local();
+
+        for slot in &mut component.slots {
+            if let Inner::Node(node) = Arc::make_mut(&mut slot.0)
+                && matches!(node.get_key(), Some("beforeLabel" | "afterLabel"))
+            {
+                node.hidden = settings.label.is_blank();
+            }
+        }
 
         let component = if let Some(props) = settings.fixed() {
             component.props(props)

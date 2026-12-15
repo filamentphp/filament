@@ -189,6 +189,7 @@ fn fixture() -> Panel {
         schema_layout(),
         dynamic_items(),
         section_slots::page(),
+        section_slots::labels(),
         actions::page(),
         entries::page(),
         entries::text(),

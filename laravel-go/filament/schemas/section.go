@@ -61,6 +61,7 @@ func NewSection[V string | func(ctx *filament.Context) (string, error) | filamen
 		contained:    filament.NewProp[bool](true),
 	}
 	section.ComponentBase = filament.NewComponentBase(section)
+	slots.BindLabel(section, &section.label)
 
 	return section
 }

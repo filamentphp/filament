@@ -379,6 +379,15 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		}
 
 		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope}
+		if child, ok := component.(*slot); ok && (child.name == "beforeLabel" || child.name == "afterLabel") {
+			if owner := settingsOf(t.entries[parent].component); owner != nil && owner.slotLabel != nil {
+				// Visibility reads the owner's scope. The slot schema still reads the child scope.
+				local := *child
+				local.hidden = isBlank(*owner.slotLabel)
+				component, here.component = &local, &local
+				here.container = t.entries[parent].container
+			}
+		}
 		// The startup checks report these for the components they reach. A
 		// component that a Schema callback returns is checked here instead, as
 		// each request resolves it.

@@ -249,6 +249,25 @@ class Section extends Component
         return $this;
     }
 
+    public function getSlots(): array
+    {
+        $slots = $this->slots;
+
+        foreach (['beforeLabel', 'afterLabel'] as $name) {
+            if (! isset($slots[$name])) {
+                continue;
+            }
+
+            $slots[$name] = (clone $slots[$name])->hidden(match (true) {
+                $this->label instanceof Expression => $this->label->isBlank(),
+                $this->label instanceof Closure => fn (Context $context): bool => mb_trim($this->evaluate($this->label, $context->forComponent($this)->withExpressionValues(null)) ?? '') === '',
+                default => mb_trim($this->label ?? '') === '',
+            });
+        }
+
+        return array_values($slots);
+    }
+
     public function getType(): string
     {
         return 'section';

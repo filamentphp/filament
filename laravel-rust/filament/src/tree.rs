@@ -123,8 +123,12 @@ impl Entry {
     }
 
     fn context(&self, context: &Context) -> Context {
+        self.context_in(context, &self.container)
+    }
+
+    fn context_in(&self, context: &Context, container: &[String]) -> Context {
         let mut context = context
-            .at(&self.container)
+            .at(container)
             .with_subject(self.subject.clone())
             .with_entry_scope(&self.defaults);
         context.parent_repeater.clone_from(&self.parent_repeater);
@@ -1623,6 +1627,13 @@ fn walk<'f>(
             // Item actions use the resolved item's subject and defaults, just like its guards.
             let slot = position < children.slots.len()
                 && parent.is_none_or(|parent| entries[parent].item.is_none());
+            // Slot visibility reads the owner's scope. Its schema still reads the child scope.
+            if slot
+                && let Some(parent) = parent
+                && matches!(&*component.0, Inner::Node(node) if node.kind == "slot" && node.hidden.value().is_none())
+            {
+                here.container.clone_from(&entries[parent].container);
+            }
             here.from_dynamic_schema = parent.is_some_and(|parent| {
                 entries[parent].from_dynamic_schema || (!slot && entries[parent].dynamic)
             });
@@ -1865,7 +1876,7 @@ async fn walk_node(
             },
         ) => {
             node.schema
-                .resolve_in(&entries[index].context(context), values)
+                .resolve_in(&entries[index].context_in(context, state), values)
                 .await?
         }
     };

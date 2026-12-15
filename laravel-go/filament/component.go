@@ -20,6 +20,7 @@ type componentSettings struct {
 	schema                Prop[*Schema]
 	childLayout           schemaLayoutOverrides
 	slots                 []*slot
+	slotLabel             *Prop[string]
 	extraAttributes       []Prop[map[string]string]
 	afterUpdated          func(ctx *Context) error
 	afterUpdatedSet       bool
@@ -262,6 +263,9 @@ func (c *ComponentBase[Self]) withoutSlot(name string) {
 type slotRemover interface{ withoutSlot(name string) }
 
 func init() {
+	slots.BindLabel = func(component, label any) {
+		component.(baseComponent).componentBase().slotLabel = label.(*Prop[string])
+	}
 	slots.Without = func(component any, name string) { component.(slotRemover).withoutSlot(name) }
 	slots.SmallTriggers = func(component any, name string) {
 		for _, child := range component.(baseComponent).componentBase().slots {

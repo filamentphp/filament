@@ -292,6 +292,8 @@ Section::make()
 
 <DynamicSetting language="php" methods="label()" expressions="browser" />
 
+When the label is missing or blank, Filament hides both label slots. Fields in these slots skip validation and submission unless you opt in with `submittedWhenHidden()`.
+
 Each of these six positions accepts plain text, a component, an array of either, a `Schema` or a callback returning any of these. Pass `null` to remove the content.
 
 The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `afterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
