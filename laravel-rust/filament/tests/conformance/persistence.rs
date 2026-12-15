@@ -44,13 +44,12 @@ fn fields() -> Vec<Component> {
             .attribute(Article::title)
             .required(true)
             .into(),
-        Text::new("")
-            .content(|context: Context| async move {
-                Ok(context
-                    .subject::<Article>()?
-                    .map_or_else(|| "new".to_owned(), |record| record.id.to_string()))
-            })
-            .into(),
+        Text::new(|context: Context| async move {
+            Ok(context
+                .subject::<Article>()?
+                .map_or_else(|| "new".to_owned(), |record| record.id.to_string()))
+        })
+        .into(),
     ]
 }
 

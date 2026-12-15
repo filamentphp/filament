@@ -44,19 +44,20 @@ pub struct Section {
 crate::component_builders!(Section);
 
 impl Section {
-    /// Creates a section with this heading. An empty heading is left out.
+    /// Creates a section with this heading: text, a closure or an expression, as
+    /// [`heading()`](Self::heading) takes. An empty heading is left out.
     #[must_use]
-    pub fn new(heading: impl Into<String>) -> Self {
+    pub fn new(heading: impl Into<Prop<String>>) -> Self {
         Self {
             component: CustomComponent::new("section", ()),
             settings: Settings {
-                heading: Prop::fixed(heading.into()),
+                heading: heading.into(),
                 description: Prop::fixed(String::new()),
                 label: Prop::fixed(String::new()),
                 heading_level: Prop::fixed(HeadingLevel::H2),
                 icon: Prop::fixed(String::new()),
-                icon_color: Prop::fixed(None),
-                icon_size: Prop::fixed(None),
+                icon_color: None,
+                icon_size: None,
                 aside: Prop::fixed(false),
                 content_before: Prop::fixed(false),
                 collapsible: None,
@@ -111,19 +112,19 @@ impl Section {
         self
     }
 
-    /// Sets the icon's color: a [`Color`], a closure or an expression. `None` uses the default.
+    /// Sets the icon's color: a [`Color`], a closure or an expression.
     #[must_use]
-    pub fn icon_color(mut self, color: impl Into<Prop<Option<Color>>>) -> Self {
-        self.settings.icon_color = color.into();
+    pub fn icon_color(mut self, color: impl Into<Prop<Color>>) -> Self {
+        self.settings.icon_color = Some(color.into());
         self
     }
 
     /// Sets the icon's size: [`IconSize::Small`], [`IconSize::Medium`] or [`IconSize::Large`],
-    /// a closure or an expression. `None` uses the default, [`IconSize::Large`]. Rendering fails
-    /// for another size, including any value an expression could give.
+    /// a closure or an expression. Defaults to [`IconSize::Large`]. Rendering fails for another
+    /// size, including any value an expression could give.
     #[must_use]
-    pub fn icon_size(mut self, size: impl Into<Prop<Option<IconSize>>>) -> Self {
-        self.settings.icon_size = size.into();
+    pub fn icon_size(mut self, size: impl Into<Prop<IconSize>>) -> Self {
+        self.settings.icon_size = Some(size.into());
         self
     }
 
@@ -288,8 +289,8 @@ struct Settings {
     label: Prop<String>,
     heading_level: Prop<HeadingLevel>,
     icon: Prop<String>,
-    icon_color: Prop<Option<Color>>,
-    icon_size: Prop<Option<IconSize>>,
+    icon_color: Option<Prop<Color>>,
+    icon_size: Option<Prop<IconSize>>,
     aside: Prop<bool>,
     content_before: Prop<bool>,
     /// `None` until [`Section::collapsible`] or [`Section::collapsed`] sets it.
@@ -323,8 +324,8 @@ impl Settings {
             && self.label.is_local()
             && self.heading_level.is_local()
             && self.icon.is_local()
-            && self.icon_color.is_local()
-            && self.icon_size.is_local()
+            && self.icon_color.as_ref().is_none_or(Prop::is_local)
+            && self.icon_size.as_ref().is_none_or(Prop::is_local)
             && self.collapsible.as_ref().is_none_or(Prop::is_local)
             && self.flags().iter().all(|(_, flag)| flag.is_local())
             && self.contained.is_local()
@@ -334,7 +335,10 @@ impl Settings {
     /// [`Settings::props`], which fails.
     fn fixed(&self) -> Option<SectionProps> {
         let flag = |flag: &Prop<bool>| flag.value().copied().map(|flag| flag.then_some(true));
-        let icon_size = *self.icon_size.value()?;
+        let icon_size = match &self.icon_size {
+            Some(size) => Some(*size.value()?),
+            None => None,
+        };
         supported_icon_size(&json!(icon_size)).ok()?;
 
         Some(SectionProps {
@@ -344,7 +348,10 @@ impl Settings {
             heading_level: Some(*self.heading_level.value()?)
                 .filter(|level| *level != HeadingLevel::H2),
             icon: non_empty(self.icon.value()?.clone()),
-            icon_color: self.icon_color.value()?.clone(),
+            icon_color: match &self.icon_color {
+                Some(color) => Some(color.value()?.clone()),
+                None => None,
+            },
             icon_size,
             aside: flag(&self.aside)?,
             content_before: flag(&self.content_before)?,
@@ -383,16 +390,16 @@ impl Settings {
                 .prop_map("icon", &self.icon, context, non_empty)
                 .await?;
         }
-        if self.icon_color.value() != Some(&None) {
-            props = props.prop("iconColor", &self.icon_color, context).await?;
+        if let Some(icon_color) = &self.icon_color {
+            props = props.prop("iconColor", icon_color, context).await?;
         }
-        if self.icon_size.value() != Some(&None) {
-            if let Some(expression) = self.icon_size.expression_node_at(&[]) {
+        if let Some(icon_size) = &self.icon_size {
+            if let Some(expression) = icon_size.expression_node_at(&[]) {
                 supported_icon_sizes(&expression)?;
             }
-            let icon_size = self.icon_size.resolve(context).await?;
-            supported_icon_size(&json!(icon_size))?;
-            props = props.resolved("iconSize", icon_size, &self.icon_size, context);
+            let resolved = icon_size.resolve(context).await?;
+            supported_icon_size(&json!(resolved))?;
+            props = props.resolved("iconSize", resolved, icon_size, context);
         }
         if let Some(collapsible) = &self.collapsible
             && collapsible.value() != Some(&false)

@@ -1245,28 +1245,25 @@ fn expression_reads() -> Page {
             .required(true)
             .hidden(state("vault").is(json!({"pin": "4321"})))
             .into(),
-        Text::new("")
-            .content(when(
-                state("vault").is(json!({"pin": "4321"})),
-                "exposed",
-                "withheld",
-            ))
-            .key("audit")
-            .into(),
+        Text::new(when(
+            state("vault").is(json!({"pin": "4321"})),
+            "exposed",
+            "withheld",
+        ))
+        .key("audit")
+        .into(),
         Section::new("Address")
             .state_path("address")
             .schema([TextInput::new("city").default("Paris")])
             .into(),
-        Text::new("")
-            .content(when(
-                state("address").is_filled(),
-                "container",
-                "not a field",
-            ))
-            .key("container")
-            .into(),
-        Text::new("")
-            .content(when(state("address.city").is("Paris"), "Paris", "other"))
+        Text::new(when(
+            state("address").is_filled(),
+            "container",
+            "not a field",
+        ))
+        .key("container")
+        .into(),
+        Text::new(when(state("address.city").is("Paris"), "Paris", "other"))
             .key("city-report")
             .into(),
     ])])
@@ -1653,8 +1650,7 @@ fn text_colors() -> Form {
                     .weight(FontWeight::Bold)
                     .badge(true)
                     .into(),
-                Text::new("")
-                    .content(when(state("status").is("published"), "Published", "Draft"))
+                Text::new(when(state("status").is("published"), "Published", "Draft"))
                     .color(when(
                         state("status").is("published"),
                         Color::Success,
@@ -2123,10 +2119,6 @@ fn sections() -> Page {
             .label("")
             .icon(|_| async { Err(laravel::Error::msg("replaced icon ran")) })
             .icon("")
-            .icon_color(|_| async { Err(laravel::Error::msg("replaced icon color ran")) })
-            .icon_color(None)
-            .icon_size(|_| async { Err(laravel::Error::msg("replaced icon size ran")) })
-            .icon_size(None)
             .content_before(|_| async { Err(laravel::Error::msg("replaced content before ran")) })
             .content_before(false)
             .compact(|_| async { Err(laravel::Error::msg("replaced compact ran")) })
@@ -2143,8 +2135,8 @@ fn sections() -> Page {
             .into(),
         Section::new("Server")
             .icon(|_| async { Ok("heroicon-credit-card".to_owned()) })
-            .icon_color(|_| async { Ok(Some(Color::Indigo)) })
-            .icon_size(|_| async { Ok(Some(IconSize::Small)) })
+            .icon_color(|_| async { Ok(Color::Indigo) })
+            .icon_size(|_| async { Ok(IconSize::Small) })
             .compact(|_| async { Ok(true) })
             .contained(|_| async { Ok(false) })
             .into(),
@@ -2231,12 +2223,11 @@ fn unordered_list() -> Page {
                         let access =
                             CustomComponent::new("wrap", ())
                                 .key("access")
-                                .schema([Text::new("")
-                                    .content(|context: Context| async move {
-                                        let tier = context.get_string("tier").unwrap_or_default();
-                                        Ok(format!("Access: {tier}"))
-                                    })
-                                    .key("label")]);
+                                .schema([Text::new(|context: Context| async move {
+                                    let tier = context.get_string("tier").unwrap_or_default();
+                                    Ok(format!("Access: {tier}"))
+                                })
+                                .key("label")]);
 
                         Ok(match context.get_string("tier").as_deref() {
                             Some("none") => vec![],
@@ -3141,31 +3132,22 @@ fn expressions() -> Form {
                 )])
                 .into(),
             TextInput::new("probe").into(),
-            Text::new("")
-                .content(when(state("probe").is_in(["a", "b"]), "in", "out"))
-                .into(),
-            Text::new("")
-                .content(when(state("probe").is(1), "one", "not one"))
-                .into(),
-            Text::new("")
-                .content(when(
-                    any([
-                        state("probe").is_less_than(-1.5),
-                        all([
-                            state("probe").is_filled(),
-                            state("probe").is(state("company")),
-                        ]),
+            Text::new(when(state("probe").is_in(["a", "b"]), "in", "out")).into(),
+            Text::new(when(state("probe").is(1), "one", "not one")).into(),
+            Text::new(when(
+                any([
+                    state("probe").is_less_than(-1.5),
+                    all([
+                        state("probe").is_filled(),
+                        state("probe").is(state("company")),
                     ]),
-                    "yes",
-                    "no",
-                ))
-                .into(),
-            Text::new("")
-                .content(when(state("rows").is_in(["k1"]), "has k1", "no k1"))
-                .into(),
-            Text::new("")
-                .content(when(state("probe").is_filled(), "filled", "blank"))
-                .into(),
+                ]),
+                "yes",
+                "no",
+            ))
+            .into(),
+            Text::new(when(state("rows").is_in(["k1"]), "has k1", "no k1")).into(),
+            Text::new(when(state("probe").is_filled(), "filled", "blank")).into(),
         ])
         .submit_using(|_, _: Value| async { Ok(()) })
 }
@@ -4003,7 +3985,7 @@ fn everything() -> Form {
                 .into(),
             Repeater::new("rows")
                 .add_action_label(when(on(), "Add row", ""))
-                .schema([Text::new("").content(when(
+                .schema([Text::new(when(
                     state("../../mode").is("on"),
                     "Row on",
                     "Row off",

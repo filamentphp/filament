@@ -282,15 +282,14 @@ async fn a_panel_preserves_page_query_inputs_for_method_record_resolution() {
         .pages([
             Page::new("edit").content([Form::new("form").subject(subject).schema([
                 Component::from(TextInput::new("title")),
-                Text::new("")
-                    .content(|context: Context| async move {
-                        Ok(context
-                            .subject::<RoutedRecord>()?
-                            .expect("record")
-                            .id
-                            .clone())
-                    })
-                    .into(),
+                Text::new(|context: Context| async move {
+                    Ok(context
+                        .subject::<RoutedRecord>()?
+                        .expect("record")
+                        .id
+                        .clone())
+                })
+                .into(),
             ])]),
         ])]);
     let url = "/staff/edit?record=project%2F42&filters%5B%5D=open&filters%5B%5D=mine";

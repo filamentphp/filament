@@ -37,7 +37,7 @@ func sectionSlotsConformancePage() *filament.Page {
 		forms.NewTextInput("event"),
 		forms.NewRepeater("rows").Schema([]filament.Component{
 			schemas.NewSection("Row").Key("card").AfterHeader([]filament.Component{forms.NewTextInput("note").Default("Row"), tool()}).
-				Footer([]filament.Component{schemas.NewText("").Content(func(ctx *filament.Context) (string, error) { return ctx.String("../label"), nil })}).
+				Footer([]filament.Component{schemas.NewText(func(ctx *filament.Context) (string, error) { return ctx.String("../label"), nil })}).
 				Schema([]filament.Component{forms.NewTextInput("label")}),
 		}),
 		schemas.NewSection("Hidden").Key("secret").Hidden(true).

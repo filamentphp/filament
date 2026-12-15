@@ -863,7 +863,7 @@ async fn expressions_read_numbers_a_hook_set_and_custom_components_send_them() {
                 },
             )),
             Component::from(TextInput::new("tags")),
-            Component::from(Text::new("").content(when(state("tags").is_in([1]), "yes", "no"))),
+            Component::from(Text::new(when(state("tags").is_in([1]), "yes", "no"))),
             CustomComponent::new("badge", move |context: Context| {
                 let label = label.clone();
                 async move { Props::new().prop("label", &label, &context).await }
@@ -905,12 +905,12 @@ async fn expressions_read_numbers_a_hook_set_and_custom_components_send_them() {
 async fn expressions_read_a_number_too_large_for_a_float_as_infinity() {
     let app = common::form_app(Form::new("settings").schema([
         Component::from(TextInput::new("amount").live(true)),
-        Component::from(Text::new("").content(when(
+        Component::from(Text::new(when(
             state("amount").is_greater_than(0.0),
             "positive",
             "not positive",
         ))),
-        Component::from(Text::new("").content(when(
+        Component::from(Text::new(when(
             state("amount").is_less_than(0.0),
             "negative",
             "not negative",

@@ -152,7 +152,7 @@ func TestLayoutAndButtonLabelsCanComeFromCallbacks(t *testing.T) {
 			schemas.NewSection("Plan").
 				Heading(func(ctx *filament.Context) (string, error) { return "The " + plan(ctx) + " plan", nil }).
 				Description(func(*filament.Context) (string, error) { return "", nil }).
-				Schema([]filament.Component{schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+				Schema([]filament.Component{schemas.NewText(func(ctx *filament.Context) (string, error) {
 					return "You're on " + plan(ctx) + ".", nil
 				})}),
 			forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}).AddActionLabel(func(ctx *filament.Context) (string, error) {

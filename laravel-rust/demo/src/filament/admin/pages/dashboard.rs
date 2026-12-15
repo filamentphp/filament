@@ -40,30 +40,29 @@ pub fn page() -> Page {
                             ])
                             .default("draft"),
                     ),
-                    Text::new("")
-                        .content(when(
-                            state("status").is("published"),
-                            "Ready for readers",
-                            "Not published yet",
-                        ))
-                        .color(when(
-                            state("status").is("published"),
-                            Color::Success,
-                            Color::Warning,
-                        ))
-                        .size(when(
-                            state("status").is("published"),
-                            TextSize::Large,
-                            TextSize::Small,
-                        ))
-                        .weight(when(
-                            state("status").is("published"),
-                            FontWeight::SemiBold,
-                            FontWeight::Normal,
-                        ))
-                        .badge(state("status").is("published"))
-                        .hidden(state("status").is("hidden"))
-                        .into(),
+                    Text::new(when(
+                        state("status").is("published"),
+                        "Ready for readers",
+                        "Not published yet",
+                    ))
+                    .color(when(
+                        state("status").is("published"),
+                        Color::Success,
+                        Color::Warning,
+                    ))
+                    .size(when(
+                        state("status").is("published"),
+                        TextSize::Large,
+                        TextSize::Small,
+                    ))
+                    .weight(when(
+                        state("status").is("published"),
+                        FontWeight::SemiBold,
+                        FontWeight::Normal,
+                    ))
+                    .badge(state("status").is("published"))
+                    .hidden(state("status").is("hidden"))
+                    .into(),
                 ])])
             .into(),
         Section::new("Text presentation")

@@ -48,7 +48,7 @@ async fn a_section_and_text_render_with_their_props() {
 
 #[laravel::test]
 async fn a_section_rejects_icon_sizes_its_icon_cannot_draw() {
-    let section = |size: Prop<Option<IconSize>>| -> Vec<Component> {
+    let section = |size: Prop<IconSize>| -> Vec<Component> {
         vec![
             Section::new("Billing")
                 .icon(Heroicon::CreditCard)
@@ -58,7 +58,7 @@ async fn a_section_rejects_icon_sizes_its_icon_cannot_draw() {
     };
 
     for size in [
-        Prop::<Option<IconSize>>::from(IconSize::ExtraLarge),
+        Prop::from(IconSize::ExtraLarge),
         // The browser could reach the unsupported size, though the server's state doesn't.
         when(
             state("plan").is("pro"),
@@ -66,7 +66,7 @@ async fn a_section_rejects_icon_sizes_its_icon_cannot_draw() {
             IconSize::Large,
         )
         .into(),
-        Prop::from(|_: Context| async { Ok(Some(IconSize::ExtraSmall)) }),
+        Prop::from(|_: Context| async { Ok(IconSize::ExtraSmall) }),
     ] {
         app(section(size))
             .get("/admin/home")
@@ -148,7 +148,7 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
                         Ok(format!("The {} plan", plan(context)))
                     })
                     .description(|_| async { Ok(String::new()) })
-                    .schema([Text::new("").content(move |context: Context| async move {
+                    .schema([Text::new(move |context: Context| async move {
                         Ok(format!("You're on {}.", plan(context)))
                     })])
                     .into(),

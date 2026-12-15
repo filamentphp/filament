@@ -64,14 +64,13 @@ pub fn page() -> Page {
                                     .max_length(255),
                             ),
                             TextInput::new(Post::body).into(),
-                            Text::new("")
-                                .content(|context: Context| async move {
-                                    Ok(context.subject::<Post>()?.map_or_else(
-                                        || "No post has been created yet.".to_owned(),
-                                        |post| format!("Editing post {}", post.id),
-                                    ))
-                                })
-                                .into(),
+                            Text::new(|context: Context| async move {
+                                Ok(context.subject::<Post>()?.map_or_else(
+                                    || "No post has been created yet.".to_owned(),
+                                    |post| format!("Editing post {}", post.id),
+                                ))
+                            })
+                            .into(),
                             Repeater::new("notes")
                                 .relationship(Post::notes)
                                 .order_column(PostNote::position)

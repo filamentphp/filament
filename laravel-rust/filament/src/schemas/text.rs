@@ -18,12 +18,13 @@ pub struct Text {
 crate::component_builders!(Text);
 
 impl Text {
-    /// Creates text with this content.
+    /// Creates text with this content: text, a closure or an expression, as
+    /// [`content()`](Self::content) takes.
     #[must_use]
-    pub fn new(content: impl Into<String>) -> Self {
+    pub fn new(content: impl Into<Prop<String>>) -> Self {
         Self {
             component: CustomComponent::new("text", ()),
-            content: Prop::fixed(content.into()),
+            content: content.into(),
             color: Color::Gray.into(),
             size: None,
             weight: None,

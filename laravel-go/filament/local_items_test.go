@@ -131,7 +131,7 @@ func TestLocalItemsKeepPositionsAndPreviewBindingsWithoutRenderingUnrelatedCompo
 
 			return "Teams", nil
 		}).Schema(filament.NewSchema([]filament.Component{
-			schemas.NewText("").Content(func(*filament.Context) (string, error) {
+			schemas.NewText(func(*filament.Context) (string, error) {
 				paragraphs++
 
 				return "Content", nil

@@ -174,14 +174,14 @@ func conformanceFixture() *filament.Panel {
 				Disabled(filament.State("lock").Is("yes")).
 				Schema([]filament.Component{forms.NewTextInput("locked_name").Required(true)}),
 			forms.NewTextInput("probe"),
-			schemas.NewText("").Content(filament.When(filament.State("probe").IsIn("a", "b"), "in", "out")),
-			schemas.NewText("").Content(filament.When(filament.State("probe").Is(1), "one", "not one")),
-			schemas.NewText("").Content(filament.When(filament.Any(
+			schemas.NewText(filament.When(filament.State("probe").IsIn("a", "b"), "in", "out")),
+			schemas.NewText(filament.When(filament.State("probe").Is(1), "one", "not one")),
+			schemas.NewText(filament.When(filament.Any(
 				filament.State("probe").IsLessThan(-1.5),
 				filament.All(filament.State("probe").IsFilled(), filament.State("probe").Is(filament.State("company"))),
 			), "yes", "no")),
-			schemas.NewText("").Content(filament.When(filament.State("rows").IsIn("k1"), "has k1", "no k1")),
-			schemas.NewText("").Content(filament.When(filament.State("probe").IsFilled(), "filled", "blank")),
+			schemas.NewText(filament.When(filament.State("rows").IsIn("k1"), "has k1", "no k1")),
+			schemas.NewText(filament.When(filament.State("probe").IsFilled(), "filled", "blank")),
 		})
 
 	// Live fields that render only some components, and one that renders the
@@ -839,10 +839,10 @@ func conformanceFixture() *filament.Panel {
 		filament.NewPage("expression-reads").Content([]filament.Component{forms.NewForm("form").Schema([]filament.Component{
 			schemas.NewSection("Vault").StatePath("vault").Hidden(true).Schema([]filament.Component{forms.NewTextInput("pin").Default("4321")}),
 			forms.NewTextInput("email").Email().Required(true).Hidden(filament.State("vault").Is(map[string]any{"pin": "4321"})),
-			schemas.NewText("").Content(filament.When(filament.State("vault").Is(map[string]any{"pin": "4321"}), "exposed", "withheld")).Key("audit"),
+			schemas.NewText(filament.When(filament.State("vault").Is(map[string]any{"pin": "4321"}), "exposed", "withheld")).Key("audit"),
 			schemas.NewSection("Address").StatePath("address").Schema([]filament.Component{forms.NewTextInput("city").Default("Paris")}),
-			schemas.NewText("").Content(filament.When(filament.State("address").IsFilled(), "container", "not a field")).Key("container"),
-			schemas.NewText("").Content(filament.When(filament.State("address.city").Is("Paris"), "Paris", "other")).Key("city-report"),
+			schemas.NewText(filament.When(filament.State("address").IsFilled(), "container", "not a field")).Key("container"),
+			schemas.NewText(filament.When(filament.State("address.city").Is("Paris"), "Paris", "other")).Key("city-report"),
 		})}),
 		textInputsConformancePage(),
 		fieldBasesConformancePage(),
@@ -1854,7 +1854,7 @@ func conformanceUnorderedList() *filament.Page {
 				Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 					reports := schemas.NewText("Reports <CSV>").Key("reports").Size(filament.TextSizeLarge).Hidden(filament.State("tier").Is("trial"))
 					access := newConformanceNode("wrap", "access", nil).Schema([]filament.Component{
-						schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+						schemas.NewText(func(ctx *filament.Context) (string, error) {
 							return "Access: " + ctx.String("tier"), nil
 						}).Key("label"),
 					})
@@ -2536,7 +2536,7 @@ func conformanceEverything() *forms.Form {
 			Multiple(filament.When(on(), true, false)).
 			Searchable(filament.When(on(), true, false)),
 		forms.NewRepeater("rows").AddActionLabel(filament.When(on(), "Add row", "")).Schema([]filament.Component{
-			schemas.NewText("").Content(filament.When(filament.State("../../mode").Is("on"), "Row on", "Row off")),
+			schemas.NewText(filament.When(filament.State("../../mode").Is("on"), "Row on", "Row off")),
 		}),
 		schemas.NewSection("Head").Key("head").
 			Heading(filament.When(on(), "On", "Off")).

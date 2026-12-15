@@ -30,7 +30,7 @@ fn description(context: &Context) -> laravel::Result<String> {
 }
 
 fn snapshot() -> Text {
-    Text::new("").content(|context: Context| async move { description(&context) })
+    Text::new(|context: Context| async move { description(&context) })
 }
 
 #[expect(
@@ -207,15 +207,14 @@ fn methods(subject: Subject) -> Form {
     Form::new("methods").subject(subject).schema([
         Component::from(TextInput::new("headline").attribute(SubjectPost::title)),
         probe().into(),
-        Text::new("")
-            .content(|context: Context| async move {
-                Ok(format!(
-                    "{}|{}",
-                    description(&context)?,
-                    context.get_string("headline").unwrap_or_default()
-                ))
-            })
-            .into(),
+        Text::new(|context: Context| async move {
+            Ok(format!(
+                "{}|{}",
+                description(&context)?,
+                context.get_string("headline").unwrap_or_default()
+            ))
+        })
+        .into(),
         Select::new("lookup")
             .get_search_results_using(|context: Context, _: String| async move {
                 Ok(vec![SelectOption::new("0", description(&context)?)])

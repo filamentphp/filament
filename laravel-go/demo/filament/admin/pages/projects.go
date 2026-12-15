@@ -67,7 +67,7 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 				AddActionLabel("Add task").MaxItemsForProcessing(20).
 				Schema([]filament.Component{forms.NewTextInput("name").Label("Task name").Required(true).MaxLength(100)}),
 			projectBrief(),
-			schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
 				project, err := ctx.Subject[models.Project]()
 				if err != nil || project == nil {
 					return "No project saved yet.", err
@@ -96,7 +96,7 @@ func projectBrief() *schemas.Section {
 		RelationshipCondition(filament.State("brief.summary").IsFilled()).
 		Schema([]filament.Component{
 			forms.NewTextInput("summary").Label("Brief summary").MaxLength(255),
-			schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
 				brief, err := ctx.Subject[models.ProjectBrief]()
 				if err != nil {
 					return "", err

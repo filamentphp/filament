@@ -99,7 +99,7 @@ func teamShortcuts() *actions.ActionGroup {
 			actions.NewAction("review").HiddenTrigger(true).
 				Modal(actions.NewModal().Heading("Invitation preview").Icon(filament.HeroiconEnvelope)).
 				Schema([]filament.Component{
-					schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+					schemas.NewText(func(ctx *filament.Context) (string, error) {
 						email, _ := ctx.MountArguments()["email"].(string)
 
 						return "Prepared for " + email, nil

@@ -80,7 +80,7 @@ pub(super) fn page() -> Page {
                 .schema([Section::new("Row")
                     .key("card")
                     .after_header([TextInput::new("note").default("Row").into(), tool()])
-                    .footer([Text::new("").content(|context: Context| async move {
+                    .footer([Text::new(|context: Context| async move {
                         Ok(context.get_string("../label").unwrap_or_default())
                     })])
                     .schema([TextInput::new("label")])])

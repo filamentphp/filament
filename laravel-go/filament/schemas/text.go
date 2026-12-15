@@ -14,8 +14,9 @@ type Text struct {
 	badge   filament.Prop[bool]
 }
 
-// NewText returns text with this content.
-func NewText(content string) *Text {
+// NewText returns text with this content: a string, a callback or an
+// [filament.Expression], as [Text.Content] takes.
+func NewText[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](content V) *Text {
 	text := &Text{
 		content: filament.NewProp[string](content),
 		color:   filament.NewProp[filament.Color](filament.ColorGray),

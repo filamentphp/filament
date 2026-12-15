@@ -347,7 +347,7 @@ func TestExpressionsReadNumbersAHookSetAndCustomComponentsSendThem(t *testing.T)
 			return nil
 		}),
 		forms.NewTextInput("tags"),
-		schemas.NewText("").Content(filament.When(filament.State("tags").IsIn(1), "yes", "no")),
+		schemas.NewText(filament.When(filament.State("tags").IsIn(1), "yes", "no")),
 		tagBadge{map[string]any{"label": filament.NewProp[string](filament.When(filament.State("tags").IsIn(1), "one", "other"))}},
 	}))
 
@@ -368,8 +368,8 @@ func TestExpressionsReadNumbersAHookSetAndCustomComponentsSendThem(t *testing.T)
 func TestExpressionsReadANumberTooLargeForAFloatAsInfinity(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewTextInput("amount").Live(true),
-		schemas.NewText("").Content(filament.When(filament.State("amount").IsGreaterThan(0), "positive", "not positive")),
-		schemas.NewText("").Content(filament.When(filament.State("amount").IsLessThan(0), "negative", "not negative")),
+		schemas.NewText(filament.When(filament.State("amount").IsGreaterThan(0), "positive", "not positive")),
+		schemas.NewText(filament.When(filament.State("amount").IsLessThan(0), "negative", "not negative")),
 	}))
 
 	huge := "1" + strings.Repeat("0", 399)

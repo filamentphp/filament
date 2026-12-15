@@ -202,7 +202,7 @@ func TestAPanelPreservesPageQueryInputsForMethodRecordResolution(t *testing.T) {
 	client := newClient(t, filament.NewPanel("admin").Path("staff").Pages(filament.NewPage("edit").Content([]filament.Component{
 		forms.NewForm("form").Subject(subject).Schema([]filament.Component{
 			forms.NewTextInput("title"),
-			schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
 				record, err := ctx.Subject[routedRecord]()
 				if err != nil {
 					return "", err

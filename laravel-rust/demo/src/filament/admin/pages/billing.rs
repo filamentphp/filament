@@ -26,14 +26,13 @@ pub fn page() -> Page {
             .schema([Section::new("Subscription")
                 .key("subscription")
                 .description("Manage your plan and invoice details.")
-                .after_header([Text::new("")
-                    .content(when(
-                        state("../plan").is("annual"),
-                        "Annual plan · £240 per year",
-                        "Monthly plan · £24 per month",
-                    ))
-                    .key("summary")
-                    .visible(state("../plan").is_in(["monthly", "annual"]))])
+                .after_header([Text::new(when(
+                    state("../plan").is("annual"),
+                    "Annual plan · £240 per year",
+                    "Monthly plan · £24 per month",
+                ))
+                .key("summary")
+                .visible(state("../plan").is_in(["monthly", "annual"]))])
                 .schema([
                     Component::from(
                         Select::new("plan")

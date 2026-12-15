@@ -88,7 +88,7 @@ func subjectDescription(ctx *filament.Context) (string, error) {
 }
 
 func subjectSnapshot() *schemas.Text {
-	return schemas.NewText("").Content(subjectDescription)
+	return schemas.NewText(subjectDescription)
 }
 
 func subjectConformancePage() *filament.Page {
@@ -190,7 +190,7 @@ func subjectConformancePage() *filament.Page {
 		return &subjectPost{ID: ctx.String("headline"), Title: "Selected"}, nil
 	})
 	methods := forms.NewForm("methods").Subject(existing).Schema([]filament.Component{
-		forms.NewTextInput("headline"), newSubjectProbe(), schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+		forms.NewTextInput("headline"), newSubjectProbe(), schemas.NewText(func(ctx *filament.Context) (string, error) {
 			label, err := subjectDescription(ctx)
 			return label + "|" + ctx.String("headline"), err
 		}),

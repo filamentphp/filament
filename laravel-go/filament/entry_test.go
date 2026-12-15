@@ -75,7 +75,7 @@ func TestACustomEntryResolvesItsStateOnceForCommonAndCustomPropsOnly(t *testing.
 			return filament.AlignmentCenter, nil
 		}).
 		Maximum(func(ctx *filament.Context) (int, error) { return ctx.EntryState().(int) + 1, nil }).
-		Schema([]filament.Component{schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+		Schema([]filament.Component{schemas.NewText(func(ctx *filament.Context) (string, error) {
 			if ctx.EntryState() != nil {
 				return "", errors.New("child inherited the entry state")
 			}

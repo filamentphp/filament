@@ -45,8 +45,6 @@ Section::new("Cart")
 
 <DynamicSetting language="rust" methods="icon() icon_color() icon_size()" expressions="browser" />
 
-Pass `None` to `icon_color()` or `icon_size()` to clear them. Their callbacks return an `Option`.
-
 ## Setting the heading level
 
 Sections use an `h2` heading by default. You may choose `HeadingLevel::H1` through `HeadingLevel::H6` to match the page's document outline:

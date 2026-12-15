@@ -19,8 +19,7 @@ func Billing() *filament.Page {
 					Key("subscription").
 					Description("Manage your plan and invoice details.").
 					AfterHeader([]filament.Component{
-						schemas.NewText("").
-							Content(filament.When(filament.State("../plan").Is("annual"), "Annual plan · £240 per year", "Monthly plan · £24 per month")).
+						schemas.NewText(filament.When(filament.State("../plan").Is("annual"), "Annual plan · £240 per year", "Monthly plan · £24 per month")).
 							Key("summary").
 							Visible(filament.State("../plan").IsIn("monthly", "annual")),
 					}).

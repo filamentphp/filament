@@ -51,8 +51,9 @@ type Section struct {
 	contained        filament.Prop[bool]
 }
 
-// NewSection returns a section with this heading. An empty heading is left out.
-func NewSection(heading string) *Section {
+// NewSection returns a section with this heading: a string, a callback or an
+// [filament.Expression], as [Section.Heading] takes. An empty heading is left out.
+func NewSection[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](heading V) *Section {
 	section := &Section{
 		heading:      filament.NewProp[string](heading),
 		headingLevel: filament.NewProp[HeadingLevel](HeadingLevelH2),

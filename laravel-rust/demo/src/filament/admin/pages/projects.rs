@@ -79,14 +79,13 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
                         .max_length(100)])
                     .into(),
                 project_brief().into(),
-                Text::new("")
-                    .content(|context: Context| async move {
-                        Ok(context.subject::<Project>()?.map_or_else(
-                            || "No project saved yet.".to_owned(),
-                            |project| format!("Editing project {}", project.id),
-                        ))
-                    })
-                    .into(),
+                Text::new(|context: Context| async move {
+                    Ok(context.subject::<Project>()?.map_or_else(
+                        || "No project saved yet.".to_owned(),
+                        |project| format!("Editing project {}", project.id),
+                    ))
+                })
+                .into(),
             ])
             .into(),
     ])
@@ -117,18 +116,17 @@ fn project_brief() -> Section {
                     .label("Brief summary")
                     .max_length(255),
             ),
-            Text::new("")
-                .content(|context: Context| async move {
-                    Ok(if context
-                        .subject::<ProjectBrief>()?
-                        .is_some_and(|brief| brief.is_locked)
-                    {
-                        "This brief is locked against deletion."
-                    } else {
-                        "Only your project can load or change this brief."
-                    }
-                    .to_owned())
-                })
-                .into(),
+            Text::new(|context: Context| async move {
+                Ok(if context
+                    .subject::<ProjectBrief>()?
+                    .is_some_and(|brief| brief.is_locked)
+                {
+                    "This brief is locked against deletion."
+                } else {
+                    "Only your project can load or change this brief."
+                }
+                .to_owned())
+            })
+            .into(),
         ])
 }

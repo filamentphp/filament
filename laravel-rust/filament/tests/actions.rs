@@ -1269,15 +1269,14 @@ async fn same_key_forms_have_distinct_subjects_and_failed_handoffs_discard_owner
             .surface("editor", modal.schema([saving]))
             .schema([
                 Component::from(TextInput::new("title")),
-                Text::new("")
-                    .content(|context: Context| async move {
-                        Ok(context
-                            .subject::<String>()?
-                            .as_deref()
-                            .cloned()
-                            .unwrap_or_default())
-                    })
-                    .into(),
+                Text::new(|context: Context| async move {
+                    Ok(context
+                        .subject::<String>()?
+                        .as_deref()
+                        .cloned()
+                        .unwrap_or_default())
+                })
+                .into(),
             ]),
     );
     for (surface, title) in [
@@ -1418,14 +1417,13 @@ async fn a_failed_owner_render_after_apply_marks_only_the_nested_editor_as_saved
     let owner = Form::new("owner").schema([
         Component::from(editor),
         TextInput::new("title").into(),
-        Text::new("")
-            .content(|context: Context| async move {
-                if context.get("title") == "Updated" {
-                    return Err(laravel::abort(403));
-                }
-                Ok("Draft".to_owned())
-            })
-            .into(),
+        Text::new(|context: Context| async move {
+            if context.get("title") == "Updated" {
+                return Err(laravel::abort(403));
+            }
+            Ok("Draft".to_owned())
+        })
+        .into(),
     ]);
     let app =
         common::form_app(Form::new("settings").surface("details", Modal::new().schema([owner])));
@@ -1467,11 +1465,10 @@ async fn a_field_owned_handoff_renders_siblings_with_the_changed_draft() {
         Form::new("settings").schema([
             Component::from(TextInput::new("owner").surface("details", editor)),
             TextInput::new("title").into(),
-            Text::new("")
-                .content(|context: Context| async move {
-                    Ok(context.get_string("title").unwrap_or_default())
-                })
-                .into(),
+            Text::new(|context: Context| async move {
+                Ok(context.get_string("title").unwrap_or_default())
+            })
+            .into(),
         ]),
     );
     let response = app

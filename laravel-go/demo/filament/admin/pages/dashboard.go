@@ -24,8 +24,7 @@ func Dashboard() *filament.Page {
 							forms.NewSelectOption("published", "Published"),
 							forms.NewSelectOption("hidden", "Hidden"),
 						}).Default("draft"),
-						schemas.NewText("").
-							Content(filament.When(filament.State("status").Is("published"), "Ready for readers", "Not published yet")).
+						schemas.NewText(filament.When(filament.State("status").Is("published"), "Ready for readers", "Not published yet")).
 							Color(filament.When(filament.State("status").Is("published"), filament.ColorSuccess, filament.ColorWarning)).
 							Size(filament.When(filament.State("status").Is("published"), filament.TextSizeLarge, filament.TextSizeSmall)).
 							Weight(filament.When(filament.State("status").Is("published"), filament.FontWeightSemiBold, filament.FontWeightNormal)).

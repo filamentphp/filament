@@ -41,7 +41,7 @@ func persistenceConformancePage() *filament.Page {
 	fields := func() []filament.Component {
 		return []filament.Component{
 			forms.NewTextInput("headline").Attribute("title").Required(true),
-			schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
 				record, err := ctx.Subject[persistedArticle]()
 				if err != nil || record == nil {
 					return "new", err
