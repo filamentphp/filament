@@ -1,10 +1,10 @@
 ---
-title: Uploads
+title: Upload policies
 ---
 
 ## Introduction
 
-An upload policy authorizes every file a component receives and holds the settings shared by the fields that use it. A [file upload field](10-file-upload.md) without a policy uses a default one that only lets signed-in users upload:
+The [file upload field](10-file-upload.md) works without a policy: by default, only signed-in users can upload, and existing files show when the form fills them. An upload policy authorizes every file a component receives differently, and holds the settings shared by the fields that use it:
 
 ```php
 use Filament\Forms\Components\FileUpload;
@@ -81,7 +81,7 @@ The [React upload hook](../../../ui/docs/07-uploads.md) sends files using the co
 
 ## Resolving existing files
 
-Filament denies existing files by default, even real paths on your disk. Use `resolveExistingUsing()` to return the stored path of a value the field was filled with, after checking that the current user may access it. Return `null` to deny it:
+Stored paths the form fills are shown without a policy. Use `resolveExistingUsing()` to authorize other values, such as the IDs returned by `saveUploadedFileUsing()`, by returning their stored path after checking that the current user may access them. Return `null` to deny a value:
 
 ```php
 use Filament\Upload;
@@ -95,7 +95,7 @@ Upload::make('receipts')
         ->value('path'));
 ```
 
-Fill the field with the values you saved, such as stored paths or the IDs returned by `saveUploadedFileUsing()`. Existing values are submitted unchanged. The callback can also request `$scope`. Reserve references starting with `tmp:` and `stage:` for Filament.
+Existing values are submitted unchanged. The callback can also request `$scope`. Reserve references starting with `tmp:` and `stage:` for Filament.
 
 ## Providing preview and thumbnail URLs
 

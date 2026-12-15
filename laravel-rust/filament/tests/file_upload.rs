@@ -6,10 +6,10 @@ use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::actions::Action;
+use filament::actions::{Action, Modal};
 use filament::expression::state;
 use filament::forms::{
-    Dimensions, FileUpload, FileUploadPanelLayout, FileUploadResizeMode, Form, TextInput,
+    Dimensions, FileUpload, FileUploadPanelLayout, FileUploadResizeMode, Form, Repeater, TextInput,
 };
 use filament::schemas::{Component, Method, Section};
 use filament::{Context, Page, Panel, Schema, Upload};
@@ -1068,6 +1068,188 @@ async fn custom_storage_requires_a_durable_id_before_calling_the_form_handler() 
 }
 
 #[laravel::test]
+async fn filled_files_show_and_submit_without_a_policy_in_any_repeater_item_but_other_paths_are_denied()
+ {
+    let submitted = Submitted::default();
+    let form = submitted
+        .form()
+        .fill_using(|_| async {
+            Ok(json!({
+                "cover": "covers/a.png",
+                "rows": [{ "photo": "rows/b.png" }, { "photo": "rows/c.png" }],
+                "groups": [{ "items": [{ "photo": "groups/d.png" }] }]
+            }))
+        })
+        .schema([
+            Component::from(FileUpload::new("cover").upload(documents())),
+            Repeater::new("rows")
+                .schema([FileUpload::new("photo").upload(documents())])
+                .into(),
+            Repeater::new("groups")
+                .schema([
+                    Repeater::new("items").schema([FileUpload::new("photo").upload(documents())])
+                ])
+                .into(),
+        ]);
+    let app = common::form_app(form);
+    app.scope(async || {
+        let disk = storage::fake("local").expect("disk");
+        for path in [
+            "covers/a.png",
+            "rows/b.png",
+            "rows/c.png",
+            "groups/d.png",
+            "secret.png",
+        ] {
+            disk.put(path, image(4, 4, ImageFormat::Png))
+                .await
+                .expect("file");
+        }
+        let metadata = |component: &str, reference: &str, state: Value| {
+            app.post(METHODS)
+                .header("x-filament-upload", "metadata")
+                .json(json!({ "component": component, "reference": reference, "state": state }))
+        };
+
+        let response = metadata("settings.cover", "covers/a.png", json!({})).await;
+        assert_eq!(response.assert_ok().json()["mimeType"], json!("image/png"));
+        metadata("settings.cover", "secret.png", json!({}))
+            .await
+            .assert_status(404);
+        // Items match in any order: a value filled in one item may move to another.
+        metadata(
+            "settings.rows.moved.photo",
+            "rows/c.png",
+            json!({ "rows": ["moved"] }),
+        )
+        .await
+        .assert_ok();
+        metadata("settings.cover", "rows/c.png", json!({}))
+            .await
+            .assert_status(404);
+        metadata(
+            "settings.groups.outer.items.inner.photo",
+            "groups/d.png",
+            json!({ "groups": ["outer"], "groups.outer.items": ["inner"] }),
+        )
+        .await
+        .assert_ok();
+
+        let state = json!({
+            "cover": "covers/a.png",
+            "rows": ["moved", "added"],
+            "rows.moved.photo": "rows/c.png",
+            "rows.added.photo": "secret.png"
+        });
+        app.post(METHODS)
+            .json(common::submit(state))
+            .await
+            .assert_errors(&["rows.added.photo"])
+            .assert_no_errors(&["cover", "rows.moved.photo"]);
+        assert_eq!(submitted.get(), None);
+        let state = json!({
+            "cover": "covers/a.png",
+            "rows": ["moved"],
+            "rows.moved.photo": "rows/c.png",
+            "groups": ["outer"],
+            "groups.outer.items": ["inner"],
+            "groups.outer.items.inner.photo": "groups/d.png"
+        });
+        app.post(METHODS)
+            .json(common::submit(state))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            submitted.get(),
+            Some(json!({
+                "cover": "covers/a.png",
+                "rows": [{ "photo": "rows/c.png" }],
+                "groups": [{ "items": [{ "photo": "groups/d.png" }] }]
+            }))
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_dialog_form_does_not_trust_files_it_fills_from_browser_arguments() {
+    let editor = Form::new("editor")
+        .fill_using(|context| async move {
+            Ok(json!({ "cover": context.arguments().get("cover").cloned() }))
+        })
+        // The startup checks reject uploads in dialogs, but don't run schema callbacks.
+        .schema([Section::new("Cover").schema(|_| async {
+            Ok(vec![Component::from(
+                FileUpload::new("cover").upload(documents()),
+            )])
+        })])
+        .submit_using(|_, _: Value| async { Ok(()) });
+    let app =
+        common::form_app(Form::new("settings").surface("edit", Modal::new().schema([editor])));
+    app.scope(async || {
+        storage::fake("local")
+            .expect("disk")
+            .put("secret.png", image(4, 4, ImageFormat::Png))
+            .await
+            .expect("file");
+        let arguments = json!({ "cover": "secret.png" });
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "settings",
+                "surface",
+                json!({
+                    "surface": "edit", "key": "edit", "mount": arguments,
+                    "request": common::call("editor", "submit", arguments, json!({ "cover": "secret.png" }))
+                }),
+                json!({}),
+            ))
+            .await;
+        let body = response.assert_ok().json();
+        assert!(
+            body["result"]["errors"].get("cover").is_some(),
+            "the copied path was trusted: {body}"
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_filled_custom_storage_id_is_accepted_without_reading_a_disk_file_of_that_name() {
+    let submitted = Submitted::default();
+    let form = submitted
+        .form()
+        .fill_using(|_| async { Ok(json!({ "avatar": "42" })) })
+        .schema([FileUpload::new("avatar")
+            .upload(documents())
+            .save_uploaded_file_using(|_, _| async { Ok("43".to_owned()) })]);
+    let app = common::form_app(form);
+    app.scope(async || {
+        // A readable image named like the ID: previewing it would show the wrong file.
+        storage::fake("local")
+            .expect("disk")
+            .put("42", image(4, 4, ImageFormat::Png))
+            .await
+            .expect("file");
+        app.post(METHODS)
+            .header("x-filament-upload", "metadata")
+            .json(json!({ "component": "settings.avatar", "reference": "42" }))
+            .await
+            .assert_status(404);
+        app.post(METHODS)
+            .json(common::submit(json!({ "avatar": "42" })))
+            .await
+            .assert_submitted();
+        assert_eq!(submitted.get(), Some(json!({ "avatar": "42" })));
+        app.post(METHODS)
+            .json(common::submit(json!({ "avatar": "41" })))
+            .await
+            .assert_errors(&["avatar"]);
+    })
+    .await;
+}
+
+#[laravel::test]
 async fn a_multiple_upload_checks_every_name_and_reference_before_submitting_the_ordered_list() {
     let submitted = Submitted::default();
     let calls = Arc::new(AtomicUsize::new(0));
@@ -1155,7 +1337,8 @@ async fn a_protected_reference_opted_into_submission_still_needs_authorization()
     let submitted = Submitted::default();
     let form = submitted
         .form()
-        .fill_using(|_| async { Ok(json!({ "cover": "unavailable" })) })
+        // A filled existing file is trusted, but a filled temporary reference may have expired.
+        .fill_using(|_| async { Ok(json!({ "cover": "tmp:unavailable" })) })
         .schema([FileUpload::new("cover")
             .upload(documents())
             .disabled(true)
@@ -1334,12 +1517,13 @@ async fn custom_storage_preserves_a_disabled_fields_authorized_id_but_cannot_pro
         app.post(METHODS)
             .json(common::submit(json!({"cover":"forged"})))
     };
-    submit().await.assert_errors(&["cover"]);
     submit()
         .header("x-saved", &reference)
         .await
         .assert_status(403);
     assert_eq!(submitted.get(), None);
+    // The filled ID needs no policy to be kept.
+    submit().await.assert_submitted();
     submit()
         .header("x-owner", "member")
         .await
@@ -1402,7 +1586,8 @@ async fn a_protected_file_validates_but_cannot_be_stored_by_a_field_or_form_hand
                 .await
                 .assert_status(status);
         }
-        assert_eq!(checked.load(Ordering::SeqCst), 2);
+        // The filled value needs no check, so only the denied stores could have read it.
+        assert_eq!(checked.load(Ordering::SeqCst), 0);
     }
 }
 

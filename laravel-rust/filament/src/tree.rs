@@ -26,6 +26,7 @@ use crate::schemas::{
     Component, CustomComponent, Inner, Method, Node, NodeProps, SchemaLayout, Surfaces,
 };
 use crate::subject::{Scope, Subjects};
+use crate::upload::UploadTarget;
 use crate::{Context, Schema, Upload};
 
 /// How a walk finds the components inside others.
@@ -369,7 +370,12 @@ impl Tree {
         if entry.upload_policy().is_some()
             && let (Some(key), Some(component)) = (&entry.key, &entry.component)
         {
-            context.upload_target = Some(Arc::new((key.clone(), component.clone())));
+            context.upload_target = Some(Arc::new(UploadTarget {
+                key: key.clone(),
+                component: component.clone(),
+                filled_path: self.filled_path(index),
+                container: entry.container.len(),
+            }));
         }
         if let (Some(item), Some(parent)) = (&entry.item, entry.parent) {
             // The item entry retains its owned record for persistence. Guards use the
@@ -564,6 +570,31 @@ impl Tree {
                             .is_some_and(|value| part == "*" || part == value)
                     }) && target.next().is_some()
             })
+    }
+
+    /// The levels of the state path of the field `index`, with `None` for the key of each item
+    /// around it, or `None` for a component that isn't a field.
+    fn filled_path(&self, index: usize) -> Option<Vec<Option<String>>> {
+        let entry = &self.entries[index];
+        entry.field()?;
+        let mut levels: Vec<Option<String>> = entry
+            .path
+            .as_ref()?
+            .split('.')
+            .map(|level| Some(level.to_owned()))
+            .collect();
+
+        for ancestor in self.ancestors(index) {
+            let item = &self.entries[ancestor];
+            if item.item.is_some()
+                && let Some(path) = &item.path
+                && let Some(level) = levels.get_mut(path.split('.').count() - 1)
+            {
+                *level = None;
+            }
+        }
+
+        Some(levels)
     }
 
     /// The components around the entry `index`, innermost first.

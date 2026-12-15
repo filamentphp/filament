@@ -361,6 +361,8 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub submit_using: Option<FieldTransform>,
     pub(crate) store_uploads: Option<FieldTransform>,
+    /// Whether the field submits file IDs from `save_uploaded_file_using()`, rather than paths.
+    pub(crate) saves_file_ids: bool,
     #[doc(hidden)]
     pub after_state_updated: Option<AfterStateUpdated>,
     #[doc(hidden)]
@@ -430,6 +432,7 @@ impl FieldBase {
             fill_using: None,
             submit_using: None,
             store_uploads: None,
+            saves_file_ids: false,
             after_state_updated: None,
             live: Prop::fixed(None),
             partially_render_after_state_updated: Prop::fixed(false),

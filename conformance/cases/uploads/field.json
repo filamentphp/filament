@@ -54,9 +54,9 @@
                                                 "downloadable": false,
                                                 "panelLayout": null,
                                                 "avatar": false,
-                                                "placeholder": null,
-                                                "uploadingMessage": null,
-                                                "uploadFailedMessage": null,
+                                                "placeholder": "Choose file",
+                                                "uploadingMessage": "Uploading file...",
+                                                "uploadFailedMessage": "Upload failed.",
                                                 "image": null
                                             }
                                         },
@@ -92,9 +92,9 @@
                                                 "downloadable": false,
                                                 "panelLayout": "grid",
                                                 "avatar": false,
-                                                "placeholder": null,
-                                                "uploadingMessage": null,
-                                                "uploadFailedMessage": null,
+                                                "placeholder": "Choose files",
+                                                "uploadingMessage": "Uploading file...",
+                                                "uploadFailedMessage": "Upload failed.",
                                                 "image": {
                                                     "imageEditor": true,
                                                     "circleCropper": false,

@@ -174,19 +174,19 @@ test('`FileUpload` retains the authorized file and other edits on denial, cancel
     assert.deepEqual(await submit(), { title: 'Updated', cover: 'tmp:final' })
 })
 
-test('empty browser expressions restore the picker and transfer messages', async (context) => {
-    const message = (custom) => ({
+test('browser expressions switch the picker and transfer messages', async (context) => {
+    const message = (custom, fallback) => ({
         if: [
             { eq: [{ state: 'title' }, { value: 'Draft' }] },
             { value: custom },
-            { value: '' },
+            { value: fallback },
         ],
     })
     const { page, pick, next } = await render(context, {
         expressions: {
-            placeholder: message('Choose draft'),
-            uploadingMessage: message('Sending draft'),
-            uploadFailedMessage: message('Draft unavailable'),
+            placeholder: message('Choose draft', 'Choose file'),
+            uploadingMessage: message('Sending draft', 'Uploading file...'),
+            uploadFailedMessage: message('Draft unavailable', 'Upload failed.'),
         },
     })
     const title = page.getByLabel('Title')

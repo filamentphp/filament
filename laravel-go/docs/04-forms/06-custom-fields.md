@@ -176,7 +176,7 @@ func (r *Rating) Validate() error {
 }
 ```
 
-For a [custom file picker](uploads), implement `filament.UploadComponent` to declare its policy, which Filament also checks when resolving a dynamic schema.
+For a [custom file picker](upload-policies), implement `filament.UploadComponent` to declare its policy, which Filament also checks when resolving a dynamic schema.
 
 ## Holding a list of items
 

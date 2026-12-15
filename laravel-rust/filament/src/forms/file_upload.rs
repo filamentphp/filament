@@ -576,21 +576,24 @@ impl FileUpload {
         avatar
     }
 
-    /// Sets the text inviting the user to add files.
+    /// Sets the text inviting the user to add files. Without one, or when it's empty, the field
+    /// shows "Choose file", or "Choose files" with [`Self::multiple`].
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
         self.placeholder = placeholder.into();
         self
     }
 
-    /// Sets the status message during a transfer.
+    /// Sets the status message during a transfer, "Uploading file..." without one or when it's
+    /// empty.
     #[must_use]
     pub fn uploading_message(mut self, message: impl Into<Prop<String>>) -> Self {
         self.uploading_message = message.into();
         self
     }
 
-    /// Sets the status message when a transfer fails.
+    /// Sets the status message when a transfer fails, "Upload failed." without one or when it's
+    /// empty.
     #[must_use]
     pub fn upload_failed_message(mut self, message: impl Into<Prop<String>>) -> Self {
         self.upload_failed_message = message.into();
@@ -761,6 +764,7 @@ impl FileUpload {
 
     fn with_storage(mut self) -> Self {
         self.field.store_uploads = Some(store_references(self.storage.clone()));
+        self.field.saves_file_ids = self.storage.save.is_some();
         self
     }
 
@@ -872,6 +876,14 @@ impl Field for FileUpload {
         Box::pin(async move {
             let settings = self.settings(context).await?;
             let definition = context.current_upload()?.definition();
+            let or = |default: &'static str| {
+                move |text: String| non_empty(text).unwrap_or_else(|| default.to_owned())
+            };
+            let placeholder = if settings.multiple {
+                "Choose files"
+            } else {
+                "Choose file"
+            };
             Props::new()
                 .insert("direct", definition.is_direct())
                 .insert("acceptedFileTypes", definition.file_types())
@@ -900,20 +912,20 @@ impl Field for FileUpload {
                 .await?
                 .prop("downloadable", &self.downloadable, context)
                 .await?
-                .prop_map("placeholder", &self.placeholder, context, non_empty)
+                .prop_map("placeholder", &self.placeholder, context, or(placeholder))
                 .await?
                 .prop_map(
                     "uploadingMessage",
                     &self.uploading_message,
                     context,
-                    non_empty,
+                    or("Uploading file..."),
                 )
                 .await?
                 .prop_map(
                     "uploadFailedMessage",
                     &self.upload_failed_message,
                     context,
-                    non_empty,
+                    or("Upload failed."),
                 )
                 .await
         })
@@ -1007,6 +1019,11 @@ impl Field for FileUpload {
             // so any rules count, but only images are ever buffered.
             let checks = !ratios.is_empty() || self.field.has_rules();
             for reference in references {
+                // The server filled this value itself, so it needs no check, as Classic
+                // doesn't check saved files.
+                if upload.is_filled(reference).await? {
+                    continue;
+                }
                 let checked = if checks {
                     upload
                         .read_if(reference, |mime_type| IMAGE_TYPES.contains(&mime_type))

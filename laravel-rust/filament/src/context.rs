@@ -6,11 +6,11 @@ use laravel::http::Request;
 use serde_json::{Map, Value, json};
 
 use crate::Panel;
-use crate::forms::{FormState, get_path, item_keys, relative};
+use crate::forms::{CallbackFuture, FormState, get_path, item_keys, relative};
 use crate::infolists::EntryScope;
-use crate::schemas::Component;
 use crate::subject::{Replacement, Scope};
 use crate::tree::{Memo, lock};
+use crate::upload::UploadTarget;
 
 #[derive(Debug)]
 struct ActionStop(&'static str);
@@ -51,6 +51,21 @@ pub(crate) struct BrowserPaths {
     pub(crate) fields: BTreeSet<String>,
     pub(crate) withheld: BTreeSet<String>,
     pub(crate) selectors: BTreeMap<String, ItemSelector>,
+}
+
+type LoadFilled = Arc<dyn Fn() -> CallbackFuture<Arc<Map<String, Value>>> + Send + Sync>;
+
+/// Loads the form's values as the server fills them, without the browser's input, once per
+/// request.
+#[derive(Clone)]
+pub(crate) struct FilledState(pub(crate) LoadFilled);
+
+impl fmt::Debug for FilledState {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("FilledState")
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug)]
@@ -98,8 +113,10 @@ impl ItemSelector {
 pub struct Context {
     pub(crate) panel: Arc<Panel>,
     pub(crate) form_key: Option<Arc<str>>,
-    pub(crate) upload_target: Option<Arc<(String, Component)>>,
+    pub(crate) upload_target: Option<Arc<UploadTarget>>,
     pub(crate) form_uploads: Option<Arc<HashMap<String, Context>>>,
+    /// The form's filled values, which uploads trust as existing files.
+    pub(crate) filled: Option<FilledState>,
     pub(crate) subject: Option<Arc<Scope>>,
     pub(crate) persistent: bool,
     pub(crate) item_scopes: Arc<HashMap<String, ItemScope>>,
@@ -140,6 +157,7 @@ impl Context {
             form_key: None,
             upload_target: None,
             form_uploads: None,
+            filled: None,
             subject: None,
             persistent: false,
             item_scopes: Arc::default(),
@@ -269,6 +287,12 @@ impl Context {
         }
     }
 
+    /// Whether this is a form in an action's or surface's dialog, which may fill from the
+    /// browser's arguments or the owner's draft.
+    pub(crate) fn is_mounted(&self) -> bool {
+        self.mount_depth > 0
+    }
+
     pub(crate) fn mount_owner(&self) -> Self {
         let owner = self
             .mount_owner
@@ -324,6 +348,15 @@ impl Context {
             state: FormState::new(values),
             old: Value::Null,
             ..self.clone()
+        }
+    }
+
+    /// The same request, in the container whose state path has the levels `container` of the
+    /// form's `filled` values.
+    pub(crate) fn filled_at(&self, filled: Arc<Map<String, Value>>, container: &[String]) -> Self {
+        Self {
+            container: Arc::from(container),
+            ..self.with_state(filled)
         }
     }
 

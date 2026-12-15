@@ -3,6 +3,7 @@ mod multipart;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::slice;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,7 +25,7 @@ use serde_json::{Map, Value, json};
 use crate::forms::CallbackFuture;
 use crate::panel::{MAX_ADDRESS_BYTES, limit_body};
 use crate::props::Prop;
-use crate::schemas::Inner;
+use crate::schemas::{Component, Inner};
 use crate::{Context, Page, Panel};
 
 const TEMPORARY_DIRECTORY: &str = "filament-uploads";
@@ -392,7 +393,7 @@ impl Upload {
             problems.push("disk() and directory() take fixed values or closures, not expressions");
         }
         if let Some(disk) = self.disk.value()
-            && let Some(problem) = self.disk_problem(filesystems, disk)
+            && let Some(problem) = Self::disk_problem(filesystems, disk)
         {
             problems.push(problem);
         }
@@ -406,10 +407,10 @@ impl Upload {
         problems
     }
 
-    fn disk_problem(&self, filesystems: &Filesystems, disk: &str) -> Option<&'static str> {
+    fn disk_problem(filesystems: &Filesystems, disk: &str) -> Option<&'static str> {
         if !filesystems.disks.contains_key(disk) {
             Some("disk() needs a configured disk")
-        } else if self.resolve_existing.is_some() && promotes_on_read(filesystems, disk) {
+        } else if promotes_on_read(filesystems, disk) {
             Some("existing files need without_promotion() on every read-through disk")
         } else {
             None
@@ -672,14 +673,14 @@ impl Context {
     /// same visibility and disabled checks apply as for [`Self::upload`].
     pub fn current_upload(&self) -> laravel::Result<UploadRequest<'_>> {
         if self.form_uploads.is_some() {
-            let (key, _) = self.upload_target.as_deref().or_abort(404)?;
-            return self.upload(key);
+            let target = self.upload_target.as_deref().or_abort(404)?;
+            return self.upload(&target.key);
         }
         self.bound_upload()
     }
 
     fn bound_upload(&self) -> laravel::Result<UploadRequest<'_>> {
-        let (key, component) = self.upload_target.as_deref().or_abort(404)?;
+        let UploadTarget { key, component, .. } = self.upload_target.as_deref().or_abort(404)?;
         let upload = component.upload_policy().or_abort(404)?;
         // A schema callback can supply a field and policy not seen at startup.
         if let Inner::Field(field) = &*component.0
@@ -696,6 +697,18 @@ impl Context {
             key,
         })
     }
+}
+
+/// The component an upload belongs to, and where the form fills its field.
+#[derive(Debug)]
+pub(crate) struct UploadTarget {
+    pub(crate) key: String,
+    pub(crate) component: Component,
+    /// The levels of the field's state path, with `None` for the key of each item around it, or
+    /// `None` for a component that isn't a field.
+    pub(crate) filled_path: Option<Vec<Option<String>>>,
+    /// How many of those levels belong to the field's container.
+    pub(crate) container: usize,
 }
 
 /// Operations on an upload in the current request, from [`Context::upload`].
@@ -797,8 +810,11 @@ impl<'a> UploadRequest<'a> {
             return Ok(source.path);
         }
 
-        let disk = self.permanent_disk().await?;
-        let directory = self.storage_setting(&self.upload.directory).await?;
+        let context = self.context.for_upload();
+        let disk = self.permanent_disk(&context).await?;
+        let directory = self
+            .storage_setting(&self.upload.directory, &context)
+            .await?;
         if !valid_directory(&directory) {
             return Err(storage_failure(laravel::Error::msg(
                 "invalid upload directory",
@@ -846,19 +862,21 @@ impl<'a> UploadRequest<'a> {
         Ok(path)
     }
 
-    async fn storage_setting(&self, setting: &Prop<String>) -> laravel::Result<String> {
+    async fn storage_setting(
+        &self,
+        setting: &Prop<String>,
+        context: &Context,
+    ) -> laravel::Result<String> {
         if let Some(value) = setting.value() {
             return Ok(value.clone());
         }
-        setting.resolve(&self.context.for_upload()).await
+        setting.resolve(context).await
     }
 
-    async fn permanent_disk(&self) -> laravel::Result<String> {
-        let disk = self.storage_setting(&self.upload.disk).await?;
+    async fn permanent_disk(&self, context: &Context) -> laravel::Result<String> {
+        let disk = self.storage_setting(&self.upload.disk, context).await?;
         if self.upload.disk.value().is_none()
-            && let Some(problem) = self
-                .upload
-                .disk_problem(&laravel::config().filesystems, &disk)
+            && let Some(problem) = Upload::disk_problem(&laravel::config().filesystems, &disk)
         {
             return Err(storage_failure(laravel::Error::msg(problem)));
         }
@@ -937,12 +955,19 @@ impl<'a> UploadRequest<'a> {
             if temporary_only || reference.starts_with("stage:") {
                 return Err(laravel::abort(404));
             }
-            let resolve = self.upload.resolve_existing.as_ref().or_abort(404)?;
-            let path = resolve(self.context.for_upload(), reference.to_owned(), scope)
-                .await?
-                .filter(|path| permanent_path(path))
-                .or_abort(404)?;
-            (self.permanent_disk().await?, path, None)
+            // A filled value is a disk path, unless the field saves files itself and stores
+            // their IDs.
+            let (context, path) = match self.filled_context(reference).await? {
+                Some(filled) if !self.saves_file_ids() => (filled, Some(reference.to_owned())),
+                _ => {
+                    let resolve = self.upload.resolve_existing.as_ref().or_abort(404)?;
+                    let context = self.context.for_upload();
+                    let path = resolve(context.clone(), reference.to_owned(), scope).await?;
+                    (context, path)
+                }
+            };
+            let path = path.filter(|path| permanent_path(path)).or_abort(404)?;
+            (self.permanent_disk(&context).await?, path, None)
         };
 
         let (mime_type, file) = self.checked_stream(&disk, &path, size, 404).await?;
@@ -960,6 +985,58 @@ impl<'a> UploadRequest<'a> {
             },
             file.stream,
         ))
+    }
+
+    /// Whether the form filled the field with the existing file `reference` itself, so it needs
+    /// no check, as Classic doesn't check saved files.
+    pub(crate) async fn is_filled(&self, reference: &str) -> laravel::Result<bool> {
+        Ok(!reference.starts_with("tmp:")
+            && !reference.starts_with("stage:")
+            && self.filled_context(reference).await?.is_some())
+    }
+
+    /// The context of the item the server filled with `reference`, when the browser didn't
+    /// supply it alone. Items match in any order, as only this field's own filled values can
+    /// move between them.
+    async fn filled_context(&self, reference: &str) -> laravel::Result<Option<Context>> {
+        let Some(target) = self.context.upload_target.as_deref() else {
+            return Ok(None);
+        };
+        // Prefer the filled state, so a `disk()` callback reads the server's values.
+        if let (Some(filled), Some(levels)) = (&self.context.filled, &target.filled_path) {
+            let values = (filled.0)().await?;
+            let mut path = Vec::new();
+            if filled_at(&values, levels, reference, &mut path) {
+                path.truncate(target.container);
+                return Ok(Some(self.context.filled_at(values, &path)));
+            }
+        }
+
+        let is_default = match &*target.component.0 {
+            Inner::Field(field) => {
+                field.base().fill_using.is_none()
+                    && field
+                        .base()
+                        .default
+                        .as_deref()
+                        .and_then(Prop::value)
+                        .is_some_and(|default| {
+                            references(default).any(|filled| filled == reference)
+                        })
+            }
+            _ => false,
+        };
+        Ok(is_default.then(|| self.context.for_upload()))
+    }
+
+    fn saves_file_ids(&self) -> bool {
+        self.context
+            .upload_target
+            .as_deref()
+            .is_some_and(|target| match &*target.component.0 {
+                Inner::Field(field) => field.base().saves_file_ids,
+                _ => false,
+            })
     }
 
     // Callers must consume the stream to EOF: metadata alone doesn't prove the byte count.
@@ -1316,6 +1393,46 @@ impl<T: Serialize> Ticket<T> {
         }
         Ok(bytes)
     }
+}
+
+/// Whether `values` hold `reference` at the state path `levels`, where `None` matches any item
+/// key, collecting the keys of the path it was found at in `path`.
+fn filled_at(
+    values: &Map<String, Value>,
+    levels: &[Option<String>],
+    reference: &str,
+    path: &mut Vec<String>,
+) -> bool {
+    let Some((level, rest)) = levels.split_first() else {
+        return false;
+    };
+    for (key, value) in values {
+        if level.as_ref().is_some_and(|level| level != key) {
+            continue;
+        }
+        path.push(key.clone());
+        let found = match value {
+            _ if rest.is_empty() => references(value).any(|filled| filled == reference),
+            Value::Object(values) => filled_at(values, rest, reference, path),
+            _ => false,
+        };
+        if found {
+            return true;
+        }
+        path.pop();
+    }
+    false
+}
+
+/// The references in a field's value: a reference, a list of them, or files with names.
+fn references(value: &Value) -> impl Iterator<Item = &str> {
+    let files = match value {
+        Value::Array(files) => files.as_slice(),
+        file => slice::from_ref(file),
+    };
+    files
+        .iter()
+        .filter_map(|file| file.get("reference").unwrap_or(file).as_str())
 }
 
 async fn drain(mut stream: ByteStream) -> laravel::Result<()> {

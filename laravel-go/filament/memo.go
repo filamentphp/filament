@@ -14,6 +14,8 @@ import (
 type memo struct {
 	owner    *Context
 	fills    map[string]*FormState
+	// filling loads each form's filled values, which uploads trust.
+	filling  map[string]func() (*FormState, error)
 	trees    map[string]*tree
 	subjects map[string]resolvedSubject
 	request  *web.Request
@@ -36,7 +38,7 @@ func withMemo(ctx context.Context) context.Context {
 	request, _ := ctx.(*web.Request)
 
 	return context.WithValue(ctx, memoKey{}, &memo{
-		fills: map[string]*FormState{}, trees: map[string]*tree{}, subjects: map[string]resolvedSubject{},
+		fills: map[string]*FormState{}, filling: map[string]func() (*FormState, error){}, trees: map[string]*tree{}, subjects: map[string]resolvedSubject{},
 		request: request,
 	})
 }
@@ -85,6 +87,14 @@ func (m *memo) keepFill(form string, values *FormState) {
 	if m != nil {
 		m.fills[form] = values
 	}
+}
+
+func (m *memo) filler(form string) func() (*FormState, error) {
+	if m == nil {
+		return nil
+	}
+
+	return m.filling[form]
 }
 
 func (m *memo) forget() {

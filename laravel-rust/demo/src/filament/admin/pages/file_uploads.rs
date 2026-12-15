@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use filament::forms::{FileUpload, Form};
 use filament::schemas::Section;
 use filament::{Context, Page, Upload, UploadFile};
@@ -54,13 +52,6 @@ fn session_upload(name: &'static str) -> Upload {
             )))
         })
         .directory(name)
-        .resolve_existing_using(move |context, reference, _| async move {
-            let paths = context
-                .request()
-                .session()?
-                .get::<HashMap<String, String>>(&format!("{name}-paths"));
-            Ok(paths.and_then(|paths| paths.get(&reference).cloned()))
-        })
         .preview_url_using(signed_url)
 }
 
@@ -91,7 +82,6 @@ pub fn page(upload_documents_to_s3: bool) -> Page {
         .schema([
             FileUpload::new("avatar")
                 .upload(photos.clone())
-                .store_files(false)
                 .with_file_names(true)
                 .avatar()
                 .openable(true)
@@ -101,7 +91,6 @@ pub fn page(upload_documents_to_s3: bool) -> Page {
                 .automatically_resize_images_to_height(256),
             FileUpload::new("gallery")
                 .upload(photos)
-                .store_files(false)
                 .with_file_names(true)
                 .multiple(true)
                 .max_files(4)
@@ -112,18 +101,8 @@ pub fn page(upload_documents_to_s3: bool) -> Page {
                 .image_editor_aspect_ratio_options([Some("1:1"), Some("4:3"), Some("16:9")])
                 .automatically_resize_images_to_width(480),
         ])
-        .submit_using(|context, mut profile: Profile| async move {
-            let photos = profile
-                .avatar
-                .iter_mut()
-                .map(|file| ("profile.avatar", file))
-                .chain(
-                    profile
-                        .gallery
-                        .iter_mut()
-                        .map(|file| ("profile.gallery", file)),
-                );
-            store_files(&context, "photos", photos).await?;
+        // The form fills these stored paths back, which shows them again in this session only.
+        .submit_using(|context, profile: Profile| async move {
             context.request().session()?.put("profile", profile);
             Ok(())
         });
@@ -139,7 +118,6 @@ pub fn page(upload_documents_to_s3: bool) -> Page {
         })
         .schema([FileUpload::new("documents")
             .upload(document_policy(upload_documents_to_s3))
-            .store_files(false)
             .multiple(true)
             .max_files(3)
             .reorderable(true)
@@ -147,12 +125,7 @@ pub fn page(upload_documents_to_s3: bool) -> Page {
             .previewable(false)
             .openable(true)
             .downloadable(true)])
-        .submit_using(|context, mut attachments: Attachments| async move {
-            let files = attachments
-                .documents
-                .iter_mut()
-                .map(|file| ("documents.documents", file));
-            store_files(&context, "documents", files).await?;
+        .submit_using(|context, attachments: Attachments| async move {
             context.request().session()?.put("documents", attachments);
             Ok(())
         });
@@ -167,22 +140,4 @@ pub fn page(upload_documents_to_s3: bool) -> Page {
                 .description("Keep up to three PDFs with your profile.")
                 .schema([documents]),
         ])
-}
-
-async fn store_files<'a>(
-    context: &Context,
-    name: &str,
-    files: impl Iterator<Item = (&'static str, &'a mut NamedFile)> + Send,
-) -> laravel::Result<()> {
-    let mut paths = HashMap::new();
-    for (component, file) in files {
-        let path = context.upload(component)?.store(&file.reference).await?;
-        file.reference = path.rsplit('/').next().unwrap_or_default().to_owned();
-        paths.insert(file.reference.clone(), path);
-    }
-    context
-        .request()
-        .session()?
-        .put(&format!("{name}-paths"), paths);
-    Ok(())
 }

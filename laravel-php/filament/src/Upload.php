@@ -6,6 +6,7 @@ use Aws\Exception\AwsException;
 use Aws\ResultInterface;
 use Closure;
 use DateTimeInterface;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Item;
 use Filament\Schemas\ResolvedComponent;
 use finfo;
@@ -24,6 +25,7 @@ use LogicException;
 use Psr\Http\Message\StreamInterface;
 use ReflectionFunction;
 use ReflectionParameter;
+use stdClass;
 
 /**
  * @phpstan-type UploadFile array{reference: string, size: int, mimeType: string, previewUrl?: string, openUrl?: string, thumbnailUrl?: string, downloadUrl?: string}
@@ -402,10 +404,6 @@ class Upload
             || ! in_array(data_get($disk, 'options.ACL', 'private'), ['private', 'bucket-owner-full-control'], true)
         )) {
             throw new LogicException('Temporary uploads require a private S3 bucket.');
-        }
-
-        if (! $temporary && $this->resolveExistingUsing === null) {
-            return;
         }
 
         if ($driver === 'scoped') {
@@ -873,6 +871,11 @@ class Upload
      */
     public function validateFile(string $reference, ?Closure $check): bool
     {
+        // The server filled this value itself, so it needs no check, as Classic doesn't check saved files.
+        if (! str_starts_with($reference, 'tmp:') && ! str_starts_with($reference, 'stage:') && $this->filledContext($this->context(validating: true), $reference) !== null) {
+            return true;
+        }
+
         return $this->read($this->context(validating: true), $reference, fn (array $file, $stream): bool => $check === null || $check(stream_get_meta_data($stream)['uri'] ?? $this->fail(500)));
     }
 
@@ -1020,6 +1023,89 @@ class Upload
         ]));
     }
 
+    /**
+     * The context of the item the server filled with this reference, when the browser didn't supply it alone.
+     * Items match in any order, as only this field's own filled values can move between them.
+     */
+    protected function filledContext(Context $context, string $reference): ?Context
+    {
+        $state = $context->getFilledState();
+
+        if ($state !== null) {
+            $segments = explode('.', $this->entry->path);
+            $containerLength = $this->entry->container === '' ? 0 : substr_count($this->entry->container, '.') + 1;
+
+            foreach ($this->entry->ancestors as $ancestor) {
+                if ($ancestor->isCollectionField()) {
+                    $segments[substr_count($ancestor->path, '.') + 1] = '*';
+                }
+            }
+
+            $container = static::filledContainer($state->all(), array_values($segments), $containerLength, $reference);
+
+            if ($container !== null) {
+                return $context->at($state, $container);
+            }
+        }
+
+        // A constant default also fills items the browser adds.
+        $field = $this->entry->component;
+
+        if ($field instanceof FileUpload && $field->hasConstantDefault() && in_array($reference, static::references($field->getDefault($context)), true)) {
+            return $context;
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  list<string>  $segments  The field's path, with `*` for each item key.
+     * @param  list<string>  $path
+     */
+    protected static function filledContainer(mixed $value, array $segments, int $containerLength, string $reference, array $path = []): ?string
+    {
+        if (count($path) === count($segments)) {
+            return in_array($reference, static::references($value), true) ? implode('.', array_slice($path, 0, $containerLength)) : null;
+        }
+
+        $value = $value instanceof stdClass ? (array) $value : $value;
+
+        if (! is_array($value)) {
+            return null;
+        }
+
+        $segment = $segments[count($path)];
+
+        foreach ($segment === '*' ? array_keys($value) : [$segment] as $key) {
+            if (array_key_exists($key, $value) && ($container = static::filledContainer($value[$key], $segments, $containerLength, $reference, [...$path, (string) $key])) !== null) {
+                return $container;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return list<mixed> */
+    protected static function references(mixed $value): array
+    {
+        $value = $value instanceof stdClass ? (array) $value : $value;
+
+        if (! is_array($value) || array_key_exists('reference', $value)) {
+            $value = [$value];
+        }
+
+        return array_map(static function (mixed $file): mixed {
+            $file = $file instanceof stdClass ? (array) $file : $file;
+
+            return is_array($file) ? ($file['reference'] ?? null) : $file;
+        }, array_values($value));
+    }
+
+    protected function savesFileIds(): bool
+    {
+        return $this->entry->component instanceof FileUpload && $this->entry->component->savesUploadedFilesWithCallback();
+    }
+
     protected function isPermanentPath(string $path): bool
     {
         return ! str_starts_with(strtolower($path) . '/', self::TEMPORARY_PREFIX)
@@ -1044,11 +1130,23 @@ class Upload
             $disk = $this->temporaryDisk;
             $path = $this->temporaryPath($context, $scope, $reference);
         } else {
-            if ($temporaryOnly || $this->resolveExistingUsing === null || str_starts_with($reference, 'stage:')) {
+            if ($temporaryOnly || str_starts_with($reference, 'stage:')) {
                 $this->fail(404);
             }
 
-            $path = $this->evaluate($context, $this->resolveExistingUsing, compact('reference', 'scope'));
+            $filled = $this->filledContext($context, $reference);
+
+            // A filled value is a disk path, unless the field saves files itself and stores their IDs.
+            if ($filled !== null && ! $this->savesFileIds()) {
+                $path = $reference;
+                $context = $filled;
+            } else {
+                if ($this->resolveExistingUsing === null) {
+                    $this->fail(404);
+                }
+
+                $path = $this->evaluate($context, $this->resolveExistingUsing, compact('reference', 'scope'));
+            }
 
             if (! is_string($path) || ! $this->isPermanentPath($path)) {
                 $this->fail(404);

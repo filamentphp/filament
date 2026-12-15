@@ -12,7 +12,7 @@ use Filament\Forms\Components\FileUpload;
 FileUpload::make('attachment');
 ```
 
-By default, only signed-in users can upload JPEG and PNG files of up to 12 MB. To authorize uploads differently, for example for a tenant or a record, pass an [upload policy](09-uploads.md) to `upload()`. Transfers inside modals and slide-overs aren't supported.
+By default, only signed-in users can upload JPEG and PNG files of up to 12 MB. To authorize uploads differently, for example for a tenant or a record, pass an [upload policy](11-upload-policies.md) to `upload()`. Transfers inside modals and slide-overs aren't supported.
 
 > [!CAUTION]
 > Restrict [accepted file types](#file-type-validation) to what you need, and configure your web server so uploaded files can't execute as code. The browser submits an opaque reference, and Filament denies any existing file you haven't [authorized](#showing-existing-files).
@@ -97,7 +97,7 @@ Names come from the browser. Escape them when you display them, and never use th
 
 ## Showing existing files
 
-Filament denies existing files by default, even real paths on your disk. To show saved files, fill the field with the values it submitted and authorize each one with the policy's `resolveExistingUsing()` method, as described in [resolving existing files](09-uploads.md#resolving-existing-files). Existing values are submitted unchanged.
+Stored paths the form is filled with, from its record, `fillUsing()` or `default()`, are shown and submitted unchanged without a policy. Filament never trusts file values from the browser, so these callbacks must not copy them from the request. IDs returned by `saveUploadedFileUsing()` are also submitted unchanged, but like any other value, they only show once the policy's [`resolveExistingUsing()` method](11-upload-policies.md#resolving-existing-files) authorizes them.
 
 ## Avatar mode
 
@@ -341,7 +341,7 @@ FileUpload::make('attachments')
 
 ## Previewing files
 
-By default, images, audio and video are previewed using the policy's [preview URLs](09-uploads.md#providing-preview-and-thumbnail-urls). If you wish to disable the preview for all files, you can use the `previewable(false)` method:
+By default, images, audio and video are previewed using the policy's [preview URLs](11-upload-policies.md#providing-preview-and-thumbnail-urls). If you wish to disable the preview for all files, you can use the `previewable(false)` method:
 
 ```php
 use Filament\Forms\Components\FileUpload;
@@ -377,7 +377,7 @@ FileUpload::make('attachment')
     ->storeFiles(false);
 ```
 
-When the form is submitted, the temporary reference is submitted instead of a stored path. You can then [process the temporary file](09-uploads.md#processing-temporary-files) yourself. This is perfect for temporary files like imported CSVs.
+When the form is submitted, the temporary reference is submitted instead of a stored path. You can then [process the temporary file](11-upload-policies.md#processing-temporary-files) yourself. This is perfect for temporary files like imported CSVs.
 
 <DynamicSetting language="php" methods="storeFiles()" expressions="none" />
 
@@ -470,11 +470,13 @@ FileUpload::make('attachment')
     ->uploadFailedMessage('The attachment could not be uploaded.');
 ```
 
+The placeholder defaults to "Choose file", or "Choose files" for a field that accepts multiple files. The messages default to "Uploading file..." and "Upload failed.". An empty value from the server uses the default, so a browser expression should return the text itself. Image editing errors and size limits keep their own messages.
+
 <DynamicSetting language="php" methods="placeholder() uploadingMessage() uploadFailedMessage()" expressions="browser" />
 
 ## File upload validation
 
-As well as all rules listed on the [forms](01-overview.md) page, there are additional rules that are specific to file uploads. Filament checks each file's contents again when the form is submitted, including existing files.
+As well as all rules listed on the [forms](01-overview.md) page, there are additional rules that are specific to file uploads. Filament checks each new file's contents again when the form is submitted, and each existing file that `resolveExistingUsing()` authorizes. Stored paths the form fills are accepted without being read.
 
 ### File type validation
 
@@ -523,7 +525,7 @@ FileUpload::make('attachment')
     ->maxSize(1024);
 ```
 
-The maximum defaults to 12 MB. Check your `upload_max_filesize`, `post_max_size` and proxy limits before raising it, or [upload directly to S3](09-uploads.md#uploading-directly-to-s3).
+The maximum defaults to 12 MB. Check your `upload_max_filesize`, `post_max_size` and proxy limits before raising it, or [upload directly to S3](11-upload-policies.md#uploading-directly-to-s3).
 
 ### Image dimension validation
 

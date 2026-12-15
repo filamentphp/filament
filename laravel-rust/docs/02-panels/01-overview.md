@@ -89,7 +89,7 @@ You own the replacement stack, including cookie handling, sessions, request-forg
 
 ## Calling component methods
 
-Each page has `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the Inertia page; the `POST` calls a component method and returns JSON. Requests with the `X-Filament-Upload` header instead perform [upload operations](../forms/uploads#understanding-request-and-validation-limits) on that same `POST` route.
+Each page has `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the Inertia page; the `POST` calls a component method and returns JSON. Requests with the `X-Filament-Upload` header instead perform [upload operations](../forms/upload-policies#understanding-request-and-validation-limits) on that same `POST` route.
 
 Use the server-provided `page.methodsUrl` for method requests. It includes the page's query string, so record resolvers can read the same selectors on subsequent requests. Resolve and authorize records on every request; these selectors remain untrusted. Form values, method arguments and changed fields belong in the JSON body, not the URL. Do not derive the endpoint from `window.location` or append a suffix.
 

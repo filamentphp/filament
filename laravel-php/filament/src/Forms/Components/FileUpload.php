@@ -321,6 +321,18 @@ class FileUpload extends Field
         return $this;
     }
 
+    /** @internal */
+    public function hasConstantDefault(): bool
+    {
+        return $this->hasDefault && $this->fillUsing === null && ! $this->default instanceof Closure;
+    }
+
+    /** @internal */
+    public function savesUploadedFilesWithCallback(): bool
+    {
+        return $this->saveUploadedFileUsing !== null;
+    }
+
     public function fetchFileInformation(bool | Closure $condition = true): static
     {
         $this->shouldFetchFileInformation = $condition;
@@ -841,9 +853,9 @@ class FileUpload extends Field
             'downloadable' => $this->evaluateBoolean($this->isDownloadable, $context, 'downloadable'),
             'panelLayout' => $this->getPanelLayout($context),
             'avatar' => $this->isAvatar(),
-            'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder'),
-            'uploadingMessage' => $this->evaluateText($this->uploadingMessage, $context, 'uploadingMessage'),
-            'uploadFailedMessage' => $this->evaluateText($this->uploadFailedMessage, $context, 'uploadFailedMessage'),
+            'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder') ?? ($this->isMultiple($context) ? 'Choose files' : 'Choose file'),
+            'uploadingMessage' => $this->evaluateText($this->uploadingMessage, $context, 'uploadingMessage') ?? 'Uploading file...',
+            'uploadFailedMessage' => $this->evaluateText($this->uploadFailedMessage, $context, 'uploadFailedMessage') ?? 'Upload failed.',
             'image' => $image === [] ? null : $image,
         ];
     }

@@ -440,14 +440,97 @@ func TestFileUploadsRequireADurableIDFromTheStorageCallback(t *testing.T) {
 	}
 }
 
-func TestFileUploadsRecheckRestoredReferencesOnSubmission(t *testing.T) {
-	form := forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
+func TestFileUploadsSubmitRestoredFilledReferencesWithoutReadingThem(t *testing.T) {
+	var submitted map[string]any
+	form := recordingForm(&submitted).FillUsing(func(*filament.Context) (any, error) {
 		return map[string]string{"cover": "no-longer-available"}, nil
 	}).Schema([]filament.Component{
 		forms.NewFileUpload("cover").Upload(documents()).Disabled(true).SubmittedWhenDisabled(true).Validated(false),
 	})
 	client := newClient(t, fileUploadPanel(form))
-	assertErrors(t, submit(client, map[string]any{"cover": nil}), "cover")
+	// The disabled field keeps the value the form filled, which needs no policy.
+	assertSubmitted(t, submit(client, map[string]any{"cover": nil}))
+	assertJSONEqual(t, submitted, map[string]any{"cover": "no-longer-available"})
+}
+
+func TestFileUploadsShowAndSubmitFilesTheFormFillsInAnyRepeaterItemButDenyOtherPaths(t *testing.T) {
+	var submitted map[string]any
+	form := forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{
+			"cover": "covers/a.png", "rows": []any{map[string]any{"photo": "rows/b.png"}, map[string]any{"photo": "rows/c.png"}},
+			"groups": []any{map[string]any{"items": []any{map[string]any{"photo": "nested/d.png"}}}},
+		}, nil
+	}).Schema([]filament.Component{
+		forms.NewFileUpload("cover").Upload(documents()),
+		forms.NewRepeater("rows").Schema([]filament.Component{forms.NewFileUpload("photo").Upload(documents())}),
+		forms.NewRepeater("groups").Schema([]filament.Component{
+			forms.NewRepeater("items").Schema([]filament.Component{forms.NewFileUpload("photo").Upload(documents())}),
+		}),
+	}).SubmitUsing(func(_ *filament.Context, values map[string]any) error {
+		submitted = values
+
+		return nil
+	})
+	client := newClient(t, fileUploadPanel(form))
+	image := webtest.FakeImage("file", "photo.png", 8, 8)
+	for _, name := range []string{"covers/a.png", "rows/b.png", "rows/c.png", "nested/d.png", "secret.png"} {
+		if err := client.Disk("local").Put(client.Context(), name, image.Content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	itemMetadata := func(component, reference string, state map[string]any) *webtest.Response {
+		return client.WithHeader("X-Filament-Upload", "metadata").PostJSON(methodsURL, map[string]any{"component": component, "reference": reference, "state": state})
+	}
+
+	file := metadata(client, methodsURL, "form.cover", "covers/a.png").AssertOK().JSON[filament.UploadFile]()
+	if file.Reference != "covers/a.png" || file.MIMEType != "image/png" {
+		t.Errorf("got %+v, want the filled PNG", file)
+	}
+	metadata(client, methodsURL, "form.cover", "secret.png").AssertNotFound()
+	// Items match in any order: a value filled in one item may move to another.
+	itemMetadata("form.rows.moved.photo", "rows/c.png", map[string]any{"rows": []string{"moved"}}).AssertOK()
+	metadata(client, methodsURL, "form.cover", "rows/c.png").AssertNotFound()
+	nested := map[string]any{"groups": []string{"g"}, "groups.g.items": []string{"i"}}
+	itemMetadata("form.groups.g.items.i.photo", "nested/d.png", nested).AssertOK()
+	itemMetadata("form.groups.g.items.i.photo", "rows/c.png", nested).AssertNotFound()
+	itemMetadata("form.rows.moved.photo", "nested/d.png", map[string]any{"rows": []string{"moved"}}).AssertNotFound()
+
+	state := map[string]any{
+		"cover": "covers/a.png", "rows": []string{"moved", "added"}, "rows.moved.photo": "rows/c.png", "rows.added.photo": "secret.png",
+		"groups": []string{"g"}, "groups.g.items": []string{"i", "j"}, "groups.g.items.i.photo": "nested/d.png", "groups.g.items.j.photo": "secret.png",
+	}
+	assertErrors(t, submit(client, state), "rows.added.photo", "groups.g.items.j.photo")
+	state["rows"], state["rows.added.photo"] = []string{"moved"}, nil
+	state["groups.g.items"], state["groups.g.items.j.photo"] = []string{"i"}, nil
+	assertSubmitted(t, submit(client, state))
+	assertJSONEqual(t, submitted, map[string]any{
+		"cover": "covers/a.png", "rows": []any{map[string]any{"photo": "rows/c.png"}},
+		"groups": []any{map[string]any{"items": []any{map[string]any{"photo": "nested/d.png"}}}},
+	})
+}
+
+func TestFileUploadsAcceptAFilledStorageCallbackIDWithoutReadingADiskFileOfThatName(t *testing.T) {
+	// The callback's IDs are never disk paths, even while files aren't stored.
+	for _, store := range []bool{true, false} {
+		var submitted map[string]any
+		form := recordingForm(&submitted).FillUsing(func(*filament.Context) (any, error) {
+			return map[string]string{"avatar": "42"}, nil
+		}).Schema([]filament.Component{
+			forms.NewFileUpload("avatar").Upload(documents()).StoreFiles(store).SaveUploadedFileUsing(func(*filament.Context, string) (string, error) {
+				return "43", nil
+			}),
+		})
+		client := newClient(t, fileUploadPanel(form))
+		// A readable image named like the ID: previewing it would show the wrong file.
+		if err := client.Disk("local").Put(client.Context(), "42", webtest.FakeImage("file", "photo.png", 8, 8).Content); err != nil {
+			t.Fatal(err)
+		}
+
+		metadata(client, methodsURL, "form.avatar", "42").AssertNotFound()
+		assertSubmitted(t, submit(client, map[string]any{"avatar": "42"}))
+		assertJSONEqual(t, submitted, map[string]any{"avatar": "42"})
+		assertErrors(t, submit(client, map[string]any{"avatar": "41"}), "avatar")
+	}
 }
 
 func TestFileUploadsInspectRestoredHiddenReferencesOnlyDuringValidation(t *testing.T) {

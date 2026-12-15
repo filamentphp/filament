@@ -21,6 +21,7 @@ use super::{
     set_path,
 };
 use crate::actions::Modal;
+use crate::context::FilledState;
 use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
@@ -1057,7 +1058,16 @@ impl Form {
         key: &str,
         input: &Map<String, Value>,
     ) -> laravel::Result<(Context, FormState, Arc<Tree>)> {
-        let bound = self.bound(context, key).await?;
+        let mut bound = self.bound(context, key).await?;
+        // Uploads trust existing files the server fills, never values only the browser sent.
+        // A dialog's form may fill from the browser's arguments or the owner's draft.
+        if !bound.is_mounted() {
+            let (form, filling, form_key) = (self.clone(), bound.clone(), key.to_owned());
+            bound.filled = Some(FilledState(Arc::new(move || {
+                let (form, filling, form_key) = (form.clone(), filling.clone(), form_key.clone());
+                Box::pin(async move { form.filled(&filling, &form_key).await })
+            })));
+        }
         let state = self
             .submitted_state(&bound, key, Input::Flat(input), true)
             .await?;

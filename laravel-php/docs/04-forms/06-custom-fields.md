@@ -60,7 +60,7 @@ For a scalar field, `hasLocalItemDefault()` checks for a fixed scalar or `null` 
 
 ## Building collection fields
 
-To let a custom component receive files, pass an [upload policy](09-uploads.md) to `upload()`. Your renderer uses the absolute component key, not a separate upload URL. Components without a policy can't receive uploads.
+To let a custom component receive files, pass an [upload policy](11-upload-policies.md) to `upload()`. Your renderer uses the absolute component key, not a separate upload URL. Components without a policy can't receive uploads.
 
 For a custom collection field, implement `getItemSchema(?Context $context = null): ?Filament\Schema`: `null` means a scalar field, while a `Schema`, including an empty one, describes the components and layout inside each item. With no context, return fixed components or an empty schema without running callbacks. With a context, resolve the schema inside that item, using its current values, subject, stable `getItemKey()` and zero-based `getItemIndex()`. For example, return `$this->getSchema($context)` to use the inherited `schema()` setting. Filament applies columns to the generated item, not to the list of items.
 

@@ -330,7 +330,7 @@ impl Form {
 
     /// The form's initial values, as [`Form::initial_state`] returns them, which a request loads
     /// once, however many times it needs them, as filling them may query the database.
-    async fn filled(
+    pub(crate) async fn filled(
         &self,
         context: &Context,
         key: &str,

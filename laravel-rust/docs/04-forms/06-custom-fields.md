@@ -168,7 +168,7 @@ fn validate(&self) -> Result<(), Vec<String>> {
 }
 ```
 
-To receive files or look up file metadata, return a reference to your [upload policy](uploads#enabling-uploads-on-a-custom-field) from `upload_policy(&self) -> Option<&filament::Upload>`. During validation, use `context.current_upload()?` to check references for this field.
+To receive files or look up file metadata, return a reference to your [upload policy](upload-policies#enabling-uploads-on-a-custom-field) from `upload_policy(&self) -> Option<&filament::Upload>`. During validation, use `context.current_upload()?` to check references for this field.
 
 ## Holding a list of items
 

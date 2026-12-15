@@ -5,6 +5,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Page;
@@ -55,7 +56,7 @@ it('derives direct upload settings from the selected policy and evaluates contex
         'acceptedFileTypes' => ['image/jpeg', 'image/png'], 'minSize' => null, 'maxSize' => 1, 'chunkSize' => null, 'fetchFileInformation' => true,
         'panelLayout' => 'grid', 'avatar' => false, 'image' => null, 'multiple' => false, 'maxFiles' => 1, 'withFileNames' => false,
         'deletable' => true, 'pasteable' => false, 'previewable' => false, 'openable' => true, 'downloadable' => true,
-        'placeholder' => 'Choose portrait', 'uploadingMessage' => 'portrait', 'uploadFailedMessage' => null,
+        'placeholder' => 'Choose portrait', 'uploadingMessage' => 'portrait', 'uploadFailedMessage' => 'Upload failed.',
     ])->and($schema[1]['expressions'])->toHaveKey('deletable')
         ->and($schema[2]['props']['maxFiles'])->toBe(30)
         ->and($schema[2]['props']['fetchFileInformation'])->toBeFalse()
@@ -356,6 +357,73 @@ it('checks counts, names and distinct references before any file reads and prese
     expect($submitted)->toBe(['photos' => [$second, $first]]);
 });
 
+it('shows and submits files the form fills without a policy, in any repeater item, but denies other paths', function (): void {
+    foreach (['covers/a.png', 'rows/b.png', 'rows/c.png', 'secret.png'] as $path) {
+        $this->disk->put($path, $this->png);
+    }
+    $submitted = null;
+    $form = Form::make('files')->schema([
+        FileUpload::make('cover')->upload($this->upload),
+        Repeater::make('rows')->schema([FileUpload::make('photo')->upload($this->upload)]),
+    ])->fillUsing(static fn (): array => ['cover' => 'covers/a.png', 'rows' => [['photo' => 'rows/b.png'], ['photo' => 'rows/c.png']]])
+        ->submitUsing(static function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        });
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
+    $metadata = fn (string $component, string $reference, array $state = []) => $this->postJson('/admin/edit', ['component' => $component, 'reference' => $reference, 'state' => (object) $state], ['X-Filament-Upload' => 'metadata']);
+
+    $metadata('files.cover', 'covers/a.png')->assertOk()->assertJsonPath('reference', 'covers/a.png')->assertJsonPath('mimeType', 'image/png');
+    $metadata('files.cover', 'secret.png')->assertNotFound();
+    // Items are matched in any order: a value filled in one item may move to another.
+    $metadata('files.rows.moved.photo', 'rows/c.png', ['rows' => ['moved']])->assertOk();
+    $metadata('files.cover', 'rows/c.png')->assertNotFound();
+
+    $state = ['cover' => 'covers/a.png', 'rows' => ['moved', 'added'], 'rows.moved.photo' => 'rows/c.png', 'rows.added.photo' => 'secret.png'];
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => $state])->assertOk()
+        ->assertJsonStructure(['errors' => ['rows.added.photo']])->assertJsonMissingPath('errors.cover')->assertJsonMissingPath('errors.rows.moved.photo');
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => [...$state, 'rows' => ['moved'], 'rows.added.photo' => null]])->assertOk()->assertJsonMissingPath('errors');
+    expect($submitted)->toBe(['cover' => 'covers/a.png', 'rows' => [['photo' => 'rows/c.png']]]);
+});
+
+it('trusts a constant list default in items the browser adds, but nothing an action modal fills from its arguments', function (): void {
+    $this->disk->put('secret.png', $this->png);
+    $this->disk->put('defaults/a.png', $this->png);
+    $form = Form::make('files')->schema([
+        Repeater::make('rows')->schema([FileUpload::make('photos')->upload($this->upload)->multiple()->default(['defaults/a.png'])]),
+    ])->submitUsing(static fn (): null => null);
+    $action = Action::make('avatar')->schema([FileUpload::make('avatar')->upload($this->upload)])
+        ->fillForm(static fn (array $arguments): array => ['avatar' => $arguments['path']])
+        ->action(static fn (array $data): array => $data);
+    Panel::make('admin')->pages([Page::make('edit')->content([$form, $action])])->register();
+
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => ['rows' => ['added'], 'rows.added.photos' => ['defaults/a.png']]])->assertOk()->assertJsonMissingPath('errors');
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => ['rows' => ['added'], 'rows.added.photos' => ['secret.png']]])->assertOk()->assertJsonStructure(['errors' => ['rows.added.photos']]);
+    $this->postJson('/admin/edit', [
+        'component' => 'avatar', 'method' => 'applySurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => ['path' => 'secret.png'], 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['avatar' => 'secret.png'], 'arguments' => (object) [],
+        ]],
+    ])->assertOk()->assertJsonStructure(['result' => ['errors' => ['avatar']]]);
+});
+
+it('accepts a filled `saveUploadedFileUsing()` ID without reading a disk file of that name', function (): void {
+    // A readable image named like the ID: previewing it would show the wrong file.
+    $this->disk->put('42', $this->png);
+    $submitted = null;
+    $form = Form::make('files')->schema([
+        FileUpload::make('avatar')->upload($this->upload)->saveUploadedFileUsing(static fn (): string => '43'),
+    ])->fillUsing(static fn (): array => ['avatar' => '42'])
+        ->submitUsing(static function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        });
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
+
+    $this->postJson('/admin/edit', ['component' => 'files.avatar', 'reference' => '42'], ['X-Filament-Upload' => 'metadata'])->assertNotFound();
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => ['avatar' => '42']])->assertOk()->assertJsonMissingPath('errors');
+    expect($submitted)->toBe(['avatar' => '42']);
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => ['avatar' => '41']])->assertOk()->assertJsonStructure(['errors' => ['avatar']]);
+});
+
 it('checks protected and editable references, including nested fields, but skips excluded fields', function (): void {
     $this->disk->put('saved.png', $this->png);
     $allowed = false;
@@ -375,7 +443,8 @@ it('checks protected and editable references, including nested fields, but skips
     });
     Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $state = ['previous' => 'forged', 'ignored' => 'missing', 'gallery.photos' => ['saved']];
-    $this->postJson('/admin/edit', [...$this->submit, 'state' => $state])->assertOk()->assertJsonStructure(['errors' => ['previous', 'gallery.photos']]);
+    // The protected field keeps its filled default, which needs no policy.
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => $state])->assertOk()->assertJsonStructure(['errors' => ['gallery.photos']])->assertJsonMissingPath('errors.previous');
     $allowed = true;
     $this->postJson('/admin/edit', [...$this->submit, 'state' => ['gallery.photos' => (object) []]])->assertOk()->assertJsonStructure(['errors' => ['gallery.photos']]);
     expect($submitted)->toBeNull();

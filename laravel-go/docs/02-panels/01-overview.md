@@ -94,7 +94,7 @@ You own the replacement stack, including cookie handling, sessions, request-forg
 
 ## Calling component methods
 
-Each page has separate `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the Inertia page; the `POST` calls a component method or handles an [upload](../forms/uploads) identified by `X-Filament-Upload`. The POST route is named `filament.{id}.pages.{slug}.methods`.
+Each page has separate `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the Inertia page; the `POST` calls a component method or handles an [upload](../forms/upload-policies) identified by `X-Filament-Upload`. The POST route is named `filament.{id}.pages.{slug}.methods`.
 
 Use the server-provided `page.methodsUrl` for method requests. It includes the page's query string, so record resolvers can read the same selectors on subsequent requests. Resolve and authorize records on every request; these selectors remain untrusted. Form values, method arguments and changed fields belong in the JSON body, not the URL. Do not derive the endpoint from `window.location` or append a suffix.
 

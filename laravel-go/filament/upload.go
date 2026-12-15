@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"math"
 	"mime"
 	"net/http"
@@ -284,6 +285,8 @@ func (u *Upload) chunkBytes() int64 { return u.chunkSize << 10 }
 type BoundUpload struct {
 	ctx            *Context
 	policy         *Upload
+	tree           *tree
+	index          int
 	disabled       bool
 	inspectionOnly bool
 	err            error
@@ -326,7 +329,10 @@ func (t *tree) bindUpload(ctx context.Context, key string) BoundUpload {
 		}
 	}
 
-	return BoundUpload{ctx: here, policy: t.entries[index].upload, disabled: disabled, inspectionOnly: !usable}
+	return BoundUpload{
+		ctx: here, policy: t.entries[index].upload, tree: t, index: index,
+		disabled: disabled, inspectionOnly: !usable,
+	}
 }
 
 func (b BoundUpload) check(operation string) error {
@@ -349,7 +355,7 @@ func (b BoundUpload) Resolve(reference string) (UploadFile, error) {
 	if err := b.check("metadata"); err != nil {
 		return UploadFile{}, err
 	}
-	file, _, err := b.policy.resolve(b.ctx, reference, false, false)
+	file, _, err := b.resolve(reference, false, false)
 	if err != nil {
 		return UploadFile{}, err
 	}
@@ -364,12 +370,24 @@ func (b BoundUpload) Inspect(reference string, withContents bool) (UploadFile, [
 	if err := b.check("inspect"); err != nil {
 		return UploadFile{}, nil, err
 	}
-	file, contents, err := b.policy.resolve(b.ctx, reference, false, withContents)
+	file, contents, err := b.resolve(reference, false, withContents)
 	if !withContents {
 		contents = nil
 	}
 
 	return file, contents, err
+}
+
+// IsFilled reports whether the form filled the component with the existing
+// reference itself, rather than the browser sending it alone. It's exported
+// only for forms.FileUpload's validation; applications don't call it.
+func (b BoundUpload) IsFilled(reference string) (bool, error) {
+	if b.err != nil || b.policy == nil || strings.HasPrefix(reference, "tmp:") || strings.HasPrefix(reference, "stage:") {
+		return false, nil
+	}
+	filled, err := b.filled(reference)
+
+	return filled != nil, err
 }
 
 // Temporary authorizes a temporary file for processing without copying it.
@@ -378,7 +396,7 @@ func (b BoundUpload) Temporary(reference string) (UploadFile, error) {
 	if err := b.check("temporary"); err != nil {
 		return UploadFile{}, err
 	}
-	file, _, err := b.policy.resolve(b.ctx, reference, true, false)
+	file, _, err := b.resolve(reference, true, false)
 
 	return file, err
 }
@@ -457,7 +475,7 @@ func (b BoundUpload) store(reference string, move bool) (string, error) {
 		return "", err
 	}
 	u, ctx := b.policy, b.ctx
-	file, err := u.locate(ctx, reference, false)
+	file, err := b.locate(reference, false)
 	if err != nil {
 		return "", err
 	}
@@ -629,8 +647,8 @@ func (u *Upload) diskProblem(filesystems config.Filesystems, name string) string
 	if filesystems.Disks[name] == nil {
 		return "Disk must name a configured disk"
 	}
-	if u.resolveExisting != nil && promotesOnRead(filesystems, name, map[string]bool{}) {
-		return "ResolveExistingUsing requires config.PromoteNever on every read-through disk"
+	if promotesOnRead(filesystems, name, map[string]bool{}) {
+		return "Disk requires config.PromoteNever on every read-through disk"
 	}
 
 	return ""
@@ -1133,12 +1151,12 @@ func (u *Upload) open(ctx *Context, scope, purpose, value string) (uploadToken, 
 		token.Size >= u.minBytes() && token.Size <= u.maxBytes()
 }
 
-func (u *Upload) resolve(ctx *Context, reference string, temporaryOnly, needsContents bool) (UploadFile, []byte, error) {
-	file, err := u.locate(ctx, reference, temporaryOnly)
+func (b BoundUpload) resolve(reference string, temporaryOnly, needsContents bool) (UploadFile, []byte, error) {
+	file, err := b.locate(reference, temporaryOnly)
 	if err != nil {
 		return UploadFile{}, nil, err
 	}
-	contents, err := u.inspect(ctx, &file, needsContents, nil)
+	contents, err := b.policy.inspect(b.ctx, &file, needsContents, nil)
 	if err != nil {
 		return UploadFile{}, nil, err
 	}
@@ -1146,7 +1164,8 @@ func (u *Upload) resolve(ctx *Context, reference string, temporaryOnly, needsCon
 	return file, contents, nil
 }
 
-func (u *Upload) locate(ctx *Context, reference string, temporaryOnly bool) (UploadFile, error) {
+func (b BoundUpload) locate(reference string, temporaryOnly bool) (UploadFile, error) {
+	u, ctx := b.policy, b.ctx
 	scope, err := u.scope(ctx)
 	if err != nil {
 		return UploadFile{}, err
@@ -1167,12 +1186,31 @@ func (u *Upload) locate(ctx *Context, reference string, temporaryOnly bool) (Upl
 			MIMEType: token.MIMEType, Path: token.Key, Size: token.Size,
 		}, nil
 	}
-	if temporaryOnly || u.resolveExisting == nil || strings.HasPrefix(reference, "stage:") {
+	if temporaryOnly || strings.HasPrefix(reference, "stage:") {
 		return UploadFile{}, unavailable
 	}
-	name, err := u.resolveExisting(ctx.Clone(), reference, scope)
+	filled, err := b.filled(reference)
 	if err != nil {
 		return UploadFile{}, err
+	}
+	savesIDs := false
+	if filled != nil {
+		if savesIDs, err = b.savesFileIDs(); err != nil {
+			return UploadFile{}, err
+		}
+	}
+
+	// A filled value is a disk path, unless the field saves files itself and stores their IDs.
+	var name string
+	if filled != nil && !savesIDs {
+		name, ctx = reference, filled
+	} else {
+		if u.resolveExisting == nil {
+			return UploadFile{}, unavailable
+		}
+		if name, err = u.resolveExisting(ctx.Clone(), reference, scope); err != nil {
+			return UploadFile{}, err
+		}
 	}
 	if !permanentPath(name) {
 		return UploadFile{}, unavailable
@@ -1183,6 +1221,115 @@ func (u *Upload) locate(ctx *Context, reference string, temporaryOnly bool) (Upl
 	}
 
 	return UploadFile{Reference: reference, Disk: disk, Path: name}, nil
+}
+
+// filled returns the context of the value the server filled the field with,
+// when it holds reference, or nil. Items match in any order, as only the
+// field's own filled values can move between them.
+func (b BoundUpload) filled(reference string) (*Context, error) {
+	entry := &b.tree.entries[b.index]
+	if fill := memoOf(b.ctx).filler(strings.Join(b.tree.rootKeys, ".")); fill != nil {
+		state, err := fill()
+		if err != nil {
+			return nil, err
+		}
+
+		segments := strings.Split(entry.path, ".")
+		for parent := entry.parent; parent >= 0; parent = b.tree.entries[parent].parent {
+			if item := &b.tree.entries[parent]; item.item != "" {
+				segments[strings.Count(item.path, ".")] = "*"
+			}
+		}
+		if found, ok := filledPath(state.values(), segments, nil, reference); ok {
+			here := at(b.ctx, b.ctx.where, copyState(state))
+			here.where.container = found[:len(entry.container)]
+			here.where.path = strings.Join(found, ".")
+
+			return here, nil
+		}
+	}
+
+	// A constant default is the same in every item, so the current one holds it.
+	if entry.field != nil {
+		settings := entry.field.base()
+		value, fixed := settings.fieldDefault.Value()
+		if settings.hasDefault && fixed && settings.fillUsing == nil && slices.Contains(fileReferences(value), reference) {
+			return b.ctx, nil
+		}
+	}
+
+	return nil, nil
+}
+
+// filledPath returns the first path that segments, with `*` for each item
+// key, match in value, where reference is filled, trying items in order and
+// object keys sorted, so the same values always give the same path.
+func filledPath(value any, segments, path []string, reference string) ([]string, bool) {
+	if len(path) == len(segments) {
+		return path, slices.Contains(fileReferences(value), reference)
+	}
+
+	segment := segments[len(path)]
+	switch value := value.(type) {
+	case map[string]any:
+		keys := []string{segment}
+		if segment == "*" {
+			keys = slices.Sorted(maps.Keys(value))
+		}
+		for _, key := range keys {
+			if inner, exists := value[key]; exists {
+				if found, ok := filledPath(inner, segments, with(path, key), reference); ok {
+					return found, true
+				}
+			}
+		}
+	case Items:
+		for _, item := range value {
+			if segment == "*" || item.Key == segment {
+				if found, ok := filledPath(item.Values, segments, with(path, item.Key), reference); ok {
+					return found, true
+				}
+			}
+		}
+	}
+
+	return nil, false
+}
+
+// fileReferences returns the references in a file value: one, a list, or
+// objects holding a `reference` and a `name`.
+func fileReferences(value any) []string {
+	var files []any
+	switch value := value.(type) {
+	case []any:
+		files = value
+	case []string:
+		return value
+	default:
+		files = []any{value}
+	}
+
+	references := make([]string, 0, len(files))
+	for _, file := range files {
+		if named, ok := file.(map[string]any); ok {
+			file = named["reference"]
+		}
+		if reference, ok := file.(string); ok {
+			references = append(references, reference)
+		}
+	}
+
+	return references
+}
+
+func (b BoundUpload) savesFileIDs() (bool, error) {
+	field, ok := b.tree.entries[b.index].component.(uploadStorage)
+	if !ok {
+		return false, nil
+	}
+	_, _, save, err := field.FileStorage(b.ctx.Clone())
+
+	return save != nil, err
 }
 
 func (u *Upload) inspect(ctx *Context, file *UploadFile, needsContents bool, snapshot *os.File) ([]byte, error) {

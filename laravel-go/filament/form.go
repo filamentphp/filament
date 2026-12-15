@@ -715,6 +715,12 @@ func (f *formSettings) requestTree(ctx context.Context, key string, input fieldS
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// Uploads trust existing files the server fills, never values only the
+	// browser sent. A surface's forms can fill from its mount arguments or a
+	// parent's draft, so they trust nothing.
+	if memo := memoOf(bound); memo != nil && memo.owner == nil {
+		memo.filling[key] = func() (*FormState, error) { return f.filled(bound, key) }
+	}
 	resolved, err := f.tree(bound, key, state)
 
 	return bound, state, resolved, err

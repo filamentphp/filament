@@ -17,6 +17,6 @@ For application setup, see the [installation guide](../docs/01-introduction/02-i
 
 ## Trying direct uploads to private S3
 
-The **File uploads** page at `/admin/file-uploads` uses private local storage by default. To send PDFs directly to private S3, set `FILAMENT_DEMO_S3=true` in `.env`. Set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_BUCKET` and `AWS_DEFAULT_REGION`. For path-style S3-compatible storage, set `AWS_ENDPOINT` to an endpoint both the app and the browser can reach, and `AWS_USE_PATH_STYLE_ENDPOINT=true`. Configure the bucket's [CORS, permissions and lifecycle rules](../docs/04-forms/09-uploads.md#uploading-directly-to-s3). Never expose server credentials to the frontend.
+The **File uploads** page at `/admin/file-uploads` uses private local storage by default. To send PDFs directly to private S3, set `FILAMENT_DEMO_S3=true` in `.env`. Set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_BUCKET` and `AWS_DEFAULT_REGION`. For path-style S3-compatible storage, set `AWS_ENDPOINT` to an endpoint both the app and the browser can reach, and `AWS_USE_PATH_STYLE_ENDPOINT=true`. Configure the bucket's [CORS, permissions and lifecycle rules](../docs/04-forms/11-upload-policies.md#uploading-directly-to-s3). Never expose server credentials to the frontend.
 
 PDFs up to 5 MiB use one signed `PUT`. Larger PDFs, up to 8 MiB, use multipart uploads with 5 MiB parts. Photos and all saved files stay on the local disk.

@@ -69,6 +69,9 @@ class Context
     /** @var Closure(string): Upload | null */
     protected ?Closure $resolveUpload = null;
 
+    /** @var Closure(): FormState | null */
+    protected ?Closure $filledState = null;
+
     /** @var array<string, array<string, mixed>> */
     protected array $expressions = [];
 
@@ -198,6 +201,25 @@ class Context
         };
 
         return $context;
+    }
+
+    /**
+     * @internal
+     *
+     * @param  Closure(): FormState  $state
+     */
+    public function withFilledState(Closure $state): static
+    {
+        $context = clone $this;
+        $context->filledState = $state;
+
+        return $context;
+    }
+
+    /** @internal The form's state as the server fills it, without the browser's input. */
+    public function getFilledState(): ?FormState
+    {
+        return $this->filledState === null ? null : ($this->filledState)();
     }
 
     public function upload(?string $key = null): Upload

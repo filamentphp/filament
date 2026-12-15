@@ -1,10 +1,10 @@
 ---
-title: Uploads
+title: Upload policies
 ---
 
 ## Introduction
 
-An upload policy authorizes every file a component receives and holds the settings shared by the fields that use it. A [file upload field](file-upload) without a policy uses a default one that only lets signed-in users upload:
+The [file upload field](file-upload) works without a policy: by default, only signed-in users can upload, and existing files show when the form fills them. An upload policy authorizes every file a component receives differently, and holds the settings shared by the fields that use it:
 
 ```rust
 use filament::forms::FileUpload;
@@ -122,7 +122,7 @@ The [React upload hook](../../../ui/docs/07-uploads.md) sends files using the co
 
 ## Resolving existing files
 
-Filament denies existing files by default, even real paths on your disk. Use `resolve_existing_using()` to return the stored path of a value the field was filled with, after checking that the current user may access it. Return `None` to deny it:
+Stored paths the form fills are shown without a policy. Use `resolve_existing_using()` to authorize other values, such as the IDs returned by `save_uploaded_file_using()`, by returning their stored path after checking that the current user may access them. Return `None` to deny a value:
 
 ```rust
 use filament::Upload;
@@ -144,7 +144,7 @@ Upload::new("receipts")
     })
 ```
 
-Fill the field with the values you saved, such as stored paths or the IDs returned by `save_uploaded_file_using()`. Existing values are submitted unchanged. The callback also receives the `scope`. Reserve references starting with `tmp:` and `stage:` for Filament.
+Existing values are submitted unchanged. The callback also receives the `scope`. Reserve references starting with `tmp:` and `stage:` for Filament.
 
 ## Providing preview and thumbnail URLs
 

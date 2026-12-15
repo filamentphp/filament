@@ -25,7 +25,7 @@ export const components = { gallery }
 
 ## Uploading from your own control
 
-`useUpload()` sends one file at a time to the component's upload policy, configured in [Laravel PHP](../../laravel-php/docs/04-forms/09-uploads.md#enabling-uploads-on-a-custom-field), [Laravel Rust](../../laravel-rust/docs/04-forms/09-uploads.md#enabling-uploads-on-a-custom-field) or [Laravel Go](../../laravel-go/docs/04-forms/09-uploads.md#enabling-uploads-on-a-custom-field). Pass it the renderer's `key`, and commit the returned `reference` to the field in `onUploaded`:
+`useUpload()` sends one file at a time to the component's upload policy, configured in [Laravel PHP](../../laravel-php/docs/04-forms/11-upload-policies.md#enabling-uploads-on-a-custom-field), [Laravel Rust](../../laravel-rust/docs/04-forms/11-upload-policies.md#enabling-uploads-on-a-custom-field) or [Laravel Go](../../laravel-go/docs/04-forms/11-upload-policies.md#enabling-uploads-on-a-custom-field). Pass it the renderer's `key`, and commit the returned `reference` to the field in `onUploaded`:
 
 ```tsx
 import { canDuplicateFiles, type ComponentRenderer, type FieldProps, useField, useUpload } from '@filament-hq/ui/react'
@@ -95,7 +95,7 @@ The enclosing form blocks submission until every upload settles.
 
 ## Uploading directly to S3
 
-Pass `direct: true` to send the file straight to S3 when the backend enables [direct uploads](../../laravel-php/docs/04-forms/09-uploads.md#uploading-directly-to-s3). Pass the same `chunkSize` as the backend, in kilobytes, to split large files into parts. `FileUpload` does both automatically.
+Pass `direct: true` to send the file straight to S3 when the backend enables [direct uploads](../../laravel-php/docs/04-forms/11-upload-policies.md#uploading-directly-to-s3). Pass the same `chunkSize` as the backend, in kilobytes, to split large files into parts. `FileUpload` does both automatically.
 
 Your bucket's CORS rules must allow your app's origin, `PUT` and `Content-Type`. If your app sets a `connect-src` policy, allow the bucket's origin.
 

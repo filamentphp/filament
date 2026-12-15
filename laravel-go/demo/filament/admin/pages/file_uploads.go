@@ -2,7 +2,6 @@ package pages
 
 import (
 	"net/url"
-	"path"
 	"strings"
 	"time"
 
@@ -42,11 +41,6 @@ func sessionUpload(name string) *filament.Upload {
 			return name + ":" + ctx.Request().Session().ID(), nil
 		}).
 		Directory(name).
-		ResolveExistingUsing(func(ctx *filament.Context, reference, _ string) (string, error) {
-			paths, _ := ctx.Request().Session().Value[map[string]string](name + "-paths")
-
-			return paths[reference], nil
-		}).
 		PreviewURLUsing(signedFileURL)
 }
 
@@ -79,7 +73,7 @@ func FileUploads(documents *filament.Upload) *filament.Page {
 					SubmitActionLabel("Save photos").
 					FillUsing(fillFromSession("profile", map[string]any{})).
 					SubmitUsing(func(ctx *filament.Context, data profile) error {
-						rememberFiles(ctx, "photos", data.Gallery, data.Avatar)
+						// The form fills these stored paths back, which shows them again in this session only.
 						ctx.Request().Session().Put("profile", data)
 
 						return nil
@@ -100,7 +94,6 @@ func FileUploads(documents *filament.Upload) *filament.Page {
 					SubmitActionLabel("Save documents").
 					FillUsing(fillFromSession("documents", map[string]any{})).
 					SubmitUsing(func(ctx *filament.Context, data map[string][]namedFile) error {
-						rememberFiles(ctx, "documents", data["documents"], nil)
 						ctx.Request().Session().Put("documents", data)
 
 						return nil
@@ -111,22 +104,4 @@ func FileUploads(documents *filament.Upload) *filament.Page {
 					}),
 			}),
 	})
-}
-
-// The form has stored new files and submits their paths. Keep only each
-// file's name in the browser and remember where it is for this session.
-func rememberFiles(ctx *filament.Context, name string, files []namedFile, avatar *namedFile) {
-	paths := make(map[string]string)
-	remember := func(file *namedFile) {
-		location := file.Reference
-		file.Reference = path.Base(location)
-		paths[file.Reference] = location
-	}
-	if avatar != nil {
-		remember(avatar)
-	}
-	for index := range files {
-		remember(&files[index])
-	}
-	ctx.Request().Session().Put(name+"-paths", paths)
 }

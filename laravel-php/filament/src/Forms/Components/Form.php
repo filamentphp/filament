@@ -702,6 +702,14 @@ class Form extends Component
         $input = $request instanceof UploadRequest ? $request->state : $request['state'];
         // Every field of a form that a disabled component encloses holds its initial value, whatever the browser sends.
         $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $input, $initial);
+        // Uploads trust existing files the server fills, never values only the browser sent.
+        // A mounted form's fill can read the browser's arguments and drafts, so it trusts nothing.
+        if (! $isMounted) {
+            $filled = $context;
+            $context = $context->withFilledState(function () use ($filled, $key, &$initial): FormState {
+                return $initial ??= $this->initialState($filled, $key);
+            });
+        }
         $tree = $this->tree($context, $state, $key);
 
         if ($request instanceof UploadRequest) {

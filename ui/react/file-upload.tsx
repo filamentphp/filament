@@ -92,11 +92,7 @@ function TransferStatus({
     const { status, error, progress } = transfer
     if (status === 'failed') {
         if (error instanceof ImageExportError)
-            return (
-                <span role="alert">
-                    {props.uploadFailedMessage || error.message}
-                </span>
-            )
+            return <span role="alert">{error.message}</span>
 
         const { minBytes, maxBytes } = sizeLimits(props)
         const message =
@@ -104,10 +100,10 @@ function TransferStatus({
                 ? `File exceeds ${formatFileSize(maxBytes)}.`
                 : transfer.prepared && transfer.prepared.size < minBytes
                   ? `Choose a file of at least ${formatFileSize(minBytes)}.`
-                  : 'Upload failed.'
+                  : props.uploadFailedMessage
         return (
             <span role="alert">
-                {props.uploadFailedMessage || message}
+                {message}
                 {error?.retryAfter ? ` Try again in ${error.retryAfter}s.` : ''}
             </span>
         )
@@ -116,7 +112,7 @@ function TransferStatus({
         return (
             <>
                 <span role="status">
-                    {props.uploadingMessage || 'Uploading…'} {progress}%
+                    {props.uploadingMessage} {progress}%
                 </span>
                 <progress
                     aria-label={transfer.name}
@@ -759,12 +755,7 @@ function FileUploadControl(
                             >
                                 {full
                                     ? 'File limit reached'
-                                    : props.placeholder ||
-                                      (multiple
-                                          ? 'Choose files'
-                                          : entries.length
-                                            ? 'Replace file'
-                                            : 'Choose file')}
+                                    : props.placeholder}
                             </FileInputTrigger>
                             {!full && !disabled && (
                                 <span className="fi-fo-file-upload-drop-hint">

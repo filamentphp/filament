@@ -2,6 +2,7 @@ package forms
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"image"
 	_ "image/jpeg"
@@ -227,17 +228,20 @@ func (f *FileUpload) SaveUploadedFileUsing(save func(ctx *filament.Context, refe
 }
 
 // FileStorage reports whether to store files on submission, whether to move
-// them, and the optional custom handler. It's exported only for the filament
-// package's form handling; applications don't call it.
+// them, and the optional custom handler, even when files aren't stored, as its
+// IDs are never disk paths. It's exported only for the filament package's form
+// handling; applications don't call it.
 func (f *FileUpload) FileStorage(ctx *filament.Context) (store, move bool, save func(*filament.Context, string) (string, error), err error) {
-	if store, err = f.storeFiles.Resolve(ctx); err != nil || !store {
+	if store, err = f.storeFiles.Resolve(ctx); err != nil {
 		return false, false, nil, err
 	}
-	if move, err = f.moveFiles.Resolve(ctx); err != nil {
-		return false, false, nil, err
+	if store {
+		if move, err = f.moveFiles.Resolve(ctx); err != nil {
+			return false, false, nil, err
+		}
 	}
 
-	return true, move, f.saveUploadedFileUsing, nil
+	return store, move, f.saveUploadedFileUsing, nil
 }
 
 // Multiple switches the value from one reference or nil to an ordered list.
@@ -361,21 +365,22 @@ func (f *FileUpload) Avatar() *FileUpload {
 		AutomaticallyUpscaleImagesWhenResizing(false)
 }
 
-// Placeholder sets the file picker's hint.
+// Placeholder sets the file picker's hint, "Choose file" when empty, or
+// "Choose files" for several.
 func (f *FileUpload) Placeholder[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](placeholder V) *FileUpload {
 	f.placeholder = filament.NewProp[string](placeholder)
 
 	return f
 }
 
-// UploadingMessage sets the message during a transfer.
+// UploadingMessage sets the message during a transfer, "Uploading file..." when empty.
 func (f *FileUpload) UploadingMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *FileUpload {
 	f.uploadingMessage = filament.NewProp[string](message)
 
 	return f
 }
 
-// UploadFailedMessage sets the message when a transfer fails.
+// UploadFailedMessage sets the message when a transfer fails, "Upload failed." when empty.
 func (f *FileUpload) UploadFailedMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *FileUpload {
 	f.uploadFailedMessage = filament.NewProp[string](message)
 
@@ -535,6 +540,10 @@ func (f *FileUpload) Props(ctx *filament.Context, field filament.ResolvedField) 
 	if settings.panelLayout != "" {
 		panelLayout = settings.panelLayout
 	}
+	placeholder := "Choose file"
+	if settings.multiple {
+		placeholder = "Choose files"
+	}
 
 	return map[string]any{
 		"direct":               transfer.Direct,
@@ -557,11 +566,17 @@ func (f *FileUpload) Props(ctx *filament.Context, field filament.ResolvedField) 
 		"downloadable":         f.downloadable,
 		"panelLayout":          panelLayout,
 		"avatar":               f.avatar,
-		"placeholder":          filament.MapProp(f.placeholder, wire.TextOrNull),
-		"uploadingMessage":     filament.MapProp(f.uploadingMessage, wire.TextOrNull),
-		"uploadFailedMessage":  filament.MapProp(f.uploadFailedMessage, wire.TextOrNull),
+		"placeholder":          filament.MapProp(f.placeholder, textOr(placeholder)),
+		"uploadingMessage":     filament.MapProp(f.uploadingMessage, textOr("Uploading file...")),
+		"uploadFailedMessage":  filament.MapProp(f.uploadFailedMessage, textOr("Upload failed.")),
 		"image":                f.imageProps(settings),
 	}, nil
+}
+
+// textOr sends fallback for empty text. The browser receives an Expression's
+// result unchanged.
+func textOr(fallback string) func(string) any {
+	return func(text string) any { return cmp.Or(text, fallback) }
 }
 
 // DefaultState returns nil for one file or an empty list for several.
@@ -656,6 +671,15 @@ func (f *FileUpload) ValidateState(ctx *filament.Context, value any, field filam
 
 	upload := ctx.Upload("")
 	for _, reference := range references {
+		// The server filled this value itself, so it needs no check, as Classic
+		// doesn't check saved files.
+		filled, err := upload.IsFilled(reference)
+		if err != nil {
+			return "", err
+		}
+		if filled {
+			continue
+		}
 		file, contents, err := upload.Inspect(reference, checksImage)
 		if err != nil {
 			switch web.StatusOf(err) {
