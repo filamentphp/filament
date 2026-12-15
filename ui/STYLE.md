@@ -7,7 +7,7 @@ How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `r
 - Spell names out in full: `methodArguments`, not `args` (`arguments` is reserved); no `e`, `el` or `cb`.
 - Filament's own fields bind to their form with `useField()`, exactly as custom fields do.
 - Built-in icons render `<Icon alias=…>`, and the UI's alias table holds each alias's default icon. Backends send only icons the developer set. When only the server knows which built-in default applies, it sends the alias, never an icon name.
-- Built-in text, such as button labels, messages and the required mark, is hard-coded English in the component. Backends send only text the developer set.
+- Text a developer can set, such as a modal's button labels or a field's messages, gets its English default on the backend, as in Classic, and the component renders what it's sent. Text with no setting, such as screen reader labels and the required mark, is hard-coded English in the component.
 - Declare types before their first use. Use `type` for unions, mapped and derived types (`Pick<…>`), and `interface` otherwise. Use named exports, except where a tool needs a default export.
 - Imports: package imports, a blank line, then relative imports.
 - Build conditional class lists as an array joined with `.filter(Boolean).join(' ')`. The formatter's Tailwind plugin trims the leading space from a `className` template literal branch such as `${inline ? ' fi-inline' : ''}`, which glues the class names together.
