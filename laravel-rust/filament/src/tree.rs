@@ -1165,17 +1165,15 @@ impl Tree {
         context: &Context,
         state: &FormState,
     ) -> laravel::Result<(Props, Vec<Node>, SchemaLayout, Option<String>)> {
-        let props = match &node.props {
-            NodeProps::Invalid(error) => return Err(laravel::Error::msg(*error)),
-            NodeProps::Static(props) => props.clone().into(),
-            NodeProps::Render(render) => render(at.with_state(state.snapshot())).await?,
-        };
-        let schema = self.render_all(&entry.children, context, state).await?;
-        if let Some(items) = &node.display_items {
-            return items
-                .render(node, entry, &at.with_state(state.snapshot()), props, schema)
-                .await;
+        if let NodeProps::Invalid(error) = &node.props {
+            return Err(laravel::Error::msg(*error));
         }
+        let schema = self.render_all(&entry.children, context, state).await?;
+        let at = at.with_state(state.snapshot());
+        if let Some(items) = &node.display_items {
+            return items.render(node, entry, &at, schema).await;
+        }
+        let props = node.props.resolve(at).await?;
         let layout = entry
             .schema_layout
             .with_overrides(node.columns.as_ref(), node.spacing);

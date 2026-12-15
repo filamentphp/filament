@@ -338,7 +338,13 @@ func TestRepeatableEntriesResolveGridAndTableCallbacksAndCheckTheirColumns(t *te
 				return fmt.Sprintf("%d teams", len(teams)), nil
 			}).
 			AboveContent([]filament.Component{schemas.NewText("Directory")}).
-			Table(func(*filament.Context) ([]schemas.TableColumn, error) { return columns, nil }).
+			Table(func(ctx *filament.Context) ([]schemas.TableColumn, error) {
+				if teams, _ := ctx.EntryState().([]any); len(teams) != 1 {
+					return nil, fmt.Errorf("the table callback read %v instead of the collection", ctx.EntryState())
+				}
+
+				return columns, nil
+			}).
 			Schema([]filament.Component{infolists.NewTextEntry("name")})
 	}
 	subject := filament.NewMapSubject(map[string]any{"teams": []any{map[string]any{"name": "Design"}}})

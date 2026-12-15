@@ -88,7 +88,6 @@ impl DisplayItems {
         component: &CustomComponent,
         entry: &Entry,
         context: &Context,
-        props: Props,
         mut nodes: Vec<Node>,
     ) -> laravel::Result<(Props, Vec<Node>, SchemaLayout, Option<String>)> {
         // Examples preview only a matching collection. Never call an item source
@@ -112,6 +111,11 @@ impl DisplayItems {
             return Err(laravel::Error::msg("display item keys must be unique"));
         }
 
+        // The owner's settings and `grid()` read the collection, as in Laravel PHP.
+        let mut collection_context = context.clone();
+        collection_context.entry_state = Some(Arc::new(collection(&items)));
+        let props = component.props.resolve(collection_context.clone()).await?;
+
         if let Some(schema) = component.schema.value() {
             self.validate_schema(schema.components.len(), Some(&props.values))?;
         }
@@ -119,9 +123,7 @@ impl DisplayItems {
         let grid = if let Some(grid) = self.grid.value() {
             grid.clone()
         } else {
-            let mut inside = context.clone();
-            inside.entry_state = Some(Arc::new(collection(&items)));
-            let grid = self.grid.resolve(&inside).await?;
+            let grid = self.grid.resolve(&collection_context).await?;
             if !grid.is_valid() {
                 return Err(laravel::Error::msg(
                     "a grid() callback must return at least one breakpoint and positive column counts",

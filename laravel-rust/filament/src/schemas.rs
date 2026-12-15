@@ -1225,6 +1225,15 @@ impl NodeProps {
             Box::pin(async move { future.await?.into_props() })
         }))
     }
+
+    /// The props for this render.
+    pub(crate) async fn resolve(&self, context: Context) -> laravel::Result<Props> {
+        match self {
+            Self::Invalid(error) => Err(laravel::Error::msg(*error)),
+            Self::Static(props) => Ok(props.clone().into()),
+            Self::Render(render) => render(context).await,
+        }
+    }
 }
 
 impl fmt::Debug for NodeProps {

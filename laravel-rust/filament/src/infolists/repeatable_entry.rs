@@ -15,6 +15,9 @@ use crate::subject::Instance;
 
 /// Displays one read-only schema per item without registering fields. Use
 /// [`Repeater`](crate::forms::Repeater) for an editable collection instead.
+///
+/// Callbacks for the entry's own settings, such as `label()`, `table()` and `grid()`,
+/// read the collection from [`Context::entry_state`], as [`DisplayItems::grid`] describes it.
 #[derive(Clone, Debug)]
 pub struct RepeatableEntry {
     component: CustomComponent,
@@ -101,8 +104,7 @@ impl RepeatableEntry {
     }
 
     /// Arranges items across columns: a count, breakpoints, or a server callback that works
-    /// them out each render from the collection in [`Context::entry_state`], as
-    /// [`DisplayItems::grid`] describes. Use `columns()` for columns within each item.
+    /// them out each render from the collection. Use `columns()` for columns within each item.
     ///
     /// # Panics
     ///

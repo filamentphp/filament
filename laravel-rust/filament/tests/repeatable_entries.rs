@@ -353,18 +353,29 @@ async fn an_unsupported_branch_must_not_hide_a_preview_of_another_collection() {
 }
 
 #[laravel::test]
-async fn explicit_collections_and_defaults_replace_the_preview_source_and_resolve_headers_once() {
+async fn explicit_collections_and_defaults_replace_the_preview_source_and_reach_label_and_header_callbacks()
+ {
     let calls = Arc::new(AtomicUsize::new(0));
     let counting = Arc::clone(&calls);
     let table = RepeatableEntry::new("teams")
         .state(|_: Context| async { Ok(json!([])) })
         .default(json!([{"name": "Fixed"}]))
         .default(|_: Context| async { Ok(json!([{"name": "Fallback"}, {"name": "Next"}])) })
+        .label(|context: Context| async move {
+            let count = context.entry_state().as_array().map_or(0, Vec::len);
+            Ok(format!("Teams ({count})"))
+        })
         .inline_label(false)
         .hidden_label(true)
-        .table([TableColumn::new(move |_: Context| {
+        .table([TableColumn::new(move |context: Context| {
             counting.fetch_add(1, Ordering::SeqCst);
-            async { Ok("Team".to_owned()) }
+            let first = context.entry_state()[0]["name"].clone();
+            async move {
+                Ok(format!(
+                    "Team, from {}",
+                    first.as_str().unwrap_or("nothing")
+                ))
+            }
         })
         .wrap_header(true)
         .hidden_header_label(true)
@@ -391,8 +402,8 @@ async fn explicit_collections_and_defaults_replace_the_preview_source_and_resolv
     );
     app.get(PAGE).await.assert_ok().assert_inertia()
         .equals("page.schema.0.schema.1.props", json!({
-            "label": "Teams", "inlineLabel": false, "hiddenLabel": true, "placeholder": null,
-            "contained": true, "table": [{"label":"Team", "wrapHeader":true, "hiddenHeaderLabel":true, "alignment":"end", "width":"8rem"}]
+            "label": "Teams (2)", "inlineLabel": false, "hiddenLabel": true, "placeholder": null,
+            "contained": true, "table": [{"label":"Team, from Fallback", "wrapHeader":true, "hiddenHeaderLabel":true, "alignment":"end", "width":"8rem"}]
         }))
         .equals("page.schema.0.schema.1.schema.0.schema.0.props.state", "Fallback")
         .missing("page.schema.0.schema.1.schema.0.schema.0.expressions")

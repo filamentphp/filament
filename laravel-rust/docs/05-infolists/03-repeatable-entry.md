@@ -50,7 +50,7 @@ RepeatableEntry::new("members")
 
 <DynamicSetting language="rust" methods="grid()" expressions="none" />
 
-A `grid()` callback reads the collection from `context.entry_state()`: a list, or an object for keyed items, holding each JSON item, with `null` for native records.
+The collection's presentation callbacks, including `grid()`, `table()` and `label()`, read the resolved items from `context.entry_state()`: a list, or an object for keyed items, holding each JSON item, with `null` for native records.
 
 Use `label()`, `hidden_label()` and `inline_label()` for the collection's [label](overview#presenting-the-value). The item schema inherits the surrounding schema's `inline_label()` setting. [Named slots](overview#adding-extra-content-to-an-entry) on the collection appear once, not once per item. Fields in those outer slots still belong to the surrounding form.
 
