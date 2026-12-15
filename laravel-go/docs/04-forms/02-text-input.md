@@ -323,7 +323,7 @@ forms.NewTextInput("code").
 	Length(8)
 ```
 
-On a numeric or integer input, these count digits instead of characters. A length of `0` removes a limit.
+On a numeric or integer input, these count digits instead of characters.
 
 <DynamicSetting language="go" methods="MinLength() MaxLength() Length()" expressions="browser" />
 

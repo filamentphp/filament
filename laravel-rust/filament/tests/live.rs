@@ -447,7 +447,13 @@ fn contact() -> TextInput {
         })
         .suffix(|_| async { Ok(String::new()) })
         .max_length(|context: Context| async move {
-            Ok((context.state().get("method") == "phone").then_some(5))
+            Ok(
+                if context.state().get_string("method").as_deref() == Some("phone") {
+                    5
+                } else {
+                    0
+                },
+            )
         })
 }
 

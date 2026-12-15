@@ -63,7 +63,7 @@ class TextInput extends Field
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $copyMessage = null;
 
-    /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float) */
+    /** @var int | Expression<int> | Closure(mixed ...): int */
     protected int | Expression | Closure $copyMessageDuration = 2000;
 
     /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float | null) | null */

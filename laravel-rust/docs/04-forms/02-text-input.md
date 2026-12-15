@@ -323,7 +323,7 @@ TextInput::new("code")
     .length(8)
 ```
 
-On a numeric or integer input, these count digits instead of characters. A closure returns `Some` length, or `None` for no limit.
+On a numeric or integer input, these count digits instead of characters.
 
 <DynamicSetting language="rust" methods="min_length() max_length() length()" expressions="browser" />
 

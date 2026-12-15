@@ -65,9 +65,9 @@ pub struct TextInput {
     pub(super) default: Prop<String>,
     pub(super) placeholder: Prop<String>,
     pub(super) affixes: Affixes,
-    pub(super) length: Prop<Option<usize>>,
-    pub(super) max_length: Prop<Option<usize>>,
-    pub(super) min_length: Prop<Option<usize>>,
+    pub(super) length: Prop<usize>,
+    pub(super) max_length: Prop<usize>,
+    pub(super) min_length: Prop<usize>,
     pub(super) input_mode: Prop<String>,
     pub(super) autocomplete: Prop<String>,
     pub(super) autocapitalize: Prop<String>,
@@ -98,9 +98,9 @@ impl TextInput {
             default: Prop::fixed(String::new()),
             placeholder: Prop::fixed(String::new()),
             affixes: Affixes::default(),
-            length: Prop::fixed(None),
-            max_length: Prop::fixed(None),
-            min_length: Prop::fixed(None),
+            length: Prop::fixed(0),
+            max_length: Prop::fixed(0),
+            min_length: Prop::fixed(0),
             input_mode: Prop::fixed(String::new()),
             autocomplete: Prop::fixed(String::new()),
             autocapitalize: Prop::fixed(String::new()),
@@ -271,10 +271,9 @@ impl TextInput {
 
     /// Requires exactly this many characters, or digits for a numeric or integer input, setting
     /// [`max_length()`](Self::max_length) and [`min_length()`](Self::min_length) too: a number, a
-    /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows. A
-    /// closure or expression returns `None` for no limit.
+    /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
     #[must_use]
-    pub fn length(mut self, length: impl Into<Prop<Option<usize>>>) -> Self {
+    pub fn length(mut self, length: impl Into<Prop<usize>>) -> Self {
         let length = length.into();
         self.max_length = length.clone();
         self.min_length = length.clone();
@@ -284,10 +283,9 @@ impl TextInput {
 
     /// Limits the value to this many characters, or digits for a numeric or integer input,
     /// which it also validates: a number, a closure, or an
-    /// [`Expression`](crate::expression::Expression) that the browser follows. A closure or
-    /// expression returns `None` for no limit.
+    /// [`Expression`](crate::expression::Expression) that the browser follows.
     #[must_use]
-    pub fn max_length(mut self, length: impl Into<Prop<Option<usize>>>) -> Self {
+    pub fn max_length(mut self, length: impl Into<Prop<usize>>) -> Self {
         self.max_length = length.into();
         self
     }
@@ -295,7 +293,7 @@ impl TextInput {
     /// Requires at least this many characters, or digits for a numeric or integer input, as
     /// [`max_length()`](Self::max_length) takes it.
     #[must_use]
-    pub fn min_length(mut self, length: impl Into<Prop<Option<usize>>>) -> Self {
+    pub fn min_length(mut self, length: impl Into<Prop<usize>>) -> Self {
         self.min_length = length.into();
         self
     }
@@ -882,6 +880,6 @@ fn tel_pattern(regex: String) -> String {
 const DEFAULT_COPY_MESSAGE: &str = "Copied";
 
 /// `length`, or `None` for `0`, which means no limit.
-fn positive(length: Option<usize>) -> Option<usize> {
-    length.filter(|length| *length > 0)
+fn positive(length: usize) -> Option<usize> {
+    (length > 0).then_some(length)
 }
