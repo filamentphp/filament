@@ -36,6 +36,7 @@ jobs:
       laravel_rust: ${{ steps.paths.outputs.laravel_rust }}
       laravel_go: ${{ steps.paths.outputs.laravel_go }}
       docs: ${{ steps.paths.outputs.docs }}
+      settings: ${{ steps.paths.outputs.settings }}
       neo_databases: ${{ steps.paths.outputs.neo_databases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
