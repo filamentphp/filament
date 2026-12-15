@@ -18,16 +18,25 @@ import sys
 repository = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parents[2]
 languages = ("php", "rust", "go")
 
-# What callbacks read and build, rather than objects you configure.
-skipped_types = {"Context", "Expression", "Operand"}
+# Callback values, native helpers and extension bases rather than shared builders.
+skipped_types = {
+    "Affixes", "Context", "CustomComponent", "Dimensions", "Entry", "Expression", "Item",
+    "Operand", "Prop", "Props", "Subject",
+}
 # Rust names a setting differently because its PHP name is a reserved word (V12): Rust name -> PHP name.
 renamed = {
     "rust": {"one_of": "in", "not_one_of": "not_in", "input_type": "type"},
 }
 # Settings only some languages have, because of an approved difference: (type or "*", setting) -> (languages, why).
-# Rust and Go's `without_` methods (R8), and their setters named with another setting's name as a prefix for
-# Classic's optional arguments (R1), such as `money_divide_by()`, are allowed without being listed.
+# Both ports use prefixed setters for PHP's optional arguments, such as `money_divide_by()`.
 language_only_settings = {
+    ("*", "exists_column"): (("go",), "Rust takes a typed column in `exists()`"),
+    ("*", "unique_column"): (("go",), "Rust takes a typed column in `unique()`"),
+    ("Repeater", "extra_item_actions_using"): (("go",), "Go's collection base exposes the callback behind `ExtraItemActions()`"),
+    **{
+        (name, "trigger_using"): (("go",), "Go can't combine a method-bearing Trigger interface and callbacks in a union")
+        for name in ("Action", "ActionGroup")
+    },
     ("*", "relationship_persistence"): (("rust", "go"), "R2: PHP passes persistence to `relationship()`"),
     ("FileUpload", "image_editor_free_aspect_ratio"): (("rust", "go"), "R4: PHP passes `null` in the ratios"),
     ("*", "active_url"): (("php",), "V11: Laravel Rust and Laravel Go have no `active_url` rule"),
@@ -214,48 +223,55 @@ def normalized(type_name, language, settings):
             "relationship", "slot", "state_path",
         }
         if language == "go":
-            names.discard("relationship_condition")
+            names -= {"relationship_condition", "relationship_persistence"}
         if type_name == "ActionGroup":
             names.discard("schema")  # Groups take actions() instead.
 
     return names
 
 
-def allowed(type_name, setting, languages_with_it, everywhere):
+def expected_languages(type_name, setting, having, everywhere):
     if (rule := language_only_settings.get((type_name, setting)) or language_only_settings.get(("*", setting))):
-        return set(languages_with_it) <= set(rule[0])
-    if "php" in languages_with_it:
-        return False
-    # R8: `without_` methods remove a setting. R1: a prefixed setter carries one of Classic's optional arguments.
-    return setting.startswith("without_") or any(setting.startswith(f"{other}_") for other in everywhere)
+        # A shared setting can have the same name as a language-specific helper on another builder.
+        return rule[0] if set(having) <= set(rule[0]) else languages
+    if "php" not in having:
+        # A native remover is optional, but must refer to a real setting.
+        if setting.startswith("without_") and setting.removeprefix("without_") in everywhere:
+            return having
+        if any(setting.startswith(f"{other}_") for other in everywhere):
+            return ("rust", "go")
+    return languages
 
 
 def main():
     found = {"php": php_settings(), "rust": rust_settings(), "go": go_settings()}
     issues = {}
-    types = sorted(set().union(*found.values()) - skipped_types)
-    for type_name in types:
+    types = {name for declarations in found.values() for name, (setters, _) in declarations.items() if setters} - skipped_types
+    compared = 0
+    for type_name in sorted(types):
         present = [language for language in languages if type_name in found[language]]
-        if len(present) < 2 or "php" not in present:
+        area = found[present[0]][type_name][1]
+        if len(present) != len(languages):
+            for language in languages:
+                if language not in present:
+                    issues.setdefault(area, []).append(f"{type_name}: no {language} type with this name")
             continue
-        area = found["php"][type_name][1]
+        compared += 1
         settings = {language: normalized(type_name, language, found[language][type_name][0]) for language in present}
         everywhere = set.intersection(*settings.values())
         for setting in sorted(set.union(*settings.values()) - everywhere):
             having = [language for language in present if setting in settings[language]]
-            if not allowed(type_name, setting, having, everywhere):
-                missing = [language for language in present if language not in having]
+            expected = expected_languages(type_name, setting, having, everywhere)
+            missing = [language for language in expected if language not in having]
+            if missing:
                 issues.setdefault(area, []).append(f"{type_name}: `{setting}` missing in {', '.join(missing)}")
-        for language in languages:
-            if language not in present and found["php"][type_name][0]:
-                issues.setdefault(area, []).append(f"{type_name}: no {language} type with this name")
 
     for area, lines in sorted(issues.items()):
         print(f"{area or 'Filament'}:")
         for line in lines:
             print(f"  {line}")
     count = sum(len(lines) for lines in issues.values())
-    print(f"{sum(len(names) for names in found.values())} types; {count} settings differences.")
+    print(f"{compared} builder{'s' if compared != 1 else ''} compared; {count} settings differences.")
 
     return 1 if count else 0
 

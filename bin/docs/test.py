@@ -233,6 +233,7 @@ func (t *TextInput) Value() string { return "" }
             ("new", "pub fn new(name: impl Into&lt;String&gt;) -&gt; Self"),
             ("max_length", "pub fn max_length&lt;F&gt;(self, length: F) -&gt; <a>Self</a>where F: Fn() -&gt; usize"),
             ("hint_icon", "pub fn hint_icon(mut self, icon: &amp;str) -&gt; Self"),
+            ("max_length_message", "pub fn max_length_message(self, message: &amp;str) -&gt; Self"),
             ("ipv4", "pub fn ipv4(self) -&gt; Self"),
         ))
 
@@ -261,7 +262,29 @@ func (t *TextInput) Value() string { return "" }
         return result.stdout
 
     def test_settings_match_across_naming_styles(self):
-        self.assertIn("0 settings differences", self.check(0))
+        self.assertIn("1 builder compared; 0 settings differences", self.check(0))
+
+    def test_builder_missing_from_both_ports_is_reported(self):
+        self.write("laravel-php/filament/src/Forms/Components/Rating.php", "class Rating extends Field\n{\n}\n")
+        output = self.check(1)
+        self.assertIn("Rating: no go type", output)
+        self.assertIn("Rating: no rust type", output)
+
+    def test_builder_missing_from_php_is_reported(self):
+        (self.root / "laravel-php/filament/src/Forms/Components/TextInput.php").unlink()
+        self.assertIn("TextInput: no php type", self.check(1))
+
+    def test_optional_argument_missing_from_one_port_is_reported(self):
+        page = self.root / "laravel-go/filament/field.go"
+        page.write_text(page.read_text().replace("MaxLengthMessage", "MaxLengthLabel"))
+        output = self.check(1)
+        self.assertIn("TextInput: `max_length_message` missing in go", output)
+        self.assertIn("TextInput: `max_length_label` missing in rust", output)
+
+    def test_remover_must_name_an_existing_setting(self):
+        page = self.root / "laravel-go/filament/field.go"
+        page.write_text(page.read_text().replace("WithoutHintIcon", "WithoutHintImage"))
+        self.assertIn("TextInput: `without_hint_image` missing in php, rust", self.check(1))
 
     def test_action_rules_are_scoped_to_their_owners(self):
         for name in ("Action", "ActionGroup", "Modal"):
