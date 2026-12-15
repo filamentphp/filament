@@ -214,7 +214,7 @@ Dismissal discards the draft; `UnsavedChangesAlert(true)` prompts before discard
 
 ## Owning separately mounted content
 
-`Surface()` attaches a named modal to a keyed component, field or form. An action's `Modal()` configures the surface named `modal` and provides a built-in trigger. For other owners, [open the surface from your React component](../../../ui/docs/03-custom-components.md#opening-owned-surfaces):
+`Surface()` attaches a named modal to a keyed component, field or form. An action's `Modal()` configures the surface named `modal` and provides a built-in trigger. For other owners, [open the surface from your React component](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component):
 
 ```go
 import (

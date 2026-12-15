@@ -43,6 +43,6 @@ Score::make('rating')
     ->maximum(5);
 ```
 
-Register the matching [React renderer for `score`](../../../ui/docs/07-infolists.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [server methods](../03-schemas/04-custom-components.md#adding-server-methods) as other schema components.
+Register the matching [React renderer for `score`](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [server methods](../03-schemas/04-custom-components.md#adding-server-methods) as other schema components.
 
 If you override `getState()`, Filament uses your result for rendering and presentation callbacks. The browser can't run your PHP code, so the value only updates on a server render.

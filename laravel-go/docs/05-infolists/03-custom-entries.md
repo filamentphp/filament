@@ -54,4 +54,4 @@ NewScore("rating").
 	Maximum(5)
 ```
 
-Custom prop callbacks can read `ctx.EntryState()` too. You can use the same keys, visibility settings, schemas, slots and [component methods](../schemas/custom-components#adding-methods) as other components. Register `score` with the [matching React renderer](../../../ui/docs/07-infolists.md#creating-a-custom-entry).
+Custom prop callbacks can read `ctx.EntryState()` too. You can use the same keys, visibility settings, schemas, slots and [component methods](../schemas/custom-components#adding-methods) as other components. Register `score` with the [matching React renderer](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry).

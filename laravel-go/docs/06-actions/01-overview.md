@@ -18,7 +18,7 @@ Choose `Button()` (the default), `Link()` or `IconButton()` independently of the
 
 `Icon()` adds an icon beside the label. Use a Heroicon constant such as `filament.HeroiconTrash` or `filament.HeroiconOutlinedTrash` for the outlined version. `IconButton()` requires an icon and uses the label as its accessible name.
 
-Use `Color()` on a button, link or icon button to choose a semantic color such as `filament.ColorDanger`, a Tailwind palette such as `filament.ColorIndigo`, or a [custom stylesheet color](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces) such as `filament.Color("navy")`. Call `WithoutColor()` to restore the default for that action. Keep the label meaningful without relying on color alone.
+Use `Color()` on a button, link or icon button to choose a semantic color such as `filament.ColorDanger`, a Tailwind palette such as `filament.ColorIndigo`, or a [custom stylesheet color](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces) such as `filament.Color("navy")`. Call `WithoutColor()` to restore the default for that action. Keep the label meaningful without relying on color alone.
 
 Use `Size("sm")`, `Size("md")` or `Size("lg")` and `Outlined(true)` to style a button. Place the icon `"before"` or `"after"` the label with `IconPosition()`. `LabeledFrom("md")` hides the visible label below the breakpoint (`"sm"`, `"md"` or `"lg"`). Keep an informative label and recognizable icon. `Tooltip()` adds a hint and `Badge()` adds short status text.
 

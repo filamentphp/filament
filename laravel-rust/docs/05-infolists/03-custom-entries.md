@@ -21,6 +21,6 @@ Entry::custom("rating", score)
     .state(4)
 ```
 
-The component's props callback can read `context.entry_state()` and return `Props` for extra settings that follow expressions. Don't reuse common entry prop names such as `state` and `label`. Register the [matching React renderer](../../../ui/docs/07-infolists.md#creating-a-custom-entry) using `EntryProps` and `Entry`.
+The component's props callback can read `context.entry_state()` and return `Props` for extra settings that follow expressions. Don't reuse common entry prop names such as `state` and `label`. Register the [matching React renderer](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry) using `EntryProps` and `Entry`.
 
 To give `Score` its own builder, store the result of `Entry::custom()` in a `component: Entry` field and call `filament::entry_builders!(Score)` on your type. This adds the same entry and schema methods as `TextEntry`. In `From<Score> for Component`, call `score.component.props(json!({ "maximum": score.maximum })).into()` to apply the final setting. `props()` replaces the custom props while keeping the common entry settings.

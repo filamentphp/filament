@@ -74,7 +74,7 @@ app(StatusCard::class)
         ->schema([Text::make('The site is ready to publish.')]));
 ```
 
-This uses the `StatusCard` class above. Its React renderer opens the content with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/03-custom-components.md#opening-owned-surfaces). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Calling `surface()` again with the same name replaces its configuration; passing `null` removes it. A surface is not an ordinary child or named slot: it has a separately mounted instance and, if it contains explicit forms, isolated form drafts.
+This uses the `StatusCard` class above. Its React renderer opens the content with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Calling `surface()` again with the same name replaces its configuration; passing `null` removes it. A surface is not an ordinary child or named slot: it has a separately mounted instance and, if it contains explicit forms, isolated form drafts.
 
 For a modal editor, call `schema()` on a [writing action](../06-actions/01-overview.md#collecting-input-before-running-an-action). Filament creates an isolated form and passes its validated data to the action. Use `fillForm()` to set opening values. Without an operation, the action displays the schema as read-only content.
 

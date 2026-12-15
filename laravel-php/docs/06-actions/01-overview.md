@@ -27,11 +27,11 @@ Action::make('view-projects')
 
 An icon button's label is its accessible name, even though it is not visible. `icon()` can also add an icon beside a visible label. Use `Heroicon::Trash` for a solid icon that follows the control's size or `Heroicon::OutlinedTrash` for its outline.
 
-Actions, groups and modals also accept [icon names](../../../ui/docs/07-icons.md) such as `'heroicon-trash'` and cases from your own string-backed enums, including in callbacks and expressions. An icon-only button displays its label for an unknown name. Call `icon(null)` to clear the icon.
+Actions, groups and modals also accept [icon names](../../../ui/docs/10-icons.md) such as `'heroicon-trash'` and cases from your own string-backed enums, including in callbacks and expressions. An icon-only button displays its label for an unknown name. Call `icon(null)` to clear the icon.
 
 Buttons use the regular button appearance by default. Calling `button()`, `link()` or `iconButton()` replaces the previous presentation without changing the operation. A link-styled action still renders a button; a button-styled URL still renders a link. Icon presentation requires an icon. `label()`, `icon()`, `url()`, `hidden()` and `disabled()` accept callbacks or expressions. An action's `schema()` defines modal content, not inline children. A button does not accept named slots.
 
-Use `color()` on a button, link or icon button to choose a semantic color such as `'danger'`, a Tailwind palette such as `Filament\Color::Indigo`, or a [custom stylesheet color](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces) such as `'navy'`. You can also pass a case from your own string-backed enum. Call `color(null)` to restore the default for that action. Keep the label meaningful without relying on color alone.
+Use `color()` on a button, link or icon button to choose a semantic color such as `'danger'`, a Tailwind palette such as `Filament\Color::Indigo`, or a [custom stylesheet color](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces) such as `'navy'`. You can also pass a case from your own string-backed enum. Call `color(null)` to restore the default for that action. Keep the label meaningful without relying on color alone.
 
 <DynamicSetting language="php" methods="label() icon() color() url() hidden() disabled()" expressions="browser" />
 

@@ -53,7 +53,7 @@ Text::make('Publication status')
 
 ### Using custom colors
 
-[Define your custom colors in your stylesheet](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces), then pass a name such as `'navy'` or a case from your own string-backed enum. You don't need to register colors in PHP. Check contrast in both modes, especially when specifying exact colors.
+[Define your custom colors in your stylesheet](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces), then pass a name such as `'navy'` or a case from your own string-backed enum. You don't need to register colors in PHP. Check contrast in both modes, especially when specifying exact colors.
 
 ```php
 use Filament\Schemas\Components\Text;
@@ -104,7 +104,7 @@ Text::make('Published')
 
 Badges use the theme's badge typography and color palettes unless you override them. They are not buttons or links, receive no keyboard focus and do not announce updates as a live region. Content remains escaped text. Use an interactive component when the user needs to do something.
 
-The `badge()` setting defaults to `false`. Pass `false` to return to ordinary text. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
+The `badge()` setting defaults to `false`. Pass `false` to return to ordinary text.
 
 <DynamicSetting language="php" methods="badge()" expressions="browser" />
 
@@ -131,7 +131,7 @@ The list's `size()` controls the bullets independently of each item's [text size
 
 To change the items with the request, pass a [callback to `schema()`](01-overview.md#working-out-components-from-the-forms-state). Give each item a stable [key](01-overview.md#setting-component-keys), such as `key('backups')`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
 
-Put fields in `schema()`. The [built-in list renderer](../../../ui/docs/02-pages-and-schemas.md#rendering-unordered-lists) doesn't display named slots, but the form can still validate and submit fields in them.
+Put fields in `schema()`. The built-in list renderer doesn't display named slots, but the form can still validate and submit fields in them.
 
 Filament omits the list if its schema is empty or you hide every item. To avoid empty list items, use [`hidden()`](01-overview.md#hiding-components) on custom components instead of hiding their content in React.
 

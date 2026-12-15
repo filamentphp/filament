@@ -149,7 +149,7 @@ CustomComponent::new("history", ())
         .schema([Text::new("Only published revisions appear here.")]))
 ```
 
-Open it from React using [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/03-custom-components.md#opening-owned-surfaces). Names must start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. `surface()` replaces the configuration with the same name; pass `None` to remove it. Owners reserve `prepareSurface`, `readSurface`, `surface` and `applySurface` for transport. Form and field owners use the same API.
+Open it from React using [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). Names must start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. `surface()` replaces the configuration with the same name; pass `None` to remove it. Owners reserve `prepareSurface`, `readSurface`, `surface` and `applySurface` for transport. Form and field owners use the same API.
 
 ## Adding methods
 

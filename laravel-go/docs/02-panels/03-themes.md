@@ -23,13 +23,13 @@ laravel({
 })
 ```
 
-To learn how to write the theme, including its CSS variables and classes and the styles of your custom components, visit the [UI documentation on themes](../../../ui/docs/04-themes.md).
+To learn how to write the theme, including its CSS variables and classes and the styles of your custom components, visit the [UI documentation on themes](../../../ui/docs/08-themes.md).
 
 Import `@filament-hq/ui/theme.css` in your theme, not in `resources/js/app.tsx`. It includes UI SDK's behavior styles and Filament's CSS layers. Write overrides outside a layer so they take priority. The root view loads only the current panel's theme; changing panels reloads the document to remove the previous styles.
 
 ## Replacing the default icons
 
-Use `RegisterIcons()` before your app starts serving requests to replace an icon that Filament draws by default. Each key is an icon alias, and each value is the name of another icon, such as a Heroicon or an [icon you added](../../../ui/docs/07-icons.md#registering-icon-sets):
+Use `RegisterIcons()` before your app starts serving requests to replace an icon that Filament draws by default. Each key is an icon alias, and each value is the name of another icon, such as a Heroicon or an [icon you added](../../../ui/docs/10-icons.md#registering-icon-sets):
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"

@@ -272,7 +272,7 @@ TextEntry::new("invoice_number")
 
 <DynamicSetting language="rust" methods="tooltip() url() open_url_in_new_tab()" expressions="browser" />
 
-The [UI](../../../ui/docs/07-infolists.md#presenting-a-value) links only the displayed value or placeholder, and only for relative or HTTP(S) URLs. Validate untrusted destinations, including allowed hosts, before returning a URL. An empty URL, tooltip or placeholder clears that setting.
+The entry links only the displayed value or placeholder, and only for relative or HTTP(S) URLs. Validate untrusted destinations, including allowed hosts, before returning a URL. An empty URL, tooltip or placeholder clears that setting.
 
 ## Adding content around an entry
 

@@ -39,7 +39,7 @@ Filament validates an email address and a URL with the same `email` and `url` ru
 
 <DynamicSetting language="rust" methods="input_type()" expressions="browser" />
 
-Switching between text and numbers converts the existing value. Invalid decimal text stays editable, and dynamic types must settle after conversion. See [changing input representations](../../../ui/docs/05-forms.md#changing-input-representations).
+Switching between text and numbers converts the existing value. Invalid decimal text stays editable, and dynamic types must settle after conversion.
 
 For example, choose a type from another field's value:
 

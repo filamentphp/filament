@@ -367,7 +367,7 @@ function readStyles(directory, prefix = '') {
 test('core CSS and the public theme guide satisfy the token policy', () => {
     const errors = checkTokenPolicy(
         readStyles(new URL('../core/', import.meta.url)),
-        readFileSync(new URL('../docs/04-themes.md', import.meta.url), 'utf8'),
+        readFileSync(new URL('../docs/08-themes.md', import.meta.url), 'utf8'),
     )
     assert.deepEqual(errors, [])
 })

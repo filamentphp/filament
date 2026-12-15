@@ -46,11 +46,11 @@ schemas.NewText("Publication status").
 	Color(filament.When(filament.State("status").Is("published"), filament.ColorSuccess, filament.ColorWarning))
 ```
 
-An application that overrides the theme's palettes must preserve readable contrast against its backgrounds. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
+An application that overrides the theme's palettes must preserve readable contrast against its backgrounds.
 
 ### Using custom colors
 
-[Define your color in your stylesheet](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces), then use its name as a `filament.Color` constant. You don't need to register it on the server:
+[Define your color in your stylesheet](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces), then use its name as a `filament.Color` constant. You don't need to register it on the server:
 
 ```go
 import (
@@ -129,7 +129,7 @@ The list's `Size()` controls the bullets independently of each item's [text size
 
 To change the items with the request, pass a [callback to `Schema()`](overview#working-out-components-from-the-forms-state). Give each item a stable [key](overview#setting-component-keys), such as `Key("backups")`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
 
-Put fields in `Schema()`. The [built-in list renderer](../../../ui/docs/02-pages-and-schemas.md#rendering-unordered-lists) doesn't display named slots, but the form can still validate and submit fields in them.
+Put fields in `Schema()`. The built-in list renderer doesn't display named slots, but the form can still validate and submit fields in them.
 
 Filament omits the list if its schema is empty or you hide every item. To avoid empty list items, use [`Hidden()`](overview#hiding-components) on custom components instead of hiding their content in React.
 
