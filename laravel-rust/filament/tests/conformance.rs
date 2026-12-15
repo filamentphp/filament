@@ -829,41 +829,39 @@ fn select_counts() -> Page {
 fn repeater_counts() -> Page {
     let repeater = |name: &str| {
         Repeater::new(name)
-            .default_items(0_usize)
+            .default_items(0)
             .schema([TextInput::new("name")])
     };
-    let schema: Vec<Component> = vec![
-        TextInput::new("mode").into(),
-        repeater("members")
-            .cloneable(true)
-            .min_items(1)
-            .max_items(3)
-            .into(),
-        repeater("worded")
-            .min_items(2)
-            .max_items(2)
-            .validation_messages([("min", "Add at least :min."), ("max", "Keep at most :max.")])
-            .into(),
-        repeater("following")
-            .min_items(|context: Context| async move {
-                Ok((context.get_string("mode").as_deref() == Some("strict")).then_some(1))
-            })
-            .max_items(when(state("mode").is("strict"), Some(1), Some(3)))
-            .into(),
-        repeater("needed").required(true).min_items(2).into(),
-        repeater("locked").disabled(true).min_items(2).into(),
-        repeater("concealed").hidden(true).min_items(2).into(),
-        Repeater::new("teams")
-            .default_items(0_usize)
-            .schema([repeater("members").min_items(1)])
-            .into(),
-        repeater("capped")
-            .max_items(1)
-            .max_items_for_processing(2)
-            .into(),
-    ];
 
-    Page::new("repeater-counts").content([accepting("counts", schema)])
+    Page::new("repeater-counts").content([accepting(
+        "counts",
+        (
+            TextInput::new("mode"),
+            repeater("members")
+                .cloneable(true)
+                .min_items(1)
+                .max_items(3),
+            repeater("worded")
+                .min_items(2)
+                .max_items(2)
+                .validation_messages([
+                    ("min", "Add at least :min."),
+                    ("max", "Keep at most :max."),
+                ]),
+            repeater("following")
+                .min_items(|context: Context| async move {
+                    Ok((context.get_string("mode").as_deref() == Some("strict")).then_some(1))
+                })
+                .max_items(when(state("mode").is("strict"), Some(1), Some(3))),
+            repeater("needed").required(true).min_items(2),
+            repeater("locked").disabled(true).min_items(2),
+            repeater("concealed").hidden(true).min_items(2),
+            Repeater::new("teams")
+                .default_items(0)
+                .schema([repeater("members").min_items(1)]),
+            repeater("capped").max_items(1).max_items_for_processing(2),
+        ),
+    )])
 }
 
 /// Selects whose options sit in groups, from fixed options, a search and a label callback.
