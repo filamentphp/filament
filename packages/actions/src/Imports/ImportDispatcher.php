@@ -26,13 +26,16 @@ class ImportDispatcher
         // contain attributes that are not serializable, such as binary columns.
         $import->unsetRelation('user');
 
-        $importJobs = collect($importChunks)
-            ->map(fn (array $importChunk): object => app($job, [
+        $importJobs = [];
+
+        foreach ($importChunks as $importChunk) {
+            $importJobs[] = app($job, [
                 'import' => $import,
                 'rows' => base64_encode(serialize($importChunk)),
                 'columnMap' => $columnMap,
                 'options' => $options,
-            ]));
+            ]);
+        }
 
         $importer = $import->getImporter(
             columnMap: $columnMap,
@@ -41,7 +44,7 @@ class ImportDispatcher
 
         event(new ImportStarted($import, $columnMap, $options));
 
-        Bus::batch($importJobs->all())
+        Bus::batch($importJobs)
             ->allowFailures()
             ->when(
                 filled($jobQueue = $importer->getJobQueue()),
