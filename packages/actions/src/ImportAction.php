@@ -136,14 +136,16 @@ class ImportAction extends Action
                     );
 
                     $set('columnMap', array_reduce($action->getImporter()::getColumns(), static function (array $carry, ImportColumn $column) use ($lowercaseCsvColumnKeys, $lowercaseCsvColumnValues): array {
-                        $carry[$column->getName()] = $lowercaseCsvColumnKeys[
-                        Arr::first(
+                        $guessedLowercaseCsvColumn = Arr::first(
                             array_intersect(
                                 $lowercaseCsvColumnValues,
                                 $column->getGuesses(),
                             ),
-                        )
-                        ] ?? null;
+                        );
+
+                        $carry[$column->getName()] = ($guessedLowercaseCsvColumn !== null)
+                            ? $lowercaseCsvColumnKeys[$guessedLowercaseCsvColumn]
+                            : null;
 
                         return $carry;
                     }, []));

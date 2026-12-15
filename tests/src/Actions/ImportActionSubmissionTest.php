@@ -117,6 +117,18 @@ it('uses `csvEncoding()` for column mapping and imported values', function (?str
     'custom detection falling back to automatic detection' => [null, ['Intitulé', 'Résumé'], [['Félix', '3個']], true],
 ]);
 
+it('leaves importer columns unmapped when no CSV header matches their guesses', function (string $csv): void {
+    $this->withoutDeprecationHandling();
+
+    livewire(ImportActionSubmissionPage::class)
+        ->mountAction('import')
+        ->fillForm(['file' => UploadedFile::fake()->createWithContent('articles.csv', $csv)])
+        ->assertSet('mountedActions.0.data.columnMap', ['title' => 'Title', 'content' => null], strict: true);
+})->with([
+    'no matching header' => ["Title,Article body\nFirst article,First body\n"],
+    'empty header cell' => ["Title,\nFirst article,First body\n"],
+]);
+
 it('preserves CSV cells when importing RFC CSV and re-importing generated CSV', function (string $source, ?string $delimiter): void {
     Bus::swap($this->busDispatcher);
     app()->bind(Authenticatable::class, User::class);
