@@ -1248,6 +1248,20 @@ func textInputsConformancePage() *filament.Page {
 				Copyable(true).CopyMessage("Copied!").CopyMessageDuration(2000),
 			forms.NewTextInput("disabled").Copyable(true).CopyMessage("Kept").CopyMessageDuration(4000).Copyable(false).Disabled(true),
 		}),
+		forms.NewForm("affixes").Schema([]filament.Component{
+			forms.NewTextInput("mode").Live(true),
+			forms.NewTextInput("fixed").Prefix("https://").Suffix(".com").InlineSuffix(true).PrefixIcon(filament.HeroiconGlobeAlt).PrefixIconColor(filament.ColorSuccess),
+			forms.NewTextInput("callback").InlineSuffix(true).SuffixIcon(func(ctx *filament.Context) (string, error) {
+				if ctx.String("mode") == "on" {
+					return filament.HeroiconCheckCircle, nil
+				}
+
+				return "", nil
+			}),
+			forms.NewTextInput("expression").
+				Prefix(filament.When(filament.State("mode").Is("on"), "€", "")).
+				InlinePrefix(filament.State("mode").Is("on")),
+		}),
 		recordingConformanceForm("suggestions",
 			forms.NewTextInput("manufacturer").Datalist([]string{"BMW", "Ford", "Toyota"}).Live(true),
 			models(),

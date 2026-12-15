@@ -647,8 +647,28 @@ export interface FileUploadImage {
     imageEditorEmptyFillColor: string | null
 }
 
+/** Text and icons shown before and after a field's input. */
+export interface AffixProps {
+    /** Text before the input, which isn't part of the value. */
+    prefix: string | null
+    /** Text after the input, which isn't part of the value. */
+    suffix: string | null
+    /** An icon name before the input. */
+    prefixIcon: string | null
+    /** An icon name after the input. */
+    suffixIcon: string | null
+    /** The prefix icon's color, `gray` by default. */
+    prefixIconColor: Color
+    /** The suffix icon's color, `gray` by default. */
+    suffixIconColor: Color
+    /** Shows the prefix inside the input, without a divider. */
+    inlinePrefix: boolean
+    /** Shows the suffix inside the input, without a divider. */
+    inlineSuffix: boolean
+}
+
 /** The `props` of a `text-input` component. */
-export interface TextInputFieldProps extends FieldProps {
+export interface TextInputFieldProps extends FieldProps, AffixProps {
     /**
      * What the input holds. `numeric` and `integer` hold a number, or `null`
      * while empty, instead of text, and step by `step` within `minValue` and
@@ -656,8 +676,6 @@ export interface TextInputFieldProps extends FieldProps {
      */
     type: 'email' | 'integer' | 'numeric' | 'password' | 'tel' | 'text' | 'url'
     placeholder: string | null
-    prefix: string | null
-    suffix: string | null
     maxLength: TextInputMaxLength | null
     /**
      * Values the browser suggests as the user types, through a `<datalist>`.

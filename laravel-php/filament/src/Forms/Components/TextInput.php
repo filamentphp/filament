@@ -5,11 +5,14 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Components\Concerns\HasAffixes;
 use Filament\Forms\Rules\NumberValue;
 use LogicException;
 
 class TextInput extends Field
 {
+    use HasAffixes;
+
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
     protected mixed $default = '';
@@ -19,12 +22,6 @@ class TextInput extends Field
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $placeholder = null;
-
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $prefix = null;
-
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $suffix = null;
 
     /** @var int | Expression<int> | Closure(mixed ...): int */
     protected int | Expression | Closure $maxLength = 0;
@@ -176,22 +173,6 @@ class TextInput extends Field
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $text */
-    public function prefix(string | Expression | Closure | null $text): static
-    {
-        $this->prefix = $text;
-
-        return $this;
-    }
-
-    /** @param string | Expression<string> | Closure | null $text */
-    public function suffix(string | Expression | Closure | null $text): static
-    {
-        $this->suffix = $text;
-
-        return $this;
-    }
-
     /** @param int | Expression<int> | Closure $length */
     public function maxLength(int | Expression | Closure $length): static
     {
@@ -311,8 +292,7 @@ class TextInput extends Field
             ...parent::getProps($context),
             'type' => $this->getInputType($context),
             'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder'),
-            'prefix' => $this->evaluateText($this->prefix, $context, 'prefix'),
-            'suffix' => $this->evaluateText($this->suffix, $context, 'suffix'),
+            ...$this->getAffixProps($context),
             'maxLength' => max(0, $context->prop('maxLength', $this->maxLength, $this)) ?: null,
             'datalist' => array_map(strval(...), array_values($context->prop('datalist', $this->datalist, $this) ?? [])),
             'revealable' => $this->evaluateBoolean($this->isRevealable, $context, 'revealable'),

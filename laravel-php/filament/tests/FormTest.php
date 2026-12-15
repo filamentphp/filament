@@ -130,7 +130,8 @@ it('renders scoped expressions on built-in and custom props and validates their 
     ])->assertOk()->assertJsonPath('schema.1.schema.0.props', [
         'name' => 'address.contact', 'label' => 'Email', 'helperText' => 'Work email', 'required' => true, 'disabled' => false,
         'live' => ['onBlur' => false, 'debounce' => null], 'type' => 'email', 'placeholder' => 'you@example.com',
-        'prefix' => '@', 'suffix' => '.com', 'maxLength' => 40, 'datalist' => [], 'revealable' => true,
+        'prefix' => '@', 'suffix' => '.com', 'prefixIcon' => null, 'suffixIcon' => null, 'prefixIconColor' => 'gray', 'suffixIconColor' => 'gray',
+        'inlinePrefix' => false, 'inlineSuffix' => false, 'maxLength' => 40, 'datalist' => [], 'revealable' => true,
         'copyable' => false, 'copyMessage' => 'Copied!', 'copyMessageDuration' => 2000,
         'minValue' => null, 'maxValue' => null, 'step' => 1,
     ])->assertJsonPath('schema.1.schema.2.props.message', 'Ready');
@@ -142,7 +143,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
 
 it('rejects bare operands in typed setters while accepting comparisons and typed branches', function (): void {
     foreach ([Expression::state('flag'), Expression::value(true), Expression::value('Label')] as $operand) {
-        foreach (['hidden', 'visible', 'disabled', 'required', 'submitted', 'submittedWhenHidden', 'submittedWhenDisabled', 'partiallyRenderAfterStateUpdated', 'partiallyRenderComponentsAfterStateUpdated', 'label', 'helperText', 'placeholder', 'prefix', 'suffix', 'inputType', 'maxLength', 'revealable', 'minValue', 'maxValue', 'step'] as $setting) {
+        foreach (['hidden', 'visible', 'disabled', 'required', 'submitted', 'submittedWhenHidden', 'submittedWhenDisabled', 'partiallyRenderAfterStateUpdated', 'partiallyRenderComponentsAfterStateUpdated', 'label', 'helperText', 'placeholder', 'prefix', 'suffix', 'prefixIcon', 'suffixIcon', 'prefixIconColor', 'suffixIconColor', 'inlinePrefix', 'inlineSuffix', 'inputType', 'maxLength', 'revealable', 'minValue', 'maxValue', 'step'] as $setting) {
             expect(fn () => TextInput::make('contact')->{$setting}($operand))->toThrow(TypeError::class);
         }
 

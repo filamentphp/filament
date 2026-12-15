@@ -1,66 +1,6 @@
-.fi-input-wrp {
-    @apply rounded-fi flex;
-
-    background-color: var(--fi-control-bg);
-    outline: var(--fi-border-width) solid var(--fi-control-ring-color);
-    box-shadow: var(--fi-control-shadow);
-    transition:
-        outline-color var(--fi-motion-duration) var(--fi-motion-easing),
-        box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
-
-    &:has(> .fi-input-wrp-prefix, > .fi-input-wrp-suffix) > .fi-input {
-        min-width: calc(var(--spacing, 0.25rem) * 16);
-    }
-
-    &:hover {
-        outline-color: var(--fi-control-hover-ring-color);
-    }
-
-    &:focus-within {
-        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
-        box-shadow:
-            var(--fi-control-shadow),
-            0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
-    }
-
-    /* UI SDK marks the field and its control, but not the group around the control. */
-    .fi-fo-field[data-invalid] & {
-        outline-color: var(--fi-danger-ring-color);
-
-        &:focus-within {
-            outline-color: var(--fi-danger-ring-color);
-            box-shadow:
-                var(--fi-control-shadow),
-                0 0 0 var(--fi-focus-halo-width) var(--fi-danger-halo-color);
-        }
-    }
-
-    .fi-fo-field[data-disabled] & {
-        background-color: var(--fi-control-disabled-bg);
-        outline-color: var(--fi-control-ring-color);
-    }
-}
-
-.fi-input-wrp-prefix,
-.fi-input-wrp-suffix {
-    @apply px-fi-control-inline text-fi-tight text-fi-muted flex min-w-0 items-center;
-
-    & > span {
-        @apply truncate;
-    }
-}
-
-.fi-input-wrp-prefix {
-    border-inline-end: var(--fi-border-width) solid var(--fi-divider-color);
-}
-
-.fi-input-wrp-suffix {
-    border-inline-start: var(--fi-border-width) solid var(--fi-divider-color);
-}
-
 .fi-input-wrp-reveal-btn,
 .fi-input-wrp-copy-btn {
-    @apply rounded-fi me-1 flex items-center self-center px-2 py-0;
+    @apply rounded-fi flex items-center self-center px-2 py-0;
 
     min-height: calc(
         var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
@@ -118,10 +58,12 @@
 }
 
 .fi-input-wrp-step-btn {
-    @apply px-fi-control-inline text-fi-body flex items-center justify-center;
+    @apply rounded-fi text-fi-body flex items-center justify-center self-center px-2 py-0;
 
+    min-height: calc(
+        var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
+    );
     border: 0;
-    border-inline-start: var(--fi-border-width) solid var(--fi-divider-color);
     background: transparent;
     color: var(--fi-muted-color);
     font: inherit;
@@ -131,31 +73,13 @@
         color: var(--fi-text-color);
     }
 
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+
     &[data-disabled] {
         cursor: default;
         opacity: var(--fi-opacity-disabled);
-    }
-}
-
-.fi-input {
-    @apply px-fi-control-inline py-fi-control-block min-w-0 flex-1;
-
-    min-height: var(--fi-control-min-height);
-    border: 0;
-    background: transparent;
-    color: var(--fi-text-color);
-    font: inherit;
-    font-size: var(--fi-font-size-body);
-    font-weight: var(--font-weight-normal, 400);
-    line-height: var(--fi-line-height-body);
-    outline: none;
-
-    &::placeholder {
-        color: var(--fi-placeholder-color);
-    }
-
-    &[data-disabled] {
-        color: var(--fi-muted-color);
-        -webkit-text-fill-color: var(--fi-muted-color);
     }
 }

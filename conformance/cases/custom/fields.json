@@ -119,6 +119,12 @@
                                                 "required": false,
                                                 "revealable": false,
                                                 "suffix": null,
+                                                "prefixIcon": null,
+                                                "suffixIcon": null,
+                                                "prefixIconColor": "gray",
+                                                "suffixIconColor": "gray",
+                                                "inlinePrefix": false,
+                                                "inlineSuffix": false,
                                                 "type": "text"
                                             },
                                             "type": "text-input"
@@ -179,6 +185,12 @@
                                                         "required": false,
                                                         "revealable": false,
                                                         "suffix": null,
+                                                        "prefixIcon": null,
+                                                        "suffixIcon": null,
+                                                        "prefixIconColor": "gray",
+                                                        "suffixIconColor": "gray",
+                                                        "inlinePrefix": false,
+                                                        "inlineSuffix": false,
                                                         "type": "text"
                                                     },
                                                     "type": "text-input"

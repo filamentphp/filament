@@ -2,7 +2,7 @@
 
 mod common;
 
-use filament::Context;
+use filament::{Color, Context, Heroicon};
 use filament::forms::{Form, InputType, TextInput};
 use filament::schemas::Component;
 use laravel::testing::prelude::*;
@@ -20,6 +20,9 @@ async fn a_text_input_sends_its_props() {
                     .helper_text("Your homepage.")
                     .prefix("https://")
                     .suffix("/")
+                    .suffix_icon(Heroicon::GlobeAlt)
+                    .suffix_icon_color(Color::Success)
+                    .inline_suffix(true)
                     .required(true)
                     .max_length(255)
                     .datalist(["example.com", "example.org"]),
@@ -49,6 +52,12 @@ async fn a_text_input_sends_its_props() {
                     "helperText": "Your homepage.",
                     "prefix": "https://",
                     "suffix": "/",
+                    "prefixIcon": null,
+                    "suffixIcon": "heroicon-globe-alt",
+                    "prefixIconColor": "gray",
+                    "suffixIconColor": "success",
+                    "inlinePrefix": false,
+                    "inlineSuffix": true,
                     "required": true,
                     "disabled": false,
                     "maxLength": 255,
@@ -74,6 +83,12 @@ async fn a_text_input_sends_its_props() {
                 "helperText": null,
                 "prefix": null,
                 "suffix": null,
+                "prefixIcon": null,
+                "suffixIcon": null,
+                "prefixIconColor": "gray",
+                "suffixIconColor": "gray",
+                "inlinePrefix": false,
+                "inlineSuffix": false,
                 "required": false,
                 "disabled": true,
                 "maxLength": null,

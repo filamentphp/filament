@@ -2342,6 +2342,50 @@
         "TextInputFieldProps": {
             "type": "object",
             "properties": {
+                "prefix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text before the input, which isn't part of the value."
+                },
+                "suffix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text after the input, which isn't part of the value."
+                },
+                "prefixIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "An icon name before the input."
+                },
+                "suffixIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "An icon name after the input."
+                },
+                "prefixIconColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The prefix icon's color, `gray` by default."
+                },
+                "suffixIconColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The suffix icon's color, `gray` by default."
+                },
+                "inlinePrefix": {
+                    "type": "boolean",
+                    "description": "Shows the prefix inside the input, without a divider."
+                },
+                "inlineSuffix": {
+                    "type": "boolean",
+                    "description": "Shows the suffix inside the input, without a divider."
+                },
                 "name": {
                     "type": "string"
                 },
@@ -2429,18 +2473,6 @@
                         "null"
                     ]
                 },
-                "prefix": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "suffix": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
                 "maxLength": {
                     "anyOf": [
                         {
@@ -2498,6 +2530,8 @@
                 "datalist",
                 "disabled",
                 "helperText",
+                "inlinePrefix",
+                "inlineSuffix",
                 "label",
                 "live",
                 "maxLength",
@@ -2506,10 +2540,14 @@
                 "name",
                 "placeholder",
                 "prefix",
+                "prefixIcon",
+                "prefixIconColor",
                 "required",
                 "revealable",
                 "step",
                 "suffix",
+                "suffixIcon",
+                "suffixIconColor",
                 "type"
             ],
             "additionalProperties": false,
@@ -3800,6 +3838,67 @@
             ],
             "additionalProperties": false,
             "description": "The `props` that every field sends, whatever its type."
+        },
+        "AffixProps": {
+            "type": "object",
+            "properties": {
+                "prefix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text before the input, which isn't part of the value."
+                },
+                "suffix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text after the input, which isn't part of the value."
+                },
+                "prefixIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "An icon name before the input."
+                },
+                "suffixIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "An icon name after the input."
+                },
+                "prefixIconColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The prefix icon's color, `gray` by default."
+                },
+                "suffixIconColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The suffix icon's color, `gray` by default."
+                },
+                "inlinePrefix": {
+                    "type": "boolean",
+                    "description": "Shows the prefix inside the input, without a divider."
+                },
+                "inlineSuffix": {
+                    "type": "boolean",
+                    "description": "Shows the suffix inside the input, without a divider."
+                }
+            },
+            "required": [
+                "prefix",
+                "suffix",
+                "prefixIcon",
+                "suffixIcon",
+                "prefixIconColor",
+                "suffixIconColor",
+                "inlinePrefix",
+                "inlineSuffix"
+            ],
+            "additionalProperties": false,
+            "description": "Text and icons shown before and after a field's input."
         },
         "MethodResponse": {
             "type": "object",

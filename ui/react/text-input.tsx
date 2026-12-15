@@ -14,6 +14,7 @@ import {
 import { useId, useRef, useState, type KeyboardEventHandler } from 'react'
 
 import type {
+    AffixProps,
     FieldProps,
     FormValue,
     TextInputFieldProps,
@@ -22,11 +23,12 @@ import { useClipboard } from './clipboard'
 import { useField } from './component-methods'
 import { FieldWrapper } from './field-wrapper'
 import { withInputAttributes } from './input-attributes'
+import { InputWrapper, inputClassName } from './input-wrapper'
 
 /** The input types the server validates; an expression may work out another, which shows as text, as the server treats it. */
 const knownTypes: string[] = ['email', 'password', 'tel', 'text', 'url']
 
-export interface TextInputProps {
+export interface TextInputProps extends Partial<AffixProps> {
     name: string
     label: string
     /** The input's ID. */
@@ -51,8 +53,6 @@ export interface TextInputProps {
     readOnly?: boolean
     autocomplete?: string
     maxLength?: number
-    prefix?: string
-    suffix?: string
     /** Whether a password input has a button that reveals and hides what the user types. */
     revealable?: boolean
     /** Copies the displayed value, without affixes. Passwords must first be revealed. */
@@ -140,14 +140,13 @@ export function TextInput({
     readOnly,
     autocomplete,
     maxLength,
-    prefix,
-    suffix,
     revealable,
     datalist,
     copyable,
     copyMessage,
     copyMessageDuration,
     extraInputAttributes,
+    ...affixes
 }: TextInputProps) {
     const datalistId = useId()
     // An expression may work out `null`, and repeated values would share a React key.
@@ -185,15 +184,26 @@ export function TextInput({
         setRevealed(false)
     }
 
-    const prefixText = prefix && (
-        <span className="fi-input-wrp-prefix">
-            <span>{prefix}</span>
-        </span>
+    const revealToggle = isRevealable && (
+        <PasswordInputToggle
+            className="fi-input-wrp-reveal-btn"
+            aria-label="Show password"
+        >
+            <span className="fi-input-wrp-reveal-btn-icon" aria-hidden="true" />
+        </PasswordInputToggle>
     )
-    const suffixText = suffix && (
-        <span className="fi-input-wrp-suffix">
-            <span>{suffix}</span>
-        </span>
+    const suffixActions = (revealToggle || copyButton) && (
+        <>
+            {revealToggle}
+            {copyButton}
+        </>
+    )
+    const className = inputClassName(affixes, false, !!suffixActions)
+    const renderInput = (props: object) => (
+        <input
+            {...withInputAttributes(extraInputAttributes, props)}
+            defaultValue={undefined}
+        />
     )
 
     return (
@@ -206,55 +216,44 @@ export function TextInput({
             field={{ id, descriptionId, errorId, error }}
         >
             {isRevealable ? (
-                <PasswordInput
-                    className="fi-input-wrp"
-                    visible={revealed}
-                    onVisibleChange={setRevealed}
-                    defaultValue={inputDefaultValue}
-                    value={inputValue}
-                    onValueChange={changeValue}
-                    required={required}
-                    readOnly={readOnly}
-                    autoComplete={autocomplete}
+                <InputWrapper
+                    {...affixes}
+                    suffixActions={suffixActions}
+                    render={(props) => (
+                        <PasswordInput
+                            {...props}
+                            visible={revealed}
+                            onVisibleChange={setRevealed}
+                            defaultValue={inputDefaultValue}
+                            value={inputValue}
+                            onValueChange={changeValue}
+                            required={required}
+                            readOnly={readOnly}
+                            autoComplete={autocomplete}
+                        />
+                    )}
                 >
-                    {prefixText}
                     <PasswordInputControl
                         ref={inputRef}
                         id={id}
-                        className="fi-input"
+                        className={className}
                         onBlur={onBlur}
                         onKeyDown={onKeyDown}
                         placeholder={placeholder}
                         maxLength={maxLength}
-                        render={(props) => (
-                            <input
-                                {...withInputAttributes(
-                                    extraInputAttributes,
-                                    props,
-                                )}
-                                defaultValue={undefined}
-                            />
-                        )}
+                        render={renderInput}
                     />
-                    <PasswordInputToggle
-                        className="fi-input-wrp-reveal-btn"
-                        aria-label="Show password"
-                    >
-                        <span
-                            className="fi-input-wrp-reveal-btn-icon"
-                            aria-hidden="true"
-                        />
-                    </PasswordInputToggle>
-                    {suffixText}
-                    {copyButton}
-                </PasswordInput>
+                </InputWrapper>
             ) : (
-                <InputGroup className="fi-input-wrp">
-                    {prefixText}
+                <InputWrapper
+                    {...affixes}
+                    suffixActions={suffixActions}
+                    render={(props) => <InputGroup {...props} />}
+                >
                     <Input
                         ref={inputRef}
                         id={id}
-                        className="fi-input"
+                        className={className}
                         type={knownTypes.includes(type) ? type : 'text'}
                         defaultValue={inputDefaultValue}
                         value={inputValue}
@@ -267,19 +266,9 @@ export function TextInput({
                         autoComplete={autocomplete}
                         maxLength={maxLength}
                         list={hasDatalist ? datalistId : undefined}
-                        render={(props) => (
-                            <input
-                                {...withInputAttributes(
-                                    extraInputAttributes,
-                                    props,
-                                )}
-                                defaultValue={undefined}
-                            />
-                        )}
+                        render={renderInput}
                     />
-                    {suffixText}
-                    {copyButton}
-                </InputGroup>
+                </InputWrapper>
             )}
             {copyFeedback}
             {hasDatalist && (
@@ -305,8 +294,6 @@ function NumberInputField({
     label,
     placeholder,
     helperText,
-    prefix,
-    suffix,
     minValue,
     maxValue,
     step,
@@ -316,7 +303,25 @@ function NumberInputField({
     copyMessage,
     copyMessageDuration,
     extraInputAttributes,
+    prefix,
+    suffix,
+    prefixIcon,
+    suffixIcon,
+    prefixIconColor,
+    suffixIconColor,
+    inlinePrefix,
+    inlineSuffix,
 }: TextInputFieldProps & { field: ReturnType<typeof useField> }) {
+    const affixes = {
+        prefix,
+        suffix,
+        prefixIcon,
+        suffixIcon,
+        prefixIconColor,
+        suffixIconColor,
+        inlinePrefix,
+        inlineSuffix,
+    }
     const { inputRef, copyButton, copyFeedback } = useInputClipboard({
         label,
         disabled,
@@ -345,40 +350,37 @@ function NumberInputField({
                 required={required}
                 disabled={disabled}
             >
-                <NumberInputGroup className="fi-input-wrp">
-                    {prefix && (
-                        <span className="fi-input-wrp-prefix">
-                            <span>{prefix}</span>
-                        </span>
-                    )}
+                <InputWrapper
+                    {...affixes}
+                    suffixActions={
+                        <>
+                            <NumberInputDecrement
+                                className="fi-input-wrp-step-btn"
+                                aria-label={`Decrease ${label.toLowerCase()}`}
+                            >
+                                <span aria-hidden="true">−</span>
+                            </NumberInputDecrement>
+                            <NumberInputIncrement
+                                className="fi-input-wrp-step-btn"
+                                aria-label={`Increase ${label.toLowerCase()}`}
+                            >
+                                <span aria-hidden="true">+</span>
+                            </NumberInputIncrement>
+                            {copyButton}
+                        </>
+                    }
+                    render={(props) => <NumberInputGroup {...props} />}
+                >
                     <NumberInputControl
                         {...withInputAttributes(extraInputAttributes, {
                             ref: inputRef,
                             id: field.id,
-                            className: 'fi-input',
+                            className: inputClassName(affixes, false, true),
                             placeholder: placeholder || undefined,
                             onBlur: field.blurred,
                         })}
                     />
-                    {suffix && (
-                        <span className="fi-input-wrp-suffix">
-                            <span>{suffix}</span>
-                        </span>
-                    )}
-                    <NumberInputDecrement
-                        className="fi-input-wrp-step-btn"
-                        aria-label={`Decrease ${label.toLowerCase()}`}
-                    >
-                        <span aria-hidden="true">−</span>
-                    </NumberInputDecrement>
-                    <NumberInputIncrement
-                        className="fi-input-wrp-step-btn"
-                        aria-label={`Increase ${label.toLowerCase()}`}
-                    >
-                        <span aria-hidden="true">+</span>
-                    </NumberInputIncrement>
-                    {copyButton}
-                </NumberInputGroup>
+                </InputWrapper>
             </NumberInput>
             {copyFeedback}
         </FieldWrapper>
@@ -458,8 +460,6 @@ function PlainTextInputField({
     name,
     placeholder,
     helperText,
-    prefix,
-    suffix,
     maxLength,
     minValue: _minValue,
     maxValue: _maxValue,
@@ -487,8 +487,6 @@ function PlainTextInputField({
             errorId={field.errorId}
             placeholder={placeholder || undefined}
             helperText={helperText ?? undefined}
-            prefix={prefix ?? undefined}
-            suffix={suffix ?? undefined}
             maxLength={maxLength || undefined}
             value={typeof field.value === 'string' ? field.value : ''}
             onValueChange={field.setValue}

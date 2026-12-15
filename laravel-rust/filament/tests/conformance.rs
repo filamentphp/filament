@@ -1260,6 +1260,36 @@ fn expression_reads() -> Page {
     ])])
 }
 
+/// A text input's affixes, fixed, from a closure and from an expression.
+fn affixes_form() -> Component {
+    Form::new("affixes")
+        .schema([
+            Component::from(TextInput::new("mode").live(true)),
+            TextInput::new("fixed")
+                .prefix("https://")
+                .suffix(".com")
+                .inline_suffix(true)
+                .prefix_icon(filament::Heroicon::GlobeAlt)
+                .prefix_icon_color(filament::Color::Success)
+                .into(),
+            TextInput::new("callback")
+                .inline_suffix(true)
+                .suffix_icon(|context: Context| async move {
+                    Ok(if context.get_string("mode").as_deref() == Some("on") {
+                        "heroicon-check-circle".to_owned()
+                    } else {
+                        String::new()
+                    })
+                })
+                .into(),
+            TextInput::new("expression")
+                .prefix(when(state("mode").is("on"), "€", ""))
+                .inline_prefix(state("mode").is("on"))
+                .into(),
+        ])
+        .into()
+}
+
 /// The page for the `text-input` cases, whose models' datalist follows the manufacturer beside
 /// them.
 fn text_inputs() -> Page {
@@ -1335,6 +1365,7 @@ fn text_inputs() -> Page {
                     .into(),
             ])
             .into(),
+        affixes_form(),
         Component::from(recording(
             "suggestions",
             vec![

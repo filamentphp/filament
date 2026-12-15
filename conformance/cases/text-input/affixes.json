@@ -1,0 +1,95 @@
+{
+    "description": "A text input sends its prefix and suffix text, icons, icon colors and whether each is inline, with fixed, callback and browser-expression settings. Empty text and icon names send `null`, and icon colors default to `gray`.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "affixes",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "old": { "mode": "" },
+                    "state": { "mode": "on" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": "$any",
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "key": "affixes.mode",
+                            "props": {
+                                "$etc": true,
+                                "prefix": null,
+                                "suffix": null,
+                                "prefixIcon": null,
+                                "suffixIcon": null,
+                                "prefixIconColor": "gray",
+                                "suffixIconColor": "gray",
+                                "inlinePrefix": false,
+                                "inlineSuffix": false
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "affixes.fixed",
+                            "props": {
+                                "$etc": true,
+                                "prefix": "https://",
+                                "suffix": ".com",
+                                "prefixIcon": "heroicon-globe-alt",
+                                "suffixIcon": null,
+                                "prefixIconColor": "success",
+                                "suffixIconColor": "gray",
+                                "inlinePrefix": false,
+                                "inlineSuffix": true
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "affixes.callback",
+                            "props": {
+                                "$etc": true,
+                                "suffixIcon": "heroicon-check-circle",
+                                "inlineSuffix": true
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "affixes.expression",
+                            "props": {
+                                "$etc": true,
+                                "prefix": "€",
+                                "inlinePrefix": true
+                            },
+                            "expressions": {
+                                "prefix": {
+                                    "if": [
+                                        {
+                                            "eq": [
+                                                { "state": "mode" },
+                                                { "value": "on" }
+                                            ]
+                                        },
+                                        { "value": "€" },
+                                        { "value": "" }
+                                    ]
+                                },
+                                "inlinePrefix": {
+                                    "eq": [
+                                        { "state": "mode" },
+                                        { "value": "on" }
+                                    ]
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

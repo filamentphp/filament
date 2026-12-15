@@ -3,6 +3,7 @@ package forms
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"slices"
@@ -65,12 +66,11 @@ var telCheck = rule.Regex(`^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$`)
 // TextInput is a single-line text field.
 type TextInput struct {
 	filament.FieldBase[*TextInput]
+	Affixes[*TextInput]
 
 	inputType           filament.Prop[InputType]
 	value               filament.Prop[string]
 	placeholder         filament.Prop[string]
-	prefix              filament.Prop[string]
-	suffix              filament.Prop[string]
 	maxLength           filament.Prop[int]
 	datalist            filament.Prop[[]string]
 	revealable          filament.Prop[bool]
@@ -95,6 +95,7 @@ func NewTextInput(name string) *TextInput {
 		copyMessageDuration: filament.NewProp[float64](2000.0),
 	}
 	input.FieldBase = filament.NewFieldBase(input, "text-input", name)
+	input.Affixes = NewAffixes(input)
 
 	return input
 }
@@ -253,22 +254,6 @@ func (t *TextInput) Placeholder[V string | func(ctx *filament.Context) (string, 
 	return t
 }
 
-// Prefix shows text before the input, such as https://, and takes what
-// Placeholder takes.
-func (t *TextInput) Prefix[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](prefix V) *TextInput {
-	t.prefix = filament.NewProp[string](prefix)
-
-	return t
-}
-
-// Suffix shows text after the input, such as a unit, and takes what
-// Placeholder takes.
-func (t *TextInput) Suffix[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](suffix V) *TextInput {
-	t.suffix = filament.NewProp[string](suffix)
-
-	return t
-}
-
 // MaxLength sets the most characters the input accepts, which it also
 // validates: an int, a callback, or an [filament.Expression] the browser follows. 0 means
 // no limit.
@@ -294,8 +279,8 @@ func (t *TextInput) Datalist[V []string | func(ctx *filament.Context) ([]string,
 
 // LocalItemSupport requires a fixed conversion and default for new items.
 func (t *TextInput) LocalItemSupport() filament.LocalItemSupport {
-	if filament.HasCallbacks(t.inputType, t.placeholder, t.prefix, t.suffix, t.maxLength, t.datalist,
-		t.revealable, t.copyable, t.copyMessage, t.copyMessageDuration, t.minValue, t.maxValue, t.step) {
+	if filament.HasCallbacks(t.inputType, t.placeholder, t.maxLength, t.datalist,
+		t.revealable, t.copyable, t.copyMessage, t.copyMessageDuration, t.minValue, t.maxValue, t.step) || t.HasAffixCallbacks() {
 		return filament.LocalItemSupport{}
 	}
 	_, fixedType := t.inputType.Value()
@@ -418,11 +403,9 @@ func (t *TextInput) ValidateState(ctx *filament.Context, value any, field filame
 // length, datalist and whether it's revealable, which the form resolves for
 // its state.
 func (t *TextInput) Props(*filament.Context, filament.ResolvedField) (any, error) {
-	return map[string]any{
+	props := map[string]any{
 		"type":                filament.MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
 		"placeholder":         filament.MapProp(t.placeholder, wire.TextOrNull),
-		"prefix":              filament.MapProp(t.prefix, wire.TextOrNull),
-		"suffix":              filament.MapProp(t.suffix, wire.TextOrNull),
 		"maxLength":           filament.MapProp(t.maxLength, positiveOrNull),
 		"datalist":            filament.MapProp(t.datalist, listOrEmpty),
 		"revealable":          t.revealable,
@@ -432,7 +415,10 @@ func (t *TextInput) Props(*filament.Context, filament.ResolvedField) (any, error
 		"minValue":            t.minValue,
 		"maxValue":            t.maxValue,
 		"step":                filament.MapProp(t.step, func(step float64) any { return stepOrOne(step) }),
-	}, nil
+	}
+	maps.Copy(props, t.AffixProps())
+
+	return props, nil
 }
 
 // listOrEmpty returns values, or an empty list for nil, as the browser

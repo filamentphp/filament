@@ -426,6 +426,7 @@ macro_rules! field_builders {
     };
 }
 
+mod affixes;
 mod after_state_updated;
 mod field;
 mod field_name;
@@ -443,6 +444,7 @@ use std::pin::Pin;
 
 use serde_json::Value;
 
+pub use affixes::Affixes;
 pub use after_state_updated::AfterStateUpdated;
 #[doc(hidden)]
 pub use field::FieldTransform;

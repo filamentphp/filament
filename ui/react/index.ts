@@ -1,6 +1,7 @@
 // Components ship without CSS. Panels load a theme built on `@filament-hq/ui/theme.css`, and
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export type {
+    AffixProps,
     Alignment,
     CollectionItemProps,
     Color,
@@ -86,5 +87,10 @@ export { Button, type ButtonProps } from './button'
 export { Badge, type BadgeProps } from './badge'
 export { useColor } from './colors'
 export type { ColorMap, ColorCombination, ColorSlot } from '../core/colors'
+export {
+    InputWrapper,
+    inputClassName,
+    type InputWrapperProps,
+} from './input-wrapper'
 export { TextInput, type TextInputProps } from './text-input'
 export { FieldWrapper, type FieldWrapperProps } from './field-wrapper'

@@ -3,7 +3,7 @@ use laravel::validation::{Rule, Rules, ValidationError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{BoxFuture, Field, FieldBase, ResolvedField, to_text};
+use super::{Affixes, BoxFuture, Field, FieldBase, ResolvedField, to_text};
 use crate::Context;
 use crate::props::{Prop, Props, non_empty};
 
@@ -64,8 +64,7 @@ pub struct TextInput {
     pub(super) input_type: Prop<InputType>,
     pub(super) default: Prop<String>,
     pub(super) placeholder: Prop<String>,
-    pub(super) prefix: Prop<String>,
-    pub(super) suffix: Prop<String>,
+    pub(super) affixes: Affixes,
     pub(super) max_length: Prop<usize>,
     pub(super) datalist: Prop<Vec<String>>,
     pub(super) revealable: Prop<bool>,
@@ -78,6 +77,7 @@ pub struct TextInput {
 }
 
 field_builders!(TextInput, own_default);
+crate::affix_builders!(TextInput, affixes);
 
 impl TextInput {
     /// Creates a text input for the form value `name`. Until [`TextInput::label`] sets one, its
@@ -89,8 +89,7 @@ impl TextInput {
             input_type: Prop::fixed(InputType::Text),
             default: Prop::fixed(String::new()),
             placeholder: Prop::fixed(String::new()),
-            prefix: Prop::fixed(String::new()),
-            suffix: Prop::fixed(String::new()),
+            affixes: Affixes::default(),
             max_length: Prop::fixed(0),
             datalist: Prop::fixed(Vec::new()),
             revealable: Prop::fixed(false),
@@ -243,20 +242,6 @@ impl TextInput {
         self
     }
 
-    /// Shows text before the input, such as `https://`, as [`TextInput::placeholder`] takes it.
-    #[must_use]
-    pub fn prefix(mut self, prefix: impl Into<Prop<String>>) -> Self {
-        self.prefix = prefix.into();
-        self
-    }
-
-    /// Shows text after the input, such as a unit, as [`TextInput::placeholder`] takes it.
-    #[must_use]
-    pub fn suffix(mut self, suffix: impl Into<Prop<String>>) -> Self {
-        self.suffix = suffix.into();
-        self
-    }
-
     /// Limits the value to this many characters, which it also validates: a number, a closure,
     /// or an [`Expression`](crate::expression::Expression) that the browser follows. `0` means no limit.
     #[must_use]
@@ -289,8 +274,7 @@ impl Field for TextInput {
     fn supports_local_items(&self) -> bool {
         self.input_type.is_local()
             && self.placeholder.is_local()
-            && self.prefix.is_local()
-            && self.suffix.is_local()
+            && self.affixes.is_local()
             && self.max_length.is_local()
             && self.datalist.is_local()
             && self.revealable.is_local()
@@ -308,14 +292,12 @@ impl Field for TextInput {
 
     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
-            Props::new()
+            let props = self.affixes.props(Props::new(), context).await?;
+
+            props
                 .prop_map("type", &self.input_type, context, InputType::html)
                 .await?
                 .prop_map("placeholder", &self.placeholder, context, non_empty)
-                .await?
-                .prop_map("prefix", &self.prefix, context, non_empty)
-                .await?
-                .prop_map("suffix", &self.suffix, context, non_empty)
                 .await?
                 .prop_map("maxLength", &self.max_length, context, positive)
                 .await?

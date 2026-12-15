@@ -468,6 +468,12 @@ class ConformanceFixture
                     )->copyable(),
                     TextInput::make('disabled')->copyable()->copyable(false, copyMessage: 'Kept', copyMessageDuration: 4000)->disabled(),
                 ]),
+                Form::make('affixes')->schema([
+                    TextInput::make('mode')->live(),
+                    TextInput::make('fixed')->prefix('https://')->suffix('.com', isInline: true)->prefixIcon(Heroicon::GlobeAlt)->prefixIconColor(Color::Success),
+                    TextInput::make('callback')->suffixIcon(static fn (Get $get): ?string => $get('mode') === 'on' ? 'heroicon-check-circle' : null, isInline: true),
+                    TextInput::make('expression')->prefix(Expression::when(Expression::state('mode')->is('on'), then: '€', otherwise: ''))->inlinePrefix(Expression::state('mode')->is('on')),
+                ]),
                 static::recordingForm('suggestions', [
                     TextInput::make('manufacturer')->datalist(['BMW', 'Ford', 'Toyota'])->live(),
                     $models(),

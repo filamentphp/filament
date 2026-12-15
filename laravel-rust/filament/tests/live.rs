@@ -497,6 +497,8 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 "helperText": null,
                 "prefix": null,
                 "suffix": null,
+                "prefixIcon": null, "suffixIcon": null, "prefixIconColor": "gray",
+                "suffixIconColor": "gray", "inlinePrefix": false, "inlineSuffix": false,
                 "required": true,
                 "disabled": false,
                 "maxLength": null,
