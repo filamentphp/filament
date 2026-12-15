@@ -47,7 +47,7 @@ A setting without side effects gets one setter that takes a fixed value, a callb
 
 ## Reviewing
 
-Before finishing, compare the simplest realistic call site for the same task in Classic and in each affected Neo implementation. Include this comparison in any Oracle review. Flag extra nesting, boilerplate, missing shortcuts and missing capabilities, then either fix them or get approval for the difference.
+Before finishing, put the simplest realistic call site for the same task in Classic, Laravel PHP, Laravel Rust and Laravel Go side by side, and read them as a developer would. Each should read as cleanly as the others and like the installed Laravel Rust or Laravel Go framework's own APIs. Include this comparison in any Oracle review. Flag placeholder arguments such as `None`, long positional lists, extra nesting, boilerplate, missing shortcuts and missing capabilities, then either fix them or get approval for the difference.
 
 Read the reference for the area you change:
 
