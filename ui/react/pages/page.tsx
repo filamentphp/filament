@@ -13,7 +13,10 @@ export interface PageProps {
 export default function Page({ panel, page }: PageProps) {
     return (
         <PanelLayout panel={panel} page={page}>
-            <MethodsUrlContext.Provider value={page.methodsUrl}>
+            <MethodsUrlContext.Provider
+                key={page.methodsUrl}
+                value={page.methodsUrl}
+            >
                 <DisclosureScope panelId={panel.id} pageUrl={page.methodsUrl}>
                     <Schema schema={page.schema} layout={page.schemaLayout} />
                 </DisclosureScope>
