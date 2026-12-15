@@ -48,9 +48,15 @@ func NewComponentBase[Self any](self Self) ComponentBase[Self] {
 	return ComponentBase[Self]{self: self, componentSettings: componentSettings{relationshipCondition: fixed(true)}}
 }
 
-// Surface registers separately mounted content, or removes it with nil.
+// Surface registers separately mounted content.
 func (c *ComponentBase[Self]) Surface(name string, modal Surface) Self {
 	c.surfaces.set(name, modal)
+	return c.self
+}
+
+// WithoutSurface removes a named surface from the component.
+func (c *ComponentBase[Self]) WithoutSurface(name string) Self {
+	c.surfaces.remove(name)
 	return c.self
 }
 

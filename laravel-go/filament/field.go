@@ -280,9 +280,15 @@ func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
 	return FieldBase[Self]{self: self, hintBase: hints, fieldSettings: fieldSettings{hints: hints.hintSettings, kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), database: databaseRules{uniqueIgnoresDefault: fixed(true)}, maxItemsForProcessing: fixed(DefaultMaxItemsForProcessing)}}
 }
 
-// Surface registers separately mounted content, or removes it with nil.
+// Surface registers separately mounted content.
 func (f *FieldBase[Self]) Surface(name string, modal Surface) Self {
 	f.surfaces.set(name, modal)
+	return f.self
+}
+
+// WithoutSurface removes a named surface from the field.
+func (f *FieldBase[Self]) WithoutSurface(name string) Self {
+	f.surfaces.remove(name)
 	return f.self
 }
 

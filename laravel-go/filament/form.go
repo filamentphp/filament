@@ -62,6 +62,12 @@ func (f *FormBase[Self]) Surface(name string, modal Surface) Self {
 	return f.self
 }
 
+// WithoutSurface removes a named surface from the form.
+func (f *FormBase[Self]) WithoutSurface(name string) Self {
+	f.surfaces.remove(name)
+	return f.self
+}
+
 // Subject binds a trusted subject without filling or persisting values.
 // Every form starts a fresh boundary, even inside another bound component.
 func (f *FormBase[Self]) Subject(subject *Subject) Self {

@@ -38,6 +38,30 @@ func TestSchemaLayoutRejectsInvalidSettings(t *testing.T) {
 	}
 }
 
+func TestWithoutSurfaceRemovesOnlyTheNamedSurface(t *testing.T) {
+	modal := schemas.NewModal()
+	section := schemas.NewSection("Billing").Key("billing").Surface("details", modal).Surface("preview", modal).WithoutSurface("details")
+	field := forms.NewTextInput("name").Surface("details", modal).Surface("preview", modal).WithoutSurface("details")
+	form := forms.NewForm("edit").Surface("details", modal).Surface("preview", modal).WithoutSurface("details").Schema([]filament.Component{section, field})
+	page := newPage(t, form).Get(editPage).AssertOK()
+	for _, owner := range []string{"page.schema.0", "page.schema.0.schema.0", "page.schema.0.schema.1"} {
+		page.AssertPropMissing(owner+".surfaces.details").AssertProp(owner+".surfaces.preview.key", "preview")
+	}
+}
+
+func TestSurfaceRejectsNil(t *testing.T) {
+	for name, modal := range map[string]filament.Surface{"nil": nil, "typed nil": (*schemas.Modal)(nil)} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recovered := recover(); recovered != "filament: a surface cannot be nil; use WithoutSurface" {
+					t.Fatalf("unexpected panic: %v", recovered)
+				}
+			}()
+			forms.NewForm("edit").Surface("details", modal)
+		})
+	}
+}
+
 func TestSlotNamesRejectInvalidAddresses(t *testing.T) {
 	for _, name := range []string{"", "1header", "header.note", "../header", "héader"} {
 		t.Run(name, func(t *testing.T) {

@@ -25,13 +25,21 @@ type surfaceSet map[string]*modalSettings
 
 var surfaceName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
 
-func (s *surfaceSet) set(name string, modal Surface) {
+func validateSurfaceName(name string) {
 	if !surfaceName.MatchString(name) {
 		panic("filament: invalid surface name")
 	}
+}
+
+func (s surfaceSet) remove(name string) {
+	validateSurfaceName(name)
+	delete(s, name)
+}
+
+func (s *surfaceSet) set(name string, modal Surface) {
+	validateSurfaceName(name)
 	if modal == nil || reflect.ValueOf(modal).IsNil() {
-		delete(*s, name)
-		return
+		panic("filament: a surface cannot be nil; use WithoutSurface")
 	}
 	if *s == nil {
 		*s = surfaceSet{}

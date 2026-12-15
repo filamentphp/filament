@@ -21,7 +21,7 @@ func NewAction(key string) *Action {
 
 // WithoutModal clears the dialog without changing the action's schema, fill,
 // operation or confirmation condition.
-func (a *Action) WithoutModal() *Action { return a.ActionBase.Modal(nil) }
+func (a *Action) WithoutModal() *Action { return a.WithoutSurface("modal") }
 
 // Modal replaces the dialog, or immediately customizes a copy of the current
 // or default dialog. Returning nil keeps that copy.
