@@ -187,6 +187,85 @@ TextInput::new("name")
     .label(when(state("type").is("company"), "Company name", "Full name"))
 ```
 
+### Hiding a field's label
+
+You may hide a field's label using the `hidden_label()` method. Screen readers still read it, so keep a meaningful label instead of setting an empty one:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("name")
+    .hidden_label(true)
+```
+
+<DynamicSetting language="rust" methods="hidden_label()" expressions="browser" />
+
+### Displaying a field's label inline
+
+You may show a field's label beside its content instead of above it using the `inline_label()` method:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("name")
+    .inline_label(true)
+```
+
+<DynamicSetting language="rust" methods="inline_label()" expressions="browser" />
+
+To show every label in a schema inline, call `inline_label()` on the schema. A field can opt out with `inline_label(false)`:
+
+```rust
+use filament::Schema;
+use filament::forms::{Form, TextInput};
+
+Form::new("settings")
+    .schema(
+        Schema::new([
+            TextInput::new("site_name"),
+            TextInput::new("support_email")
+                .inline_label(false),
+        ])
+        .inline_label(true),
+    )
+```
+
+## Adding a hint to a field
+
+You may show a hint beside a field's label using the `hint()` method:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("password")
+    .hint("At least 12 characters")
+```
+
+<DynamicSetting language="rust" methods="hint() hint_icon() hint_icon_tooltip() hint_color()" expressions="browser" />
+
+You may add an icon with `hint_icon()` and its tooltip with `hint_icon_tooltip()`, and change the color of the hint and its icon with `hint_color()`:
+
+```rust
+use filament::forms::TextInput;
+use filament::{Color, Heroicon};
+
+TextInput::new("password")
+    .hint("At least 12 characters")
+    .hint_icon(Heroicon::InformationCircle)
+    .hint_icon_tooltip("Use a passphrase you don't use anywhere else.")
+    .hint_color(Color::Warning)
+```
+
+You may add [actions](../actions/overview) to the hint using the `hint_action()` method. Each call adds another action, and `hint_actions()` adds several:
+
+```rust
+use filament::actions::Action;
+use filament::forms::TextInput;
+
+TextInput::new("slug")
+    .hint_action(Action::new("generate"))
+```
+
 ## Adding helper text
 
 You may set the text shown under a field using the `helper_text()` method. Pass empty text to show none:
@@ -233,6 +312,20 @@ TextInput::new("site_name")
 Each field also validates its own value, such as a text input's `max_length()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
 
 The [validation](validation) page lists every validation rule method, such as `one_of()`, `unique()` and `required_if()`.
+
+### Marking a field as required
+
+Required fields show an asterisk after their label. You may hide it, or show it on a field that isn't required, using the `mark_as_required()` method. It doesn't change validation:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("name")
+    .required(true)
+    .mark_as_required(false)
+```
+
+<DynamicSetting language="rust" methods="mark_as_required()" expressions="browser" />
 
 ### Adding validation rules
 
@@ -438,20 +531,94 @@ TextInput::new("password")
     .submitted(state("password").is_filled())
 ```
 
-## Adding extra HTML attributes to the input element of a field
+## Autofocusing a field when the page loads
 
-You may pass extra HTML attributes to the field's input element using the `extra_input_attributes()` method. The input's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+You may focus a field when its page loads using the `autofocus()` method. Typically, you should autofocus only the first significant field on a page:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("name")
+    .autofocus(true)
+```
+
+<DynamicSetting language="rust" methods="autofocus()" expressions="none" />
+
+## Adding extra content to a field
+
+Fields have slots where you may add text, [schema components](../schemas/overview) and [actions](../actions/overview):
+
+- `above_label()`
+- `before_label()`
+- `after_label()`
+- `below_label()`
+- `above_content()`
+- `before_content()`
+- `after_content()`
+- `below_content()`
+- `above_error_message()`
+- `below_error_message()`
+
+Pass text, a component, or an array of components. Pass `None` to empty the slot:
+
+```rust
+use filament::actions::Action;
+use filament::forms::TextInput;
+use filament::schemas::{Component, Text};
+
+TextInput::new("name")
+    .below_content([
+        Component::from(Text::new("This is the user's full name.")),
+        Action::new("generate").into(),
+    ])
+```
+
+<DynamicSetting language="rust" methods="above_label() below_content()" expressions="none" />
+
+The `above_error_message()` and `below_error_message()` slots show only while the field has a validation error. With an [inline label](#displaying-a-fields-label-inline), `below_label()` sits under the label, and `above_content()` sits above the input.
+
+## Adding extra HTML attributes to a field
+
+You may pass extra HTML attributes to the field's outer element using the `extra_attributes()` method, such as a text input's wrapper around its input. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("name")
+    .extra_attributes([("title", "Text input")])
+```
+
+A value may be text, a number, `true` for an attribute without a value, or `false` or `null` to leave it out. Calling `extra_attributes()` again replaces the previous attributes. Use `merge_extra_attributes()` to add to them instead.
+
+<DynamicSetting language="rust" methods="extra_attributes()" expressions="none" />
+
+### Adding extra HTML attributes to the input element of a field
+
+You may pass extra HTML attributes to the field's input element using the `extra_input_attributes()` method:
 
 ```rust
 use filament::forms::TextInput;
 
 TextInput::new("categories")
-    .extra_input_attributes([("width", "200")])
+    .extra_input_attributes([("width", 200)])
 ```
 
-Calling `extra_input_attributes()` again replaces the previous attributes. Use `merge_extra_input_attributes()` to add to them instead.
-
 <DynamicSetting language="rust" methods="extra_input_attributes()" expressions="none" />
+
+### Adding extra HTML attributes to the field wrapper
+
+You may pass extra HTML attributes to the wrapper around the field's label and content using the `extra_field_wrapper_attributes()` method:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("categories")
+    .extra_field_wrapper_attributes([("class", "components-locked")])
+```
+
+<DynamicSetting language="rust" methods="extra_field_wrapper_attributes()" expressions="none" />
+
+Both methods have a merging variant, `merge_extra_input_attributes()` and `merge_extra_field_wrapper_attributes()`, as `extra_attributes()` does.
 
 ## Field callbacks
 

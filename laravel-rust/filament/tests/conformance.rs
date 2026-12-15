@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use filament::actions::Action;
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
     BoxFuture, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, InputType, Repeater,
@@ -199,6 +200,7 @@ fn fixture() -> Panel {
         option_predicates(),
         text_inputs(),
         field_bases(),
+        field_wrapper(),
         Page::new("upload-access").content([
             Form::new("files").schema((
                 FileUpload::new("documents").upload(documents.clone()),
@@ -2225,6 +2227,60 @@ fn section_collapse() -> Page {
                 .into(),
         ],
     )])
+}
+
+/// Fields with every wrapper setting, as `fieldWrapperPage()` in Laravel PHP's fixture.
+fn field_wrapper() -> Page {
+    Page::new("field-wrapper").content([
+        Component::from(
+            Form::new("wrapper").schema(
+                Schema::new([
+                    TextInput::new("name")
+                        .hint("Max 20")
+                        .hint_icon(Heroicon::OutlinedInformationCircle)
+                        .hint_icon_tooltip("Shown publicly")
+                        .hint_color(Color::Danger)
+                        .hint_action(Action::new("fill"))
+                        .hint_action(|_: Context| async { Ok(Action::new("clear")) })
+                        .hidden_label(true)
+                        .autofocus(true)
+                        .required(true)
+                        .mark_as_required(false)
+                        .extra_attributes([("data-replaced", "yes")])
+                        .extra_attributes([("class", "one")])
+                        .merge_extra_attributes([
+                            ("class", Value::from("two")),
+                            ("data-on", Value::from(true)),
+                        ])
+                        .extra_field_wrapper_attributes([("data-wrapper", "name")])
+                        .above_label("Above")
+                        .below_content([Text::new("Below"), Text::new("More")])
+                        .after_label("Removed")
+                        .after_label(None)
+                        .below_error_message(|context: Context| async move {
+                            Ok(format!(
+                                "Status: {}",
+                                context.get_string("status").unwrap_or_default()
+                            ))
+                        }),
+                    TextInput::new("status")
+                        .default("draft")
+                        .inline_label(false),
+                ])
+                .inline_label(true),
+            ),
+        ),
+        Section::new("Details")
+            .extra_attributes([("data-section", "details")])
+            .schema([
+                Component::from(Text::new("Note").extra_attributes([("data-text", "note")])),
+                UnorderedList::new()
+                    .extra_attributes([("data-list", "terms")])
+                    .schema([Text::new("Terms")])
+                    .into(),
+            ])
+            .into(),
+    ])
 }
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text

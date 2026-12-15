@@ -12,7 +12,8 @@
 /// `label()`, `helper_text()`, `required()`,
 /// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `submit_using()`,
 /// `after_state_updated()`, `live()`, the partial renders, `max_items_for_processing()`, `validated()`, `rules()`,
-/// `validation_attribute()` and `validation_messages()`. Value settings take a fixed value,
+/// `validation_attribute()`, `validation_messages()`, the hint, label and attribute settings, and
+/// the content slots, `above_label()` to `below_error_message()`. Value settings take a fixed value,
 /// a closure or an [`Expression`](crate::expression::Expression), except `max_items_for_processing()`, which takes a [`Limit`],
 /// and `rules()`, which takes rules or a closure, since rules run only on the server.
 /// Lifecycle callbacks take closures.
@@ -194,27 +195,246 @@ macro_rules! field_builders {
 
             /// Sets HTML attributes for the field's input element, such as
             /// `[("data-kind", "title")]`, replacing those set before: pairs or a map, or a
-            /// closure that works them out from the [`Context`]($crate::Context). The input's
-            /// own attributes win, except `class`, which joins them, and the browser ignores
-            /// event handler attributes. An empty value adds an attribute without a value.
+            /// closure that works them out from the [`Context`]($crate::Context). A value is
+            /// text, a number, `true`, which adds the attribute without a value, or `false` or
+            /// `null`, which leave it out. The element's own attributes win, except
+            /// `class`, which joins them, and the browser ignores event handler attributes.
             #[must_use]
             pub fn extra_input_attributes(
                 mut self,
-                attributes: impl Into<$crate::props::Prop<std::collections::BTreeMap<String, String>>>,
+                attributes: impl Into<$crate::props::Prop<std::collections::BTreeMap<String, $crate::__private::serde_json::Value>>>,
             ) -> Self {
                 $crate::forms::Field::base_mut(&mut self).extra_input_attributes = vec![attributes.into()];
                 self
             }
 
             /// Adds HTML attributes for the field's input element to those set before, as
-            /// [`extra_input_attributes()`](Self::extra_input_attributes) takes them. A later
-            /// `class` joins an earlier one, and other names replace earlier values.
+            /// [`extra_input_attributes()`](Self::extra_input_attributes) takes them. A later `class` joins an earlier
+            /// one, other names replace earlier values, and `false` or `null` removes one.
             #[must_use]
             pub fn merge_extra_input_attributes(
                 mut self,
-                attributes: impl Into<$crate::props::Prop<std::collections::BTreeMap<String, String>>>,
+                attributes: impl Into<$crate::props::Prop<std::collections::BTreeMap<String, $crate::__private::serde_json::Value>>>,
             ) -> Self {
                 $crate::forms::Field::base_mut(&mut self).extra_input_attributes.push(attributes.into());
+                self
+            }
+
+            /// Sets HTML attributes for the field's outer element, such as a text input's wrapper around its input, such as
+            /// `[("data-kind", "title")]`, replacing those set before: pairs or a map, or a
+            /// closure that works them out from the [`Context`]($crate::Context). A value is
+            /// text, a number, `true`, which adds the attribute without a value, or `false` or
+            /// `null`, which leave it out. The element's own attributes win, except
+            /// `class`, which joins them, and the browser ignores event handler attributes.
+            #[must_use]
+            pub fn extra_attributes(
+                mut self,
+                attributes: impl Into<$crate::props::Prop<std::collections::BTreeMap<String, $crate::__private::serde_json::Value>>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.extra_attributes = vec![attributes.into()];
+                self
+            }
+
+            /// Adds HTML attributes for the field's outer element, such as a text input's wrapper around its input to those set before, as
+            /// [`extra_attributes()`](Self::extra_attributes) takes them. A later `class` joins an earlier
+            /// one, other names replace earlier values, and `false` or `null` removes one.
+            #[must_use]
+            pub fn merge_extra_attributes(
+                mut self,
+                attributes: impl Into<$crate::props::Prop<std::collections::BTreeMap<String, $crate::__private::serde_json::Value>>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.extra_attributes.push(attributes.into());
+                self
+            }
+
+            /// Sets HTML attributes for the wrapper around the field's label and content, such as
+            /// `[("data-kind", "title")]`, replacing those set before: pairs or a map, or a
+            /// closure that works them out from the [`Context`]($crate::Context). A value is
+            /// text, a number, `true`, which adds the attribute without a value, or `false` or
+            /// `null`, which leave it out.
+            #[must_use]
+            pub fn extra_field_wrapper_attributes(
+                mut self,
+                attributes: impl Into<$crate::props::Prop<std::collections::BTreeMap<String, $crate::__private::serde_json::Value>>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.extra_field_wrapper_attributes = vec![attributes.into()];
+                self
+            }
+
+            /// Adds HTML attributes for the wrapper around the field's label and content to those set before, as
+            /// [`extra_field_wrapper_attributes()`](Self::extra_field_wrapper_attributes) takes them. A later `class` joins an earlier
+            /// one, other names replace earlier values, and `false` or `null` removes one.
+            #[must_use]
+            pub fn merge_extra_field_wrapper_attributes(
+                mut self,
+                attributes: impl Into<$crate::props::Prop<std::collections::BTreeMap<String, $crate::__private::serde_json::Value>>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.extra_field_wrapper_attributes.push(attributes.into());
+                self
+            }
+
+            /// Shows content above the label: text, components or a closure, as
+            /// [`ContentSlot`]($crate::forms::ContentSlot) takes them. `None` empties the slot.
+            #[must_use]
+            pub fn above_label<Kind>(mut self, content: impl Into<$crate::forms::ContentSlot<Kind>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).content_slot("aboveLabel", content.into());
+                self
+            }
+
+            /// Shows content below the label: text, components or a closure, as
+            /// [`ContentSlot`]($crate::forms::ContentSlot) takes them. `None` empties the slot.
+            #[must_use]
+            pub fn below_label<Kind>(mut self, content: impl Into<$crate::forms::ContentSlot<Kind>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).content_slot("belowLabel", content.into());
+                self
+            }
+
+            /// Shows content before the label: text, components or a closure, as
+            /// [`ContentSlot`]($crate::forms::ContentSlot) takes them. `None` empties the slot.
+            #[must_use]
+            pub fn before_label<Kind>(mut self, content: impl Into<$crate::forms::ContentSlot<Kind>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).content_slot("beforeLabel", content.into());
+                self
+            }
+
+            /// Shows content after the label: text, components or a closure, as
+            /// [`ContentSlot`]($crate::forms::ContentSlot) takes them. `None` empties the slot.
+            #[must_use]
+            pub fn after_label<Kind>(mut self, content: impl Into<$crate::forms::ContentSlot<Kind>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).content_slot("afterLabel", content.into());
+                self
+            }
+
+            /// Shows content above the field's content: text, components or a closure, as
+            /// [`ContentSlot`]($crate::forms::ContentSlot) takes them. `None` empties the slot.
+            #[must_use]
+            pub fn above_content<Kind>(mut self, content: impl Into<$crate::forms::ContentSlot<Kind>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).content_slot("aboveContent", content.into());
+                self
+            }
+
+            /// Shows content below the field's content: text, components or a closure, as
+            /// [`ContentSlot`]($crate::forms::ContentSlot) takes them. `None` empties the slot.
+            #[must_use]
+            pub fn below_content<Kind>(mut self, content: impl Into<$crate::forms::ContentSlot<Kind>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).content_slot("belowContent", content.into());
+                self
+            }
+
+            /// Shows content before the field's content: text, components or a closure, as
+            /// [`ContentSlot`]($crate::forms::ContentSlot) takes them. `None` empties the slot.
+            #[must_use]
+            pub fn before_content<Kind>(mut self, content: impl Into<$crate::forms::ContentSlot<Kind>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).content_slot("beforeContent", content.into());
+                self
+            }
+
+            /// Shows content after the field's content: text, components or a closure, as
+            /// [`ContentSlot`]($crate::forms::ContentSlot) takes them. `None` empties the slot.
+            #[must_use]
+            pub fn after_content<Kind>(mut self, content: impl Into<$crate::forms::ContentSlot<Kind>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).content_slot("afterContent", content.into());
+                self
+            }
+
+            /// Shows content above the validation error, while there is one: text, components or a closure, as
+            /// [`ContentSlot`]($crate::forms::ContentSlot) takes them. `None` empties the slot.
+            #[must_use]
+            pub fn above_error_message<Kind>(mut self, content: impl Into<$crate::forms::ContentSlot<Kind>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).content_slot("aboveErrorMessage", content.into());
+                self
+            }
+
+            /// Shows content below the validation error, while there is one: text, components or a closure, as
+            /// [`ContentSlot`]($crate::forms::ContentSlot) takes them. `None` empties the slot.
+            #[must_use]
+            pub fn below_error_message<Kind>(mut self, content: impl Into<$crate::forms::ContentSlot<Kind>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).content_slot("belowErrorMessage", content.into());
+                self
+            }
+
+            /// Sets the hint shown beside the label: text, a closure that works it out from the
+            /// [`Context`]($crate::Context), or an [`Expression`]($crate::expression::Expression)
+            /// that the browser follows. An empty text shows none.
+            #[must_use]
+            pub fn hint(mut self, hint: impl Into<$crate::props::Prop<String>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.hint = Some(hint.into());
+                self
+            }
+
+            /// Sets the icon shown beside the hint, such as `Heroicon::OutlinedInformationCircle`,
+            /// as [`hint()`](Self::hint) takes it. `None` shows none.
+            #[must_use]
+            pub fn hint_icon(mut self, icon: impl Into<$crate::props::Prop<Option<String>>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.hint_icon = Some(icon.into());
+                self
+            }
+
+            /// Sets the tooltip of the hint's icon, as [`hint()`](Self::hint) takes it.
+            #[must_use]
+            pub fn hint_icon_tooltip(mut self, tooltip: impl Into<$crate::props::Prop<String>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.hint_icon_tooltip = Some(tooltip.into());
+                self
+            }
+
+            /// Sets the color of the hint and its icon, as [`hint()`](Self::hint) takes it.
+            #[must_use]
+            pub fn hint_color(mut self, color: impl Into<$crate::props::Prop<$crate::Color>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.hint_color = Some(color.into());
+                self
+            }
+
+            /// Adds an action beside the hint, or a closure that works it out from the field's
+            /// [`Context`]($crate::Context). Each call adds another.
+            #[must_use]
+            pub fn hint_action<Kind>(mut self, action: impl $crate::forms::IntoHintAction<Kind>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).hint_action(action.into_hint_action());
+                self
+            }
+
+            /// Adds actions beside the hint: an array or a vector, or a closure that works them
+            /// out from the field's [`Context`]($crate::Context), as
+            /// [`hint_action()`](Self::hint_action) adds one.
+            #[must_use]
+            pub fn hint_actions<Kind>(
+                mut self,
+                actions: impl Into<$crate::schemas::ComponentSchema<Kind>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).hint_actions(actions.into());
+                self
+            }
+
+            /// Sets whether the label is hidden, keeping it for screen readers: a `bool`, a
+            /// closure or an [`Expression`]($crate::expression::Expression).
+            #[must_use]
+            pub fn hidden_label(mut self, hidden: impl Into<$crate::props::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.hidden_label = hidden.into();
+                self
+            }
+
+            /// Sets whether the label shows beside the field's content instead of above it, as
+            /// [`hidden_label()`](Self::hidden_label) takes it. Until it's set, it follows the
+            /// schema's [`inline_label()`]($crate::Schema::inline_label).
+            #[must_use]
+            pub fn inline_label(mut self, inline: impl Into<$crate::props::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.inline_label = Some(inline.into());
+                self
+            }
+
+            /// Sets whether the field's control is focused when the page loads: a `bool` or a
+            /// closure that works it out from the [`Context`]($crate::Context).
+            #[must_use]
+            pub fn autofocus(mut self, autofocus: impl Into<$crate::props::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.autofocus = autofocus.into();
+                self
+            }
+
+            /// Sets whether the label shows the required mark, which follows
+            /// [`required()`](Self::required) until it's set, as `required()` takes it. It doesn't
+            /// change validation.
+            #[must_use]
+            pub fn mark_as_required(mut self, marked: impl Into<$crate::props::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.marked_as_required = Some(marked.into());
                 self
             }
 
@@ -449,10 +669,12 @@ macro_rules! field_builders {
 
 mod affixes;
 mod after_state_updated;
+mod content_slot;
 mod field;
 mod field_name;
 mod file_upload;
 mod form;
+mod hint_action;
 mod item_count;
 mod limit;
 mod repeater;
@@ -468,10 +690,13 @@ use serde_json::Value;
 
 pub use affixes::Affixes;
 pub use after_state_updated::AfterStateUpdated;
+pub use content_slot::ContentSlot;
 #[doc(hidden)]
 pub use field::FieldTransform;
 pub(crate) use field::valid_item_key;
 pub use field::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Field, FieldBase, ResolvedField};
+#[doc(hidden)]
+pub use field::FieldWrapper;
 pub use field_name::FieldName;
 pub use file_upload::{Dimensions, FileUpload, FileUploadPanelLayout, FileUploadResizeMode};
 pub(crate) use form::disabled_component;
@@ -479,6 +704,7 @@ pub(crate) use form::disabled_component;
 pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
+pub use hint_action::IntoHintAction;
 pub use limit::Limit;
 pub use repeater::{Repeater, RepeaterAction};
 pub use rule_shortcut::DateComparison;

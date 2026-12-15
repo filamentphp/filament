@@ -31,6 +31,7 @@ import (
 	"go.laravel.com/webtest"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
@@ -847,6 +848,7 @@ func conformanceFixture() *filament.Panel {
 		})}),
 		textInputsConformancePage(),
 		fieldBasesConformancePage(),
+		fieldWrapperConformancePage(),
 		repeaterOperationsConformancePage(),
 		repeaterSimpleConformancePage(),
 		filament.NewPage("repeater-simple-invalid").Content([]filament.Component{
@@ -3018,6 +3020,42 @@ func navigationConformancePanel() *filament.Panel {
 		filament.NewPage("archive").NavigationGroup("Archive").NavigationSort(-5),
 		filament.NewPage("posts").NavigationGroup("Content"),
 	)
+}
+
+func fieldWrapperConformancePage() *filament.Page {
+	return filament.NewPage("field-wrapper").Content([]filament.Component{
+		forms.NewForm("wrapper").Schema(filament.NewSchema([]filament.Component{
+			forms.NewTextInput("name").
+				Hint("Max 20").
+				HintIcon(filament.HeroiconOutlinedInformationCircle).
+				HintIconTooltip("Shown publicly").
+				HintColor(filament.ColorDanger).
+				HintAction(actions.NewAction("fill")).
+				HintActions(func(*filament.Context) ([]filament.ActionGroupItem, error) {
+					return []filament.ActionGroupItem{actions.NewAction("clear")}, nil
+				}).
+				HiddenLabel(true).
+				Autofocus(true).
+				Required(true).
+				MarkAsRequired(false).
+				ExtraAttributes(map[string]string{"data-replaced": "yes"}).
+				ExtraAttributes(map[string]string{"class": "one"}).
+				MergeExtraAttributes(map[string]string{"class": "two", "data-on": ""}).
+				ExtraFieldWrapperAttributes(map[string]string{"data-wrapper": "name"}).
+				AboveLabel("Above").
+				BelowContent([]filament.Component{schemas.NewText("Below"), schemas.NewText("More")}).
+				AfterLabel("Removed").
+				AfterLabel([]filament.Component(nil)).
+				BelowErrorMessage(func(ctx *filament.Context) (string, error) {
+					return "Status: " + ctx.String("status"), nil
+				}),
+			forms.NewTextInput("status").Default("draft").InlineLabel(false),
+		}).InlineLabel(true)),
+		schemas.NewSection("Details").ExtraAttributes(map[string]string{"data-section": "details"}).Schema([]filament.Component{
+			schemas.NewText("Note").ExtraAttributes(map[string]string{"data-text": "note"}),
+			schemas.NewUnorderedList().ExtraAttributes(map[string]string{"data-list": "terms"}).Schema([]filament.Component{schemas.NewText("Terms")}),
+		}),
+	})
 }
 
 func fieldBasesConformancePage() *filament.Page {

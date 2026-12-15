@@ -228,7 +228,9 @@ impl LocalItems {
                     || node.disabled.value() != Some(&false);
                 branch.existing_only |= !node.supports_local_items
                     || node.subject_binding().is_some()
-                    || !node.slots.is_empty();
+                    || !node.slots.is_empty()
+                    // A template can't evaluate an attribute callback for each new item.
+                    || node.extra_attributes.iter().any(|attributes| attributes.value().is_none());
                 let nested = container(node, parent)?;
                 for slot in &node.slots {
                     self.inspect(branch, slot, &nested)?;
@@ -248,10 +250,29 @@ impl LocalItems {
                     || !base.helper_text.is_local()
                     || !base.required.is_local()
                     || !base.has_fixed_live()
-                    || base
-                        .extra_input_attributes
-                        .iter()
-                        .any(|attributes| attributes.value().is_none());
+                    || base.wrapper.autofocus.value().is_none()
+                    || !base.wrapper.hidden_label.is_local()
+                    || [&base.wrapper.inline_label, &base.wrapper.marked_as_required]
+                        .into_iter()
+                        .flatten()
+                        .any(|setting| !setting.is_local())
+                    || [&base.wrapper.hint, &base.wrapper.hint_icon_tooltip]
+                        .into_iter()
+                        .flatten()
+                        .any(|setting| !setting.is_local())
+                    || base.wrapper.hint_icon.as_ref().is_some_and(|icon| !icon.is_local())
+                    || base.wrapper.hint_color.as_ref().is_some_and(|color| !color.is_local())
+                    // Slots are components the template can't render without the server.
+                    || !base.wrapper.content_slots.is_empty()
+                    || !base.wrapper.hint_actions.is_empty()
+                    || [
+                        &base.extra_input_attributes,
+                        &base.wrapper.extra_attributes,
+                        &base.wrapper.extra_field_wrapper_attributes,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .any(|attributes| attributes.value().is_none());
                 let Some(schema) = field.item_schema() else {
                     return Some(());
                 };

@@ -216,16 +216,6 @@ func (a *ActionBase[Self]) KeyBindings(bindings ...string) Self {
 	return a.self
 }
 
-// ExtraAttributes supplies additional attributes from the UI's allowlist.
-func (a *ActionBase[Self]) ExtraAttributes(attributes map[string]string) Self {
-	a.options.set("extraAttributes", maps.Clone(attributes))
-	if attributes == nil {
-		delete(a.options, "extraAttributes")
-	}
-
-	return a.self
-}
-
 // OpenURLInNewTab targets a new browsing context for URL navigation.
 func (a *ActionBase[Self]) OpenURLInNewTab[V flagSetting](open V) Self {
 	a.options.set("openUrlInNewTab", NewProp[bool](open))

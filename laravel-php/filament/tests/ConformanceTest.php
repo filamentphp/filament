@@ -519,6 +519,39 @@ class ConformanceFixture
             static::textEntriesPage(),
             static::repeatableEntriesPage(),
             static::fieldBasesPage(),
+            static::fieldWrapperPage(),
+        ]);
+    }
+
+    protected static function fieldWrapperPage(): Page
+    {
+        return Page::make('field-wrapper')->content([
+            Form::make('wrapper')->schema(Schema::make()->inlineLabel()->components([
+                TextInput::make('name')
+                    ->hint('Max 20')
+                    ->hintIcon(Heroicon::OutlinedInformationCircle, 'Shown publicly')
+                    ->hintColor('danger')
+                    ->hintAction(Action::make('fill'))
+                    ->hintAction(static fn (): Action => Action::make('clear'))
+                    ->hiddenLabel()
+                    ->autofocus()
+                    ->required()
+                    ->markAsRequired(false)
+                    ->extraAttributes(['data-replaced' => 'yes'])
+                    ->extraAttributes(['class' => 'one'])
+                    ->extraAttributes(['class' => 'two', 'data-on' => true], merge: true)
+                    ->extraFieldWrapperAttributes(['data-wrapper' => 'name'])
+                    ->aboveLabel('Above')
+                    ->belowContent([Text::make('Below'), 'More'])
+                    ->afterLabel('Removed')
+                    ->afterLabel(null)
+                    ->belowErrorMessage(static fn (Get $get): string => 'Status: ' . $get('status')),
+                TextInput::make('status')->default('draft')->inlineLabel(false),
+            ])),
+            Section::make('Details')->extraAttributes(['data-section' => 'details'])->schema([
+                Text::make('Note')->extraAttributes(['data-text' => 'note']),
+                UnorderedList::make()->extraAttributes(['data-list' => 'terms'])->schema([Text::make('Terms')]),
+            ]),
         ]);
     }
 

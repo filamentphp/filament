@@ -7,16 +7,18 @@ use laravel::validation::Rule;
 use serde_json::{Map, Value, json};
 
 use super::{
-    AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, RuleShortcut,
+    AfterStateUpdated, BoxFuture, CallbackFuture, ContentSlot, FieldName, FormState, Limit,
+    RuleShortcut,
     item_keys, skeleton,
 };
 use crate::actions::Modal;
-use crate::props::{Prop, Props, default_label, non_empty};
+use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::{
-    Component, Inner, Method, Node, Responsive, Schema, SchemaLayout, Spacing, Span, Surfaces,
+    Component, ComponentSchema, CustomComponent, Inner, Method, Node, Responsive, Schema,
+    SchemaLayout, Spacing, Span, Surfaces,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};
-use crate::{Context, Subject, Upload};
+use crate::{Color, Context, Subject, Upload};
 
 pub(crate) type TransformFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
@@ -379,7 +381,11 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub partially_render_components_after_state_updated: Prop<Vec<String>>,
     #[doc(hidden)]
-    pub extra_input_attributes: Vec<Prop<BTreeMap<String, String>>>,
+    pub extra_input_attributes: Vec<Prop<BTreeMap<String, Value>>>,
+    /// The label, hint, attribute and content slot settings of the field's wrapper, boxed
+    /// since most fields set few of them.
+    #[doc(hidden)]
+    pub wrapper: Box<FieldWrapper>,
     /// The most items given to `max_items_for_processing()`, or `None` for [`DEFAULT_MAX_ITEMS_FOR_PROCESSING`].
     #[doc(hidden)]
     pub max_items_for_processing: Option<Limit>,
@@ -403,6 +409,59 @@ pub struct FieldBase {
 /// `live_on_blur()` or `live_debounce()`, which only the server resolves.
 pub(crate) const LIVE_EXPRESSION_PROBLEM: &str =
     "live(), live_on_blur() and live_debounce() take fixed values or closures, not expressions";
+
+/// The settings of a field's wrapper, which [`FieldBase`] holds.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct FieldWrapper {
+    #[doc(hidden)]
+    pub extra_attributes: Vec<Prop<BTreeMap<String, Value>>>,
+    #[doc(hidden)]
+    pub extra_field_wrapper_attributes: Vec<Prop<BTreeMap<String, Value>>>,
+    #[doc(hidden)]
+    pub hint: Option<Prop<String>>,
+    #[doc(hidden)]
+    pub hint_icon: Option<Prop<Option<String>>>,
+    #[doc(hidden)]
+    pub hint_icon_tooltip: Option<Prop<String>>,
+    #[doc(hidden)]
+    pub hint_color: Option<Prop<Color>>,
+    /// The actions given to `hint_action()` and `hint_actions()`, in order.
+    pub(crate) hint_actions: Vec<Prop<Schema>>,
+    #[doc(hidden)]
+    pub hidden_label: Prop<bool>,
+    /// The value given to `inline_label()`, or `None` to follow the schema's.
+    #[doc(hidden)]
+    pub inline_label: Option<Prop<bool>>,
+    #[doc(hidden)]
+    pub autofocus: Prop<bool>,
+    /// The value given to `mark_as_required()`, or `None` to follow `required()`.
+    #[doc(hidden)]
+    pub marked_as_required: Option<Prop<bool>>,
+    /// The `slot` components of the content slots, such as `above_label()`, in the order they
+    /// were first set.
+    pub(crate) content_slots: Vec<(&'static str, Component)>,
+}
+
+impl Default for FieldWrapper {
+    fn default() -> Self {
+        Self {
+            extra_attributes: Vec::new(),
+            extra_field_wrapper_attributes: Vec::new(),
+            hint: None,
+            hint_icon: None,
+            hint_icon_tooltip: None,
+            hint_color: None,
+            hint_actions: Vec::new(),
+            hidden_label: Prop::fixed(false),
+            inline_label: None,
+            autofocus: Prop::fixed(false),
+            marked_as_required: None,
+            content_slots: Vec::new(),
+        }
+    }
+}
 
 impl FieldBase {
     /// Makes a field that isn't live live, keeping a closure that [`live()`] set.
@@ -444,6 +503,160 @@ impl FieldBase {
     #[doc(hidden)]
     pub fn surface(&mut self, name: String, modal: Option<Modal>) {
         self.surfaces.set(name, modal);
+    }
+
+    /// Replaces or empties the content slot `name`, such as `aboveLabel`, keeping its place
+    /// among the others.
+    #[doc(hidden)]
+    pub fn content_slot<Kind>(&mut self, name: &'static str, content: ContentSlot<Kind>) {
+        let Some(schema) = content.0 else {
+            self.wrapper.content_slots.retain(|(slot, _)| *slot != name);
+            return;
+        };
+        let mut slot =
+            CustomComponent::new("slot", json!({ "slot": name })).key(format!("@{name}"));
+        slot.schema = schema;
+        let component = slot.into();
+
+        match self
+            .wrapper
+            .content_slots
+            .iter_mut()
+            .find(|(slot, _)| *slot == name)
+        {
+            Some((_, existing)) => *existing = component,
+            None => self.wrapper.content_slots.push((name, component)),
+        }
+    }
+
+    /// Adds to the actions shown beside the hint.
+    #[doc(hidden)]
+    pub fn hint_actions<Kind>(&mut self, actions: ComponentSchema<Kind>) {
+        self.wrapper.hint_actions.push(actions.0);
+    }
+
+    /// Adds one action, or a callback returning one, beside the hint.
+    #[doc(hidden)]
+    pub fn hint_action(&mut self, action: Prop<Schema>) {
+        self.wrapper.hint_actions.push(action);
+    }
+
+    /// `props` with the field's wrapper settings, each only when it's set: its attributes,
+    /// required mark, label settings, autofocus and hint.
+    async fn wrapper_props(
+        &self,
+        mut shared: Props,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Props> {
+        for (name, registrations) in [
+            ("extraInputAttributes", &self.extra_input_attributes),
+            ("extraAttributes", &self.wrapper.extra_attributes),
+            (
+                "extraFieldWrapperAttributes",
+                &self.wrapper.extra_field_wrapper_attributes,
+            ),
+        ] {
+            let attributes = attributes(registrations, context, state).await?;
+            if !attributes.is_empty() {
+                shared = shared.insert(name, attributes);
+            }
+        }
+
+        let at = context.with_state(state.snapshot());
+        if let Some(marked) = &self.wrapper.marked_as_required {
+            shared = shared.prop("markedAsRequired", marked, &at).await?;
+        }
+        if self.wrapper.hidden_label.value() != Some(&false) {
+            shared = shared
+                .prop("hiddenLabel", &self.wrapper.hidden_label, &at)
+                .await?;
+        }
+        // A schema's `inline_label()` applies to the fields inside it that don't set their own.
+        match &self.wrapper.inline_label {
+            Some(inline) if inline.value() != Some(&false) => {
+                shared = shared.prop("inlineLabel", inline, &at).await?;
+            }
+            None if context.entry_scope.inline_label => {
+                shared = shared.insert("inlineLabel", true);
+            }
+            _ => {}
+        }
+        if self.wrapper.autofocus.is_expression() {
+            return Err(laravel::Error::msg(
+                "autofocus() doesn't take an expression",
+            ));
+        }
+        if self.wrapper.autofocus.resolve_in(context, state).await? {
+            shared = shared.insert("autofocus", true);
+        }
+        if let Some(hint) = &self.wrapper.hint {
+            shared = shared.prop_map("hint", hint, &at, non_empty).await?;
+        }
+        if let Some(icon) = &self.wrapper.hint_icon {
+            shared = shared.prop("hintIcon", icon, &at).await?;
+        }
+        if let Some(tooltip) = &self.wrapper.hint_icon_tooltip {
+            shared = shared
+                .prop_map("hintIconTooltip", tooltip, &at, non_empty)
+                .await?;
+        }
+        if let Some(color) = &self.wrapper.hint_color {
+            shared = shared.prop("hintColor", color, &at).await?;
+        }
+
+        Ok(shared)
+    }
+
+    /// The `slot` components the field shows around its label and content, in the field's
+    /// container: its content slots, then its hint actions.
+    pub(crate) fn wrapper_slots(&self) -> Vec<Component> {
+        let mut slots: Vec<Component> = self
+            .wrapper
+            .content_slots
+            .iter()
+            .map(|(_, slot)| slot.clone())
+            .collect();
+
+        if self.wrapper.hint_actions.is_empty() {
+            return slots;
+        }
+
+        let fixed: Option<Vec<Component>> = self
+            .wrapper
+            .hint_actions
+            .iter()
+            .map(|actions| actions.value().map(|schema| schema.components.to_vec()))
+            .collect::<Option<Vec<_>>>()
+            .map(|actions| actions.concat());
+        let schema = if let Some(actions) = fixed {
+            Prop::fixed(Schema::new(actions))
+        } else {
+            let registrations = self.wrapper.hint_actions.clone();
+            Prop::from(move |context: Context| {
+                let registrations = registrations.clone();
+                async move {
+                    let mut actions = Vec::new();
+                    for registration in &registrations {
+                        actions.extend(
+                            registration
+                                .resolve(&context)
+                                .await?
+                                .components
+                                .iter()
+                                .cloned(),
+                        );
+                    }
+                    Ok(Schema::new(actions))
+                }
+            })
+        };
+        let mut slot =
+            CustomComponent::new("slot", json!({ "slot": "hintActions" })).key("@hintActions");
+        slot.schema = schema;
+        slots.push(slot.into());
+
+        slots
     }
 
     /// The base of a field of the React component type `kind`, such as `rating`, for the form
@@ -489,6 +702,7 @@ impl FieldBase {
             partially_render_after_state_updated: Prop::fixed(false),
             partially_render_components_after_state_updated: Prop::fixed(Vec::new()),
             extra_input_attributes: Vec::new(),
+            wrapper: Box::default(),
             max_items_for_processing: None,
             rules: Vec::new(),
             #[cfg(feature = "database")]
@@ -1061,21 +1275,7 @@ impl dyn Field {
             shared = shared.insert("itemIdentity", identity);
         }
 
-        let mut attributes = BTreeMap::<String, String>::new();
-
-        for extra in &base.extra_input_attributes {
-            for (name, value) in extra.resolve_in(context, state).await? {
-                let value = match attributes.get(&name) {
-                    Some(class) if name == "class" => format!("{class} {value}"),
-                    _ => value,
-                };
-                attributes.insert(name, value);
-            }
-        }
-
-        if !attributes.is_empty() {
-            shared = shared.insert("extraInputAttributes", attributes);
-        }
+        shared = base.wrapper_props(shared, context, state).await?;
 
         // A field is disabled while any component around it is, so its expression is any of
         // theirs.

@@ -399,6 +399,25 @@ impl<K: Into<String>, V: Into<String>, const N: usize> From<[(K, V); N]>
     }
 }
 
+impl From<BTreeMap<String, Value>> for Prop<BTreeMap<String, Value>> {
+    fn from(attributes: BTreeMap<String, Value>) -> Self {
+        Self::fixed(attributes)
+    }
+}
+
+impl<K: Into<String>, V: Into<Value>, const N: usize> From<[(K, V); N]>
+    for Prop<BTreeMap<String, Value>>
+{
+    fn from(attributes: [(K, V); N]) -> Self {
+        Self::fixed(
+            attributes
+                .into_iter()
+                .map(|(name, value)| (name.into(), value.into()))
+                .collect(),
+        )
+    }
+}
+
 impl From<Vec<&str>> for Prop<Vec<String>> {
     fn from(values: Vec<&str>) -> Self {
         Self::fixed(values.into_iter().map(str::to_owned).collect())

@@ -208,6 +208,88 @@ forms.NewTextInput("name").
 	Label(filament.When(filament.State("type").Is("company"), "Company name", "Full name"))
 ```
 
+### Hiding a field's label
+
+You may hide a field's label using the `HiddenLabel()` method. Screen readers still read it, so keep a meaningful label instead of setting an empty one:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("name").
+	HiddenLabel(true)
+```
+
+<DynamicSetting language="go" methods="HiddenLabel()" expressions="browser" />
+
+### Displaying a field's label inline
+
+You may show a field's label beside its content instead of above it using the `InlineLabel()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("name").
+	InlineLabel(true)
+```
+
+<DynamicSetting language="go" methods="InlineLabel()" expressions="browser" />
+
+To show every label in a schema inline, call `InlineLabel(true)` on the schema. A field can opt out with `InlineLabel(false)`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewForm("settings").
+	Schema(filament.NewSchema([]filament.Component{
+		forms.NewTextInput("site_name"),
+		forms.NewTextInput("support_email").
+			InlineLabel(false),
+	}).InlineLabel(true))
+```
+
+## Adding a hint to a field
+
+You may show a hint beside a field's label using the `Hint()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("password").
+	Hint("At least 12 characters")
+```
+
+<DynamicSetting language="go" methods="Hint() HintIcon() HintIconTooltip() HintColor()" expressions="browser" />
+
+You may add an icon with `HintIcon()`, give it a tooltip with `HintIconTooltip()`, and change the color of the hint and its icon with `HintColor()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewTextInput("password").
+	Hint("At least 12 characters").
+	HintIcon(filament.HeroiconInformationCircle).
+	HintIconTooltip("Use a passphrase you don't use anywhere else.").
+	HintColor(filament.ColorWarning)
+```
+
+You may add [actions](../actions/overview) to the hint using the `HintAction()` method. Each call adds another action. `HintActions()` adds a slice of actions, or a callback that returns them:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewTextInput("slug").
+	HintAction(actions.NewAction("generate"))
+```
+
 ## Adding helper text
 
 You may set the text shown under a field using the `HelperText()` method. Pass an empty string to show none:
@@ -254,6 +336,20 @@ forms.NewTextInput("site_name").
 Each field also validates its own value, such as a text input's `MaxLength()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
 
 The [validation](validation) page lists every validation rule method, such as `In()`, `Unique()` and `RequiredIf()`.
+
+### Marking a field as required
+
+Required fields show an asterisk after their label. You may hide it, or show it on a field that isn't required, using the `MarkAsRequired()` method. It doesn't change validation:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("name").
+	Required(true).
+	MarkAsRequired(false)
+```
+
+<DynamicSetting language="go" methods="MarkAsRequired()" expressions="browser" />
 
 ### Adding validation rules
 
@@ -472,9 +568,73 @@ forms.NewTextInput("password").
 	Submitted(filament.State("password").IsFilled())
 ```
 
-## Adding extra HTML attributes to the input element of a field
+## Autofocusing a field when the page loads
 
-You may pass extra HTML attributes to the field's input element using the `ExtraInputAttributes()` method. The input's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+You may focus a field when its page loads using the `Autofocus()` method. Typically, you should autofocus only the first significant field on a page:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("name").
+	Autofocus(true)
+```
+
+<DynamicSetting language="go" methods="Autofocus()" expressions="none" />
+
+## Adding extra content to a field
+
+Fields have slots where you may add text, [schema components](../schemas/overview) and [actions](../actions/overview):
+
+- `AboveLabel()`
+- `BeforeLabel()`
+- `AfterLabel()`
+- `BelowLabel()`
+- `AboveContent()`
+- `BeforeContent()`
+- `AfterContent()`
+- `BelowContent()`
+- `AboveErrorMessage()`
+- `BelowErrorMessage()`
+
+Pass a string, a slice of components or a schema. Pass a nil slice, such as `[]filament.Component(nil)`, to empty the slot:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewTextInput("name").
+	BelowContent([]filament.Component{
+		schemas.NewText("This is the user's full name."),
+		actions.NewAction("generate"),
+	})
+```
+
+<DynamicSetting language="go" methods="AboveLabel() BelowContent()" expressions="none" />
+
+The `AboveErrorMessage()` and `BelowErrorMessage()` slots show only while the field has a validation error. With an [inline label](#displaying-a-fields-label-inline), `BelowLabel()` sits under the label, and `AboveContent()` sits above the input.
+
+## Adding extra HTML attributes to a field
+
+You may pass extra HTML attributes to the field's outer element using the `ExtraAttributes()` method, such as a text input's wrapper around its input. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored. An empty value adds an attribute without a value:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("name").
+	ExtraAttributes(map[string]string{"title": "Text input"})
+```
+
+Calling `ExtraAttributes()` again replaces the previous attributes. Use `MergeExtraAttributes()` to add to them instead.
+
+<DynamicSetting language="go" methods="ExtraAttributes()" expressions="none" />
+
+### Adding extra HTML attributes to the input element of a field
+
+You may pass extra HTML attributes to the field's input element using the `ExtraInputAttributes()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -483,9 +643,22 @@ forms.NewTextInput("categories").
 	ExtraInputAttributes(map[string]string{"width": "200"})
 ```
 
-Calling `ExtraInputAttributes()` again replaces the previous attributes. Use `MergeExtraInputAttributes()` to add to them instead.
-
 <DynamicSetting language="go" methods="ExtraInputAttributes()" expressions="none" />
+
+### Adding extra HTML attributes to the field wrapper
+
+You may pass extra HTML attributes to the wrapper around the field's label and content using the `ExtraFieldWrapperAttributes()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("categories").
+	ExtraFieldWrapperAttributes(map[string]string{"class": "components-locked"})
+```
+
+<DynamicSetting language="go" methods="ExtraFieldWrapperAttributes()" expressions="none" />
+
+Use `MergeExtraInputAttributes()` and `MergeExtraFieldWrapperAttributes()` to add to earlier attributes, as with `ExtraAttributes()`.
 
 ## Field callbacks
 

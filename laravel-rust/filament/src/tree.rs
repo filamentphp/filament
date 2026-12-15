@@ -21,7 +21,7 @@ use crate::forms::{
     item_keys, join, keyed_items,
 };
 use crate::infolists::EntryScope;
-use crate::props::{Prop, Props};
+use crate::props::{Prop, Props, attributes};
 use crate::schemas::{
     Component, CustomComponent, Inner, Method, Node, NodeProps, SchemaLayout, Surfaces,
 };
@@ -1096,6 +1096,10 @@ impl Tree {
                     let (mut props, schema, schema_layout, items_from) = self
                         .render_content(node, entry, &at, context, state)
                         .await?;
+                    let attributes = attributes(&node.extra_attributes, &at, state).await?;
+                    if !attributes.is_empty() {
+                        props = props.insert("extraAttributes", attributes);
+                    }
 
                     if node.is_action {
                         props = props.insert("disabled", own.disabled || inherited.disabled);
@@ -1187,6 +1191,8 @@ type RenderFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<Node>> + Sen
 /// Slots and the body share one sibling order, but only the body inherits its schema's settings.
 pub(crate) struct Children<'a> {
     slots: &'a [Component],
+    /// Where the components start among their parent's, after slots walked separately.
+    offset: usize,
     body: &'a Schema,
     inherited: EntryScope,
     defaults: EntryScope,
@@ -1202,6 +1208,7 @@ impl<'a> Children<'a> {
     ) -> Self {
         Self {
             slots,
+            offset: 0,
             body: schema,
             inherited: inherited.clone(),
             defaults: schema.entry_scope(inherited),
@@ -1552,7 +1559,11 @@ fn walk<'f>(
             let location = match parent {
                 // A collection's slot at position zero and its item keyed `0` are distinct.
                 Some(parent) if entries[parent].field().is_some() => {
-                    format!("{}/@{position}", entries[parent].location)
+                    format!(
+                        "{}/@{}",
+                        entries[parent].location,
+                        position + children.offset
+                    )
                 }
                 Some(parent) => format!("{}/{position}", entries[parent].location),
                 None => position.to_string(),
@@ -1895,6 +1906,7 @@ async fn walk_field(
     if !field.base().surfaces.is_empty() && field.key().is_empty() {
         return Err(laravel::Error::msg("a surface owner needs a key"));
     }
+    let container = state;
     let keys = with(keys, field.key());
     let state = with(state, field.name());
     let index = push(
@@ -1905,18 +1917,30 @@ async fn walk_field(
             ..here
         },
     );
+    let body = Schema::default();
+    // The wrapper's slots read state in the field's container, as its siblings do.
+    let wrapper = field.base().wrapper_slots();
+    if !wrapper.is_empty() {
+        let children = Children::new(
+            &wrapper,
+            &body,
+            &entries[index].defaults,
+            entries[index].may_submit_when_hidden,
+        );
+        walk(entries, &children, &keys, container, Some(index), mode).await?;
+    }
     let Some(schema) = field.item_schema() else {
         return Ok(());
     };
     let slots = entries[index].field_slots(field, mode, None);
     if !slots.is_empty() {
-        let body = Schema::default();
-        let children = Children::new(
+        let mut children = Children::new(
             &slots,
             &body,
             &entries[index].defaults,
             entries[index].may_submit_when_hidden,
         );
+        children.offset = wrapper.len();
         walk(entries, &children, &keys, &state, Some(index), mode).await?;
     }
     walk_items(entries, index, field, schema, &keys, &state, mode).await

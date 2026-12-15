@@ -261,7 +261,7 @@ where
 /// Adds the builders that every component shares, which
 /// [`CustomComponent`](crate::schemas::CustomComponent) has, to `$type`: `key()`, `state_path()`,
 /// `column_span()`, `column_span_full()`, `schema()`, `columns()`, `gap()`, `after_state_updated()`,
-/// `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
+/// `extra_attributes()`, `merge_extra_attributes()`, `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
 /// its props with [`CustomComponent::props`](crate::schemas::CustomComponent::props) when it
 /// converts into a [`Component`](crate::schemas::Component). They're inherent methods, so apps
 /// call them without importing a trait. Filament's [`Section`](crate::schemas::Section) and
@@ -460,6 +460,38 @@ macro_rules! component_builders {
                 self
             }
 
+            /// Sets HTML attributes for the component's outer element, replacing those set
+            /// before, as [`CustomComponent::extra_attributes`]($crate::schemas::CustomComponent::extra_attributes)
+            /// takes them.
+            #[must_use]
+            pub fn extra_attributes(
+                mut self,
+                attributes: impl Into<
+                    $crate::props::Prop<
+                        std::collections::BTreeMap<String, $crate::__private::serde_json::Value>,
+                    >,
+                >,
+            ) -> Self {
+                self.component = self.component.extra_attributes(attributes);
+                self
+            }
+
+            /// Adds HTML attributes for the component's outer element to those set before, as
+            /// [`CustomComponent::merge_extra_attributes`]($crate::schemas::CustomComponent::merge_extra_attributes)
+            /// does.
+            #[must_use]
+            pub fn merge_extra_attributes(
+                mut self,
+                attributes: impl Into<
+                    $crate::props::Prop<
+                        std::collections::BTreeMap<String, $crate::__private::serde_json::Value>,
+                    >,
+                >,
+            ) -> Self {
+                self.component = self.component.merge_extra_attributes(attributes);
+                self
+            }
+
             /// Sets whether the component and everything inside it are hidden: a `bool`, a
             /// closure, or an [`Expression`]($crate::expression::Expression) that the browser follows as the user
             /// changes the form, such as `!state("has_company").is_true()`, as
@@ -539,6 +571,8 @@ pub struct CustomComponent {
     pub(crate) columns: Option<Responsive<usize>>,
     pub(crate) spacing: Spacing,
     pub(crate) slots: Vec<Component>,
+    /// Shared, so the attributes few components set don't grow every component.
+    pub(crate) extra_attributes: Arc<Vec<Prop<BTreeMap<String, Value>>>>,
     pub(crate) methods: BTreeMap<String, Method>,
     pub(crate) surfaces: Surfaces,
     pub(crate) uses_item_context: bool,
@@ -611,6 +645,7 @@ impl CustomComponent {
             columns: None,
             spacing: Spacing::default(),
             slots: Vec::new(),
+            extra_attributes: Arc::default(),
             methods: BTreeMap::new(),
             surfaces: Surfaces::default(),
             uses_item_context: false,
@@ -771,6 +806,33 @@ impl CustomComponent {
     #[must_use]
     pub fn props<Kind>(mut self, props: impl Into<ComponentProps<Kind>>) -> Self {
         self.props = props.into().0;
+        self
+    }
+
+    /// Sets HTML attributes for the component's outer element, such as
+    /// `[("data-kind", "summary")]`, replacing those set before: pairs or a map, or a closure
+    /// that works them out from the [`Context`]. A value is text, a number, `true`, which adds
+    /// the attribute without a value, or `false` or `null`, which leave it out. The element's own
+    /// attributes win, except `class`, which joins them, and the browser ignores event handler
+    /// attributes.
+    #[must_use]
+    pub fn extra_attributes(
+        mut self,
+        attributes: impl Into<Prop<BTreeMap<String, Value>>>,
+    ) -> Self {
+        self.extra_attributes = Arc::new(vec![attributes.into()]);
+        self
+    }
+
+    /// Adds HTML attributes for the component's outer element to those set before, as
+    /// [`extra_attributes()`](Self::extra_attributes) takes them. A later `class` joins an
+    /// earlier one, other names replace earlier values, and `false` or `null` removes one.
+    #[must_use]
+    pub fn merge_extra_attributes(
+        mut self,
+        attributes: impl Into<Prop<BTreeMap<String, Value>>>,
+    ) -> Self {
+        Arc::make_mut(&mut self.extra_attributes).push(attributes.into());
         self
     }
 

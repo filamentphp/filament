@@ -537,15 +537,21 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			here.key = strings.Join(fieldKeys, ".")
 			here.path = strings.Join(fieldState, ".")
 			index := t.push(here)
+			// Content slots read the field's siblings, as the field's own callbacks do.
+			if slots := component.base().slots(); len(slots) > 0 {
+				if err := t.walk(nil, fieldKeys, statePath, index, mode, slots...); err != nil {
+					return err
+				}
+			}
 			buttons := component.base().buttons
 			if buttons["add"] != nil {
 				if err := t.walk(NewSchema(buttons.slots(index, "", -1, 0)), fieldKeys, fieldState, index, mode); err != nil {
 					return err
 				}
-				// Only items belong to the persistence and collection walks.
-				t.entries[index].buttons = t.entries[index].children
-				t.entries[index].children = nil
 			}
+			// Only items belong to the persistence and collection walks.
+			t.entries[index].buttons = t.entries[index].children
+			t.entries[index].children = nil
 
 			if itemSchema == nil {
 				continue
@@ -814,7 +820,7 @@ func (t *tree) hasHooks(index int) bool {
 func (t *tree) actionItem(parent int) (string, int) {
 	for ; parent >= 0; parent = t.entries[parent].parent {
 		item := &t.entries[parent]
-		if item.field != nil {
+		if item.field != nil && item.field.ItemSchema() != nil {
 			// A nested collection's add button doesn't belong to an item.
 			break
 		}

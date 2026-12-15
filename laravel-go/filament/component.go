@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"maps"
 	"slices"
 
 	"go.laravel.com/db"
@@ -19,6 +20,7 @@ type componentSettings struct {
 	schema                Prop[*Schema]
 	childLayout           schemaLayoutOverrides
 	slots                 []*slot
+	extraAttributes       []Prop[map[string]string]
 	afterUpdated          func(ctx *Context) error
 	hidden                Prop[bool]
 	disabled              Prop[bool]
@@ -237,6 +239,66 @@ type slotRemover interface{ withoutSlot(name string) }
 
 func init() {
 	slots.Without = func(component any, name string) { component.(slotRemover).withoutSlot(name) }
+}
+
+// ExtraAttributes sets HTML attributes for the component's outer element,
+// such as {"data-section": "billing"}, replacing those set before: a map, or
+// a callback that works them out from ctx. The element's own attributes win,
+// except class, which joins them, and the browser ignores event handler
+// attributes. An empty value adds an attribute without a value.
+func (c *ComponentBase[Self]) ExtraAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	c.extraAttributes = []Prop[map[string]string]{attributeSetting(attributes)}
+
+	return c.self
+}
+
+// MergeExtraAttributes adds HTML attributes for the component's outer element
+// to those set before, as [ComponentBase.ExtraAttributes] takes them. A later
+// class joins an earlier one, and other names replace earlier values.
+func (c *ComponentBase[Self]) MergeExtraAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	c.extraAttributes = append(c.extraAttributes, attributeSetting(attributes))
+
+	return c.self
+}
+
+func attributeSetting[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Prop[map[string]string] {
+	if fixedAttributes, ok := any(attributes).(map[string]string); ok {
+		return fixed(maps.Clone(fixedAttributes))
+	}
+
+	return NewProp[map[string]string](attributes)
+}
+
+// resolveAttributes merges attribute settings in order. A later class joins
+// an earlier one, other names replace earlier values, and an empty value is
+// sent as true, an attribute without a value.
+func resolveAttributes(ctx *Context, settings []Prop[map[string]string]) (map[string]any, error) {
+	merged := map[string]string{}
+	for _, setting := range settings {
+		attributes, err := setting.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for name, value := range attributes {
+			if class, ok := merged[name]; ok && name == "class" {
+				value = class + " " + value
+			}
+			merged[name] = value
+		}
+	}
+	if len(merged) == 0 {
+		return nil, nil
+	}
+
+	attributes := make(map[string]any, len(merged))
+	for name, value := range merged {
+		attributes[name] = value
+		if value == "" {
+			attributes[name] = true
+		}
+	}
+
+	return attributes, nil
 }
 
 func slotLetter(character byte) bool {

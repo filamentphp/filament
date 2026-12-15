@@ -207,6 +207,8 @@ func (r ResolvedField) RequiredError(value any) string {
 // fieldSettings is what every field has, whatever its type, which
 // [FieldBase]'s setters set.
 type fieldSettings struct {
+	fieldWrapper
+
 	surfaces                 surfaceSet
 	buttons                  collectionButtons
 	kind                     string
@@ -487,20 +489,16 @@ func (f *FieldBase[Self]) Rule(fieldRule validation.Rule) Self {
 // except class, which joins them, and the browser ignores event handler
 // attributes. An empty value adds an attribute without a value.
 func (f *FieldBase[Self]) ExtraInputAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
-	f.extraInput = nil
+	f.extraInput = []Prop[map[string]string]{attributeSetting(attributes)}
 
-	return f.MergeExtraInputAttributes(attributes)
+	return f.self
 }
 
 // MergeExtraInputAttributes adds HTML attributes for the field's input element
 // to those set before, as [FieldBase.ExtraInputAttributes] takes them. A later
 // class joins an earlier one, and other names replace earlier values.
 func (f *FieldBase[Self]) MergeExtraInputAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
-	setting := NewProp[map[string]string](attributes)
-	if fixedAttributes, ok := any(attributes).(map[string]string); ok {
-		setting = fixed(maps.Clone(fixedAttributes))
-	}
-	f.extraInput = append(f.extraInput, setting)
+	f.extraInput = append(f.extraInput, attributeSetting(attributes))
 
 	return f.self
 }

@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
+
+use serde_json::Value;
 
 use super::{Action, ParentForm};
 use crate::props::{Prop, Props, default_label};
@@ -88,6 +91,28 @@ impl ActionGroup {
     #[must_use]
     pub fn column_span_full(mut self) -> Self {
         self.component = self.component.column_span_full();
+        self
+    }
+
+    /// Sets HTML attributes for the group's trigger, replacing those set before, as
+    /// [`CustomComponent::extra_attributes`] takes them.
+    #[must_use]
+    pub fn extra_attributes(
+        mut self,
+        attributes: impl Into<Prop<BTreeMap<String, Value>>>,
+    ) -> Self {
+        self.component = self.component.extra_attributes(attributes);
+        self
+    }
+
+    /// Adds HTML attributes for the group's trigger to those set before, as
+    /// [`CustomComponent::merge_extra_attributes`] does.
+    #[must_use]
+    pub fn merge_extra_attributes(
+        mut self,
+        attributes: impl Into<Prop<BTreeMap<String, Value>>>,
+    ) -> Self {
+        self.component = self.component.merge_extra_attributes(attributes);
         self
     }
 

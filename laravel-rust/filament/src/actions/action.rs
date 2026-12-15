@@ -239,8 +239,6 @@ crate::schemas::optional_settings!(Action, ActionSettings,
     badge_color: Color => "badgeColor",
     /// Replaces keyboard shortcuts.
     key_bindings: Vec<String> => "keyBindings",
-    /// Replaces additional HTML attributes.
-    extra_attributes: BTreeMap<String, String> => "extraAttributes",
     /// Opens navigation in a new tab.
     open_url_in_new_tab: bool => "openUrlInNewTab",
     /// Submits a POST instead of following the URL.
@@ -453,6 +451,28 @@ impl Action {
     #[must_use]
     pub fn hidden_trigger(mut self, hidden: bool) -> Self {
         self.hidden_trigger = hidden;
+        self
+    }
+
+    /// Sets HTML attributes for the button, replacing those set before, as
+    /// [`CustomComponent::extra_attributes`] takes them.
+    #[must_use]
+    pub fn extra_attributes(
+        mut self,
+        attributes: impl Into<Prop<BTreeMap<String, Value>>>,
+    ) -> Self {
+        self.component = self.component.extra_attributes(attributes);
+        self
+    }
+
+    /// Adds HTML attributes for the button to those set before, as
+    /// [`CustomComponent::merge_extra_attributes`] does.
+    #[must_use]
+    pub fn merge_extra_attributes(
+        mut self,
+        attributes: impl Into<Prop<BTreeMap<String, Value>>>,
+    ) -> Self {
+        self.component = self.component.merge_extra_attributes(attributes);
         self
     }
 

@@ -207,6 +207,13 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		}
 		node.ItemsFrom = itemsFrom
 		node.ColumnSpan = component.componentBase().columnSpan
+		attributes, err := resolveAttributes(at(here, here.where, state), component.componentBase().extraAttributes)
+		if err != nil {
+			return wireNode{}, err
+		}
+		if node.Props, err = withProp(node.Props, "extraAttributes", attributes); err != nil {
+			return wireNode{}, err
+		}
 		if _, action := component.(ActionGroupItem); action {
 			if props, ok := node.Props.(map[string]any); ok && props["disabled"] != nil {
 				// A custom Node can return the same props on every request.
@@ -282,6 +289,31 @@ func renderNode(component Component, ctx *Context) (wireNode, error) {
 	}
 
 	return wireNode{Type: node.Type, Props: props, Expressions: exprs}, nil
+}
+
+// withProp returns a copy of props with the named value added, or props
+// unchanged for an empty value, leaving the map a Node or Render returned
+// as it was.
+func withProp(props any, name string, value map[string]any) (any, error) {
+	if len(value) == 0 {
+		return props, nil
+	}
+
+	object, ok := props.(map[string]any)
+	if ok {
+		object = maps.Clone(object)
+	} else {
+		var err error
+		if object, err = wire.Object(props); err != nil {
+			return nil, err
+		}
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object[name] = value
+
+	return object, nil
 }
 
 // propsOrEmpty returns props, or an empty object for none, such as a nil
@@ -404,21 +436,27 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		props["itemIdentity"] = identity
 	}
 
-	attributes := map[string]string{}
-	for _, setting := range f.extraInput {
-		extra, err := setting.resolve(ctx, ctx.State)
+	for name, settings := range map[string][]Prop[map[string]string]{"extraInputAttributes": f.extraInput, "extraAttributes": f.extraAttributes, "extraFieldWrapperAttributes": f.extraWrapper} {
+		attributes, err := resolveAttributes(ctx, settings)
 		if err != nil {
 			return wireNode{}, err
 		}
-		for name, value := range extra {
-			if class, ok := attributes[name]; ok && name == "class" {
-				value = class + " " + value
-			}
-			attributes[name] = value
+		if len(attributes) > 0 {
+			props[name] = attributes
 		}
 	}
-	if len(attributes) > 0 {
-		props["extraInputAttributes"] = attributes
+
+	wrapper, err := f.wrapperProps(ctx)
+	if err != nil {
+		return wireNode{}, err
+	}
+	wrapperProps, wrapperExprs, err := resolveProps(ctx, wrapper)
+	if err != nil {
+		return wireNode{}, err
+	}
+	maps.Copy(props, wrapperProps)
+	for name, expr := range wrapperExprs {
+		exprs = withExpr(exprs, name, expr)
 	}
 
 	for name, setting := range map[string]Prop[string]{"label": f.label, "helperText": f.helperText} {

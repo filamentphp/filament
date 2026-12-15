@@ -238,12 +238,16 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 		return true
 	}
 
+	if len(base.slots()) > 0 {
+		return false
+	}
+
 	support := itemSupport(field)
 	// Modified buttons can depend on position, including the last item's.
 	if len(base.buttons) > 0 || len(base.surfaces) > 0 || !localVisibility(base.hidden, base.disabled) {
 		branch.protected = true
 	}
-	if support.Component == nil || base.subject.set || base.relationship != nil || HasCallbacks(base.label, base.helperText, base.required, base.live, base.liveOnBlur, base.liveDebounce) || slices.ContainsFunc(base.extraInput, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
+	if support.Component == nil || base.subject.set || base.relationship != nil || HasCallbacks(base.label, base.helperText, base.required, base.live, base.liveOnBlur, base.liveDebounce) || base.hasCallbacks() || slices.ContainsFunc(base.extraInput, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
 		branch.existingOnly = true
 	}
 	if setting == nil {
@@ -311,6 +315,9 @@ func (t *itemTemplate) content(branch *itemBranch, component Component, parent s
 	}
 	if settings.subject.set || settings.relationship != nil || len(settings.surfaces) > 0 || settings.disabled.dynamic() || settings.disabled.value {
 		branch.protected = true
+	}
+	if slices.ContainsFunc(settings.extraAttributes, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
+		branch.existingOnly = true
 	}
 	if display, ok := component.(DisplayItemComponent); ok {
 		branch.preview = true

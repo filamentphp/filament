@@ -3,7 +3,7 @@
 mod common;
 
 use filament::forms::{Form, InputType, TextInput};
-use filament::{Color, Context, Heroicon};
+use filament::{Color, Context, Heroicon, Schema};
 use laravel::testing::prelude::*;
 
 use common::{METHODS, PAGE, Submission, Submitted};
@@ -377,4 +377,42 @@ async fn a_disabled_text_input_is_left_out_of_the_submitted_values() {
         .await
         .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "name": "Ada" })));
+}
+
+#[laravel::test]
+async fn a_field_without_wrapper_settings_sends_none_of_their_props() {
+    let app = common::form_app(
+        Form::new("settings").schema(
+            Schema::new([
+                TextInput::new("name").inline_label(false),
+                TextInput::new("code")
+                    .inline_label(false)
+                    .after_label("Removed")
+                    .after_label(None),
+            ])
+            .inline_label(true),
+        ),
+    );
+
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let fields = page.prop("page.schema.0.schema").unwrap();
+
+    for field in fields.as_array().expect("fields") {
+        for prop in [
+            "hint",
+            "hintIcon",
+            "hintIconTooltip",
+            "hintColor",
+            "hiddenLabel",
+            "inlineLabel",
+            "autofocus",
+            "markedAsRequired",
+            "extraAttributes",
+            "extraFieldWrapperAttributes",
+        ] {
+            assert!(field["props"].get(prop).is_none(), "{prop} is sent");
+        }
+        assert!(field.get("schema").is_none());
+    }
 }
