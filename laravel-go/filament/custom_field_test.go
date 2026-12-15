@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -362,4 +363,21 @@ func TestACustomFieldWithSimpleItemsFillsAndSubmitsAFlatList(t *testing.T) {
 
 	assertSubmitted(t, submit(client, map[string]any{"tags": []string{"1", "0"}, "tags.0.tag": "news", "tags.1.tag": "rust"}))
 	assertJSONEqual(t, submitted, map[string]any{"tags": []any{"rust", "news"}})
+}
+
+func TestSettersRejectANilCallback(t *testing.T) {
+	for name, set := range map[string]func(){
+		"built-in": func() { forms.NewTextInput("title").Label((func(*filament.Context) (string, error))(nil)) },
+		"custom":   func() { newRating("stars").Stars((func(*filament.Context) (int, error))(nil)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), "not a nil func") {
+					t.Fatalf("got %v, want a panic about the nil callback", recovered)
+				}
+			}()
+
+			set()
+		})
+	}
 }

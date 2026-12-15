@@ -42,12 +42,18 @@ type Prop[T any] struct {
 //		return r
 //	}
 //
-// It panics for any other value.
+// It panics for any other value, and for a nil callback.
 func NewProp[T any](value any) Prop[T] {
 	switch value := value.(type) {
 	case T:
 		return fixed(value)
 	case func(ctx *Context) (T, error):
+		if value == nil {
+			var zero T
+
+			panic(fmt.Sprintf("filament: a %T setting takes a callback, not a nil func(*filament.Context) (%T, error)", zero, zero))
+		}
+
 		return Prop[T]{using: value}
 	case Expression[T]:
 		return Prop[T]{expr: value.node}
