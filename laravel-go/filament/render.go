@@ -207,7 +207,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		}
 		node.ItemsFrom = itemsFrom
 		node.ColumnSpan = component.componentBase().columnSpan
-		if _, action := component.(FooterAction); action {
+		if _, action := component.(ActionGroupItem); action {
 			if props, ok := node.Props.(map[string]any); ok && props["disabled"] != nil {
 				// A custom Node can return the same props on every request.
 				props = maps.Clone(props)

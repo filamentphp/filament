@@ -404,7 +404,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		here.surfaces = surfaces
 		if len(surfaces) > 0 {
 			for _, modal := range surfaces {
-				if modal.footer == nil && slices.ContainsFunc(modal.extraFooterActions, func(action FooterAction) bool { return action.componentBase().key == "submit" }) {
+				if modal.footer == nil && slices.ContainsFunc(modal.extraFooterActions, func(action ActionGroupItem) bool { return action.componentBase().key == "submit" }) {
 					return errors.New("filament: the default footer reserves the submit key for its primary action")
 				}
 			}
@@ -425,7 +425,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		place := where{container: statePath, entryScope: mode.entryScope}
 		if mode.entryScope.displayItem {
 			switch component.(type) {
-			case Field, formComponent, MethodComponent, FooterAction:
+			case Field, formComponent, MethodComponent, ActionGroupItem:
 				return errors.New("filament: display items cannot contain fields, forms, actions or component methods")
 			}
 			if len(surfaces) > 0 {
@@ -705,7 +705,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					}
 					if !hidden || resolvesHiddenItem(component) {
 						callback := at(mode.ctx, place, nil)
-						if _, action := component.(FooterAction); action {
+						if _, action := component.(ActionGroupItem); action {
 							callback.itemKey, callback.itemIndex = t.actionItem(parent)
 						}
 						resolved, err := settings.schema.resolve(callback, mode.state)
@@ -728,7 +728,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					return errors.New("filament: an action group cannot contain slots")
 				}
 				for _, child := range children.components {
-					if _, ok := child.(FooterAction); !ok {
+					if _, ok := child.(ActionGroupItem); !ok {
 						return errors.New("filament: an action group can contain only actions and action groups")
 					}
 				}
@@ -839,7 +839,7 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 	here.subject = entry.subject
 	if !entry.entryScope.displayItem {
 		here.itemKey, here.itemIndex = entry.item, entry.position
-		if _, action := entry.component.(FooterAction); action {
+		if _, action := entry.component.(ActionGroupItem); action {
 			here.itemKey, here.itemIndex = t.actionItem(entry.parent)
 		}
 	}

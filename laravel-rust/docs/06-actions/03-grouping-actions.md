@@ -14,7 +14,7 @@ ActionGroup::new("more")
         .url("/")])
 ```
 
-## Grouping actions
+## Grouping and styling actions
 
 Use `ActionGroup` for a dropdown. Its key prefixes each child's address. Its `actions()` accepts only actions and groups. For a mixed list, convert the first item using `ActionGroupItem::from()` and the rest using `.into()`:
 

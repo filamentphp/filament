@@ -42,27 +42,21 @@ impl From<ModalWidth> for Prop<ModalWidth> {
     }
 }
 
-/// A replacement, removal or one-time customization passed to [`Action::modal`].
+/// A replacement or one-time customization passed to [`Action::modal`].
 pub trait ModalConfiguration {
-    /// Returns the new modal, or `None` to clear the current one.
-    fn configure(self, current: Option<Modal>) -> Option<Modal>;
+    /// Returns the new modal.
+    fn configure(self, current: Option<Modal>) -> Modal;
 }
 
 impl ModalConfiguration for Modal {
-    fn configure(self, _: Option<Modal>) -> Option<Modal> {
-        Some(self)
-    }
-}
-
-impl ModalConfiguration for Option<Modal> {
-    fn configure(self, _: Option<Modal>) -> Option<Modal> {
+    fn configure(self, _: Option<Modal>) -> Modal {
         self
     }
 }
 
 impl<F: FnOnce(Modal) -> Modal> ModalConfiguration for F {
-    fn configure(self, current: Option<Modal>) -> Option<Modal> {
-        Some(self(current.unwrap_or_default()))
+    fn configure(self, current: Option<Modal>) -> Modal {
+        self(current.unwrap_or_default())
     }
 }
 
@@ -282,29 +276,19 @@ impl Modal {
         self
     }
 
-    /// Replaces all opening bindings by local form key, then editable field path.
+    /// Replaces the opening bindings of one local form, by editable field path. Other forms
+    /// keep theirs.
     #[must_use]
     pub fn fill(
         mut self,
-        forms: impl IntoIterator<
-            Item = (
-                impl Into<String>,
-                impl IntoIterator<Item = (impl Into<String>, impl Into<Operand>)>,
-            ),
-        >,
+        form: impl Into<String>,
+        fields: impl IntoIterator<Item = (impl Into<String>, impl Into<Operand>)>,
     ) -> Self {
-        self.surface.fill = forms
+        let fields = fields
             .into_iter()
-            .map(|(key, fields)| {
-                (
-                    key.into(),
-                    fields
-                        .into_iter()
-                        .map(|(path, value)| (path.into(), value.into()))
-                        .collect(),
-                )
-            })
+            .map(|(path, value)| (path.into(), value.into()))
             .collect();
+        self.surface.fill.insert(form.into(), fields);
         self
     }
 

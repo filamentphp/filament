@@ -494,11 +494,18 @@ impl Action {
         self
     }
 
-    /// Replaces or clears the operation. With a form, the method receives validated data
+    /// Replaces the operation. With a form, the method receives validated data
     /// instead of untrusted method arguments and must be a [`Method::write`].
     #[must_use]
-    pub fn action(mut self, method: impl Into<Option<Method>>) -> Self {
-        self.operation = method.into().map(|method| Operation::Call(method, None));
+    pub fn action(mut self, method: Method) -> Self {
+        self.operation = Some(Operation::Call(method, None));
+        self
+    }
+
+    /// Clears the operation, whichever of `action()`, `url()`, `submit()` or `close()` set it.
+    #[must_use]
+    pub fn without_action(mut self) -> Self {
+        self.operation = None;
         self
     }
 
@@ -529,10 +536,17 @@ impl Action {
         self
     }
 
-    /// Replaces or removes a named modal.
+    /// Replaces a named modal.
     #[must_use]
-    pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<Modal>>) -> Self {
+    pub fn surface(mut self, name: impl Into<String>, modal: Modal) -> Self {
         self.component = self.component.surface(name, modal);
+        self
+    }
+
+    /// Removes a named modal.
+    #[must_use]
+    pub fn without_surface(mut self, name: impl Into<String>) -> Self {
+        self.component = self.component.without_surface(name);
         self
     }
 
@@ -557,14 +571,25 @@ impl Action {
         self
     }
 
-    /// Pass a [`Modal`] to replace the dialog, `None` to clear it, or a closure such as
+    /// Pass a [`Modal`] to replace the dialog, or a closure such as
     /// `|modal: Modal| modal.heading("Leave?")` to customize the current or default dialog.
     /// Each closure runs once, immediately. The action's operation, confirmation condition,
     /// schema and fill are independent of these settings.
     #[must_use]
     pub fn modal(mut self, modal: impl ModalConfiguration) -> Self {
         let current = self.component.surfaces.take_modal();
-        self.surface("modal", modal.configure(current))
+        self.component
+            .surfaces
+            .set("modal".into(), Some(modal.configure(current)));
+        self
+    }
+
+    /// Removes the dialog without changing the action's schema, fill, operation or
+    /// confirmation condition.
+    #[must_use]
+    pub fn without_modal(mut self) -> Self {
+        self.component.surfaces.set("modal".into(), None);
+        self
     }
 
     /// Sets fixed modal content, or an isolated input schema for a writing action.

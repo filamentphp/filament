@@ -19,7 +19,7 @@ actions.NewActionGroup("tools").
 	})
 ```
 
-## Grouping actions
+## Grouping and styling actions
 
 Give each group a local key. Its `Actions()` accepts only actions and other action groups. The following dropdown contains `tools.help` and `tools.home`:
 

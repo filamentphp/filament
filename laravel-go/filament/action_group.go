@@ -1,6 +1,10 @@
 package filament
 
-import "github.com/filamentphp/filament-laravel-go/internal/wire"
+import (
+	"errors"
+
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
+)
 
 // ActionGroupBase namespaces a schema of actions and nested action groups.
 type ActionGroupBase[Self any] struct {
@@ -9,6 +13,8 @@ type ActionGroupBase[Self any] struct {
 	color      *Prop[Color]
 	options    actionOptions
 	parentForm *string
+	// actions is the setting Actions made, so Validate can tell it from Schema.
+	actions Prop[*Schema]
 }
 
 // NewActionGroupBase uses the local key as the source of the default label.
@@ -21,10 +27,23 @@ func NewActionGroupBase[Self any](self Self, key string) ActionGroupBase[Self] {
 
 func (g *ActionGroupBase[Self]) actionGroup() {}
 
-// Actions sets the group's actions and nested action groups, with the same
-// inputs as Schema.
+// Actions sets the group's actions and nested action groups, from a list,
+// a schema or a callback. Use it instead of Schema, which Validate rejects.
 func (g *ActionGroupBase[Self]) Actions[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](actions V) Self {
-	return g.Schema(actions)
+	g.Schema(actions)
+	g.actions = g.schema
+
+	return g.self
+}
+
+// Validate reports actions set with the inherited Schema instead of Actions.
+func (g *ActionGroupBase[Self]) Validate() error {
+	if (g.schema.dynamic() || g.schema.value != nil) &&
+		(g.schema.value != g.actions.value || g.schema.dynamic() != g.actions.dynamic()) {
+		return errors.New("it sets its actions with Schema; use Actions")
+	}
+
+	return nil
 }
 
 // Label names the group or its dropdown trigger.

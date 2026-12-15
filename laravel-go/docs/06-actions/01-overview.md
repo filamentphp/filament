@@ -56,7 +56,7 @@ To show notifications, set `SuccessNotificationTitle()` or `FailureNotificationT
 
 <DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle() SuccessRedirectURL()" expressions="browser" />
 
-### Controlling execution
+### Authorizing and controlling execution
 
 Use `AuthorizeUsing()` to check access on direct requests and each request to mount or use the action's modal. For example, allow only signed-in users to validate a draft without saving it:
 
@@ -182,7 +182,7 @@ The handler receives validated, transformed data, not the opening arguments. It 
 
 To [preview fields](../infolists/overview#showing-entries-alongside-fields) alongside the inputs, pass a `filament.NewSchema()` with `FromState(true)` to `Schema()`. Its entries read the editor's draft and don't add anything to the submitted data.
 
-You can still use `Modal()` to [customize the dialog](modals#configuring-the-dialog) and its footer. Don't combine an action schema with a URL, read method, footer command or the modal's own `Schema()`, `Fill()` or `ApplyUsing()`. For dynamic layouts, multiple forms or persistence, [define explicit forms on the modal instead](modals#editing-an-isolated-draft-in-a-modal).
+You can still use `Modal()` to [customize the dialog](modals#customizing-a-modal) and its footer. Don't combine an action schema with a URL, read method, footer command or the modal's own `Schema()`, `Fill()` or `ApplyUsing()`. For dynamic layouts, multiple forms or persistence, [define explicit forms on the modal instead](modals#editing-an-isolated-draft-in-a-modal).
 
 [Browser bindings](modals#initializing-from-the-current-owner-draft) use the destination field's browser representation and don't rerun field conversions. For server-side initialization, replace the map with a callback. It reads a copy of the opening owner's draft and can access `ctx.MountArguments()`. Its result goes through the normal form fill process, including field defaults and `FillUsing()` conversions. Preparation is lazy by default. Keep this callback read-only and authorize access before returning data:
 
@@ -208,7 +208,7 @@ actions.NewAction("copyTitle").
 	}))
 ```
 
-`FillForm()` requires both an action schema and a writing method. Each call replaces the previous bindings or callback independently of `Schema()`. Clear them separately with `FillForm(map[string]any(nil))` and `Schema([]filament.Component(nil))`.
+`FillForm()` requires both an action schema and a writing method. Each call replaces the previous bindings or callback independently of `Schema()`.
 
 Return a [validation error](../forms/overview#returning-validation-errors-from-the-submit-handler) to reject an edit, not `false`, which is a successful result. Rejection discards draft writes and subject replacements made by the handoff, but can't undo database writes, other side effects or in-place changes to objects.
 

@@ -49,7 +49,7 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{actions.NewAction("edit").Action(handler).FillForm(map[string]any{"title": "Old"}), "FillForm requires"},
 		{actions.NewAction("edit").Schema([]filament.Component{}).FillForm(func(*filament.Context) (any, error) { panic("unused fill ran") }), "FillForm requires"},
 		{actions.NewAction("edit").Modal(actions.NewModal().Schema(dynamic)).Action(handler).Schema([]filament.Component{}), "not both"},
-		{actions.NewAction("edit").Schema([]filament.Component{}).Action(handler).Modal(actions.NewModal().Fill(map[string]map[string]any{"form": {}})), "not both"},
+		{actions.NewAction("edit").Schema([]filament.Component{}).Action(handler).Modal(actions.NewModal().Fill("form", map[string]any{})), "not both"},
 		{actions.NewAction("edit").Schema([]filament.Component{}).Modal(actions.NewModal().ApplyUsing("form", func(*filament.Context, struct{}, any) (any, error) { return nil, nil })), "not both"},
 		{actions.NewAction("edit").Modal(actions.NewModal().Schema([]filament.Component{actions.NewAction("view"), actions.NewAction("view")})), `more than one component has the key "view"`},
 		{forms.NewForm("parent").Schema([]filament.Component{actions.NewAction("edit").Modal(actions.NewModal().Schema([]filament.Component{actions.NewAction("footer")}))}), `more than one component has the key "footer"`},
@@ -60,8 +60,11 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{actions.NewAction("edit").Schema([]filament.Component{forms.NewTextInput("modalFooter")}).Action(handler).Modal(actions.NewModal().ExtraFooterActions(actions.NewAction("review"))), `more than one component has the key "form.modalFooter"`},
 		{actions.NewAction("edit").Schema([]filament.Component{}).Action(handler).Modal(actions.NewModal().ExtraFooterActions(actions.NewAction("review").ParentForm(false).ValidateParentForm(true).Action(handler))), "requires a surrounding form"},
 		{actions.NewAction("edit").Submit().Modal(actions.NewModal().SubmitAction(false).ExtraFooterActions(actions.NewAction("submit").Submit())), "reserves the submit key"},
-		{actions.NewAction("save").RequiresConfirmation(true).Submit("editor").CancelParentActions(true), "only an independent action"},
+		{actions.NewAction("save").RequiresConfirmation(true).SubmitForm("editor").CancelParentActions(true), "only an independent action"},
 		{schemas.NewSection("Details").Surface("details", actions.NewModal()), "needs a key"},
+		{actions.NewActionGroup("tools").Schema([]filament.Component{actions.NewAction("invite")}), "it sets its actions with Schema; use Actions"},
+		{actions.NewActionGroup("tools").Actions([]filament.Component{actions.NewAction("invite")}).Schema([]filament.Component{actions.NewAction("remove")}), "it sets its actions with Schema; use Actions"},
+		{actions.NewActionGroup("tools").Schema(dynamic), "it sets its actions with Schema; use Actions"},
 	} {
 		err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{test.component})))
 		if err == nil || !strings.Contains(err.Error(), test.want) {
@@ -871,7 +874,7 @@ func TestModalCallbacksCustomizeTheCurrentDialogOnceInDeclarationOrder(t *testin
 				return nil
 			}),
 		actions.NewAction("clear").URL("/view").RequiresConfirmation(true).
-			Modal(actions.NewModal().Heading("View?")).Modal((*actions.Modal)(nil)),
+			Modal(actions.NewModal().Heading("View?")).WithoutModal(),
 	)
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.requiresConfirmation", true).
 		AssertProp("page.schema.0.surfaces.modal.props.heading", "Leave the editor?").

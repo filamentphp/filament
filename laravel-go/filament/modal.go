@@ -9,8 +9,9 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
-// FooterAction is an actions.Action or actions.ActionGroup in a modal footer.
-type FooterAction interface {
+// ActionGroupItem is an actions.Action or actions.ActionGroup, such as one in a
+// modal footer or a field's hint actions.
+type ActionGroupItem interface {
 	baseComponent
 	footerForm(primary string) string
 }
@@ -30,8 +31,8 @@ type modalSettings struct {
 	actionForm                               *Schema
 	fillUsing                                func(*Context) (any, error)
 	footer                                   *Schema
-	extraFooterActions                       []FooterAction
-	submitButton, cancelButton               func(label string) FooterAction
+	extraFooterActions                       []ActionGroupItem
+	submitButton, cancelButton               func(label string) ActionGroupItem
 	fill                                     map[string]map[string]any
 	lazy                                     *bool
 	operation, unsavedChangesAlert, keepOpen bool
@@ -88,7 +89,7 @@ func (m *ModalBase[Self, Button]) FooterActions[V []Component | *Schema](schema 
 }
 
 // ExtraFooterActions replaces the actions between the default cancel and submit controls.
-func (m *ModalBase[Self, Button]) ExtraFooterActions(actions ...FooterAction) Self {
+func (m *ModalBase[Self, Button]) ExtraFooterActions(actions ...ActionGroupItem) Self {
 	m.extraFooterActions = slices.Clone(actions)
 
 	return m.self
@@ -110,12 +111,14 @@ func (m *ModalBase[Self, Button]) CancelAction[V func(Button) Button | bool](act
 	return m.self
 }
 
-// Fill overlays browser values at opening, by exact local form key and field path.
-func (m *ModalBase[Self, Button]) Fill(forms map[string]map[string]any) Self {
-	m.fill = maps.Clone(forms)
-	for key, fields := range forms {
-		m.fill[key] = maps.Clone(fields)
+// Fill replaces the browser values one local form gets at opening, by its
+// exact key and then field path. Other forms keep theirs.
+func (m *ModalBase[Self, Button]) Fill(form string, fields map[string]any) Self {
+	m.fill = maps.Clone(m.fill)
+	if m.fill == nil {
+		m.fill = map[string]map[string]any{}
 	}
+	m.fill[form] = maps.Clone(fields)
 
 	return m.self
 }
@@ -284,11 +287,11 @@ type modalDefinition struct {
 	Content             *surfaceContent            `json:"content,omitempty"`
 }
 
-type footerBuilder[Button any] func(key string, configure func(Button) Button) func(label string) FooterAction
+type footerBuilder[Button any] func(key string, configure func(Button) Button) func(label string) ActionGroupItem
 
 func footerActions[Button actionBuilder[Button]](newAction func(string) Button) footerBuilder[Button] {
-	return func(key string, configure func(Button) Button) func(label string) FooterAction {
-		return func(label string) FooterAction {
+	return func(key string, configure func(Button) Button) func(label string) ActionGroupItem {
+		return func(label string) ActionGroupItem {
 			action := newAction(key)
 			base := action.actionBase()
 			base.Label(label)
@@ -310,9 +313,9 @@ func footerActions[Button actionBuilder[Button]](newAction func(string) Button) 
 	}
 }
 
-func footerButton[Button any, V func(Button) Button | bool](build footerBuilder[Button], key string, action V) func(label string) FooterAction {
+func footerButton[Button any, V func(Button) Button | bool](build footerBuilder[Button], key string, action V) func(label string) ActionGroupItem {
 	if any(action) == false {
-		return func(string) FooterAction { return nil }
+		return func(string) ActionGroupItem { return nil }
 	}
 	configure, _ := any(action).(func(Button) Button)
 

@@ -48,7 +48,7 @@ Writing methods run after pending field hooks. Outside a form there is no owner 
 
 Authorize each operation on the server. Visibility and confirmation are not permission checks. A successful result, including `false`, is application data, not an automatic notification, redirect or rejection.
 
-`action()`, `url()`, `submit()`, `submit_form()` and `close()` replace one another. `action(None)` clears the operation. An action's `schema()` opens in a modal rather than rendering alongside the button.
+`action()`, `url()`, `submit()`, `submit_form()` and `close()` replace one another. `without_action()` clears the operation. An action's `schema()` opens in a modal rather than rendering alongside the button.
 
 Use `arguments([("format", "csv")])` for public defaults. The browser sends them when opening a modal or calling the method. Read the actual arguments with `context.arguments()`. The caller can change or omit any of them. Never use them as proof of access.
 
@@ -56,7 +56,7 @@ To show notifications, set `success_notification_title()` or `failure_notificati
 
 <DynamicSetting language="rust" methods="success_notification_title() failure_notification_title() success_redirect_url()" expressions="browser" />
 
-### Controlling execution
+### Authorizing and controlling execution
 
 Use `authorize()` to hide an unavailable action and reject attempts to call or open it. Check the current user and record on the server, not browser state. A denied action behaves like a missing component. Use `rate_limit()` with a trusted Laravel cache key. A fixed key shares a limit across users; use a callback returning a key based on the authenticated user's ID for a per-user limit.
 
@@ -184,11 +184,7 @@ You can still use `modal()` to customize the dialog and its footer. Keep the for
 
 To [preview fields](../infolists/overview#showing-entries-alongside-fields) alongside the inputs, pass a `Schema` with `from_state(true)` to `schema()`. Its entries read the editor's draft, not the owner's. You can also bind a [subject](../infolists/overview#reading-a-subject-and-related-data) to the schema to display read-only values without adding them to the submitted data.
 
-Without an operation, `Action::schema()` displays [read-only content](modals#preparing-content) such as `Text` or `TextEntry`. Other operations, including reading methods, can't be combined with this shorthand.
-
-### Loading initial values on the server
-
-Pass a callback to `fill_form()` instead when initial values need the normal form fill conversions. The callback receives the opening owner's context, including the untrusted opening arguments in `context.arguments()`. Authorize access before loading records. The callback returns the same data as `Form::fill_using()`:
+To load initial values on the server instead, pass a callback to `fill_form()`. Its result goes through the normal form fill conversions. The callback receives the opening owner's context, including the untrusted opening arguments in `context.arguments()`. Authorize access before loading records. The callback returns the same data as `Form::fill_using()`:
 
 ```rust
 use filament::Context;
@@ -217,6 +213,8 @@ Action::new("duplicateTitle")
 ```
 
 The form loads on opening by default. Keep the callback read-only because Filament can reconstruct the form on later requests. Each `fill_form()` call replaces the earlier bindings or callback without changing `schema()`. It requires an action schema and a writing method.
+
+Without an operation, `Action::schema()` displays [read-only content](modals#showing-read-only-content) such as `Text` or `TextEntry`. Other operations, including reading methods, can't be combined with this shorthand.
 
 ## Opening another action after success
 
@@ -261,4 +259,33 @@ Unlike `hidden(true)`, `hidden_trigger(true)` hides only the dialog's button. Us
 
 You can request a replacement in the handler or its `before()` or `after()` hook. Pass `json!({})` for no arguments. The last request applies only to that invocation. It doesn't change the result, skip hooks or interrupt a transaction. Errors, `halt()` and `cancel()` prevent replacement. A submitter with `reset_form_after_submit()` resets the editor instead of opening the next dialog.
 
-You can also [customize repeater buttons](../forms/repeater#customizing-repeater-buttons) or [open a surface from a custom component](../schemas/custom-components#owning-separately-mounted-content).
+You can also [open a surface from a custom component](../schemas/custom-components#owning-separately-mounted-content).
+
+## Customizing repeater buttons
+
+Each customization callback receives a fresh `Action` with the repeater operation already configured. A required action form validates that invocation only. Users can still change the draft in other ways, so enforce rules about the final collection when validating or persisting the surrounding form.
+
+```rust
+use filament::Heroicon;
+use filament::forms::{Repeater, TextInput};
+use filament::actions::Modal;
+
+Repeater::new("members")
+    .modify_add_action_using(|_, action| async move {
+        Ok(action
+            .label("Invite member")
+            .icon(Heroicon::Plus)
+            .modal(Modal::new()
+                .heading("Add a member to this draft?")))
+    })
+    .modify_move_up_action_using(|_, action| async move {
+        Ok(action
+            .icon_button()
+            .icon(Heroicon::ArrowUp))
+    })
+    .schema([TextInput::new("name")])
+```
+
+The available callbacks are `modify_add_action_using()`, `modify_add_between_action_using()`, `modify_move_up_action_using()`, `modify_move_down_action_using()`, `modify_duplicate_action_using()` and `modify_delete_action_using()`. All defaults use `Action`; item toolbar buttons use its `link()` presentation. Return the supplied action or another schema component. Replacing the component or its operation also replaces its default operation.
+
+Calling a customization method again replaces its callback. `reset_action()` restores a default, for example `reset_action(RepeaterAction::Delete)` with `filament::forms::RepeaterAction`. The Add callback runs inside the repeater's scope, while the item callbacks run inside the item's scope. The repeater's capability settings still control which buttons appear, and its default operations recheck those settings and processing limits on the server. See [customizing repeater buttons](../forms/repeater#customizing-repeater-buttons) for reading item context in the callbacks.

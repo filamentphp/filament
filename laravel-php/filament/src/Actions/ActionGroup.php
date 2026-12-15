@@ -5,6 +5,7 @@ namespace Filament\Actions;
 use Closure;
 use Filament\Context;
 use Filament\Schema;
+use Filament\Schemas\Components\Component;
 use LogicException;
 
 class ActionGroup extends ActionTrigger
@@ -21,7 +22,13 @@ class ActionGroup extends ActionTrigger
     /** @param list<Action | ActionGroup> | Closure(mixed ...): list<Action | ActionGroup> $actions */
     public function actions(array | Closure $actions): static
     {
-        return $this->schema($actions);
+        return parent::schema($actions);
+    }
+
+    /** @param list<Component> | Schema | Closure $components */
+    public function schema(array | Schema | Closure $components): static
+    {
+        throw new LogicException('Set an action group\'s actions with `actions()`, not `schema()`.');
     }
 
     public function getType(): string

@@ -12,7 +12,7 @@ import (
 )
 
 type actionComponent interface {
-	FooterAction
+	ActionGroupItem
 	authorizer() func(*Context) error
 	validatesParent() bool
 	configuredSurfaces() (surfaceSet, error)
@@ -269,17 +269,19 @@ func (a *ActionBase[Self]) URL[V string | func(ctx *Context) (string, error) | E
 	return a.self
 }
 
-// Submit targets a local form. By default it submits the enclosing form,
-// or the primary form or opening operation in a modal footer.
-func (a *ActionBase[Self]) Submit(form ...string) Self {
-	if len(form) > 1 {
-		panic("filament: Submit takes at most one local form key")
-	}
+// Submit submits the enclosing form, or the primary form or opening
+// operation in a modal footer.
+func (a *ActionBase[Self]) Submit() Self {
 	a.Action(Method{})
 	a.submit = true
-	if len(form) == 1 {
-		a.submit = form[0]
-	}
+
+	return a.self
+}
+
+// SubmitForm submits the local form with this exact key.
+func (a *ActionBase[Self]) SubmitForm(form string) Self {
+	a.Action(Method{})
+	a.submit = form
 
 	return a.self
 }

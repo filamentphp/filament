@@ -295,7 +295,7 @@ func (t *itemTemplate) content(branch *itemBranch, component Component, parent s
 	if support.Component == nil {
 		branch.existingOnly = true
 	}
-	if _, action := component.(FooterAction); action {
+	if _, action := component.(ActionGroupItem); action {
 		branch.protected = true
 	}
 	settings := settingsOf(component)

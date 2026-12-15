@@ -306,12 +306,12 @@ async fn a_callback_can_replace_the_modal_and_clearing_it_keeps_the_operation_an
             Action::new("direct")
                 .url("/admin")
                 .modal(|modal: Modal| modal.heading("Old"))
-                .modal(None),
+                .without_modal(),
             Action::new("confirm")
                 .url("/admin")
                 .requires_confirmation(true)
                 .modal(|modal: Modal| modal.heading("Old"))
-                .modal(None),
+                .without_modal(),
         ]),
     );
     let response = app.get(PAGE).await;
@@ -635,7 +635,7 @@ async fn an_action_decodes_transformed_input_separately_from_mount_and_method_ar
             .submit_using(|_, value| async move {
                 Ok(json!(value.as_str().unwrap_or_default().to_uppercase()))
             })])
-        .modal(None)
+        .without_modal()
         .action(Method::write(|context: Context, data: Rename| async move {
             context.set("title", data.title);
             Ok(context.arguments().get("title").cloned())
@@ -1729,7 +1729,7 @@ async fn invalid_actions_and_fixed_surface_schemas_fail_startup() {
             .into(),
         Action::new("bad")
             .schema([Text::new("Body")])
-            .modal(Modal::new().fill([("form", [("title", state("title"))])]))
+            .modal(Modal::new().fill("form", [("title", state("title"))]))
             .into(),
         Action::new("bad")
             .schema([Text::new("Body")])

@@ -117,6 +117,11 @@ it('rejects non-action children in static and resolved groups', function (): voi
         ->and(fn () => Schema::render([$group->actions(static fn (): array => [Text::make('Content')])], new Context(request())))->toThrow(LogicException::class, 'only contain actions');
 });
 
+it('rejects `schema()` on an action group in favor of `actions()`', function (): void {
+    expect(fn () => ActionGroup::make('tools')->schema([Action::make('invite')]))
+        ->toThrow(LogicException::class, 'with `actions()`, not `schema()`');
+});
+
 it('authorizes actions even with browser visibility and checks access again before mounting', function (): void {
     Gate::define('invite', static fn (?object $user): bool => false);
     Panel::make('admin')->pages([Page::make('dashboard')->content([

@@ -316,14 +316,17 @@ macro_rules! component_builders {
     };
     (@display $type:ty) => {
         impl $type {
-            /// Replaces or removes a named modal owned by this component.
+            /// Replaces a named modal owned by this component.
             #[must_use]
-            pub fn surface(
-                mut self,
-                name: impl Into<String>,
-                modal: impl Into<Option<$crate::actions::Modal>>,
-            ) -> Self {
+            pub fn surface(mut self, name: impl Into<String>, modal: $crate::actions::Modal) -> Self {
                 self.component = self.component.surface(name, modal);
+                self
+            }
+
+            /// Removes a named modal owned by this component.
+            #[must_use]
+            pub fn without_surface(mut self, name: impl Into<String>) -> Self {
+                self.component = self.component.without_surface(name);
                 self
             }
 
@@ -670,10 +673,17 @@ impl CustomComponent {
         self.with_item_context()
     }
 
-    /// Replaces or removes a named modal owned by this keyed component.
+    /// Replaces a named modal owned by this keyed component.
     #[must_use]
-    pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<Modal>>) -> Self {
-        self.surfaces.set(name.into(), modal.into());
+    pub fn surface(mut self, name: impl Into<String>, modal: Modal) -> Self {
+        self.surfaces.set(name.into(), Some(modal));
+        self
+    }
+
+    /// Removes a named modal owned by this keyed component.
+    #[must_use]
+    pub fn without_surface(mut self, name: impl Into<String>) -> Self {
+        self.surfaces.set(name.into(), None);
         self
     }
 
