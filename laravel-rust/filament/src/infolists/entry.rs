@@ -179,54 +179,6 @@ impl Entry {
         self
     }
 
-    /// Replaces the `aboveLabel` slot.
-    #[must_use]
-    pub fn above_label<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.small_slot("aboveLabel", components)
-    }
-
-    /// Replaces the `belowLabel` slot.
-    #[must_use]
-    pub fn below_label<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.small_slot("belowLabel", components)
-    }
-
-    /// Replaces the `beforeLabel` slot.
-    #[must_use]
-    pub fn before_label<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.small_slot("beforeLabel", components)
-    }
-
-    /// Replaces the `afterLabel` slot.
-    #[must_use]
-    pub fn after_label<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.small_slot("afterLabel", components)
-    }
-
-    /// Replaces the `aboveContent` slot.
-    #[must_use]
-    pub fn above_content<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.small_slot("aboveContent", components)
-    }
-
-    /// Replaces the `belowContent` slot.
-    #[must_use]
-    pub fn below_content<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.small_slot("belowContent", components)
-    }
-
-    /// Replaces the `beforeContent` slot.
-    #[must_use]
-    pub fn before_content<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.small_slot("beforeContent", components)
-    }
-
-    /// Replaces the `afterContent` slot.
-    #[must_use]
-    pub fn after_content<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.small_slot("afterContent", components)
-    }
-
     /// Sets the tooltip for the displayed value.
     #[must_use]
     pub fn tooltip(mut self, tooltip: impl Into<Prop<String>>) -> Self {

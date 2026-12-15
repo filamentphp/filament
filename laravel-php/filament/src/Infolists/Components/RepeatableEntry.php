@@ -6,6 +6,7 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Infolists\Concerns\HasEntryName;
+use Filament\Infolists\Concerns\HasEntrySlots;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
@@ -25,6 +26,7 @@ class RepeatableEntry extends Component implements PreviewsLocalItems
 {
     use CanLimitItemsForProcessing;
     use HasEntryName;
+    use HasEntrySlots;
     use HasTable;
 
     public const DEFAULT_MAX_ITEMS_FOR_PROCESSING = DisplayItems::DEFAULT_MAX_ITEMS_FOR_PROCESSING;

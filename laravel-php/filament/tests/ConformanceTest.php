@@ -614,7 +614,7 @@ class ConformanceFixture
         ]]]);
 
         return Page::make('repeatable-entries')->content($schema->components([
-            RepeatableEntry::make('account.teams')->grid(2)->columns(2)->schema([
+            RepeatableEntry::make('account.teams')->grid(2)->columns(2)->aboveLabel(Text::make('Our teams'))->schema([
                 TextEntry::make('name'),
                 RepeatableEntry::make('members')->contained(false)->placeholder('Nobody')->schema([TextEntry::make('name')]),
             ]),

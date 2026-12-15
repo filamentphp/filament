@@ -56,7 +56,7 @@ func textEntriesConformancePage() *filament.Page {
 
 func repeatableEntriesConformancePage() *filament.Page {
 	return filament.NewPage("repeatable-entries").Content(filament.NewSchema(
-		infolists.NewRepeatableEntry("account.teams").Grid(2).Columns(2).Schema([]filament.Component{
+		infolists.NewRepeatableEntry("account.teams").Grid(2).Columns(2).AboveLabel([]filament.Component{schemas.NewText("Our teams")}).Schema([]filament.Component{
 			infolists.NewTextEntry("name"),
 			infolists.NewRepeatableEntry("members").Contained(false).Placeholder("Nobody").Schema([]filament.Component{
 				infolists.NewTextEntry("name"),

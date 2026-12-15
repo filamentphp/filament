@@ -202,6 +202,7 @@ pub(super) fn repeatable() -> Page {
     let teams = RepeatableEntry::new("account.teams")
         .grid(2)
         .columns(2)
+        .above_label([Text::new("Our teams")])
         .schema((
             TextEntry::new("name"),
             RepeatableEntry::new("members")

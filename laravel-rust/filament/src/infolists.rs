@@ -24,8 +24,29 @@ pub use text_entry::TextEntry;
 /// Adds the label-wrapper setters entries share to `$owner`, which keeps them in the
 /// [`Presentation`] at `$field`.
 macro_rules! presentation_builders {
+    (@slots $($method:ident => $name:literal),+) => {
+        $(
+            #[doc = concat!("Replaces the `", $name, "` slot.")]
+            #[must_use]
+            pub fn $method<Kind>(mut self, components: impl Into<crate::schemas::ComponentSchema<Kind>>) -> Self {
+                self.component = self.component.small_slot($name, components);
+                self
+            }
+        )+
+    };
     ($owner:ty, $($field:ident).+) => {
         impl $owner {
+            super::presentation_builders!(@slots
+                above_label => "aboveLabel",
+                below_label => "belowLabel",
+                before_label => "beforeLabel",
+                after_label => "afterLabel",
+                above_content => "aboveContent",
+                below_content => "belowContent",
+                before_content => "beforeContent",
+                after_content => "afterContent"
+            );
+
             /// Sets the text shown under the value: text, a closure that works it out from the
             /// [`Context`](crate::Context), or an [`Expression`](crate::expression::Expression)
             /// that the browser follows. Empty text shows none.

@@ -1,5 +1,5 @@
 {
-    "description": "Repeated entries scope each item to its own subject, render only the selected values and separate the item grid from each item's columns. A form preview follows keyed rows without registering any additional fields, including when the last row disappears.",
+    "description": "Repeated entries render entry slots once, outside the items, scope each item to its own subject, render only the selected values and separate the item grid from each item's columns. A form preview follows keyed rows without registering any additional fields, including when the last row disappears.",
     "steps": [
         {
             "request": {
@@ -28,6 +28,20 @@
                                     },
                                     "schemaLayout": { "columns": { "lg": 2 } },
                                     "schema": [
+                                        {
+                                            "type": "slot",
+                                            "key": "aboveLabel",
+                                            "props": { "slot": "aboveLabel" },
+                                            "schema": [
+                                                {
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "Our teams"
+                                                    }
+                                                }
+                                            ]
+                                        },
                                         {
                                             "type": "repeatable-item",
                                             "key": "$any",

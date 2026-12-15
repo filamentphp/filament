@@ -28,7 +28,7 @@ pub struct RepeatableEntry {
     table: Prop<Vec<TableColumn>>,
 }
 
-crate::component_builders!(@display RepeatableEntry);
+crate::component_builders!(RepeatableEntry);
 super::presentation_builders!(RepeatableEntry, presentation);
 
 impl RepeatableEntry {

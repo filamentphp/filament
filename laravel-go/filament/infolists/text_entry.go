@@ -372,12 +372,22 @@ func (e *TextEntry) Suffix[V string | func(ctx *filament.Context) (string, error
 	return e
 }
 
+// PrefixAction replaces the components before the value with one action.
+func (e *TextEntry) PrefixAction(action filament.Component) *TextEntry {
+	return e.PrefixActions([]filament.Component{action})
+}
+
 // PrefixActions replaces the components before the value, in the slot named prefixActions.
 func (e *TextEntry) PrefixActions[V []filament.Component | func(ctx *filament.Context) ([]filament.Component, error)](actions V) *TextEntry {
 	e.Slot("prefixActions", actions)
 	slots.SmallTriggers(e, "prefixActions")
 
 	return e
+}
+
+// SuffixAction replaces the components after the value with one action.
+func (e *TextEntry) SuffixAction(action filament.Component) *TextEntry {
+	return e.SuffixActions([]filament.Component{action})
 }
 
 // SuffixActions replaces the components after the value, in the slot named suffixActions.

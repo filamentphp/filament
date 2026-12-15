@@ -283,11 +283,23 @@ impl TextEntry {
         self
     }
 
+    /// Replaces the `prefixActions` slot with one action, shown before the value.
+    #[must_use]
+    pub fn prefix_action(self, action: impl Into<Component>) -> Self {
+        self.prefix_actions([action.into()])
+    }
+
     /// Replaces the `prefixActions` slot, shown before the value.
     #[must_use]
     pub fn prefix_actions<Kind>(mut self, actions: impl Into<ComponentSchema<Kind>>) -> Self {
         self.component = self.component.small_slot("prefixActions", actions);
         self
+    }
+
+    /// Replaces the `suffixActions` slot with one action, shown after the value.
+    #[must_use]
+    pub fn suffix_action(self, action: impl Into<Component>) -> Self {
+        self.suffix_actions([action.into()])
     }
 
     /// Replaces the `suffixActions` slot, shown after the value.
