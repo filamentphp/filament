@@ -545,7 +545,9 @@ impl Distinct {
                     // Lists compare as text, as PHP's `array_intersect()` does.
                     Value::Array(others) => values.iter().any(|value| {
                         scalar_text(value).is_some_and(|value| {
-                            others.iter().any(|other| scalar_text(other).as_ref() == Some(&value))
+                            others
+                                .iter()
+                                .any(|other| scalar_text(other).as_ref() == Some(&value))
                         })
                     }),
                     _ => false,

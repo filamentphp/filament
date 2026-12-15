@@ -20,20 +20,10 @@
                         "slug": "admin",
                         "min_price": -1,
                         "max_price": -50,
-                        "teams": [
-                            "k1",
-                            "k2"
-                        ],
-                        "teams.k1.codes": [
-                            "1"
-                        ],
-                        "teams.k2.codes": [
-                            "1"
-                        ],
-                        "kinds": [
-                            "a",
-                            ""
-                        ]
+                        "teams": ["k1", "k2"],
+                        "teams.k1.codes": ["1"],
+                        "teams.k2.codes": ["1"],
+                        "kinds": ["a", ""]
                     }
                 }
             },
@@ -76,19 +66,10 @@
                         "slug": "about",
                         "min_price": -50,
                         "max_price": -1,
-                        "teams": [
-                            "k1",
-                            "k2"
-                        ],
-                        "teams.k1.codes": [
-                            "1"
-                        ],
-                        "teams.k2.codes": [
-                            "01"
-                        ],
-                        "kinds": [
-                            "a"
-                        ]
+                        "teams": ["k1", "k2"],
+                        "teams.k1.codes": ["1"],
+                        "teams.k2.codes": ["01"],
+                        "kinds": ["a"]
                     }
                 }
             },

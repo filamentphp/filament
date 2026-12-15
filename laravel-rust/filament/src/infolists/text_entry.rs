@@ -650,7 +650,8 @@ impl TextSettings {
     /// What's wrong with the first expression among the settings that only the server
     /// resolves, which the browser couldn't follow.
     pub(super) fn expression_problem(&self) -> Option<&'static str> {
-        let text = |setting: &Option<Prop<String>>| setting.as_ref().is_some_and(Prop::is_expression);
+        let text =
+            |setting: &Option<Prop<String>>| setting.as_ref().is_some_and(Prop::is_expression);
         let limit = |setting: &Option<(Prop<Option<usize>>, Prop<String>)>| {
             setting
                 .as_ref()
@@ -745,7 +746,11 @@ impl TextSettings {
 
     /// Splits text at the separator and keeps a list's non-blank values. A keyed object is
     /// usually a record, so it fails instead of displaying its values.
-    pub(super) async fn normalize(&self, state: Value, context: &Context) -> laravel::Result<Value> {
+    pub(super) async fn normalize(
+        &self,
+        state: Value,
+        context: &Context,
+    ) -> laravel::Result<Value> {
         let state = match (&self.separator, state) {
             (Some(separator), Value::String(text)) => {
                 let separator = separator.resolve(context).await?;
@@ -805,7 +810,9 @@ impl TextSettings {
         }
 
         props = if is_list {
-            props.insert("tooltip", Value::Null).insert("url", Value::Null)
+            props
+                .insert("tooltip", Value::Null)
+                .insert("url", Value::Null)
         } else {
             let props = match &entry.tooltip_date {
                 Some(date) => props.insert("tooltip", self.date_text(date, context, state).await?),
@@ -844,7 +851,9 @@ impl TextSettings {
         }
         let copy_message_duration = self.copy_message_duration.resolve(context).await?;
         if copy_message_duration == 0 {
-            return Err(laravel::Error::msg("a copy message duration must be positive"));
+            return Err(laravel::Error::msg(
+                "a copy message duration must be positive",
+            ));
         }
         let copyable = self.copyable.resolve(context).await?;
         let list_with_line_breaks = self.list_with_line_breaks.resolve(context).await?;
@@ -1086,7 +1095,9 @@ async fn optional_text(
 }
 
 fn invalid_state() -> laravel::Error {
-    laravel::Error::msg("text entry state must be a string, number, boolean, null or a list of them")
+    laravel::Error::msg(
+        "text entry state must be a string, number, boolean, null or a list of them",
+    )
 }
 
 /// One displayed value of a text entry.

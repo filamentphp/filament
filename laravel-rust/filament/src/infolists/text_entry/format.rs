@@ -83,7 +83,9 @@ pub(super) fn number(number: f64, min: usize, max: usize) -> String {
     }
 
     let mut text = String::with_capacity(digits.len() + digits.len() / 3 + 1);
-    if negative && (integer.bytes().any(|byte| byte != b'0') || fraction.bytes().any(|byte| byte != b'0')) {
+    if negative
+        && (integer.bytes().any(|byte| byte != b'0') || fraction.bytes().any(|byte| byte != b'0'))
+    {
         text.push('-');
     }
     for (index, digit) in integer.chars().enumerate() {
@@ -148,7 +150,11 @@ pub(super) fn moment(value: &Value) -> Option<Timestamp> {
 }
 
 /// Writes `moment` in `time_zone` with a strftime `pattern`, or relative to now without one.
-pub(super) fn date(moment: Timestamp, time_zone: &str, pattern: Option<&str>) -> laravel::Result<String> {
+pub(super) fn date(
+    moment: Timestamp,
+    time_zone: &str,
+    pattern: Option<&str>,
+) -> laravel::Result<String> {
     let time_zone = TimeZone::get(time_zone)
         .map_err(|error| laravel::Error::msg(format!("unknown timezone `{time_zone}`: {error}")))?;
     let date = moment.to_zoned_datetime(time_zone.clone());
@@ -246,7 +252,11 @@ fn float(number: f64) -> String {
     if !(-4..14).contains(&exponent) {
         let fraction = if digits.len() > 1 { &digits[1..] } else { "0" };
         let exponent_sign = if exponent < 0 { '-' } else { '+' };
-        return format!("{sign}{}.{fraction}E{exponent_sign}{}", &digits[..1], exponent.abs());
+        return format!(
+            "{sign}{}.{fraction}E{exponent_sign}{}",
+            &digits[..1],
+            exponent.abs()
+        );
     }
 
     let point = usize::try_from(exponent + 1).unwrap_or(0);
@@ -263,4 +273,3 @@ fn float(number: f64) -> String {
 fn php_rtrim(text: &str) -> &str {
     text.trim_end_matches([' ', '\t', '\n', '\r', '\0', '\u{b}'])
 }
-

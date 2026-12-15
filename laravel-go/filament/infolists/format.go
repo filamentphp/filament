@@ -132,8 +132,12 @@ func formatSince(ctx context.Context, moment time.Time) string {
 		count int
 		unit  string
 	}{
-		{months / 12, "year"}, {months, "month"}, {days / 7, "week"}, {days, "day"},
-		{int(elapsed / time.Hour), "hour"}, {int(elapsed / time.Minute), "minute"},
+		{months / 12, "year"},
+		{months, "month"},
+		{days / 7, "week"},
+		{days, "day"},
+		{int(elapsed / time.Hour), "hour"},
+		{int(elapsed / time.Minute), "minute"},
 	} {
 		if candidate.count > 0 {
 			count, unit = candidate.count, candidate.unit

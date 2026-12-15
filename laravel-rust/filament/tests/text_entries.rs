@@ -95,7 +95,14 @@ async fn formatted_floats_and_booleans_read_like_php_strings() {
             unchanged(json!(false)),
         ])
         .await,
-        ["1234.5", "0.3", "10000000000000", "1.0E+14", "1.0E-5", "false"]
+        [
+            "1234.5",
+            "0.3",
+            "10000000000000",
+            "1.0E+14",
+            "1.0E-5",
+            "false"
+        ]
     );
 }
 
@@ -145,7 +152,10 @@ async fn character_and_word_limits_trim_whitespace_and_skip_html() {
             text("abc  def").limit(4, "~"),
             text("  The quick").words(1, "..."),
             text("a b").words(2, "..."),
-            text("**Bold** text").markdown(true).limit(2, "...").prefix("> "),
+            text("**Bold** text")
+                .markdown(true)
+                .limit(2, "...")
+                .prefix("> "),
         ])
         .await,
         ["Héll...", "abc~", "  The...", "a b", "**Bold** text"]
@@ -165,10 +175,7 @@ async fn the_last_format_or_tooltip_replaces_earlier_ones() {
             .format_state_using(|_, _| async { Ok("Custom") })
             .into(),
         entry().date_tooltip(None, None).tooltip("Fixed").into(),
-        entry()
-            .tooltip("Fixed")
-            .date_tooltip("%Y", None)
-            .into(),
+        entry().tooltip("Fixed").date_tooltip("%Y", None).into(),
     ])
     .await;
 
@@ -224,7 +231,10 @@ async fn shortcuts_align_entries_and_fill_named_slots() {
 #[laravel::test]
 async fn grid_callbacks_read_the_collection_and_reject_zero_columns() {
     let grid = |context: Context| async move {
-        let count = context.entry_state().as_object().map_or(0, serde_json::Map::len);
+        let count = context
+            .entry_state()
+            .as_object()
+            .map_or(0, serde_json::Map::len);
         Ok(Responsive::from(count + 1))
     };
     let schema = render(vec![
@@ -255,7 +265,9 @@ async fn a_single_formatted_value_takes_its_decorations_from_the_entry() {
             .prefix("#")
             .color(Color::Success)
             .url("/totals")
-            .tooltip(|context: Context| async move { Ok(format!("Total {}", context.entry_state())) })
+            .tooltip(
+                |context: Context| async move { Ok(format!("Total {}", context.entry_state())) },
+            )
             .into(),
     ])
     .await;

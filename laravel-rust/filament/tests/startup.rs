@@ -585,7 +585,11 @@ async fn text_entry_settings_the_server_resolves_reject_expressions() {
             "date format and timezone take text or a closure",
         ),
         (
-            TextEntry::new("at").since_tooltip(when(wide(), "UTC".to_owned(), "Asia/Tokyo".to_owned())),
+            TextEntry::new("at").since_tooltip(when(
+                wide(),
+                "UTC".to_owned(),
+                "Asia/Tokyo".to_owned(),
+            )),
             "date format and timezone take text or a closure",
         ),
         (
@@ -598,11 +602,14 @@ async fn text_entry_settings_the_server_resolves_reject_expressions() {
         assert!(error.contains(problem), "{error}");
     }
 
-    let page = Page::new("settings").content(Schema::new([Section::new("Bio").schema(|_| async {
-        Ok(vec![Component::from(
-            TextEntry::new("bio").html(when(state("rich").is_true(), true, false)),
-        )])
-    })]));
+    let page =
+        Page::new("settings").content(Schema::new([Section::new("Bio").schema(|_| async {
+            Ok(vec![Component::from(TextEntry::new("bio").html(when(
+                state("rich").is_true(),
+                true,
+                false,
+            )))])
+        })]));
     common::app([Panel::new("admin").pages([page])])
         .get(common::PAGE)
         .await
