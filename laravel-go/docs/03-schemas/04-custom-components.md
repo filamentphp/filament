@@ -177,6 +177,32 @@ NewCard().
 	Hidden(filament.State("type").Is("company").Not())
 ```
 
+## Validating custom configuration
+
+You may report invalid configuration by implementing `filament.CheckedComponent`, whose `Problems()` returns each problem as a sentence about the component. Filament reports problems at startup, and fails a request when a component that a `Schema()` callback returns has one. Checks shouldn't run request callbacks:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+type Banner struct {
+	tone string
+}
+
+var _ filament.CheckedComponent = (*Banner)(nil)
+
+func (b *Banner) Node() filament.Node {
+	return filament.Node{Type: "banner", Props: map[string]any{"tone": b.tone}}
+}
+
+func (b *Banner) Problems() []string {
+	if b.tone == "" {
+		return []string{"its tone is empty"}
+	}
+
+	return nil
+}
+```
+
 ## Adding methods
 
 Implement `MethodComponent` to expose server methods to your React component. Embed [`ComponentBase`](#holding-other-components) and set a [key](overview#setting-component-keys) so requests can address it. `Methods()` returns named handlers created with `NewMethod()`. Each receives the `Context` and typed JSON arguments, and returns a JSON-compatible result:

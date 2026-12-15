@@ -157,7 +157,7 @@ You may give the field methods its React component calls by overriding `methods(
 
 ## Checking the setup at startup
 
-You may report mistakes in the field's setup by overriding `problems()`, which returns each as a sentence about the field. The panel lists them when the app starts. Read fixed settings with `Prop::value()`, which is `None` for a closure or an expression:
+You may report mistakes in the field's setup by overriding `problems()`, which returns each as a sentence about the field. The panel lists them when the app starts, and a request fails when a field that a `schema()` callback returns has one. Read fixed settings with `Prop::value()`, which is `None` for a closure or an expression:
 
 ```rust
 fn problems(&self) -> Vec<String> {
@@ -168,7 +168,7 @@ fn problems(&self) -> Vec<String> {
 }
 ```
 
-A field created by a dynamic schema must also check its configuration at request time. To receive files or look up file metadata, return a reference to your [upload policy](uploads#enabling-uploads-on-a-custom-field) from `upload_policy(&self) -> Option<&filament::Upload>`. During validation, use `context.current_upload()?` to check references for this field.
+To receive files or look up file metadata, return a reference to your [upload policy](uploads#enabling-uploads-on-a-custom-field) from `upload_policy(&self) -> Option<&filament::Upload>`. During validation, use `context.current_upload()?` to check references for this field.
 
 ## Holding a list of items
 

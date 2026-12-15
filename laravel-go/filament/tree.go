@@ -379,6 +379,14 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		}
 
 		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope}
+		// The startup checks report these for the components they reach. A
+		// component that a Schema callback returns is checked here instead, as
+		// each request resolves it.
+		if checked, ok := component.(CheckedComponent); ok && mode.live {
+			if problems := checked.Problems(); len(problems) > 0 {
+				return fmt.Errorf("filament: a %q component: %s", here.kind(), problems[0])
+			}
+		}
 		if action, ok := component.(actionComponent); ok && action.validatesParent() && len(t.rootKeys) == 0 {
 			// Startup walks into forms; live form trees already have root keys.
 			ancestor := parent

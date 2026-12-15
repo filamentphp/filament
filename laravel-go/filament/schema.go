@@ -53,6 +53,16 @@ type MethodComponent interface {
 	Methods() map[string]Method
 }
 
+// CheckedComponent is a component that checks its own setup, such as a
+// setting that needs another. Problems returns each problem as a sentence
+// about the component. The panel reports them at startup, and a request fails
+// when a component that a Schema callback returns has one. Every [Field] is
+// one.
+type CheckedComponent interface {
+	Component
+	Problems() []string
+}
+
 // Method is a method of a [MethodComponent]. Make one with [NewMethod],
 // or [NewWriteMethod] for one that changes the form's state.
 type Method struct {

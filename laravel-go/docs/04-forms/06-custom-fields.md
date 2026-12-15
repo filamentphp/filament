@@ -152,7 +152,7 @@ You may give the field methods its React component calls by implementing `Method
 
 ## Checking the setup at startup
 
-You may report mistakes in the field's setup by implementing `Problems()`, which returns each as a sentence about the field. The panel lists them when the app starts. Read fixed settings with `Prop.Value()`, whose second result is `false` for a callback or an expression:
+You may report mistakes in the field's setup by implementing `Problems()`, which returns each as a sentence about the field. The panel lists them when the app starts, and a request fails when a field that a `Schema()` callback returns has one. Read fixed settings with `Prop.Value()`, whose second result is `false` for a callback or an expression:
 
 ```go
 func (r *Rating) Problems() []string {
@@ -164,7 +164,7 @@ func (r *Rating) Problems() []string {
 }
 ```
 
-Schema callbacks don't run during startup checks. Check their fields' settings when rendering and validating them. For a [custom file picker](uploads), implement `filament.UploadComponent` to declare its policy. Filament checks the policy and the field's `Problems()` when resolving a dynamic schema.
+For a [custom file picker](uploads), implement `filament.UploadComponent` to declare its policy, which Filament also checks when resolving a dynamic schema.
 
 ## Holding a list of items
 

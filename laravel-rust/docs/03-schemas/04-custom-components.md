@@ -152,6 +152,32 @@ CustomComponent::new("history", ())
 
 Open it from React using [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). Names must start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. `surface()` replaces the configuration with the same name; pass `None` to remove it. Owners reserve `prepareSurface`, `readSurface`, `surface` and `applySurface` for transport. Form and field owners use the same API.
 
+## Validating custom configuration
+
+You may report invalid configuration of your own component type by calling `problem()` on its `CustomComponent` as it converts into a `Component`, with a sentence about the component. Filament reports problems at startup, and fails a request when a component that a `schema()` callback returns has one. Checks shouldn't run request callbacks:
+
+```rust
+use filament::schemas::{Component, CustomComponent};
+use serde_json::json;
+
+pub struct Banner {
+    component: CustomComponent,
+    tone: String,
+}
+
+impl From<Banner> for Component {
+    fn from(banner: Banner) -> Self {
+        let mut component = banner.component.props(json!({ "tone": banner.tone }));
+
+        if banner.tone.is_empty() {
+            component = component.problem("its tone is empty");
+        }
+
+        component.into()
+    }
+}
+```
+
 ## Adding methods
 
 You may add a method that the React component calls on the server using the `method()` method, such as to load data as the user types. The method needs the component to have a [key](overview#setting-component-keys). It receives the `Context` and the JSON arguments the browser sent, decoded into a type, and returns a result the browser receives as JSON:

@@ -105,6 +105,18 @@ func (t *tree) check(pageAt location) ([]error, error) {
 
 	for index := range t.entries {
 		entry := &t.entries[index]
+		// A form reports its fields' problems with their state paths.
+		if _, field := entry.component.(Field); !field {
+			if checked, ok := entry.component.(CheckedComponent); ok {
+				for _, problem := range checked.Problems() {
+					if entry.key == "" {
+						problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component: %s", entry.kind(), problem)))
+					} else {
+						problems = append(problems, pageAt.and("component", entry.key).problem(problem))
+					}
+				}
+			}
+		}
 		if entry.key == "" && len(entry.methods()) > 0 {
 			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs a Key from an embedded ComponentBase, which addresses them", entry.kind())))
 		}

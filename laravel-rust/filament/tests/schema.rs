@@ -378,7 +378,11 @@ impl Callout {
 
 impl From<Callout> for Component {
     fn from(callout: Callout) -> Self {
-        let Callout { component, tone } = callout;
+        let Callout { mut component, tone } = callout;
+
+        if tone.value().is_some_and(String::is_empty) {
+            component = component.problem("its tone() is empty");
+        }
 
         match tone.value() {
             Some(tone) => component.props(json!({ "tone": tone })),
@@ -389,6 +393,42 @@ impl From<Callout> for Component {
         }
         .into()
     }
+}
+
+#[laravel::test]
+async fn a_component_built_outside_the_crate_reports_its_problems_at_startup_or_on_the_request_that_resolves_it()
+ {
+    let error = common::configure([Panel::new("admin").pages([Page::new("home").schema([
+        Component::from(Callout::new().tone("")),
+        Component::from(Callout::new().key("keyed").tone("")),
+        Component::from(Callout::new().tone("info")),
+    ])])])
+    .create()
+    .boot()
+    .await
+    .expect_err("booting fails")
+    .to_string();
+    assert!(
+        error.ends_with(
+            "panel \"admin\", page \"home\": a \"callout\" component: its tone() is empty\n\
+             panel \"admin\", page \"home\", component \"keyed\": its tone() is empty"
+        ),
+        "{error}"
+    );
+
+    // A `schema()` callback's components aren't known at startup, so the request fails.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let app = app(vec![
+        Section::new("Dynamic")
+            .schema(move |_: Context| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                async { Ok(vec![Component::from(Callout::new().tone(""))]) }
+            })
+            .into(),
+    ]);
+    app.get("/admin/home").await.assert_server_error();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[laravel::test]

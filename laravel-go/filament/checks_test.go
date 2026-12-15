@@ -291,3 +291,55 @@ func TestSimpleCollectionsWithRecordIdentityStopTheApp(t *testing.T) {
 		t.Fatalf("got the error:\n%v\nwant:\n%s", err, want)
 	}
 }
+
+// banner is a custom component that checks its own setup, as an app's might.
+type banner struct {
+	filament.ComponentBase[*banner]
+	tone string
+}
+
+func newBanner(tone string) *banner {
+	component := &banner{tone: tone}
+	component.ComponentBase = filament.NewComponentBase(component)
+
+	return component
+}
+
+func (b *banner) Node() filament.Node {
+	return filament.Node{Type: "banner", Props: map[string]any{"tone": b.tone}}
+}
+
+func (b *banner) Problems() []string {
+	if b.tone == "" {
+		return []string{"its tone is empty"}
+	}
+
+	return nil
+}
+
+func TestACustomComponentsProblemsStopTheAppOrFailTheRequestThatResolvesIt(t *testing.T) {
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
+		newBanner(""),
+		newBanner("").Key("keyed"),
+		newBanner("info"),
+	})))
+
+	want := wantStartupError(
+		`panel "admin", page "settings": a "banner" component: its tone is empty`,
+		`panel "admin", page "settings", component "keyed": its tone is empty`,
+	)
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+
+	// A Schema callback's components aren't known at startup, so the request fails.
+	calls := 0
+	newPage(t, schemas.NewSection("Dynamic").Schema(func(*filament.Context) ([]filament.Component, error) {
+		calls++
+
+		return []filament.Component{newBanner("")}, nil
+	})).Get(editPage).AssertInternalServerError()
+	if calls != 1 {
+		t.Fatalf("got %d schema calls, want 1", calls)
+	}
+}

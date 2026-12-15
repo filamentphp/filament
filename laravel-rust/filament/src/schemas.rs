@@ -430,6 +430,16 @@ macro_rules! component_builders {
 pub struct Component(pub(crate) Arc<Inner>);
 
 impl Component {
+    /// The problems with its setup: a field's [`Field::problems`], or those a custom component
+    /// reported with [`CustomComponent::problem`].
+    pub(crate) fn problems(&self) -> Vec<String> {
+        match &*self.0 {
+            Inner::Node(node) => node.problems.clone(),
+            Inner::Field(field) => field.problems(),
+            Inner::Form(_) => Vec::new(),
+        }
+    }
+
     pub(crate) fn upload_policy(&self) -> Option<&Upload> {
         match &*self.0 {
             Inner::Node(node) => node.upload.as_deref(),
@@ -484,6 +494,8 @@ pub struct CustomComponent {
     pub(crate) hidden: Prop<bool>,
     /// Whether it's disabled, with every field inside it.
     pub(crate) disabled: Prop<bool>,
+    /// The problems with its setup that `problem()` reported.
+    pub(crate) problems: Vec<String>,
 }
 
 impl CustomComponent {
@@ -537,7 +549,18 @@ impl CustomComponent {
             authorized: None,
             hidden: Prop::fixed(false),
             disabled: Prop::fixed(false),
+            problems: Vec::new(),
         }
+    }
+
+    /// Reports a problem with the component's setup, as a sentence about it, such as a setting
+    /// that needs another. A component type built on this one checks its settings as it converts
+    /// into a [`Component`], and calls this for each problem. The panel reports problems at
+    /// startup, and a request fails when a component that a `schema()` callback returns has one.
+    #[must_use]
+    pub fn problem(mut self, problem: impl Into<String>) -> Self {
+        self.problems.push(problem.into());
+        self
     }
 
     pub(crate) fn with_item_context(mut self) -> Self {

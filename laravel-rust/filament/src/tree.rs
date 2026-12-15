@@ -1616,6 +1616,20 @@ fn check_component(
     display_only: bool,
     mode: Mode<'_>,
 ) -> laravel::Result<()> {
+    // The startup checks report these for the components they reach. A component that a
+    // `schema()` callback returns is checked here instead, as each request resolves it.
+    if matches!(mode, Mode::Live { .. })
+        && let Some(problem) = component.problems().into_iter().next()
+    {
+        let kind = match &*component.0 {
+            Inner::Node(node) => node.kind.as_str(),
+            Inner::Field(field) => field.base().kind.as_str(),
+            Inner::Form(_) => "form",
+        };
+        return Err(laravel::Error::msg(format!(
+            "a \"{kind}\" component: {problem}"
+        )));
+    }
     if matches!(mode, Mode::Live { .. })
         && let Inner::Field(field) = &*component.0
         && field.simple_item().is_some()
