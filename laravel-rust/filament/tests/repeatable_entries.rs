@@ -10,7 +10,7 @@ use filament::expression::{case, state, switch};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::schemas::{
-    Action, ActionGroup, Breakpoint, Component, Gap, Modal, Section, TableColumn, Text,
+    Action, ActionGroup, Breakpoint, Component, Modal, Section, TableColumn, Text,
 };
 use filament::{Alignment, Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
@@ -25,7 +25,8 @@ async fn keyed_subject_items_have_distinct_scopes_and_render_only_selected_value
     let teams = RepeatableEntry::new("teams")
         .label("   ")
         .grid([(Breakpoint::Md, 2), (Breakpoint::Xl, 4)])
-        .gap(Gap::Compact)
+        .gap(true)
+        .dense(true)
         .columns(2)
         .schema(move |context: Context| {
             counting.fetch_add(1, Ordering::SeqCst);
@@ -43,7 +44,7 @@ async fn keyed_subject_items_have_distinct_scopes_and_render_only_selected_value
                 );
                 Ok(Schema::new([TextEntry::new("name").key("name")])
                     .columns(3)
-                    .gap(Gap::None))
+                    .gap(false))
             }
         });
     let page = Page::new("settings").schema(

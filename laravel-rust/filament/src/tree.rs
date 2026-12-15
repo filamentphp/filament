@@ -1021,7 +1021,7 @@ impl Tree {
                     schema: self.render_all(&entry.children, context, state).await?,
                     schema_layout: entry
                         .schema_layout
-                        .with_overrides(field.base().item_columns.as_ref(), field.base().item_gap),
+                        .with_overrides(field.base().item_columns.as_ref(), field.base().item_spacing),
                     ..Node::default()
                 });
             };
@@ -1127,7 +1127,7 @@ impl Tree {
         }
         let layout = entry
             .schema_layout
-            .with_overrides(node.columns.as_ref(), node.gap);
+            .with_overrides(node.columns.as_ref(), node.spacing);
         Ok((props, schema, layout, None))
     }
 }

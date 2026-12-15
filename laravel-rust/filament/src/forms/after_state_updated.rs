@@ -7,12 +7,12 @@ use crate::Context;
 
 type HookFn = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 
-/// A field's `after_state_updated()` hook. It runs when the browser sends the user's change to
-/// the field: at once for a live field, otherwise with a live field's change or before the form
-/// submits.
+/// A field's `after_state_updated()` hooks, in the order they were added. They run when the
+/// browser sends the user's change to the field: at once for a live field, otherwise with a live
+/// field's change or before the form submits.
 #[doc(hidden)]
 #[derive(Clone)]
-pub struct AfterStateUpdated(HookFn);
+pub struct AfterStateUpdated(Arc<Vec<HookFn>>);
 
 impl AfterStateUpdated {
     /// A hook that changes values through [`Context::state`](crate::Context::state).
@@ -22,11 +22,33 @@ impl AfterStateUpdated {
         F: Fn(Context) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<()>> + Send + 'static,
     {
-        Self(Arc::new(move |context| Box::pin(hook(context))))
+        Self(Arc::new(vec![Arc::new(move |context| {
+            Box::pin(hook(context))
+        })]))
+    }
+
+    /// Adds `hook` to the hooks in `hooks`, after them.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn add(hooks: Option<Self>, hook: Self) -> Option<Self> {
+        Some(match hooks {
+            Some(Self(hooks)) => Self(Arc::new(
+                hooks.iter().chain(hook.0.iter()).cloned().collect(),
+            )),
+            None => hook,
+        })
     }
 
     pub(crate) fn run(&self, context: Context) -> CallbackFuture<()> {
-        (self.0)(context)
+        let hooks = Arc::clone(&self.0);
+
+        Box::pin(async move {
+            for hook in hooks.iter() {
+                hook(context.clone()).await?;
+            }
+
+            Ok(())
+        })
     }
 }
 

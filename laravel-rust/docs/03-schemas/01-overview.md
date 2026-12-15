@@ -50,11 +50,11 @@ Call `columns()` and `gap()` on a section, unordered list, form, repeater or cus
 
 ```rust
 use filament::forms::TextInput;
-use filament::schemas::{Gap, Section};
+use filament::schemas::Section;
 
 Section::new("Address")
     .columns(2)
-    .gap(Gap::Compact)
+    .dense(true)
     .schema([
         TextInput::new("city"),
         TextInput::new("country"),
@@ -65,7 +65,7 @@ Each schema starts with one column and the usual spacing. Nested schemas and nam
 
 You can also set `columns()` and `gap()` on a `Schema` and pass it to `schema()`. Use this approach for a page's layout or to reuse a layout by cloning the `Schema`. A schema doesn't add a key or state path. It inherits its [subject](../forms/subjects) unless you set `subject()` on it. Each form still owns its state and persistence independently.
 
-Each setting on the component overrides only the matching setting on the `Schema`, even if you call `schema()` later or return the `Schema` from a callback. For example, calling `columns(1)` on a section forces one column but keeps the schema's gap. The last call to each method wins, including `gap(Gap::Default)` to restore the usual spacing.
+Each setting on the component overrides only the matching setting on the `Schema`, even if you call `schema()` later or return the `Schema` from a callback. For example, calling `columns(1)` on a section forces one column but keeps the schema's gap. The last call to each method wins.
 
 ### Spanning columns at different widths
 
@@ -73,11 +73,11 @@ Use `column_span()` on a component to set how many columns it occupies in its pa
 
 ```rust
 use filament::forms::{Form, TextInput};
-use filament::schemas::{Breakpoint, Gap, Span};
+use filament::schemas::{Breakpoint, Span};
 
 Form::new("contact")
     .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 4)])
-    .gap(Gap::Compact)
+    .dense(true)
     .schema([
         TextInput::new("first_name"),
         TextInput::new("last_name"),
@@ -100,7 +100,7 @@ Each call replaces the previous setting, including all its breakpoints. Use `col
 
 ### Adjusting the gap
 
-Use `gap(Gap::Compact)` to halve the usual spacing between rows and columns, `gap(Gap::None)` to remove it, or `gap(Gap::Default)` to restore it. The gap applies even in a single column.
+Use `dense(true)` to halve the usual spacing between rows and columns, or `gap(false)` to remove it. `dense(false)` and `gap(true)` undo them. The gap applies even in a single column.
 
 Columns, spans and gaps take fixed values. To change the layout with form state, return a `Schema` from a [schema callback](#working-out-components-from-the-forms-state).
 

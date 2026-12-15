@@ -59,13 +59,13 @@ Use `grid()` to arrange items side by side, and [`columns()` and `gap()`](../sch
 
 ```rust
 use filament::infolists::{RepeatableEntry, TextEntry};
-use filament::schemas::{Breakpoint, Gap};
+use filament::schemas::{Breakpoint};
 
 RepeatableEntry::new("members")
     .grid([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
     .contained(false)
     .columns(2)
-    .gap(Gap::Compact)
+    .dense(true)
     .schema([
         TextEntry::new("name"),
         TextEntry::new("role"),

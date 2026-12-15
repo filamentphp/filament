@@ -47,8 +47,15 @@ func (r *CollectionBase[Self]) Columns[V int | Columns](columns V) Self {
 }
 
 // Gap overrides [Schema.Gap] inside each item, independently of Columns.
-func (r *CollectionBase[Self]) Gap(gap Gap) Self {
-	r.itemLayout.gap = new(checkedGap(gap))
+func (r *CollectionBase[Self]) Gap(gap bool) Self {
+	r.itemLayout.gap = &gap
+
+	return r.self
+}
+
+// Dense overrides [Schema.Dense] inside each item.
+func (r *CollectionBase[Self]) Dense(dense bool) Self {
+	r.itemLayout.dense = &dense
 
 	return r.self
 }

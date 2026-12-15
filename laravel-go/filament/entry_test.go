@@ -677,7 +677,7 @@ func TestStateEntriesDoNotReadRawValuesWhileResolvingSchemasOrVisibility(t *test
 		return nil
 	}).Schema(filament.NewSchema([]filament.Component{
 		schemas.NewSection("Before").Schema(details),
-		forms.NewTextInput("city").Live(true).RendersOnly([]string{"district", "area", "region"}),
+		forms.NewTextInput("city").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"district", "area", "region"}),
 		forms.NewTextInput("secret").Hidden(true),
 		schemas.NewSection("After").Schema(details),
 		forms.NewTextInput("district").Visible(showsCity),
@@ -883,7 +883,7 @@ func TestEntriesKeepDynamicItemScopesForMethodsAndPartialRenders(t *testing.T) {
 			contact := fmt.Sprintf("Contact %d", ctx.ItemIndex()+1)
 
 			return filament.NewSchema([]filament.Component{
-				forms.NewTextInput("name").Live(true).RendersOnly([]string{"summary"}), name, tool,
+				forms.NewTextInput("name").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"summary"}), name, tool,
 			}).Subject(filament.NewMapSubject(map[string]any{"name": contact})).InlineLabel(ctx.ItemIndex() == 1), nil
 		}),
 	}).Subject(filament.NewMapSubject(map[string]any{"name": "Account"}))))

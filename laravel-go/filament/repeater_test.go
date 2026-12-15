@@ -193,7 +193,7 @@ func TestRepeaterTablesCheckFixedFieldsFromADynamicSectionAfterFillingEvenWithou
 
 func TestRepeaterTablesRenderTheHeadingsAndCheckEveryRowWhenTargetingOneItem(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-		forms.NewTextInput("target").Live(true).RendersOnly([]string{"members.a"}),
+		forms.NewTextInput("target").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"members.a"}),
 		forms.NewRepeater("members").Table([]schemas.TableColumn{schemas.NewTableColumn("Member")}).
 			Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 				if ctx.ItemKey() == "a" {
@@ -215,7 +215,7 @@ func TestRepeaterTablesRenderTheHeadingsAndCheckEveryRowWhenTargetingOneItem(t *
 
 func TestARepeaterFromADynamicAncestorRendersWithItsItemsEvenWhenSwitchingToCards(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-		forms.NewTextInput("mode").Live(true).RendersOnly(func(ctx *filament.Context) ([]string, error) {
+		forms.NewTextInput("mode").Live(true).PartiallyRenderComponentsAfterStateUpdated(func(ctx *filament.Context) ([]string, error) {
 			if ctx.String("mode") == "leaf" {
 				return []string{"members.a.name"}, nil
 			}
@@ -445,7 +445,7 @@ func TestARelativePathLeavesOneLevelPerParentEvenWithDotsInNames(t *testing.T) {
 				forms.NewTextInput("name").
 					Placeholder(func(ctx *filament.Context) (string, error) { return ctx.String("../../discount"), nil }).
 					Live(true).
-					RendersOnly([]string{"../../discount", "/discount"}),
+					PartiallyRenderComponentsAfterStateUpdated([]string{"../../discount", "/discount"}),
 			}),
 		}))
 	state := map[string]any{"discount": "10%", "team.members": []string{"0"}, "team.members.0.name": "Ada"}

@@ -123,8 +123,15 @@ func (c *ComponentBase[Self]) Columns[V int | Columns](columns V) Self {
 }
 
 // Gap overrides [Schema.Gap] for the immediate children, independently of Columns.
-func (c *ComponentBase[Self]) Gap(gap Gap) Self {
-	c.childLayout.gap = new(checkedGap(gap))
+func (c *ComponentBase[Self]) Gap(gap bool) Self {
+	c.childLayout.gap = &gap
+
+	return c.self
+}
+
+// Dense overrides [Schema.Dense] for the immediate children.
+func (c *ComponentBase[Self]) Dense(dense bool) Self {
+	c.childLayout.dense = &dense
 
 	return c.self
 }
@@ -189,9 +196,10 @@ func (s *slot) Node() Node {
 // once that field's own hooks ran. It runs once in a request, however many
 // fields inside the component changed, after their own hooks and before
 // those of the components around it. It reads and sets values relative to
-// the component, with ctx.Get and ctx.Set, and its ctx.Old is nil.
+// the component, with ctx.Get and ctx.Set, and its ctx.Old is nil. Calling it
+// again adds another hook, which runs after the earlier ones; nil removes them.
 func (c *ComponentBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
-	c.afterUpdated = hook
+	c.afterUpdated = chainHooks(c.afterUpdated, hook)
 
 	return c.self
 }
@@ -230,7 +238,7 @@ func (c *ComponentBase[Self]) componentBase() *componentSettings {
 	if c.leaf != "" {
 		children, fixed := c.schema.Value()
 		if !fixed || len(c.slots) > 0 || c.childLayout != (schemaLayoutOverrides{}) ||
-			(children != nil && (len(children.components) > 0 || len(children.layout.Columns) > 0 || children.layout.Gap != GapDefault)) {
+			(children != nil && (len(children.components) > 0 || len(children.layout.Columns) > 0 || !children.layout.IsZero())) {
 			panic("filament: " + c.leaf + " cannot contain a schema")
 		}
 	}

@@ -793,7 +793,7 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
             .visible(move |context: Context| async move {
                 Ok(context.state().get_string("plan").as_deref() == Some(plan))
             })
-            .renders_only_itself(true)
+            .partially_render_after_state_updated(true)
             .after_state_updated(move |context: Context| {
                 hooks.lock().expect("lock").push(plan);
                 context.state().set("note", plan);

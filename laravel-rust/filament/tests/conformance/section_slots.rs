@@ -36,7 +36,7 @@ pub(super) fn page() -> Page {
                                 .default("Header")
                                 .required(true)
                                 .live(true)
-                                .renders_only_itself(true)
+                                .partially_render_after_state_updated(true)
                                 .after_state_updated(|context: Context| async move {
                                     context.set(
                                         "echo",
@@ -73,7 +73,7 @@ pub(super) fn page() -> Page {
                 .schema([TextInput::new("mode")
                     .default("monthly")
                     .live(true)
-                    .renders_only(["header"])])
+                    .partially_render_components_after_state_updated(["header"])])
                 .into(),
             TextInput::new("event").into(),
             Repeater::new("rows")

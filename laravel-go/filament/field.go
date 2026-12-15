@@ -229,7 +229,8 @@ type fieldSettings struct {
 	submitted         Prop[bool]
 	submittedHidden   Prop[bool]
 	submittedDisabled Prop[bool]
-	rules             Prop[[]validation.Rule]
+	rules             []Prop[[]validation.Rule]
+	extraInput        []Prop[map[string]string]
 	attributeName     Prop[string]
 	messages          Prop[map[string]string]
 	validated         Prop[bool]
@@ -237,8 +238,8 @@ type fieldSettings struct {
 	submitUsing       func(ctx *Context, value any) (any, error)
 	afterUpdated      func(ctx *Context) error
 	live              Prop[*Live]
-	rendersOnlyItself Prop[bool]
-	rendersOnlyKeys   Prop[[]string]
+	partialItself     Prop[bool]
+	partialKeys       Prop[[]string]
 	itemLimit         Prop[int]
 	itemLimitSet      bool
 	subject           subjectSetting
@@ -442,7 +443,7 @@ func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (boo
 // submits, once the field's built-in checks, such as Required and a text
 // input's MaxLength, pass. It takes the rules, or a callback that works them
 // out from ctx each time the form submits, such as to require the field only
-// while another one has a value. Calling it again replaces the rules.
+// while another one has a value. Calling it again adds to the earlier rules.
 //
 // The rules check the field's value, after its SubmittedState conversion,
 // within its container: the repeater item, the component with a state path,
@@ -456,10 +457,40 @@ func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (boo
 // that point at another field of a struct, such as rule.Same(&form.Email),
 // can't be used; compare with Other in a rule.Func instead.
 func (f *FieldBase[Self]) Rules[V []validation.Rule | func(ctx *Context) ([]validation.Rule, error)](rules V) Self {
-	f.rules = NewProp[[]validation.Rule](rules)
+	setting := NewProp[[]validation.Rule](rules)
 	if fixedRules, ok := any(rules).([]validation.Rule); ok {
-		f.rules = fixed(slices.Clone(fixedRules))
+		setting = fixed(slices.Clone(fixedRules))
 	}
+	f.rules = append(f.rules, setting)
+
+	return f.self
+}
+
+// Rule adds one rule to the field's [FieldBase.Rules].
+func (f *FieldBase[Self]) Rule(fieldRule validation.Rule) Self {
+	return f.Rules([]validation.Rule{fieldRule})
+}
+
+// ExtraInputAttributes sets HTML attributes for the field's input element,
+// such as {"data-kind": "title"}, replacing those set before: a map, or a
+// callback that works them out from ctx. The input's own attributes win,
+// except class, which joins them, and the browser ignores event handler
+// attributes. An empty value adds an attribute without a value.
+func (f *FieldBase[Self]) ExtraInputAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	f.extraInput = nil
+
+	return f.MergeExtraInputAttributes(attributes)
+}
+
+// MergeExtraInputAttributes adds HTML attributes for the field's input element
+// to those set before, as [FieldBase.ExtraInputAttributes] takes them. A later
+// class joins an earlier one, and other names replace earlier values.
+func (f *FieldBase[Self]) MergeExtraInputAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	setting := NewProp[map[string]string](attributes)
+	if fixedAttributes, ok := any(attributes).(map[string]string); ok {
+		setting = fixed(maps.Clone(fixedAttributes))
+	}
+	f.extraInput = append(f.extraInput, setting)
 
 	return f.self
 }
@@ -527,8 +558,11 @@ func (f *FieldBase[Self]) Validated[V bool | func(ctx *Context) (bool, error) | 
 // effects, such as sending email, to the submit. ctx.State comes from the
 // browser without validation, so authorize the user with ctx before querying
 // with it.
+//
+// Calling it again adds a hook that runs after the earlier ones, and nil
+// removes them all.
 func (f *FieldBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
-	f.afterUpdated = hook
+	f.afterUpdated = chainHooks(f.afterUpdated, hook)
 
 	return f.self
 }
@@ -575,21 +609,22 @@ func (f *FieldBase[Self]) LiveDebounce(debounce time.Duration) Self {
 	return f.Live(Live{Debounce: debounce})
 }
 
-// RendersOnlyItself sets whether only this field renders again when its
+// PartiallyRenderAfterStateUpdated sets whether only this field renders again when its
 // change reaches the server, instead of the whole form, such as when only its
 // own settings read its value: a bool, or a callback or an [Expression] that works
 // it out after the fields' hooks ran. The form renders only the keys that
 // every field changed in the request asks for, or all of it when one of them
-// doesn't render partially. It combines with RendersOnly.
-func (f *FieldBase[Self]) RendersOnlyItself[V bool | func(ctx *Context) (bool, error) | Expression[bool]](rendersOnlyItself V) Self {
-	f.rendersOnlyItself = NewProp[bool](rendersOnlyItself)
+// doesn't render partially. It combines with
+// PartiallyRenderComponentsAfterStateUpdated.
+func (f *FieldBase[Self]) PartiallyRenderAfterStateUpdated[V bool | func(ctx *Context) (bool, error) | Expression[bool]](condition V) Self {
+	f.partialItself = NewProp[bool](condition)
 
 	return f.self
 }
 
-// RendersOnly renders only the components with these keys again when the
-// field's change reaches the server, instead of the whole form, as with
-// RendersOnlyItself. Keys are relative to the components around the field, as
+// PartiallyRenderComponentsAfterStateUpdated renders only the components with
+// these keys again when the field's change reaches the server, instead of the
+// whole form, as with PartiallyRenderAfterStateUpdated. Keys are relative to the components around the field, as
 // its own key is, such as "city" for a sibling, or "address.city" for a field
 // inside a sibling section with Key("address"). Each leading `../` leaves
 // one keyed component, such as a repeater item.
@@ -598,10 +633,10 @@ func (f *FieldBase[Self]) RendersOnlyItself[V bool | func(ctx *Context) (bool, e
 // fields' hooks ran. No keys render the whole form. The startup check can't
 // check keys that a callback or an Expression returns, so one that isn't a
 // component in the form renders the whole form.
-func (f *FieldBase[Self]) RendersOnly[V []string | func(ctx *Context) ([]string, error) | Expression[[]string]](keys V) Self {
-	f.rendersOnlyKeys = NewProp[[]string](keys)
+func (f *FieldBase[Self]) PartiallyRenderComponentsAfterStateUpdated[V []string | func(ctx *Context) ([]string, error) | Expression[[]string]](keys V) Self {
+	f.partialKeys = NewProp[[]string](keys)
 	if fixedKeys, ok := any(keys).([]string); ok {
-		f.rendersOnlyKeys = fixed(slices.Clone(fixedKeys))
+		f.partialKeys = fixed(slices.Clone(fixedKeys))
 	}
 
 	return f.self
@@ -752,16 +787,16 @@ func (f *fieldSettings) resolve(ctx context.Context, state *FormState) (Resolved
 	return resolved, err
 }
 
-// rendersOnly returns the keys, relative to the components around the
+// partiallyRendered returns the keys, relative to the components around the
 // field, of the components that a live field renders again after a change,
 // for the state in ctx, or nil for the whole form.
-func (f *fieldSettings) rendersOnly(ctx *Context) ([]string, error) {
-	keys, err := f.rendersOnlyKeys.resolve(ctx, ctx.State)
+func (f *fieldSettings) partiallyRendered(ctx *Context) ([]string, error) {
+	keys, err := f.partialKeys.resolve(ctx, ctx.State)
 	if err != nil {
 		return nil, err
 	}
 
-	itself, err := f.rendersOnlyItself.resolve(ctx, ctx.State)
+	itself, err := f.partialItself.resolve(ctx, ctx.State)
 	if err != nil {
 		return nil, err
 	}
@@ -911,4 +946,20 @@ func (f *formField) validate(ctx context.Context, value any, state *FormState, r
 	here.where.validatingHidden = resolved.hidden
 
 	return f.ValidateState(here, value, resolved)
+}
+
+// chainHooks returns a hook that runs first and then next, or nil when next
+// is nil, which removes the earlier hooks.
+func chainHooks(first, next func(ctx *Context) error) func(ctx *Context) error {
+	if next == nil || first == nil {
+		return next
+	}
+
+	return func(ctx *Context) error {
+		if err := first(ctx); err != nil {
+			return err
+		}
+
+		return next(ctx)
+	}
 }

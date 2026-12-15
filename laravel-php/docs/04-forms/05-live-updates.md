@@ -48,7 +48,7 @@ Custom fields may override `isLive(Context $context)`, `isLiveOnBlur(Context $co
 
 ## Running a hook when a field changes
 
-`afterStateUpdated()` runs for pending changes in their last-change order. A non-live field waits for the next live update, [writing method](../03-schemas/04-custom-components.md#adding-server-methods) or submission. Read-only methods, such as select searches, receive the current values without running hooks. The browser supplies the changes and prior values; neither establishes authorization. Keep hooks free of external side effects because a browser can replay them.
+`afterStateUpdated()` runs for pending changes in their last-change order. A non-live field waits for the next live update, [writing method](../03-schemas/04-custom-components.md#adding-server-methods) or submission. Read-only methods, such as select searches, receive the current values without running hooks. The browser supplies the changes and prior values; neither establishes authorization. Keep hooks free of external side effects because a browser can replay them. Calling `afterStateUpdated()` again adds another hook, which runs after the earlier ones; pass `null` to remove them all.
 
 <DynamicSetting language="php" methods="afterStateUpdated()" expressions="none" />
 
@@ -62,9 +62,9 @@ A repeater follows the same rule. If you add an item and edit its fields before 
 
 ## Rendering only some components again
 
-`rendersOnly(['preview'])` rerenders only the keyed components named. `rendersOnlyItself()` rerenders the field, and combines with `rendersOnly()`. Both are evaluated after hooks. Relative keys start at the field's keyed container, each leading `../` leaves one keyed level and `/` starts from the form. These are component keys, not state paths.
+`partiallyRenderComponentsAfterStateUpdated(['preview'])` rerenders only the keyed components named. `partiallyRenderAfterStateUpdated()` rerenders the field, and combines with `partiallyRenderComponentsAfterStateUpdated()`. Both are evaluated after hooks. Relative keys start at the field's keyed container, each leading `../` leaves one keyed level and `/` starts from the form. These are component keys, not state paths.
 
-<DynamicSetting language="php" methods="rendersOnly() rendersOnlyItself()" expressions="server" />
+<DynamicSetting language="php" methods="partiallyRenderComponentsAfterStateUpdated() partiallyRenderAfterStateUpdated()" expressions="server" />
 
 Targeting a whole row in a [table repeater](04-repeater.md#editing-items-in-a-table) rerenders the repeater so its headings and cells stay together. The same applies to collections built by a `schema()` callback, even when they switch from a table to cards. A fixed repeater without a table rerenders just the targeted row. Targeting a field inside a row still rerenders just that field. Custom collection fields can return `true` from `shouldRenderWithItem()` to refresh the collection for whole-row targets.
 

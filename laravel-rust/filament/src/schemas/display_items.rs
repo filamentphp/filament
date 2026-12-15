@@ -156,7 +156,7 @@ impl DisplayItems {
                     .await?,
                 schema_layout: schema
                     .layout
-                    .with_overrides(component.columns.as_ref(), component.gap),
+                    .with_overrides(component.columns.as_ref(), component.spacing),
                 column_span: Responsive::default(),
             });
             keys.pop();
@@ -164,7 +164,7 @@ impl DisplayItems {
         Ok((
             props,
             nodes,
-            SchemaLayout::default().with_overrides(Some(&self.grid), None),
+            SchemaLayout::default().with_overrides(Some(&self.grid), crate::schemas::Spacing::default()),
             items_from,
         ))
     }

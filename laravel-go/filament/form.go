@@ -115,8 +115,15 @@ func (f *FormBase[Self]) Columns[V int | Columns](columns V) Self {
 }
 
 // Gap overrides [Schema.Gap] inside the form, independently of Columns.
-func (f *FormBase[Self]) Gap(gap Gap) Self {
-	f.childLayout.gap = new(checkedGap(gap))
+func (f *FormBase[Self]) Gap(gap bool) Self {
+	f.childLayout.gap = &gap
+
+	return f.self
+}
+
+// Dense overrides [Schema.Dense] inside the form.
+func (f *FormBase[Self]) Dense(dense bool) Self {
+	f.childLayout.dense = &dense
 
 	return f.self
 }
@@ -872,7 +879,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 				}
 			}
 
-			keys, err := resolved.entries[index].field.rendersOnly(resolved.contextFor(called, index, called.State))
+			keys, err := resolved.entries[index].field.partiallyRendered(resolved.contextFor(called, index, called.State))
 			if err != nil {
 				return applied{}, true, err
 			}

@@ -189,8 +189,8 @@ func conformanceFixture() *filament.Panel {
 	partial := forms.NewForm("partial").
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{
-			forms.NewTextInput("country").Live(true).RendersOnly([]string{"city"}),
-			forms.NewTextInput("region").Live(true).RendersOnlyItself(true),
+			forms.NewTextInput("country").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"city"}),
+			forms.NewTextInput("region").Live(true).PartiallyRenderAfterStateUpdated(true),
 			forms.NewTextInput("city"),
 			forms.NewTextInput("name").Live(true),
 		})
@@ -843,6 +843,7 @@ func conformanceFixture() *filament.Panel {
 			schemas.NewText("").Content(filament.When(filament.State("address.city").Is("Paris"), "Paris", "other")).Key("city-report"),
 		})}),
 		textInputsConformancePage(),
+		fieldBasesConformancePage(),
 		repeaterOperationsConformancePage(),
 		repeaterSimpleConformancePage(),
 		filament.NewPage("repeater-simple-invalid").Schema([]filament.Component{
@@ -1017,7 +1018,7 @@ func conformanceRegressionsPage() *filament.Page {
 
 	return filament.NewPage("regressions").Schema([]filament.Component{
 		forms.NewForm("partial").Schema([]filament.Component{
-			forms.NewTextInput("mode").Default("on").Live(true).RendersOnly([]string{"vault.secret", "vault.rows", "control"}).
+			forms.NewTextInput("mode").Default("on").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"vault.secret", "vault.rows", "control"}).
 				AfterStateUpdated(func(ctx *filament.Context) error {
 					ctx.Set("secret", "changed-secret")
 					ctx.Set("rows.0.secret", "changed-row")
@@ -1978,7 +1979,7 @@ func (*conformanceStars) ValidateState(_ *filament.Context, value any, field fil
 func dynamicItemsConformancePage() *filament.Page {
 	return filament.NewPage("dynamic-items").Schema([]filament.Component{recordingConformanceForm("items",
 		forms.NewTextInput("prefix").Default("root"),
-		forms.NewRepeater("rows").AddBetween(true).Gap(filament.GapCompact).Schema(func(ctx *filament.Context) (*filament.Schema, error) {
+		forms.NewRepeater("rows").AddBetween(true).Gap(true).Dense(true).Schema(func(ctx *filament.Context) (*filament.Schema, error) {
 			kind := ctx.String("kind")
 			if kind == "duplicate-key" {
 				return filament.NewSchema([]filament.Component{forms.NewTextInput("same"), forms.NewTextInput("same")}), nil
@@ -2011,7 +2012,7 @@ func dynamicItemsConformancePage() *filament.Page {
 				schemas.NewText(fmt.Sprintf("%s:%d:%s", ctx.ItemKey(), ctx.ItemIndex(), ctx.String("../../prefix"))).Key("position"),
 				branch,
 				parts,
-			}).Columns(columns).Gap(filament.GapNone), nil
+			}).Columns(columns).Gap(false), nil
 		}),
 	)})
 }
@@ -2235,13 +2236,13 @@ func conformancePaths() *forms.Form {
 		forms.NewRepeater("rows").Schema([]filament.Component{
 			forms.NewTextInput("note"),
 			schemas.NewSection("Box").Key("box").Schema([]filament.Component{
-				forms.NewTextInput("a").Live(true).RendersOnly([]string{"../note", "/title"}),
+				forms.NewTextInput("a").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"../note", "/title"}),
 			}),
 			schemas.NewSection("Meta").StatePath("meta").Schema([]filament.Component{
-				forms.NewTextInput("b").Live(true).RendersOnly([]string{"note"}),
+				forms.NewTextInput("b").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"note"}),
 			}),
 		}),
-		forms.NewSelect("owner").Key("finder").Live(true).RendersOnlyItself(true).
+		forms.NewSelect("owner").Key("finder").Live(true).PartiallyRenderAfterStateUpdated(true).
 			SearchOptionsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
 				return []forms.SelectOption{forms.NewSelectOption("1", search+" for "+ctx.String("title"))}, nil
 			}).
@@ -2457,7 +2458,7 @@ func conformanceEverything() *forms.Form {
 			Description(filament.When(on(), "Described", "")),
 		forms.NewTextInput("quiet").Submitted(on()),
 		forms.NewTextInput("ghost").Hidden(on()).SubmittedWhenHidden(on()),
-		forms.NewTextInput("own").Live(true).RendersOnlyItself(on()),
+		forms.NewTextInput("own").Live(true).PartiallyRenderAfterStateUpdated(on()),
 		forms.NewTextInput("seen").Visible(on()).Required(true),
 	)
 }
@@ -2560,7 +2561,7 @@ func conformanceBubbling() *forms.Form {
 				forms.NewTextInput("a").AfterStateUpdated(conformanceLog("a")),
 				forms.NewTextInput("b").AfterStateUpdated(conformanceLog("b")),
 			}),
-			forms.NewRepeater("rows").RendersOnly([]string{"/log"}).AfterStateUpdated(conformanceLog("rows")).Schema([]filament.Component{
+			forms.NewRepeater("rows").PartiallyRenderComponentsAfterStateUpdated([]string{"/log"}).AfterStateUpdated(conformanceLog("rows")).Schema([]filament.Component{
 				schemas.NewSection("Row").AfterStateUpdated(conformanceLog("row")).Schema([]filament.Component{
 					forms.NewTextInput("x").Required(true).AfterStateUpdated(conformanceLog("x")),
 				}),
@@ -2898,4 +2899,30 @@ func conforms(contract map[string]*jsonschema.Schema, name string, value any, at
 	}
 
 	return problems
+}
+
+func fieldBasesConformancePage() *filament.Page {
+	return filament.NewPage("field-bases").Schema([]filament.Component{recordingConformanceForm("bases",
+		forms.NewTextInput("title").
+			Live(true).
+			ExtraInputAttributes(map[string]string{"data-kind": "title", "class": "one"}).
+			MergeExtraInputAttributes(map[string]string{"class": "two", "spellcheck": "false"}).
+			AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("first", "first:"+ctx.String("title"))
+
+				return nil
+			}).
+			AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("second", "second:"+ctx.String("title"))
+
+				return nil
+			}),
+		forms.NewTextInput("first"),
+		forms.NewTextInput("second"),
+		forms.NewTextInput("code").
+			ExtraInputAttributes(map[string]string{"data-replaced": "yes"}).
+			ExtraInputAttributes(map[string]string{"inputmode": "numeric"}).
+			Rules([]validation.Rule{rule.Min(3)}).
+			Rules([]validation.Rule{rule.Max(5)}),
+	)})
 }

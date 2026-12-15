@@ -22,7 +22,7 @@ func repeatableEntriesConformancePage() *filament.Page {
 			return map[string]any{"teams": []map[string]any{{"name": "Marketing"}}}, nil
 		}).Schema(filament.NewSchema([]filament.Component{
 			forms.NewRepeater("teams").Label(filament.When(filament.State("teams").IsFilled(), "Teams", "Groups")).
-				RendersOnlyItself(true).Table([]schemas.TableColumn{schemas.NewTableColumn("Team").MarkAsRequired(true)}).
+				PartiallyRenderAfterStateUpdated(true).Table([]schemas.TableColumn{schemas.NewTableColumn("Team").MarkAsRequired(true)}).
 				Schema([]filament.Component{forms.NewTextInput("name").Required(true)}),
 			infolists.NewRepeatableEntry("teams").Table([]schemas.TableColumn{schemas.NewTableColumn("Team")}).
 				Placeholder("Empty").Schema([]filament.Component{infolists.NewTextEntry("name")}),
@@ -108,7 +108,7 @@ func entriesConformancePage() *filament.Page {
 				newScore("rating").State(4).Maximum(5),
 				infolists.NewTextEntry("secret").Hidden(func(*filament.Context) (bool, error) { return true, nil }).
 					State(func(*filament.Context) (any, error) { return nil, errors.New("hidden state evaluated") }),
-			}).Columns(filament.Columns{"md": 2}).Gap(filament.GapCompact)),
+			}).Columns(filament.Columns{"md": 2}).Dense(true)),
 		}).InlineLabel(true)),
 		infolists.NewTextEntry("name"),
 		infolists.NewTextEntry("account.contacts.00.name"),

@@ -1003,8 +1003,8 @@ impl Field for FileUpload {
                 || self
                     .field
                     .rules
-                    .value()
-                    .is_none_or(|rules| !rules.is_empty());
+                    .iter()
+                    .any(|rules| rules.value().is_none_or(|rules| !rules.is_empty()));
             for reference in references {
                 let checked = if checks {
                     upload

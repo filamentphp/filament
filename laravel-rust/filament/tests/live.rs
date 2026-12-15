@@ -102,13 +102,13 @@ async fn a_live_field_can_render_only_some_components_again() {
     };
     let app = common::form_app(
         Form::new("settings").schema([
-            Component::from(country().renders_only(["city", "preview"])),
+            Component::from(country().partially_render_components_after_state_updated(["city", "preview"])),
             Section::new("Address")
                 .schema([Component::from(city()), preview()])
                 .into(),
             Select::new("region")
                 .live(true)
-                .renders_only_itself(true)
+                .partially_render_after_state_updated(true)
                 .helper_text(|context: Context| async move {
                     Ok(context
                         .state()
@@ -200,7 +200,7 @@ async fn whether_a_field_is_live_and_what_it_renders_can_come_from_callbacks() {
                         _ => Some(Live::default()),
                     })
                 })
-                .renders_only(|context: Context| async move {
+                .partially_render_components_after_state_updated(|context: Context| async move {
                     Ok(if context.get_string("title").as_deref() == Some("all") {
                         Vec::new()
                     } else {
@@ -298,8 +298,8 @@ async fn one_setter_takes_each_form_of_live_and_its_keys() {
             TextInput::new("reset").live_on_blur().live(false).into(),
             TextInput::new("title")
                 .live(true)
-                .renders_only_itself(true)
-                .renders_only(when(
+                .partially_render_after_state_updated(true)
+                .partially_render_components_after_state_updated(when(
                     state("title").is("wide"),
                     vec!["slug".to_owned(), "summary".to_owned()],
                     vec!["slug".to_owned()],
@@ -324,7 +324,7 @@ async fn one_setter_takes_each_form_of_live_and_its_keys() {
             .equals(&format!("page.schema.0.schema.{index}.props.live"), live);
     }
 
-    // `renders_only_itself()` combines with keys that an expression works out on the server.
+    // `partially_render_after_state_updated()` combines with keys that an expression works out on the server.
     for (title, keys) in [
         ("one", vec!["settings.slug", "settings.title"]),
         (
@@ -348,10 +348,10 @@ async fn one_setter_takes_each_form_of_live_and_its_keys() {
 }
 
 #[laravel::test]
-async fn renders_only_itself_takes_false_or_a_closure_that_reads_the_state_after_the_hooks() {
+async fn partially_render_after_state_updated_takes_false_or_a_closure_that_reads_the_state_after_the_hooks() {
     let app = common::form_app(
         Form::new("settings").schema([
-            Component::from(TextInput::new("off").live(true).renders_only_itself(false)),
+            Component::from(TextInput::new("off").live(true).partially_render_after_state_updated(false)),
             TextInput::new("title")
                 .live(true)
                 .after_state_updated(|context: Context| async move {
@@ -360,7 +360,7 @@ async fn renders_only_itself_takes_false_or_a_closure_that_reads_the_state_after
                     }
                     Ok(())
                 })
-                .renders_only_itself(|context: Context| async move {
+                .partially_render_after_state_updated(|context: Context| async move {
                     Ok(context.get_string("mode").as_deref() != Some("wide"))
                 })
                 .into(),

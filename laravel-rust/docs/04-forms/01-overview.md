@@ -247,7 +247,7 @@ TextInput::new("username")
         .message("Use letters, numbers, dashes or underscores.")])
 ```
 
-Each field shows its first failure and stops checking further rules. Put inexpensive rules before database rules to avoid unnecessary queries. Blank or `null` values skip non-implicit rules. Use `required()` to require a value and mark the field in the browser. Calling `rules()` again replaces the earlier rules. Set a rule's message with `.message()`; `:attribute` names the field.
+Each field shows its first failure and stops checking further rules. Put inexpensive rules before database rules to avoid unnecessary queries. Blank or `null` values skip non-implicit rules. Use `required()` to require a value and mark the field in the browser. Calling `rules()` again adds to the earlier rules, and `rule()` adds one. Set a rule's message with `.message()`; `:attribute` names the field.
 
 The `rules()` method also takes a closure, which works out the rules from the [`Context`](#field-callbacks) when the form validates. Use one for rules that depend on other fields:
 
@@ -468,6 +468,21 @@ TextInput::new("password")
     .password()
     .submitted(state("password").is_filled())
 ```
+
+## Adding extra HTML attributes to the input element of a field
+
+You may pass extra HTML attributes to the field's input element using the `extra_input_attributes()` method. The input's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("categories")
+    .extra_input_attributes([("width", "200")])
+```
+
+Calling `extra_input_attributes()` again replaces the previous attributes. Use `merge_extra_input_attributes()` to add to them instead.
+
+<DynamicSetting language="rust" methods="extra_input_attributes()" expressions="none" />
 
 ## Field callbacks
 

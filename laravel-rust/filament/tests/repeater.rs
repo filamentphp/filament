@@ -213,7 +213,7 @@ async fn a_partial_item_refresh_checks_the_current_table_headers_but_a_leaf_refr
             }
         })
         .schema(|context: Context| async move {
-            let mut fields = vec![TextInput::new("name").live(true).renders_only_itself(true)];
+            let mut fields = vec![TextInput::new("name").live(true).partially_render_after_state_updated(true)];
             if context.get_string("/layout").as_deref() == Some("full") {
                 fields.push(TextInput::new("role"));
             }
@@ -224,7 +224,7 @@ async fn a_partial_item_refresh_checks_the_current_table_headers_but_a_leaf_refr
             Component::from(
                 TextInput::new("layout")
                     .live(true)
-                    .renders_only(["/members.a"]),
+                    .partially_render_components_after_state_updated(["/members.a"]),
             ),
             members.into(),
         ]),
@@ -290,7 +290,7 @@ async fn a_dynamic_section_checks_the_settled_table_and_refreshes_it_when_switch
                 TextInput::new("mode")
                     .default("full")
                     .live(true)
-                    .renders_only(["/members.a", "/header.teams.b"]),
+                    .partially_render_components_after_state_updated(["/members.a", "/header.teams.b"]),
             ),
             section.into(),
         ]),
@@ -971,7 +971,7 @@ async fn a_relative_path_leaves_one_level_per_parent_even_with_dots_in_names() {
                                 Ok(context.get_string("../../discount").unwrap_or_default())
                             })
                             .live(true)
-                            .renders_only(["../../discount", "/discount"]),
+                            .partially_render_components_after_state_updated(["../../discount", "/discount"]),
                     )]),
                 ),
             ]),

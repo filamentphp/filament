@@ -19,7 +19,6 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\DisplayItems;
-use Filament\Schemas\Gap;
 use Filament\Schemas\Method;
 use Filament\Schemas\Modal;
 use Illuminate\Http\Request;
@@ -290,11 +289,11 @@ it('rejects duplicate keys from request-dependent schemas', function (): void {
 });
 
 it('snapshots schema configuration without changing component keys', function (): void {
-    $schema = Schema::make()->columns(['md' => 2, 'xl' => 3])->gap(Gap::Compact)->components([Text::make('Original')->key('content')]);
+    $schema = Schema::make()->columns(['md' => 2, 'xl' => 3])->dense()->components([Text::make('Original')->key('content')]);
     $first = Section::make('First')->key('first')->schema($schema);
     $second = Section::make('Second')->key('second')->schema($schema);
-    $schema->columns(3)->gap(Gap::None)->components([Text::make('Changed')]);
-    $first->getSchema()->columns(4)->gap(Gap::Default)->components([]);
+    $schema->columns(3)->gap(false)->components([Text::make('Changed')]);
+    $first->getSchema()->columns(4)->gap()->components([]);
 
     Panel::make('admin')->pages([Page::make('layout')->schema([$first, $second])])->register();
     $response = $this->get('/admin/layout', ['X-Inertia' => 'true'])->assertOk();
@@ -322,14 +321,14 @@ it('replaces schema values and callbacks without running replaced callbacks', fu
 it('replaces columns, gaps and spans independently and preserves explicit breakpoint values', function (): void {
     $columns = ['default' => 1, 'sm' => 2, '2xl' => 4];
     $span = ['sm' => 'full', 'lg' => 1];
-    $schema = Schema::make()->columns(3)->gap(Gap::None)->columns($columns)->gap(Gap::Default);
+    $schema = Schema::make()->columns(3)->gap(false)->columns($columns)->gap();
     $card = app(StatusCard::class)->columnSpanFull()->columnSpan($span)
-        ->schema(Schema::make()->columns(['md' => 2])->gap(Gap::Compact)->columns(1));
+        ->schema(Schema::make()->columns(['md' => 2])->dense()->columns(1));
 
     Panel::make('admin')->pages([Page::make('layout')->schema($schema->components([
         $card,
         Form::make('settings')->columnSpan(2)->columnSpanFull(),
-        Section::make('Reset')->columnSpanFull()->columnSpan(1)->schema(Schema::make()->gap(Gap::None)->gap(Gap::Default)),
+        Section::make('Reset')->columnSpanFull()->columnSpan(1)->schema(Schema::make()->gap(false)->gap()),
     ]))])->register();
 
     $this->get('/admin/layout', ['X-Inertia' => 'true'])->assertOk()
@@ -342,12 +341,12 @@ it('replaces columns, gaps and spans independently and preserves explicit breakp
 });
 
 it('overrides only the configured child layout settings regardless of `schema()` order', function (): void {
-    $shared = Schema::make()->columns(3)->gap(Gap::Compact)->components([Text::make('Shared')]);
+    $shared = Schema::make()->columns(3)->dense()->components([Text::make('Shared')]);
 
     Panel::make('admin')->pages([Page::make('layout')->schema([
         Section::make('Contact')->columns(4)->columns(['md' => 2])->schema($shared),
-        app(StatusCard::class)->schema(static fn (): Schema => $shared)->gap(Gap::None),
-        Form::make('reset')->gap(Gap::None)->gap(Gap::Default)->schema($shared)->columns(2)->columns(1),
+        app(StatusCard::class)->schema(static fn (): Schema => $shared)->gap(false),
+        Form::make('reset')->gap(false)->gap()->dense(false)->schema($shared)->columns(2)->columns(1),
         Section::make('Original')->schema(static fn (): Schema => $shared),
     ])])->register();
 
@@ -361,9 +360,9 @@ it('overrides only the configured child layout settings regardless of `schema()`
 it('rejects child layout settings on components without children', function (): void {
     foreach ([Text::make('Title'), TextInput::make('name'), Select::make('country')] as $component) {
         expect(fn () => $component->columns(2))->toThrow(LogicException::class);
-        expect(fn () => $component->gap(Gap::Compact))->toThrow(LogicException::class);
+        expect(fn () => $component->dense())->toThrow(LogicException::class);
         expect(fn () => $component->schema(Schema::make()->columns(2)))->toThrow(LogicException::class);
-        expect(fn () => $component->schema(Schema::make()->gap(Gap::None)))->toThrow(LogicException::class);
+        expect(fn () => $component->schema(Schema::make()->gap(false)))->toThrow(LogicException::class);
     }
 });
 
@@ -482,7 +481,7 @@ it('renders an action schema without an operation as modal content rather than i
     $unused = static fn (): never => throw new RuntimeException('Unused confirmation ran');
     Panel::make('admin')->pages([Page::make('dashboard')->schema([
         Action::make('details')->columnSpanFull()->requiresConfirmation($unused)->modal(Modal::make()->lazy(false))
-            ->schema(Schema::make()->columns(['md' => 2])->gap(Gap::Compact)->components([Text::make('Details')])),
+            ->schema(Schema::make()->columns(['md' => 2])->dense()->components([Text::make('Details')])),
         Action::make('help')->requiresConfirmation($unused)->modal(Modal::make()->heading('Help')),
         Action::make('go')->url('/')->modal(Modal::make()->schema(static fn (): array => []))->requiresConfirmation($unused),
     ])])->register();
@@ -500,7 +499,7 @@ it('renders an action schema without an operation as modal content rather than i
         ->assertJsonMissingPath('props.page.schema.2.props.requiresConfirmation');
     expect(fn () => Action::make('continue')->slot('footer', []))->toThrow(LogicException::class)
         ->and(fn () => Action::make('continue')->columns(2))->toThrow(LogicException::class)
-        ->and(fn () => Action::make('continue')->gap(Gap::Compact))->toThrow(LogicException::class);
+        ->and(fn () => Action::make('continue')->dense())->toThrow(LogicException::class);
 });
 
 it('replaces confirmation and parent cancellation settings independently', function (): void {

@@ -10,7 +10,7 @@ use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Component, CustomComponent, DisplayItem, DisplayItems, Gap, Section, Span, Text,
+    Breakpoint, Component, CustomComponent, DisplayItem, DisplayItems, Section, Span, Text,
 };
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
@@ -450,7 +450,7 @@ async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_i
 async fn layout_builders_replace_each_setting_independently_and_preserve_explicit_ones() {
     let layout = Schema::default()
         .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 4)])
-        .gap(Gap::Compact);
+        .dense(true);
     let app = app(vec![
         CustomComponent::new("card", ())
             .column_span(3)
@@ -467,13 +467,13 @@ async fn layout_builders_replace_each_setting_independently_and_preserve_explici
         CustomComponent::new("card", ())
             .column_span_full()
             .column_span(1)
-            .schema(layout.clone().columns(1).gap(Gap::None))
+            .schema(layout.clone().columns(1).gap(false))
             .into(),
         CustomComponent::new("card", ())
-            .schema(layout.clone().gap(Gap::Default).columns(1))
+            .schema(layout.clone().gap(true).dense(false).columns(1))
             .into(),
         CustomComponent::new("card", ())
-            .schema(layout.gap(Gap::Default))
+            .schema(layout.gap(true).dense(false))
             .into(),
     ]);
 
@@ -494,7 +494,7 @@ async fn layout_builders_replace_each_setting_independently_and_preserve_explici
 
 #[laravel::test]
 async fn direct_layout_settings_override_only_their_own_schema_setting_in_either_order() {
-    let layout = Schema::default().columns(4).gap(Gap::Compact);
+    let layout = Schema::default().columns(4).dense(true);
     let app = app(vec![
         Section::new("Contact")
             .columns(3)
@@ -503,17 +503,18 @@ async fn direct_layout_settings_override_only_their_own_schema_setting_in_either
             .into(),
         CustomComponent::new("card", ())
             .schema(layout.clone())
-            .gap(Gap::None)
+            .gap(false)
             .into(),
         Callout::new()
             .columns(2)
-            .gap(Gap::None)
+            .gap(false)
             .columns(1)
             .schema(layout.clone())
-            .gap(Gap::Default)
+            .gap(true)
+            .dense(false)
             .into(),
         Form::new("settings")
-            .gap(Gap::None)
+            .gap(false)
             .schema(layout)
             .columns(1)
             .into(),
@@ -853,7 +854,7 @@ async fn rendering_reuses_the_schema_resolved_for_the_request() {
     let resolved = Arc::clone(&calls);
     let schema = Schema::new([Text::new("Inside")])
         .columns(2)
-        .gap(Gap::Compact);
+        .dense(true);
     let app = app(vec![
         Section::new("Details")
             .columns(3)

@@ -104,7 +104,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
                         ->placeholder(Expression::when($condition, then: 'you@example.com', otherwise: ''))
                         ->prefix(Expression::when($condition, then: '@', otherwise: ''))->suffix(Expression::when($condition, then: '.com', otherwise: ''))
                         ->maxLength(Expression::when($condition, then: 40, otherwise: 0))->required($condition)
-                        ->revealable($condition)->rendersOnlyItself($condition)->live(),
+                        ->revealable($condition)->partiallyRenderAfterStateUpdated($condition)->live(),
                     Text::make(Expression::when(Expression::state('contact')->isFilled(), then: 'Entered', otherwise: 'Empty'))->key('status'),
                     $custom->key('custom'),
                 ]),
@@ -142,7 +142,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
 
 it('rejects bare operands in typed setters while accepting comparisons and typed branches', function (): void {
     foreach ([Expression::state('flag'), Expression::value(true), Expression::value('Label')] as $operand) {
-        foreach (['hidden', 'visible', 'disabled', 'required', 'submitted', 'submittedWhenHidden', 'submittedWhenDisabled', 'rendersOnlyItself', 'rendersOnly', 'label', 'helperText', 'placeholder', 'prefix', 'suffix', 'inputType', 'maxLength', 'revealable', 'minValue', 'maxValue', 'step'] as $setting) {
+        foreach (['hidden', 'visible', 'disabled', 'required', 'submitted', 'submittedWhenHidden', 'submittedWhenDisabled', 'partiallyRenderAfterStateUpdated', 'partiallyRenderComponentsAfterStateUpdated', 'label', 'helperText', 'placeholder', 'prefix', 'suffix', 'inputType', 'maxLength', 'revealable', 'minValue', 'maxValue', 'step'] as $setting) {
             expect(fn () => TextInput::make('contact')->{$setting}($operand))->toThrow(TypeError::class);
         }
 
@@ -173,7 +173,7 @@ it('rejects non-boolean expression results instead of coercing protected-state f
     $context = new Context(Request::create('/'));
     $expression = Expression::when(Expression::all(), then: 'yes', otherwise: 'no');
 
-    foreach (['hidden' => 'isHidden', 'disabled' => 'isDisabled', 'required' => 'isRequired', 'submitted' => 'isSubmitted', 'submittedWhenHidden' => 'isSubmittedWhenHidden', 'submittedWhenDisabled' => 'isSubmittedWhenDisabled', 'rendersOnlyItself' => 'getRenderKeys'] as $setter => $getter) {
+    foreach (['hidden' => 'isHidden', 'disabled' => 'isDisabled', 'required' => 'isRequired', 'submitted' => 'isSubmitted', 'submittedWhenHidden' => 'isSubmittedWhenHidden', 'submittedWhenDisabled' => 'isSubmittedWhenDisabled', 'partiallyRenderAfterStateUpdated' => 'getComponentsToPartiallyRenderAfterStateUpdated'] as $setter => $getter) {
         $field = TextInput::make('contact')->{$setter}($expression);
 
         expect(fn () => $field->{$getter}($context))->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
@@ -464,7 +464,7 @@ it('refreshes a nested collection when a custom field builds its item schema fro
         }
     };
     $form = Form::make('edit')->schema([
-        TextInput::make('mode')->live()->rendersOnly(['/teams.a.members.b']),
+        TextInput::make('mode')->live()->partiallyRenderComponentsAfterStateUpdated(['/teams.a.members.b']),
         $teams,
     ]);
     Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
@@ -630,7 +630,7 @@ it('uses native rule objects, cross-field rules, custom messages and exclusions 
                 TextInput::make('plan')->default('team')->hidden(),
                 TextInput::make('region')->required(),
                 TextInput::make('code')
-                    ->rules(static fn (): never => throw new RuntimeException('Replaced rules ran'))
+                    ->rules(['string'])
                     ->rules(static fn (Get $get): array => [Rule::in([$get('region')])])
                     ->validationAttribute(static fn (): string => 'regional code'),
                 Section::make('Contact')->statePath('contact')->schema([
@@ -674,7 +674,7 @@ it('checks required values and text types before custom rules while preserving e
         })->schema([
             TextInput::make('email')->required()->rules(['email']),
             TextInput::make('code')->rules([
-                static function (string $attribute, mixed $value, Closure $fail): void {
+                static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail): void {
                     if (strtoupper($value) !== 'GB') {
                         $fail('Use GB.');
                     }

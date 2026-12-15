@@ -3,7 +3,7 @@ use std::sync::Arc;
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::{Entry, RepeatableEntry, TextEntry};
-use filament::schemas::{Breakpoint, Component, CustomComponent, Gap, Section, TableColumn, Text};
+use filament::schemas::{Breakpoint, Component, CustomComponent, Section, TableColumn, Text};
 use filament::{Alignment, Context, Page, Schema};
 use serde_json::{Value, json};
 
@@ -125,7 +125,7 @@ pub(super) fn repeatable() -> Page {
                 Component::from(
                     Repeater::new("teams")
                         .label(when(state("teams").is_filled(), "Teams", "Groups"))
-                        .renders_only_itself(true)
+                        .partially_render_after_state_updated(true)
                         .table([TableColumn::new("Team").mark_as_required(true)])
                         .schema([TextInput::new("name").required(true)]),
                 ),
@@ -268,7 +268,7 @@ fn account() -> Section {
             .into(),
     ])
     .columns([(Breakpoint::Md, 2)])
-    .gap(Gap::Compact);
+    .dense(true);
 
     Section::new("Account")
         .key("account")

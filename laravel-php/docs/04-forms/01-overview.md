@@ -114,7 +114,7 @@ TextInput::make('role')
     ->validationAttribute('team role');
 ```
 
-`validationMessages()` accepts an array keyed by Laravel rule name and `validationAttribute()` overrides the attribute name in validation messages without changing the visible label. Passing `null` to `validationAttribute()` restores the inferred attribute. Calling `rules()` or `validationMessages()` again replaces the previous custom configuration; built-in constraints remain.
+`validationMessages()` accepts an array keyed by Laravel rule name and `validationAttribute()` overrides the attribute name in validation messages without changing the visible label. Passing `null` to `validationAttribute()` restores the inferred attribute. Calling `rules()` again adds to the earlier rules, and `rule()` adds one. Both take a `condition` as their second argument. Calling `validationMessages()` again replaces the previous messages; built-in constraints remain.
 
 <DynamicSetting language="php" methods="rules() validationMessages() validationAttribute()" expressions="none" />
 
@@ -209,6 +209,21 @@ TextInput::make('password')
 <DynamicSetting language="php" methods="submitUsing()" expressions="none" />
 
 Field submission callbacks return the transformed value and do not run for omitted fields. Keep them free of side effects: an action can validate the parent and run its transforms without saving it. [File uploads](10-file-upload.md#preventing-files-from-being-stored-permanently) store their files only on submission. The form's `submitUsing()` receives the resulting `$data` array and handles the operation. Calling either callback setter again replaces its previous callback.
+
+## Adding extra HTML attributes to the input element of a field
+
+You may pass extra HTML attributes to the field's input element using the `extraInputAttributes()` method. The input's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('categories')
+    ->extraInputAttributes(['width' => 200]);
+```
+
+By default, calling `extraInputAttributes()` again replaces the previous attributes. Pass `merge: true` to add to them instead.
+
+<DynamicSetting language="php" methods="extraInputAttributes()" expressions="none" />
 
 ## Field callbacks
 

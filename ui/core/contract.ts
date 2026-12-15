@@ -536,6 +536,13 @@ export interface FieldProps {
      * milliseconds, and `null` leaves it to the field.
      */
     live: { onBlur: boolean; debounce: LiveDebounce | null } | null
+    /**
+     * HTML attributes for the field's input element, by attribute name, sent
+     * only when there are some. `true` adds an attribute without a value. The
+     * field's own attributes win, except `class`, which joins them, and event
+     * handler attributes are ignored.
+     */
+    extraInputAttributes?: { [name: string]: string | true }
 }
 
 /**

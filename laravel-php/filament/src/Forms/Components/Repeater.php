@@ -27,9 +27,9 @@ class Repeater extends Field
     protected ?string $simpleItem = null;
 
     /** @param bool | Expression<bool> | Closure $condition */
-    public function relationship(?string $name = null, ?ModelPersistence $persistence = null, bool | Expression | Closure $condition = true): static
+    public function relationship(?string $name = null, bool | Expression | Closure $condition = true, ?ModelPersistence $persistence = null): static
     {
-        return parent::relationship($name ?? $this->getName(), $persistence, $condition);
+        return parent::relationship($name ?? $this->getName(), $condition, $persistence);
     }
 
     public function recordIdentity(bool $condition = true): static

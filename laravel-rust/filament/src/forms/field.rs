@@ -11,7 +11,7 @@ use super::{
 };
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
-    Component, Gap, Inner, Method, Modal, Node, Responsive, Schema, SchemaLayout, Span, Surfaces,
+    Component, Inner, Method, Modal, Node, Responsive, Schema, SchemaLayout, Span, Spacing, Surfaces,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Context, Subject, Upload};
@@ -304,7 +304,7 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub item_columns: Option<Responsive<usize>>,
     #[doc(hidden)]
-    pub item_gap: Option<Gap>,
+    pub(crate) item_spacing: Spacing,
     #[doc(hidden)]
     pub label: Prop<String>,
     #[doc(hidden)]
@@ -331,14 +331,16 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub live: Prop<Option<Live>>,
     #[doc(hidden)]
-    pub renders_only_itself: Prop<bool>,
+    pub partially_render_after_state_updated: Prop<bool>,
     #[doc(hidden)]
-    pub renders_only: Prop<Vec<String>>,
+    pub partially_render_components_after_state_updated: Prop<Vec<String>>,
+    #[doc(hidden)]
+    pub extra_input_attributes: Vec<Prop<BTreeMap<String, String>>>,
     /// The most items given to `item_limit()`, or `None` for [`DEFAULT_ITEM_LIMIT`].
     #[doc(hidden)]
     pub item_limit: Option<Limit>,
     #[doc(hidden)]
-    pub rules: Prop<Vec<Rule>>,
+    pub rules: Vec<Prop<Vec<Rule>>>,
     #[doc(hidden)]
     pub validation_attribute: Prop<String>,
     #[doc(hidden)]
@@ -371,7 +373,7 @@ impl FieldBase {
             key: None,
             column_span: Responsive::default(),
             item_columns: None,
-            item_gap: None,
+            item_spacing: Spacing::default(),
             name: name.name,
             helper_text: Prop::fixed(String::new()),
             required: Prop::fixed(false),
@@ -385,10 +387,11 @@ impl FieldBase {
             store_uploads: None,
             after_state_updated: None,
             live: Prop::fixed(None),
-            renders_only_itself: Prop::fixed(false),
-            renders_only: Prop::fixed(Vec::new()),
+            partially_render_after_state_updated: Prop::fixed(false),
+            partially_render_components_after_state_updated: Prop::fixed(Vec::new()),
+            extra_input_attributes: Vec::new(),
             item_limit: None,
-            rules: Prop::fixed(Vec::new()),
+            rules: Vec::new(),
             validation_attribute: Prop::fixed(String::new()),
             validation_messages: Prop::fixed(BTreeMap::new()),
             validated: Prop::fixed(true),
@@ -587,13 +590,13 @@ impl dyn Field {
         }
     }
 
-    pub(crate) fn renders_only(&self) -> &Prop<Vec<String>> {
-        &self.base().renders_only
+    pub(crate) fn partially_rendered_components(&self) -> &Prop<Vec<String>> {
+        &self.base().partially_render_components_after_state_updated
     }
 
     /// The keys to render again after the field's change, as the field names them, for the
-    /// `renders_only` keys `keys`, and itself when `itself`, or `None` for the whole form.
-    pub(crate) fn renders_only_keys(
+    /// keys `keys` and itself when `itself`, or `None` for the whole form.
+    pub(crate) fn partially_rendered_keys(
         &self,
         mut keys: Vec<String>,
         itself: bool,
@@ -660,8 +663,8 @@ impl dyn Field {
     pub(crate) fn has_rules(&self) -> bool {
         self.base()
             .rules
-            .value()
-            .is_none_or(|rules| !rules.is_empty())
+            .iter()
+            .any(|rules| rules.value().is_none_or(|rules| !rules.is_empty()))
     }
 
     /// The field's rules from `rules()`, for its place in `context` and `state`.
@@ -670,7 +673,13 @@ impl dyn Field {
         context: &Context,
         state: &FormState,
     ) -> laravel::Result<Vec<Rule>> {
-        self.base().rules.resolve_in(context, state).await
+        let mut resolved = Vec::new();
+
+        for rules in &self.base().rules {
+            resolved.extend(rules.resolve_in(context, state).await?);
+        }
+
+        Ok(resolved)
     }
 
     pub(crate) async fn is_submitted(
@@ -858,6 +867,22 @@ impl dyn Field {
 
         if let Some(identity) = self.item_identity() {
             shared = shared.insert("itemIdentity", identity);
+        }
+
+        let mut attributes = BTreeMap::<String, String>::new();
+
+        for extra in &base.extra_input_attributes {
+            for (name, value) in extra.resolve_in(context, state).await? {
+                let value = match attributes.get(&name) {
+                    Some(class) if name == "class" => format!("{class} {value}"),
+                    _ => value,
+                };
+                attributes.insert(name, value);
+            }
+        }
+
+        if !attributes.is_empty() {
+            shared = shared.insert("extraInputAttributes", attributes);
         }
 
         // A field is disabled while any component around it is, so its expression is any of

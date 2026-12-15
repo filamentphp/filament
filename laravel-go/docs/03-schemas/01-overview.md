@@ -105,7 +105,7 @@ import (
 forms.NewForm("contact").
 	ColumnSpanFull().
 	Columns(filament.Columns{"md": 2, "xl": 4}).
-	Gap(filament.GapCompact).
+	Dense(true).
 	Schema([]filament.Component{
 		forms.NewTextInput("first_name"),
 		forms.NewTextInput("last_name"),
@@ -124,13 +124,13 @@ Both maps use minimum viewport widths: `default` (all widths), `sm` (40rem), `md
 
 ### Adjusting the gap between components
 
-`Gap(filament.GapCompact)` halves the normal spacing between rows and columns. Use `filament.GapNone` to remove it or `filament.GapDefault` to restore it.
+`Dense(true)` halves the normal spacing between rows and columns, and `Gap(false)` removes it. `Dense(false)` and `Gap(true)` undo them.
 
 ### Replacing layout settings
 
 Setting `Columns()` or `Gap()` directly on a container overrides just that setting on its schema, whether you call it before or after `Schema()`. This also applies to schemas returned by callbacks. For example, `Columns(1)` on a section forces one column but keeps the gap its callback returns.
 
-Calling the same method again replaces its previous value, including all breakpoints. `ColumnSpan(1)` clears any span, including `ColumnSpanFull()`. Empty maps, unknown breakpoints or gaps, and non-positive counts panic. For each `filament.ColumnSpans` entry, set either a positive `Count` or `Full: true`, never both.
+Calling the same method again replaces its previous value, including all breakpoints. `ColumnSpan(1)` clears any span, including `ColumnSpanFull()`. Empty maps, unknown breakpoints and non-positive counts panic. For each `filament.ColumnSpans` entry, set either a positive `Count` or `Full: true`, never both.
 
 Layout settings take fixed values, not callbacks or expressions. To vary the layout by request, [return a schema from a callback](#working-out-components-from-the-forms-state). Filament copies breakpoint maps when you set them and keeps the layout and component list a schema had when assigned or returned by a callback. Components themselves remain shared: configure them before serving requests, and do not mutate them from request callbacks.
 

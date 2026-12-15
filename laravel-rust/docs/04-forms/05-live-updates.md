@@ -85,7 +85,7 @@ Live configuration resolves when the server renders the field, not on local edit
 
 <DynamicSetting language="rust" methods="after_state_updated()" expressions="none" />
 
-You may run a hook on the server after the user changes a field using the `after_state_updated()` method, such as to clear the city when the country changes. It reads and sets values through the [`Context`](overview#field-callbacks):
+You may run a hook on the server after the user changes a field using the `after_state_updated()` method, such as to clear the city when the country changes. Calling it again adds another hook, which runs after the earlier ones. It reads and sets values through the [`Context`](overview#field-callbacks):
 
 ```rust
 use filament::forms::Select;
@@ -162,7 +162,7 @@ A repeater follows the same rule. If you add an item and edit its fields before 
 
 ## Rendering only some components again
 
-A live change renders the whole form again by default. When only some components read the field's value, you may render only those using the `renders_only()` method, passing their keys:
+A live change renders the whole form again by default. When only some components read the field's value, you may render only those using the `partially_render_components_after_state_updated()` method, passing their keys:
 
 ```rust
 use filament::Context;
@@ -174,7 +174,7 @@ use filament::schemas::Component;
         Select::new("unit")
             .options([("kg", "Kilograms"), ("lb", "Pounds")])
             .live(true)
-            .renders_only(["weight"]),
+            .partially_render_components_after_state_updated(["weight"]),
     ),
     Component::from(
         TextInput::new("weight")
@@ -189,8 +189,8 @@ Targeting a repeater item normally refreshes only that item. In a [table repeate
 
 When you change the list of items in a repeater, Filament refreshes the whole form if the repeater or a component around it has an update hook, or the form contains a repeatable entry. This keeps the rows and previews in sync even when a hook changes the order or removes an item.
 
-When only the field's own settings read its value, you may render only the field by passing `true` to the `renders_only_itself()` method. It combines with `renders_only()`.
+When only the field's own settings read its value, you may render only the field by passing `true` to the `partially_render_after_state_updated()` method. It combines with `partially_render_components_after_state_updated()`.
 
-<DynamicSetting language="rust" methods="renders_only() renders_only_itself()" expressions="server" />
+<DynamicSetting language="rust" methods="partially_render_components_after_state_updated() partially_render_after_state_updated()" expressions="server" />
 
 The server evaluates these settings after the hooks run each time the field changes. An expression's values need the setting's type, such as `vec!["slug".to_owned()]`, a `Vec<String>`. The startup check can't check the keys a closure or an expression returns, so a key that isn't a component in the form renders the whole form.

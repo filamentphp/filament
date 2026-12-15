@@ -260,7 +260,7 @@ forms.NewTextInput("username").
 	})
 ```
 
-Validation stops at a field's first failing check, and each field shows one message. Rules skip a blank value unless they're presence rules such as `rule.Required`. A rule that returns an error other than a `*validation.Failure`, such as a failed query, fails the request. Calling `Rules()` again replaces the previous rules; the built-in checks remain.
+Validation stops at a field's first failing check, and each field shows one message. Rules skip a blank value unless they're presence rules such as `rule.Required`. A rule that returns an error other than a `*validation.Failure`, such as a failed query, fails the request. Calling `Rules()` again adds to the earlier rules, and `Rule()` adds one; the built-in checks remain.
 
 Rules check the field's value after its built-in conversion, such as an empty text input's `nil`, and before its `SubmitUsing()` callback. They check it within its container, the repeater item or the component with a [state path](../schemas/overview#nesting-state) around it, or the form, so `field.Other()` reads a sibling by its name, as `ctx.Get()` does:
 
@@ -493,6 +493,21 @@ forms.NewTextInput("password").
 	Password().
 	Submitted(filament.State("password").IsFilled())
 ```
+
+## Adding extra HTML attributes to the input element of a field
+
+You may pass extra HTML attributes to the field's input element using the `ExtraInputAttributes()` method. The input's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("categories").
+	ExtraInputAttributes(map[string]string{"width": "200"})
+```
+
+Calling `ExtraInputAttributes()` again replaces the previous attributes. Use `MergeExtraInputAttributes()` to add to them instead.
+
+<DynamicSetting language="go" methods="ExtraInputAttributes()" expressions="none" />
 
 ## Field callbacks
 

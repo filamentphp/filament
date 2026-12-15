@@ -32,7 +32,8 @@ pub use action::{Action, ActionSize, IconPosition, ParentActions, ParentForm};
 pub use action_group::{ActionGroup, ActionGroupItem};
 pub use display_items::{DisplayItem, DisplayItems};
 pub(crate) use layout::SchemaLayout;
-pub use layout::{Breakpoint, Gap, Responsive, Span};
+pub(crate) use layout::Spacing;
+pub use layout::{Breakpoint, Responsive, Span};
 pub use modal::{Modal, ModalConfiguration, ModalWidth, SlideOverPosition};
 pub use section::{HeadingLevel, Section};
 pub(crate) use surface::{Dispatch, Surfaces};
@@ -104,10 +105,18 @@ impl Schema {
         self
     }
 
-    /// Sets the spacing between the immediate children, independent of the column counts.
+    /// Sets whether the immediate children have space between them, independent of the column
+    /// counts: `false` removes it.
     #[must_use]
-    pub fn gap(mut self, gap: Gap) -> Self {
-        self.layout.gap = gap.non_default();
+    pub fn gap(mut self, gap: bool) -> Self {
+        self.layout.spacing.gap = Some(gap);
+        self
+    }
+
+    /// Sets whether the space between the immediate children is halved.
+    #[must_use]
+    pub fn dense(mut self, dense: bool) -> Self {
+        self.layout.spacing.dense = Some(dense);
         self
     }
 
@@ -372,10 +381,19 @@ macro_rules! component_builders {
                 self
             }
 
-            /// Overrides the spacing between the body schema's immediate children.
+            /// Overrides whether the body schema's immediate children have space between them,
+            /// as [`CustomComponent::gap`]($crate::schemas::CustomComponent::gap) does.
             #[must_use]
-            pub fn gap(mut self, gap: $crate::schemas::Gap) -> Self {
+            pub fn gap(mut self, gap: bool) -> Self {
                 self.component = self.component.gap(gap);
+                self
+            }
+
+            /// Overrides whether the space between the body schema's immediate children is
+            /// halved, as [`CustomComponent::dense`]($crate::schemas::CustomComponent::dense) does.
+            #[must_use]
+            pub fn dense(mut self, dense: bool) -> Self {
+                self.component = self.component.dense(dense);
                 self
             }
 
@@ -457,7 +475,7 @@ pub struct CustomComponent {
     pub(crate) schema: Prop<Schema>,
     pub(crate) display_items: Option<Arc<DisplayItems>>,
     pub(crate) columns: Option<Responsive<usize>>,
-    pub(crate) gap: Option<Gap>,
+    pub(crate) spacing: Spacing,
     pub(crate) slots: Vec<Component>,
     pub(crate) methods: BTreeMap<String, Method>,
     pub(crate) surfaces: Surfaces,
@@ -512,7 +530,7 @@ impl CustomComponent {
             schema: Prop::fixed(Schema::default()),
             display_items: None,
             columns: None,
-            gap: None,
+            spacing: Spacing::default(),
             slots: Vec::new(),
             methods: BTreeMap::new(),
             surfaces: Surfaces::default(),
@@ -740,7 +758,8 @@ impl CustomComponent {
         F: Fn(Context) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<()>> + Send + 'static,
     {
-        self.after_state_updated = Some(AfterStateUpdated::new(hook));
+        self.after_state_updated =
+            AfterStateUpdated::add(self.after_state_updated.take(), AfterStateUpdated::new(hook));
         self
     }
 
@@ -783,10 +802,19 @@ impl CustomComponent {
         self
     }
 
-    /// Overrides the spacing between the body schema's immediate children, not its slots.
+    /// Overrides whether the body schema's immediate children, not its slots, have space
+    /// between them: `false` removes it.
     #[must_use]
-    pub fn gap(mut self, gap: Gap) -> Self {
-        self.gap = Some(gap);
+    pub fn gap(mut self, gap: bool) -> Self {
+        self.spacing.gap = Some(gap);
+        self
+    }
+
+    /// Overrides whether the space between the body schema's immediate children, not its
+    /// slots, is halved.
+    #[must_use]
+    pub fn dense(mut self, dense: bool) -> Self {
+        self.spacing.dense = Some(dense);
         self
     }
 

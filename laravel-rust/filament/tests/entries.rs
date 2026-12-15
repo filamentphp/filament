@@ -1023,7 +1023,7 @@ async fn methods_and_partial_renders_use_the_current_child_schema_defaults() {
         Ok(Schema::new([name]).subject(subject[profile].clone()))
     });
     let schema = Schema::new([
-        Component::from(TextInput::new("mode").live(true).renders_only(["profile"])),
+        Component::from(TextInput::new("mode").live(true).partially_render_components_after_state_updated(["profile"])),
         profile.into(),
     ])
     .subject(json!({"company": {"name": "Acme"}, "personal": {"name": "Ada"}}))

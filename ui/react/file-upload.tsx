@@ -31,6 +31,7 @@ import {
 } from '../core/upload'
 import { ImageExportError } from '../core/upload-image'
 import { useField } from './component-methods'
+import { withInputAttributes } from './input-attributes'
 import { useUploadTarget } from './upload'
 import { UploadImageEditor } from './upload-image'
 import { UploadList } from './upload-list'
@@ -756,16 +757,22 @@ function FileUploadControl(
                         </span>
                         <div className="fi-fo-file-upload-placeholder">
                             <FileInputTrigger
-                                id={field.id}
-                                aria-invalid={!!field.error || undefined}
-                                aria-describedby={
-                                    [
-                                        helperText && field.descriptionId,
-                                        field.error && field.errorId,
-                                    ]
-                                        .filter(Boolean)
-                                        .join(' ') || undefined
-                                }
+                                {...withInputAttributes(
+                                    props.extraInputAttributes,
+                                    {
+                                        id: field.id,
+                                        'aria-invalid':
+                                            !!field.error || undefined,
+                                        'aria-describedby':
+                                            [
+                                                helperText &&
+                                                    field.descriptionId,
+                                                field.error && field.errorId,
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' ') || undefined,
+                                    },
+                                )}
                             >
                                 {full
                                     ? 'File limit reached'

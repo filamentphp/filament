@@ -13,7 +13,7 @@ use filament::forms::{
 };
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
-use filament::schemas::{Component, Gap, Method};
+use filament::schemas::{Component, Method};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
@@ -416,7 +416,7 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
         schema: Prop::fixed(
             Schema::new([TextInput::new("title"), TextInput::new("done")])
                 .columns(2)
-                .gap(Gap::Compact),
+                .dense(true),
         ),
     }
     .column_span(2)
@@ -466,7 +466,7 @@ async fn custom_collections_and_plain_repeaters_refresh_only_the_targeted_items(
     };
     let app = common::form_app(
         Form::new("settings").schema([
-            Component::from(TextInput::new("project").live(true).renders_only(
+            Component::from(TextInput::new("project").live(true).partially_render_components_after_state_updated(
                 |_: Context| async { Ok(vec!["/tasks.a".to_owned(), "/members.b".to_owned()]) },
             )),
             tasks.into(),

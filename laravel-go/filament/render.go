@@ -394,6 +394,23 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		props["itemIdentity"] = identity
 	}
 
+	attributes := map[string]string{}
+	for _, setting := range f.extraInput {
+		extra, err := setting.resolve(ctx, ctx.State)
+		if err != nil {
+			return wireNode{}, err
+		}
+		for name, value := range extra {
+			if class, ok := attributes[name]; ok && name == "class" {
+				value = class + " " + value
+			}
+			attributes[name] = value
+		}
+	}
+	if len(attributes) > 0 {
+		props["extraInputAttributes"] = attributes
+	}
+
 	for name, setting := range map[string]Prop[string]{"label": f.label, "helperText": f.helperText} {
 		if expr := setting.exprAt(where.container); expr != nil {
 			exprs = withExpr(exprs, name, expr)

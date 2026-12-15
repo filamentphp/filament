@@ -37,13 +37,12 @@ Use `grid()` to arrange the items and `columns()` and `gap()` to arrange the com
 ```php
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Schemas\Gap;
 
 RepeatableEntry::make('members')
     ->grid(['md' => 2, 'xl' => 3])
     ->contained(false)
     ->columns(2)
-    ->gap(Gap::Compact)
+    ->dense()
     ->schema([
         TextEntry::make('name'),
         TextEntry::make('role'),

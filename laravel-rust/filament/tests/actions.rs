@@ -5,7 +5,7 @@ mod common;
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, RepeaterAction, Select, TextInput};
 use filament::schemas::{
-    Action, ActionGroup, ActionGroupItem, ActionSize, Component, CustomComponent, Gap,
+    Action, ActionGroup, ActionGroupItem, ActionSize, Component, CustomComponent,
     IconPosition, Method, Modal, ModalWidth, Section, Text,
 };
 use filament::{Color, Context, Heroicon, Page, Panel, Schema, Subject};
@@ -341,7 +341,7 @@ async fn mandatory_modals_never_evaluate_or_advertise_a_confirmation_condition()
                 .schema(
                     Schema::new([Text::new("Details")])
                         .columns(2)
-                        .gap(Gap::Compact),
+                        .dense(true),
                 )
                 .modal(Modal::new().lazy(false))
                 .requires_confirmation(unused),

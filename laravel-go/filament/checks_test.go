@@ -42,7 +42,7 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 	settings := filament.NewPage("settings").Schema([]filament.Component{
 		forms.NewForm("settings").Schema([]filament.Component{
 			forms.NewSelect("owner").SearchOptionsUsing(search),
-			forms.NewSelect("city").Live(true).RendersOnly([]string{"country", "region"}),
+			forms.NewSelect("city").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"country", "region"}),
 			forms.NewTextInput("country"),
 			newPreview().Key("owner"),
 			newGreeter("country"),
@@ -66,7 +66,7 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 
 	want := wantStartupError(
 		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values`,
-		`panel "admin", page "settings", form "settings", field "city": RendersOnly names "region", which isn't a component in the form`,
+		`panel "admin", page "settings", form "settings", field "city": PartiallyRenderComponentsAfterStateUpdated names "region", which isn't a component in the form`,
 		`panel "admin", page "settings", form "settings", field "status": it has ResolveOptionsUsing without SearchOptionsUsing, which is the only kind of select that uses it`,
 		`panel "admin", page "settings", form "settings", field "narrow": its OptionsLimit is negative; use 0 to show every match`,
 		`panel "admin", page "settings", form "settings", field "fewest": its MinItems is negative; use 0 for no minimum`,
@@ -110,13 +110,13 @@ func TestAFieldCantHoldTheStateOfAnother(t *testing.T) {
 func TestASelectsProblemsAreListedInOrder(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
 		forms.NewForm("settings").Schema([]filament.Component{
-			forms.NewSelect("tags").Multiple(true).Default("news").RendersOnly([]string{"country"}).SearchOptionsUsing(search),
+			forms.NewSelect("tags").Multiple(true).Default("news").PartiallyRenderComponentsAfterStateUpdated([]string{"country"}).SearchOptionsUsing(search),
 		}),
 	})))
 
 	want := wantStartupError(
 		`panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values`,
-		`panel "admin", page "settings", form "settings", field "tags": RendersOnly names "country", which isn't a component in the form`,
+		`panel "admin", page "settings", form "settings", field "tags": PartiallyRenderComponentsAfterStateUpdated names "country", which isn't a component in the form`,
 	)
 
 	if err == nil || err.Error() != want {
@@ -176,7 +176,7 @@ func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
 		filament.NewPage("settings").Schema([]filament.Component{
 			forms.NewForm("settings").Schema([]filament.Component{
 				forms.NewSelect("owner").SearchOptionsUsing(search).ResolveOptionsUsing(resolveOptions),
-				forms.NewSelect("country").Default("fr").Live(true).RendersOnly([]string{"city", "greeter"}),
+				forms.NewSelect("country").Default("fr").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"city", "greeter"}),
 				forms.NewSelect("city"),
 				newGreeter("greeter"),
 			}),
@@ -224,7 +224,7 @@ func TestPartialRenderTargetsInsideDynamicItemsAreDeferredWithoutRunningCallback
 		t.Run(scenario.name, func(t *testing.T) {
 			panel := filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
 				forms.NewForm("settings").Schema([]filament.Component{
-					forms.NewTextInput("trigger").Live(true).RendersOnly([]string{scenario.target}),
+					forms.NewTextInput("trigger").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{scenario.target}),
 					scenario.repeater,
 				}),
 			}))
@@ -240,14 +240,14 @@ func TestDynamicItemsDoNotAllowPartialRenderTargetsOutsideTheirScope(t *testing.
 		t.Run(target, func(t *testing.T) {
 			panel := filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema([]filament.Component{
 				forms.NewForm("settings").Schema([]filament.Component{
-					forms.NewTextInput("trigger").Live(true).RendersOnly([]string{target}),
+					forms.NewTextInput("trigger").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{target}),
 					forms.NewRepeater("rows").Simple(forms.NewRepeater("cells").Schema(func(*filament.Context) ([]filament.Component, error) {
 						t.Fatal("item schemas must not run at startup")
 						return nil, nil
 					})),
 				}),
 			}))
-			if err := startupError(panel); err == nil || !strings.Contains(err.Error(), "RendersOnly names") {
+			if err := startupError(panel); err == nil || !strings.Contains(err.Error(), "PartiallyRenderComponentsAfterStateUpdated names") {
 				t.Fatalf("expected an invalid target error, got %v", err)
 			}
 		})

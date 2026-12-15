@@ -38,6 +38,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type {
+    FieldProps,
     FormValue,
     SelectFieldProps,
     SelectOption,
@@ -46,10 +47,13 @@ import type {
 import { ownValue } from '../core/object'
 import { useComponentMethod, useField } from './component-methods'
 import { useFormContext } from './form'
+import { withInputAttributes } from './input-attributes'
 
 export interface SelectProps {
     name: string
     label: string
+    /** HTML attributes for the input element, under its own attributes except `class`, which joins them. */
+    extraInputAttributes?: FieldProps['extraInputAttributes']
     /** The ID of the control that opens the options. */
     id?: string
     /** The ID of the helper text, which describes the control. */
@@ -146,6 +150,7 @@ export function Select({
     searchInputLabel,
     removeOptionActionLabel,
     clearActionLabel,
+    extraInputAttributes,
 }: SelectProps) {
     const results = useAsyncOptions<SelectOption>(
         (query, { signal }) =>
@@ -336,11 +341,12 @@ export function Select({
                             }
                         </ComboboxValue>
                         <ComboboxInput
-                            id={id}
-                            className="fi-input"
-                            placeholder={
-                                choiceCount > 0 ? undefined : placeholder
-                            }
+                            {...withInputAttributes(extraInputAttributes, {
+                                id,
+                                className: 'fi-input',
+                                placeholder:
+                                    choiceCount > 0 ? undefined : placeholder,
+                            })}
                         />
                     </ComboboxChips>
                     <ComboboxContent className="fi-dropdown-panel">
@@ -394,7 +400,12 @@ export function Select({
                     placeholder={placeholder}
                 >
                     <div className="fi-select-input-ctn">
-                        <SelectTrigger id={id} className="fi-select-input-btn">
+                        <SelectTrigger
+                            {...withInputAttributes(extraInputAttributes, {
+                                id,
+                                className: 'fi-select-input-btn',
+                            })}
+                        >
                             <SelectValue className="fi-select-input-value-ctn">
                                 {(state) =>
                                     state.placeholder

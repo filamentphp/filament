@@ -132,7 +132,7 @@ impl From<Text> for Component {
         assert!(
             component.slots.is_empty()
                 && component.columns.is_none()
-                && component.gap.is_none()
+                && component.spacing == crate::schemas::Spacing::default()
                 && component.schema.value().is_some_and(
                     |schema| schema.components.is_empty() && schema.layout.is_default()
                 ),

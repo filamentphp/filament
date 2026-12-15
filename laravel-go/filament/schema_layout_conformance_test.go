@@ -15,9 +15,9 @@ func schemaLayoutConformancePage() *filament.Page {
 			FillUsing(func(*filament.Context) (any, error) {
 				return map[string]any{"contacts": map[string]any{"i1": map[string]any{}}}, nil
 			}).
-			Columns(filament.Columns{"md": 2}).Gap(filament.GapNone).
+			Columns(filament.Columns{"md": 2}).Gap(false).
 			Schema([]filament.Component{
-				forms.NewTextInput("mode").Default("wide").Live(true).RendersOnly([]string{"details"}),
+				forms.NewTextInput("mode").Default("wide").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"details"}),
 				schemas.NewSection("Details").Key("details").
 					ColumnSpan(filament.ColumnSpans{"md": {Count: 2}, "xl": {Full: true}}).
 					Schema(func(ctx *filament.Context) (*filament.Schema, error) {
@@ -26,7 +26,7 @@ func schemaLayoutConformancePage() *filament.Page {
 							forms.NewTextInput("last").Default("Lovelace"),
 						})
 						if ctx.String("mode") == "wide" {
-							schema.Columns(3).Gap(filament.GapCompact)
+							schema.Columns(3).Dense(true)
 						}
 
 						return schema, nil
@@ -37,5 +37,5 @@ func schemaLayoutConformancePage() *filament.Page {
 				}),
 			}),
 		forms.NewForm("other").Schema([]filament.Component{forms.NewTextInput("first").Default("Separate")}),
-	}).Columns(filament.Columns{"md": 2, "xl": 3}).Gap(filament.GapCompact))
+	}).Columns(filament.Columns{"md": 2, "xl": 3}).Dense(true))
 }

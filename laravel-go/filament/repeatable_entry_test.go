@@ -16,7 +16,7 @@ import (
 func TestRepeatableEntriesScopeDynamicSchemasToSortedMapItemsWithoutPublishingTheirKeys(t *testing.T) {
 	var calls []string
 	grid := filament.Columns{"md": 2, "xl": 4}
-	entry := infolists.NewRepeatableEntry("teams").Grid(3).Grid(grid).Gap(filament.GapCompact).
+	entry := infolists.NewRepeatableEntry("teams").Grid(3).Grid(grid).Dense(true).
 		Label(" ").InlineLabel(true).HiddenLabel(true).Contained(false).
 		Default(func(*filament.Context) (any, error) { return nil, errors.New("unexpected default") }).
 		Schema(func(ctx *filament.Context) (*filament.Schema, error) {

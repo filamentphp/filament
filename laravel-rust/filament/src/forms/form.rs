@@ -26,7 +26,7 @@ use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
 use crate::props::{Prop, non_empty};
 use crate::schemas::{
-    Breakpoint, Component, Dispatch, Gap, Inner, Method, MethodMode, MethodResponse, Modal, Node,
+    Breakpoint, Component, Dispatch, Inner, Method, MethodMode, MethodResponse, Modal, Node,
     Responsive, ResultSerializationError, Span, Surfaces,
 };
 use crate::tree::{self, Mode, Tree};
@@ -64,7 +64,7 @@ pub struct Form {
     pub(crate) schema: Schema,
     pub(crate) surfaces: Surfaces,
     columns: Option<Responsive<usize>>,
-    gap: Option<Gap>,
+    spacing: crate::schemas::Spacing,
     column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
     pub(crate) item_limit: Limit,
@@ -84,7 +84,7 @@ impl Form {
             schema: Schema::default(),
             surfaces: Surfaces::default(),
             columns: None,
-            gap: None,
+            spacing: crate::schemas::Spacing::default(),
             column_span: Responsive::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
             item_limit: Limit::from(DEFAULT_FORM_ITEM_LIMIT),
@@ -168,10 +168,18 @@ impl Form {
         self
     }
 
-    /// Overrides the spacing between the form schema's immediate children.
+    /// Overrides whether the form schema's immediate children have space between them:
+    /// `false` removes it.
     #[must_use]
-    pub fn gap(mut self, gap: Gap) -> Self {
-        self.gap = Some(gap);
+    pub fn gap(mut self, gap: bool) -> Self {
+        self.spacing.gap = Some(gap);
+        self
+    }
+
+    /// Overrides whether the space between the form schema's immediate children is halved.
+    #[must_use]
+    pub fn dense(mut self, dense: bool) -> Self {
+        self.spacing.dense = Some(dense);
         self
     }
 
@@ -388,7 +396,7 @@ impl Form {
             schema_layout: self
                 .schema
                 .layout
-                .with_overrides(self.columns.as_ref(), self.gap),
+                .with_overrides(self.columns.as_ref(), self.spacing),
             column_span: self.column_span.clone(),
         })
     }
@@ -1414,12 +1422,12 @@ impl Form {
                 problems.push(format!("field \"{path}\": {problem}"));
             }
 
-            for name in field.renders_only().value().into_iter().flatten() {
+            for name in field.partially_rendered_components().value().into_iter().flatten() {
                 let wanted = relative(&entry.keys, &tree.root_keys, name);
 
                 if !keys.contains(&wanted.as_str()) && !tree.may_be_dynamic(&wanted) {
                     problems.push(format!(
-                        "field \"{path}\": renders_only() names \"{name}\", which isn't a component in the form"
+                        "field \"{path}\": partially_render_components_after_state_updated() names \"{name}\", which isn't a component in the form"
                     ));
                 }
             }
@@ -1454,7 +1462,7 @@ impl fmt::Debug for Form {
             .field("key", &self.key)
             .field("schema", &self.schema)
             .field("columns", &self.columns)
-            .field("gap", &self.gap)
+            .field("spacing", &self.spacing)
             .field("column_span", &self.column_span)
             .field("submit_action_label", &self.submit_action_label)
             .finish_non_exhaustive()
@@ -1537,14 +1545,18 @@ impl Render {
             for (index, field) in tree.fields_at(path) {
                 let entry = &tree.entries[index];
                 let here = tree.at(context, index);
-                let renders_only = field.renders_only().resolve(&here).await?;
-                let itself = field.base().renders_only_itself.resolve(&here).await?;
+                let keys = field.partially_rendered_components().resolve(&here).await?;
+                let itself = field
+                    .base()
+                    .partially_render_after_state_updated
+                    .resolve(&here)
+                    .await?;
                 // A deferred hook can replace the collection's rows outside the requested keys.
                 if field.item_schema().is_some() && tree.has_hooks(index) {
                     render = Self::Form;
                     continue;
                 }
-                render = render.and(field.renders_only_keys(renders_only, itself).map(|names| {
+                render = render.and(field.partially_rendered_keys(keys, itself).map(|names| {
                     names
                         .iter()
                         .map(|name| relative(&entry.keys, &tree.root_keys, name))

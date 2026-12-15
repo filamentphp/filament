@@ -23,7 +23,7 @@ func sectionSlotsConformancePage() *filament.Page {
 				var children []filament.Component
 				if ctx.String("mode") != "empty" {
 					children = []filament.Component{
-						forms.NewTextInput("note").Default("Header").Required(true).Live(true).RendersOnlyItself(true).
+						forms.NewTextInput("note").Default("Header").Required(true).Live(true).PartiallyRenderAfterStateUpdated(true).
 							AfterStateUpdated(func(ctx *filament.Context) error { ctx.Set("echo", "Seen "+ctx.String("note")); return nil }),
 						forms.NewTextInput("echo"), tool(),
 						schemas.NewText("Plan").Content(func(ctx *filament.Context) (string, error) { return "Plan: " + ctx.String("../mode"), nil }).Key("status"),
@@ -33,7 +33,7 @@ func sectionSlotsConformancePage() *filament.Page {
 				return filament.NewSchema(children).Columns(2), nil
 			}).
 			Footer([]filament.Component{forms.NewTextInput("note").Default("Footer").Required(true), tool()}).
-			Schema([]filament.Component{forms.NewTextInput("mode").Default("monthly").Live(true).RendersOnly([]string{"header"})}),
+			Schema([]filament.Component{forms.NewTextInput("mode").Default("monthly").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"header"})}),
 		forms.NewTextInput("event"),
 		forms.NewRepeater("rows").Schema([]filament.Component{
 			schemas.NewSection("Row").Key("card").Header([]filament.Component{forms.NewTextInput("note").Default("Row"), tool()}).

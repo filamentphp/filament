@@ -152,14 +152,46 @@ macro_rules! field_builders {
             /// server, against the object holding the field, so a rule naming another field,
             /// such as `Rule::same("email")`, reads it as [`Context::get`]($crate::Context::get)
             /// does. The field's message is its first failure, and blank or `null` values skip
-            /// all but implicit rules, such as `Rule::required()`. Calling it again replaces
-            /// the rules.
+            /// all but implicit rules, such as `Rule::required()`. Calling it again adds to
+            /// the earlier rules.
             #[must_use]
             pub fn rules(
                 mut self,
                 rules: impl Into<$crate::props::Prop<Vec<$crate::__private::laravel::validation::Rule>>>,
             ) -> Self {
-                $crate::forms::Field::base_mut(&mut self).rules = rules.into();
+                $crate::forms::Field::base_mut(&mut self).rules.push(rules.into());
+                self
+            }
+
+            /// Adds one rule to the field's [`rules()`](Self::rules).
+            #[must_use]
+            pub fn rule(self, rule: $crate::__private::laravel::validation::Rule) -> Self {
+                self.rules([rule])
+            }
+
+            /// Sets HTML attributes for the field's input element, such as
+            /// `[("data-kind", "title")]`, replacing those set before: pairs or a map, or a
+            /// closure that works them out from the [`Context`]($crate::Context). The input's
+            /// own attributes win, except `class`, which joins them, and the browser ignores
+            /// event handler attributes. An empty value adds an attribute without a value.
+            #[must_use]
+            pub fn extra_input_attributes(
+                mut self,
+                attributes: impl Into<$crate::props::Prop<std::collections::BTreeMap<String, String>>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).extra_input_attributes = vec![attributes.into()];
+                self
+            }
+
+            /// Adds HTML attributes for the field's input element to those set before, as
+            /// [`extra_input_attributes()`](Self::extra_input_attributes) takes them. A later
+            /// `class` joins an earlier one, and other names replace earlier values.
+            #[must_use]
+            pub fn merge_extra_input_attributes(
+                mut self,
+                attributes: impl Into<$crate::props::Prop<std::collections::BTreeMap<String, String>>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).extra_input_attributes.push(attributes.into());
                 self
             }
 
@@ -272,7 +304,8 @@ macro_rules! field_builders {
             /// `context.state().set("slug", slug)`, and the field's value before the change
             /// through [`Context::old`]($crate::Context::old). The browser receives the enabled
             /// fields whose values changed, sets each one the user hasn't changed again while
-            /// the hook ran, and renders the form again.
+            /// the hook ran, and renders the form again. Calling it again adds another hook,
+            /// which runs after the earlier ones.
             ///
             /// The browser decides which changes it sends, so a hook may run again with the
             /// same values: keep it to reading and setting values, and leave side effects, such
@@ -285,8 +318,11 @@ macro_rules! field_builders {
                 F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
                 Fut: std::future::Future<Output = $crate::__private::laravel::Result<()>> + Send + 'static,
             {
-                $crate::forms::Field::base_mut(&mut self).after_state_updated =
-                    Some($crate::__private::AfterStateUpdated::new(hook));
+                let base = $crate::forms::Field::base_mut(&mut self);
+                base.after_state_updated = $crate::__private::AfterStateUpdated::add(
+                    base.after_state_updated.take(),
+                    $crate::__private::AfterStateUpdated::new(hook),
+                );
                 self
             }
 
@@ -331,16 +367,16 @@ macro_rules! field_builders {
             /// `bool`, or a closure or an [`Expression`]($crate::expression::Expression) that works it out after
             /// the fields' hooks ran. The form renders only the keys that every field changed in
             /// the request asks for, or all of it when one of them doesn't render partially. It
-            /// combines with [`renders_only()`](Self::renders_only).
+            /// combines with [`partially_render_components_after_state_updated()`](Self::partially_render_components_after_state_updated).
             #[must_use]
-            pub fn renders_only_itself(mut self, itself: impl Into<$crate::props::Prop<bool>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).renders_only_itself = itself.into();
+            pub fn partially_render_after_state_updated(mut self, itself: impl Into<$crate::props::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).partially_render_after_state_updated = itself.into();
                 self
             }
 
             /// Renders only the components with these keys again when the field's change reaches
             /// the server, instead of the whole form, as with
-            /// [`renders_only_itself()`](Self::renders_only_itself).
+            /// [`partially_render_after_state_updated()`](Self::partially_render_after_state_updated).
             /// Keys are relative to the components around the field, as its own key is, such as
             /// `["city"]` for a sibling, or `["address.city"]` for a field inside a sibling
             /// section with `key("address")`. Each leading `../` leaves one keyed component,
@@ -351,8 +387,11 @@ macro_rules! field_builders {
             /// check can't check keys that a closure or an `Expression` returns, so one that isn't a
             /// component in the form renders the whole form.
             #[must_use]
-            pub fn renders_only(mut self, keys: impl Into<$crate::props::Prop<Vec<String>>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).renders_only = keys.into();
+            pub fn partially_render_components_after_state_updated(
+                mut self,
+                keys: impl Into<$crate::props::Prop<Vec<String>>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).partially_render_components_after_state_updated = keys.into();
                 self
             }
 

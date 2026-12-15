@@ -12,7 +12,6 @@ use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Concerns\HasSubject;
-use Filament\Schemas\Gap;
 use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Surface;
@@ -33,7 +32,7 @@ abstract class Component
     protected bool | Expression | Closure $relationshipCondition = true;
 
     /** @param bool | Expression<bool> | Closure $condition */
-    public function relationship(string $name, ?ModelPersistence $persistence = null, bool | Expression | Closure $condition = true): static
+    public function relationship(string $name, bool | Expression | Closure $condition = true, ?ModelPersistence $persistence = null): static
     {
         if ($this instanceof Field && $condition !== true) {
             throw new LogicException('Only singular relationship layouts support a relationship condition.');
@@ -79,7 +78,9 @@ abstract class Component
     /** @var array<string, int> | null */
     protected ?array $columns = null;
 
-    protected ?Gap $gap = null;
+    protected ?bool $hasGap = null;
+
+    protected ?bool $isDense = null;
 
     /** @var array<string, Slot> */
     protected array $slots = [];
@@ -89,8 +90,8 @@ abstract class Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isDisabled = false;
 
-    /** @var Closure(mixed ...): void | null */
-    protected ?Closure $afterStateUpdated = null;
+    /** @var list<Closure(mixed ...): void> */
+    protected array $afterStateUpdated = [];
 
     /** @var array<string, Method> */
     protected array $methods = [];
@@ -189,7 +190,7 @@ abstract class Component
         return $context->withSubjectPath(trim(($context->getEntryScope()['path'] ?? '') . '.' . $this->getStatePath(), '.'));
     }
 
-    public function statePath(string $path): static
+    public function statePath(?string $path): static
     {
         $this->statePath = $path;
 
@@ -226,17 +227,30 @@ abstract class Component
         return $this->isDisabled;
     }
 
-    public function afterStateUpdated(Closure $callback): static
+    public function afterStateUpdated(?Closure $callback): static
     {
-        $this->afterStateUpdated = $callback;
+        if ($callback === null) {
+            $this->afterStateUpdated = [];
+
+            return $this;
+        }
+
+        $this->afterStateUpdated[] = $callback;
 
         return $this;
     }
 
-    /** @return Closure(mixed ...): void | null */
-    public function getAfterStateUpdated(): ?Closure
+    /** @return list<Closure(mixed ...): void> */
+    public function getAfterStateUpdated(): array
     {
         return $this->afterStateUpdated;
+    }
+
+    public function callAfterStateUpdated(Context $context): void
+    {
+        foreach ($this->afterStateUpdated as $callback) {
+            $this->evaluate($callback, $context);
+        }
     }
 
     /** @param array<string, Method> $methods */
@@ -374,10 +388,18 @@ abstract class Component
         return $this;
     }
 
-    public function gap(Gap $gap): static
+    public function gap(bool $condition = true): static
     {
         $this->assertCanContainChildren();
-        $this->gap = $gap;
+        $this->hasGap = $condition;
+
+        return $this;
+    }
+
+    public function dense(bool $condition = true): static
+    {
+        $this->assertCanContainChildren();
+        $this->isDense = $condition;
 
         return $this;
     }
@@ -429,11 +451,11 @@ abstract class Component
             unset(
                 $settings['default'], $settings['rules'], $settings['validationMessages'], $settings['validationAttribute'],
                 $settings['isValidated'], $settings['isSubmitted'], $settings['isSubmittedWhenHidden'], $settings['isSubmittedWhenDisabled'],
-                $settings['rendersOnly'], $settings['rendersOnlyItself'],
+                $settings['componentsToPartiallyRenderAfterStateUpdated'], $settings['isPartiallyRenderedAfterStateUpdated'],
             );
         }
 
-        return ! array_any($settings, static fn (mixed $setting): bool => $setting instanceof Closure);
+        return ! array_any($settings, static fn (mixed $setting): bool => $setting instanceof Closure || (is_array($setting) && array_any($setting, static fn (mixed $item): bool => $item instanceof Closure)));
     }
 
     /** @param array<string, mixed> $parameters */
@@ -450,7 +472,7 @@ abstract class Component
             $schema = $context === null ? [] : $this->evaluate($schema, $context, $parameters);
         }
 
-        return Schema::from($schema, $this->columns, $this->gap);
+        return Schema::from($schema, $this->columns, $this->hasGap, $this->isDense);
     }
 
     /** @param list<Component> | Schema | Closure $components */

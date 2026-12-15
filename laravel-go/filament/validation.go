@@ -23,9 +23,16 @@ func (f *fieldSettings) resolveValidation(ctx context.Context, state *FormState,
 		return err
 	}
 
-	resolved.rules, err = f.rules.resolve(ctx, state)
+	resolved.rules = nil
+	for _, rules := range f.rules {
+		resolvedRules, err := rules.resolve(ctx, state)
+		if err != nil {
+			return err
+		}
+		resolved.rules = append(resolved.rules, resolvedRules...)
+	}
 
-	return err
+	return nil
 }
 
 // checkRules returns the message of the field's first failing Rule, or ""

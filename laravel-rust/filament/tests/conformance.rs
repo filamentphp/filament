@@ -34,7 +34,7 @@ use filament::forms::{
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Component, CustomComponent, Gap, HeadingLevel, Section, Span, Text, TextSize,
+    Breakpoint, Component, CustomComponent, HeadingLevel, Section, Span, Text, TextSize,
     TextWeight, UnorderedList,
 };
 use filament::{Alignment, Color, Context, Page, Panel, Schema, Upload};
@@ -211,6 +211,7 @@ fn fixture() -> Panel {
         select_counts(),
         option_predicates(),
         text_inputs(),
+        field_bases(),
         Page::new("upload-access").schema([
             Form::new("files").schema([
                 Component::from(FileUpload::new("documents").upload(documents.clone())),
@@ -712,13 +713,13 @@ fn schema_layout() -> Page {
                 .column_span_full()
                 .fill_using(|_| async { Ok(json!({ "contacts": { "i1": {} } })) })
                 .columns([(Breakpoint::Md, 2)])
-                .gap(Gap::None)
+                .gap(false)
                 .schema([
                     Component::from(
                         TextInput::new("mode")
                             .default("wide")
                             .live(true)
-                            .renders_only(["details"]),
+                            .partially_render_components_after_state_updated(["details"]),
                     ),
                     Section::new("Details")
                         .key("details")
@@ -733,7 +734,7 @@ fn schema_layout() -> Page {
                             ]);
 
                             Ok(if context.get_string("mode").as_deref() == Some("wide") {
-                                schema.columns(3).gap(Gap::Compact)
+                                schema.columns(3).dense(true)
                             } else {
                                 schema
                             })
@@ -753,7 +754,7 @@ fn schema_layout() -> Page {
                 .into(),
         ])
         .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
-        .gap(Gap::Compact),
+        .dense(true),
     )
 }
 
@@ -1092,7 +1093,7 @@ fn regressions_page() -> Page {
     Page::new("regressions").schema([
         Component::from(Form::new("partial").schema([
             Component::from(TextInput::new("mode").default("on").live(true)
-                .renders_only(["vault.secret", "vault.rows", "control"])
+                .partially_render_components_after_state_updated(["vault.secret", "vault.rows", "control"])
                 .after_state_updated(|context: Context| async move {
                     context.set("secret", "changed-secret");
                     context.set("rows.0.secret", "changed-row");
@@ -2130,6 +2131,37 @@ fn section_collapse() -> Page {
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text
 /// keyed `received`, lists them: each by its path, sorted, with its JSON value.
+fn field_bases() -> Page {
+    Page::new("field-bases").schema([recording(
+        "bases",
+        vec![
+            TextInput::new("title")
+                .live(true)
+                .extra_input_attributes([("data-kind", "title"), ("class", "one")])
+                .merge_extra_input_attributes([("class", "two"), ("spellcheck", "false")])
+                .after_state_updated(|context: Context| async move {
+                    let title = context.get_string("title").unwrap_or_default();
+                    context.set("first", format!("first:{title}"));
+                    Ok(())
+                })
+                .after_state_updated(|context: Context| async move {
+                    let title = context.get_string("title").unwrap_or_default();
+                    context.set("second", format!("second:{title}"));
+                    Ok(())
+                })
+                .into(),
+            TextInput::new("first").into(),
+            TextInput::new("second").into(),
+            TextInput::new("code")
+                .extra_input_attributes([("data-replaced", "yes")])
+                .extra_input_attributes([("inputmode", "numeric")])
+                .rules([Rule::min_length(3)])
+                .rules([Rule::max_length(5)])
+                .into(),
+        ],
+    )])
+}
+
 fn recording(key: &str, schema: Vec<Component>) -> Form {
     recording_into(key, schema, Arc::default())
 }
@@ -2204,10 +2236,10 @@ fn received_paths(values: &Value) -> String {
 fn partial() -> Form {
     Form::new("partial")
         .schema([
-            Component::from(TextInput::new("country").live(true).renders_only(["city"])),
+            Component::from(TextInput::new("country").live(true).partially_render_components_after_state_updated(["city"])),
             TextInput::new("region")
                 .live(true)
-                .renders_only_itself(true)
+                .partially_render_after_state_updated(true)
                 .into(),
             TextInput::new("city").into(),
             TextInput::new("name").live(true).into(),
@@ -2222,7 +2254,8 @@ fn dynamic_items() -> Page {
             TextInput::new("prefix").default("root").into(),
             Repeater::new("rows")
                 .add_between(true)
-                .gap(Gap::Compact)
+                .gap(true)
+                .dense(true)
                 .schema(|context: Context| async move {
                     let kind = context.get_string("kind").unwrap_or_default();
                     if kind == "duplicate-key" {
@@ -2295,7 +2328,7 @@ fn dynamic_items() -> Page {
                         parts.into(),
                     ])
                     .columns(if kind == "company" { 2 } else { 1 })
-                    .gap(Gap::None))
+                    .gap(false))
                 })
                 .into(),
         ],
@@ -3434,13 +3467,13 @@ fn paths() -> Form {
                         .schema([Component::from(
                             TextInput::new("a")
                                 .live(true)
-                                .renders_only(["../note", "/title"]),
+                                .partially_render_components_after_state_updated(["../note", "/title"]),
                         )])
                         .into(),
                     Section::new("Meta")
                         .state_path("meta")
                         .schema([Component::from(
-                            TextInput::new("b").live(true).renders_only(["note"]),
+                            TextInput::new("b").live(true).partially_render_components_after_state_updated(["note"]),
                         )])
                         .into(),
                 ])
@@ -3448,7 +3481,7 @@ fn paths() -> Form {
             Select::new("owner")
                 .key("finder")
                 .live(true)
-                .renders_only_itself(true)
+                .partially_render_after_state_updated(true)
                 .search_options_using(|context: Context, search: String| async move {
                     let title = context.get_string("title").unwrap_or_default();
 
@@ -3799,7 +3832,7 @@ fn everything() -> Form {
                 .into(),
             TextInput::new("own")
                 .live(true)
-                .renders_only_itself(on())
+                .partially_render_after_state_updated(on())
                 .into(),
             TextInput::new("seen").visible(on()).required(true).into(),
         ],
@@ -3958,7 +3991,7 @@ fn bubbling() -> Form {
                             ]),
                     ),
                     Repeater::new("rows")
-                        .renders_only(["/log"])
+                        .partially_render_components_after_state_updated(["/log"])
                         .after_state_updated(log("rows"))
                         .schema(
                             [Section::new("Row").after_state_updated(log("row")).schema([

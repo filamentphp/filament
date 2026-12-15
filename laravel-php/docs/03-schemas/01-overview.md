@@ -30,11 +30,10 @@ Call `columns()` and `gap()` directly on a section, unordered list, form, repeat
 ```php
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
-use Filament\Schemas\Gap;
 
 Section::make('Contact')
     ->columns(['md' => 2])
-    ->gap(Gap::Compact)
+    ->dense()
     ->schema([
         TextInput::make('first_name'),
         TextInput::make('last_name'),
@@ -48,7 +47,7 @@ Each layout arranges only its immediate children. On a repeater or [repeatable e
 
 You can also pass a `Filament\Schema` instead of an array, for example `Schema::make()->columns(2)->components([...])`. Use this for a page or a named slot, which has its own layout independent of the section body.
 
-A setting on the component overrides just that setting on the schema, even if a callback returns the schema. For example, `->gap(Gap::None)` keeps the schema's columns whether you call it before or after `schema()`.
+A setting on the component overrides just that setting on the schema, even if a callback returns the schema. For example, `->gap(false)` keeps the schema's columns whether you call it before or after `schema()`.
 
 ### Setting responsive columns and spans
 
@@ -60,7 +59,7 @@ Use positive integers for counts, or `'full'` for a span at a breakpoint. Breakp
 
 ### Adjusting the gap
 
-Use `gap(Gap::Compact)` to halve the space between rows and columns, `gap(Gap::None)` to remove it, or `gap(Gap::Default)` to restore normal spacing. This does not change the column count.
+Use `dense()` to halve the space between rows and columns, or `gap(false)` to remove it. Pass `false` to `dense()` or `true` to `gap()` to undo them. Neither changes the column count.
 
 Columns, spans and gaps take fixed values. To vary the layout with form state, return a `Schema` from a [child schema callback](#resolving-child-schemas). Configure the schema before passing it to a component: later changes to its columns, gap or component list do not update that component. Layout does not change keys, state paths, subjects, form boundaries or persistence.
 

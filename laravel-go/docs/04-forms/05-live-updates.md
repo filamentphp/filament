@@ -88,7 +88,7 @@ Live configuration resolves when the server renders the field, not on local edit
 
 <DynamicSetting language="go" methods="AfterStateUpdated()" expressions="none" />
 
-You may run a hook on the server after the user changes a field using the `AfterStateUpdated()` method, such as to clear the city when the country changes. It reads and sets values through the [`Context`](overview#field-callbacks):
+You may run a hook on the server after the user changes a field using the `AfterStateUpdated()` method, such as to clear the city when the country changes. Calling it again adds another hook, which runs after the earlier ones; pass `nil` to remove them all. It reads and sets values through the [`Context`](overview#field-callbacks):
 
 ```go
 import (
@@ -175,7 +175,7 @@ A repeater follows the same rule. If you add an item and edit its fields before 
 
 ## Rendering only some components again
 
-A live change renders the whole form again by default. When only some components read the field's value, you may render only those using the `RendersOnly()` method, passing their keys:
+A live change renders the whole form again by default. When only some components read the field's value, you may render only those using the `PartiallyRenderComponentsAfterStateUpdated()` method, passing their keys:
 
 ```go
 import (
@@ -187,7 +187,7 @@ import (
 	forms.NewSelect("unit").
 		Options([]forms.SelectOption{forms.NewSelectOption("kg", "Kilograms"), forms.NewSelectOption("lb", "Pounds")}).
 		Live(true).
-		RendersOnly([]string{"weight"}),
+		PartiallyRenderComponentsAfterStateUpdated([]string{"weight"}),
 	forms.NewTextInput("weight").
 		Suffix(func(ctx *filament.Context) (string, error) {
 			return ctx.String("unit"), nil
@@ -201,8 +201,8 @@ Targeting a whole row in a [table repeater](repeater#editing-items-in-a-table) r
 
 When you change the list of items in a repeater, Filament refreshes the whole form if the repeater or a component around it has an update hook, or the form contains a repeatable entry. This keeps the rows and previews in sync even when a hook changes the order or removes an item.
 
-When only the field's own settings read its value, you may render only the field by passing `true` to the `RendersOnlyItself()` method. It combines with `RendersOnly()`.
+When only the field's own settings read its value, you may render only the field by passing `true` to the `PartiallyRenderAfterStateUpdated()` method. It combines with `PartiallyRenderComponentsAfterStateUpdated()`.
 
-<DynamicSetting language="go" methods="RendersOnly() RendersOnlyItself()" expressions="server" />
+<DynamicSetting language="go" methods="PartiallyRenderComponentsAfterStateUpdated() PartiallyRenderAfterStateUpdated()" expressions="server" />
 
 The server evaluates these settings after the hooks run each time the field changes. The startup check can't check the keys a callback or an expression returns, so a key that isn't a component in the form renders the whole form.

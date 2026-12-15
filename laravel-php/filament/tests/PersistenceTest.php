@@ -140,10 +140,10 @@ function persistenceForm(ModelPersistence $mapping, ?ModelPersistence $comments 
     return Form::make('form')->subject($subject)->persistence($mapping)->schema([
         TextInput::make('headline')->attribute('title')->required(),
         TextInput::make('owner')->submitted(false),
-        ...($metadata === null ? [] : [Section::make('Metadata')->statePath('metadata')->relationship('metadata', $metadata)->schema([TextInput::make('summary')])]),
-        ...($comments === null ? [] : [Repeater::make('comments')->relationship('comments', $comments)->schema([
+        ...($metadata === null ? [] : [Section::make('Metadata')->statePath('metadata')->relationship('metadata', persistence: $metadata)->schema([TextInput::make('summary')])]),
+        ...($comments === null ? [] : [Repeater::make('comments')->relationship('comments', persistence: $comments)->schema([
             TextInput::make('body')->required(),
-            Repeater::make('replies')->relationship('replies', $replies ?? ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
+            Repeater::make('replies')->relationship('replies', persistence: $replies ?? ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
                 ->schema([TextInput::make('body')]),
         ])]),
     ]);
@@ -168,7 +168,7 @@ it('loads and persists fields in root and related section slots', function (): v
                 ->header([TextInput::make('headline')->attribute('title')->required()])
                 ->footer([
                     Section::make('Metadata')->key('metadata')->statePath('metadata')
-                        ->relationship('metadata', postMapping())
+                        ->relationship('metadata', persistence: postMapping())
                         ->header([TextInput::make('summary')->required()]),
                 ]),
         ]));
@@ -194,7 +194,7 @@ it('loads fixed hidden slot fields without resolving hidden dynamic slots across
                 ->header([TextInput::make('headline')->attribute('title')->submittedWhenHidden()])
                 ->footer($dynamic)
                 ->schema([
-                    Section::make('Metadata')->key('metadata')->statePath('metadata')->relationship('metadata', postMapping())
+                    Section::make('Metadata')->key('metadata')->statePath('metadata')->relationship('metadata', persistence: postMapping())
                         ->header([TextInput::make('summary')->submittedWhenHidden()])
                         ->footer($dynamic),
                 ]),
@@ -358,7 +358,7 @@ it('fills native attributes and helper defaults once when loading a persistent f
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title')->fillUsing($fill),
         TextInput::make('mode')->default('edit')->fillUsing($fill)->submitted(false),
-        Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
+        Repeater::make('comments')->relationship('comments', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
             TextInput::make('body')->fillUsing($fill),
             TextInput::make('kind')->default('threaded')->fillUsing($fill)->submitted(false),
         ]),
@@ -981,7 +981,7 @@ it('rejects order columns on roots, singular relationships and primary keys', fu
     $form = Form::make('form')->subject(PersistedPost::class)->persistence($configuration === 'root' ? $policy->authorizeUsing(static fn (): bool => true) : postMapping());
 
     if ($configuration === 'singular') {
-        $form->schema([Section::make('Metadata')->relationship('metadata', $policy)->schema([TextInput::make('summary')])]);
+        $form->schema([Section::make('Metadata')->relationship('metadata', persistence: $policy)->schema([TextInput::make('summary')])]);
     } elseif ($configuration === 'key') {
         $form->schema([Repeater::make('comments')->relationship(persistence: $policy)->schema([TextInput::make('body')])]);
     }
@@ -1064,7 +1064,7 @@ it('never lets relationship overrides bypass a denied main record write', functi
         });
     registerPersistenceForm(Form::make('form')->subject($creating ? PersistedPost::class : $post)->persistence($mapping)->schema([
         TextInput::make('title'),
-        Repeater::make('comments')->relationship('comments', $child)->schema([TextInput::make('body')]),
+        Repeater::make('comments')->relationship('comments', persistence: $child)->schema([TextInput::make('body')]),
         Section::make('Metadata')->statePath('metadata')->relationship('metadata')->schema([TextInput::make('summary')]),
     ]));
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
@@ -1078,7 +1078,7 @@ it('allows relationship save customization without authorizing an unrelated root
     $post = PersistedPost::create(['title' => 'Post']);
     $child = ModelPersistence::make()->saveUsing(static fn (array $data, PersistedPost $parentSubject): PersistedComment => $parentSubject->comments()->create(['body' => strtoupper($data['body'])]));
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
-        Repeater::make('comments')->relationship('comments', $child)->schema([TextInput::make('body')]),
+        Repeater::make('comments')->relationship('comments', persistence: $child)->schema([TextInput::make('body')]),
     ]));
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
         'comments' => ['new'], 'comments.new.body' => 'Customized',
@@ -1211,9 +1211,9 @@ it('resolves dynamic attributes from full state before submission removes helper
         Section::make('Details')->schema(static fn (Get $get): array => $get('mode') === 'edit' ? [
             TextInput::make('headline')->attribute('title')->required()->submitUsing(static fn (string $state): string => strtoupper($state)),
         ] : []),
-        Section::make('Metadata')->statePath('metadata')->relationship('metadata', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
+        Section::make('Metadata')->statePath('metadata')->relationship('metadata', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
             ->schema(static fn (Get $get): array => $get('../mode') === 'edit' ? [TextInput::make('summary')] : []),
-        Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
+        Repeater::make('comments')->relationship('comments', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
             TextInput::make('mode')->default('edit')->submitted(false),
             Section::make('Comment')->schema(static fn (Get $get, PersistedPost $parentSubject): array => $get('mode') === 'edit' && $get('../../mode') === 'edit' && $parentSubject->title === 'Original' ? [TextInput::make('body')] : []),
         ]),
@@ -1236,13 +1236,13 @@ it('uses defaults for transform-created items instead of borrowing an existing r
     $comment = $post->comments()->create(['body' => 'Original']);
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('mode')->default('edit')->submitted(false),
-        Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
+        Repeater::make('comments')->relationship('comments', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
             ->submitUsing(static fn (array $state): array => [['body' => 'Plain', 'note' => 'Injected', 'kind' => 'plain', 'id' => 999, 'replies' => [['body' => 'Excluded']]], ...$state])
             ->schema([
                 TextInput::make('kind')->default('plain')->submitted(false),
                 TextInput::make('id')->submitted(false),
                 Repeater::make('replies')->submitted(false)
-                    ->relationship('replies', ModelPersistence::make()->authorizeUsing(static fn (): bool => false))
+                    ->relationship('replies', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => false))
                     ->schema([TextInput::make('body')]),
                 Section::make('Comment')->schema(static fn (Get $get): array => $get('/mode') !== 'edit' ? [] : match ($get('kind')) {
                     'alt' => [TextInput::make('note')->attribute('body')],
@@ -1304,7 +1304,7 @@ it('preserves field participation when a relationship transform supplies values'
         'disabled layout' => [Section::make('Private')->disabled(true)->schema([$field])],
     };
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
-        Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
+        Repeater::make('comments')->relationship('comments', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
             ->submitUsing(static fn (array $state): array => [[...$state[0], 'body' => 'Injected'], ['public' => 'New public', 'body' => 'Injected']])
             ->schema([TextInput::make('public')->attribute('body'), ...$children]),
     ]));
@@ -1330,7 +1330,7 @@ it('does not revive excluded singular relationships injected by a collection tra
                 Section::make('Reply')->key('reply')->statePath('reply')
                     ->relationship(
                         'reply',
-                        ModelPersistence::make()->authorizeUsing(static fn (Operation $operation): bool => $operation === Operation::Read),
+                        persistence: ModelPersistence::make()->authorizeUsing(static fn (Operation $operation): bool => $operation === Operation::Read),
                         condition: static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.'),
                     )
                     ->schema([TextInput::make('body')->submitted(false)]),
@@ -1359,7 +1359,7 @@ it('scopes entries to authorized related data without moving the owner or readin
             TextEntry::make('title')->hidden(static fn (Context $context, Entry $component): bool => $component->getState($context) === 'Contact')
                 ->schema(static fn (): never => throw new RuntimeException('The hidden entry schema was evaluated')),
         ]),
-        Section::make('Details')->relationship('metadata', $policy)->schema([
+        Section::make('Details')->relationship('metadata', persistence: $policy)->schema([
             TextEntry::make('summary')->tooltip(static fn (PersistedPost $parentSubject): string => $parentSubject->title),
         ]),
         TextEntry::make('title'),
@@ -1474,8 +1474,8 @@ it('keeps related records and owners in policies when schemas bind arrays during
     $comments = ModelPersistence::make()->authorizeUsing(static fn (Context $context, PersistedPost $parentSubject): bool => $parentSubject->is($post) && $body->getState($context) === 'Comment');
     $replies = ModelPersistence::make()->authorizeUsing(static fn (Context $context, PersistedComment $parentSubject): bool => $parentSubject->is($comment) && in_array($body->getState($context), ['Reply', 'Updated'], true));
     $schema = FilamentSchema::make()->subject(['body' => 'Outer'])->components([
-        Repeater::make('comments')->relationship('comments', $comments)->schema(FilamentSchema::make()->subject(['body' => 'Inner'])->components([
-            Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
+        Repeater::make('comments')->relationship('comments', persistence: $comments)->schema(FilamentSchema::make()->subject(['body' => 'Inner'])->components([
+            Repeater::make('replies')->relationship('replies', persistence: $replies)->schema([TextInput::make('body')]),
         ])),
     ]);
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema($schema));
@@ -1566,7 +1566,7 @@ it('provides authorized related scopes to callbacks and rejects foreign selector
     $seen = [];
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title'),
-        Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
+        Repeater::make('comments')->relationship('comments', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
             TextInput::make('body')->label(static function (?PersistedComment $subject, PersistedPost $parentSubject) use (&$seen, $post): string {
                 expect($parentSubject->is($post))->toBeTrue();
                 $seen[] = $subject?->body;
@@ -1587,7 +1587,7 @@ it('provides authorized related scopes to callbacks and rejects foreign selector
 });
 
 it('rejects relationships nested inside collections stored as attributes', function (bool $dynamic): void {
-    $children = [Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
+    $children = [Repeater::make('comments')->relationship('comments', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
         ->schema([TextInput::make('body')])];
     $form = Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([
         Repeater::make('groups')->fillUsing(static fn (): array => [[]])->schema([
@@ -1686,7 +1686,7 @@ it('replaces the complete `relationship()` configuration including omitted defau
     $section = Section::make('Metadata')
         ->relationship(
             'metadata',
-            ModelPersistence::make()->authorizeUsing(static fn (): bool => false),
+            persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => false),
             condition: static fn (): bool => throw new LogicException('Replaced condition ran.'),
         )
         ->relationship('metadata')
@@ -1708,7 +1708,7 @@ it('evaluates a new root relationship condition before saving its parent and aut
         Section::make('Metadata')->statePath('metadata')
             ->relationship(
                 'metadata',
-                ModelPersistence::make()
+                persistence: ModelPersistence::make()
                     ->authorizeUsing(static fn (PersistedPost $parentSubject): bool => $parentSubject->exists),
                 condition: static fn (?PersistedPost $parentSubject): bool => $parentSubject === null,
             )
@@ -1727,7 +1727,7 @@ it('keeps excluded singular relationships unchanged and validates before applyin
     $section = Section::make('Metadata')->statePath('metadata')
         ->relationship(
             'metadata',
-            ModelPersistence::make()->authorizeUsing(static fn (): bool => true),
+            persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true),
             condition: static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.'),
         )
         ->schema([$summary]);
@@ -1755,10 +1755,10 @@ it('authorizes conditional singular deletion and rolls back earlier root and sib
     $comment = $post->comments()->create(['body' => 'Original comment']);
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title')->required(),
-        Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
+        Repeater::make('comments')->relationship('comments', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
             ->schema([TextInput::make('body')]),
         Section::make('Metadata')->statePath('metadata')
-            ->relationship('metadata', ModelPersistence::make()->authorizeUsing(static fn (Operation $operation): bool => $operation !== Operation::Delete), condition: false)
+            ->relationship('metadata', persistence: ModelPersistence::make()->authorizeUsing(static fn (Operation $operation): bool => $operation !== Operation::Delete), condition: false)
             ->schema([TextInput::make('summary')]),
     ]));
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
@@ -1814,7 +1814,7 @@ it('reconstructs omitted rows from transformed attributes and defaults before au
     });
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title'),
-        Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema(static function (Context $context) use ($native, $replies): array {
+        Repeater::make('comments')->relationship('comments', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema(static function (Context $context) use ($native, $replies): array {
             expect($context->getSubjectType())->toBe(PersistedComment::class);
             expect($context->getItemKey())->not->toBeNull();
 
@@ -1822,7 +1822,7 @@ it('reconstructs omitted rows from transformed attributes and defaults before au
                 TextInput::make('body'),
                 TextInput::make('kind')->attribute($native ? 'body' : null)->default('THREADED')->fillUsing(static fn (string $state): string => strtolower($state))->submitted(false),
                 ...($context->getItemIndex() === 1 && $context->getString('kind') === 'threaded' ? [
-                    Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
+                    Repeater::make('replies')->relationship('replies', persistence: $replies)->schema([TextInput::make('body')]),
                 ] : []),
             ];
         }),
@@ -1855,11 +1855,11 @@ it('gives a removed row\'s subject-bound section its own subject before authoriz
     });
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title'),
-        Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
+        Repeater::make('comments')->relationship('comments', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
             TextInput::make('body'),
             // The replies exist only when the section's callback sees the section's own subject.
             Section::make('Replies')->subject($bound)->hidden()->header(static fn (Context $context): array => $context->getSubject() === $bound ? [
-                Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
+                Repeater::make('replies')->relationship('replies', persistence: $replies)->schema([TextInput::make('body')]),
             ] : []),
         ]),
     ]));

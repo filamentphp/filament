@@ -243,7 +243,7 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 	if len(base.buttons) > 0 || len(base.surfaces) > 0 || !localVisibility(base.hidden, base.disabled) {
 		branch.protected = true
 	}
-	if support.Component == nil || base.subject.set || base.relationship != nil || HasCallbacks(base.label, base.helperText, base.required, base.live) {
+	if support.Component == nil || base.subject.set || base.relationship != nil || HasCallbacks(base.label, base.helperText, base.required, base.live) || slices.ContainsFunc(base.extraInput, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
 		branch.existingOnly = true
 	}
 	if setting == nil {

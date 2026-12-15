@@ -430,9 +430,9 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 			forms.NewSelect("plan").Options([]forms.SelectOption{forms.NewSelectOption("free", "Free"), forms.NewSelectOption("paid", "Paid")}),
 			// The free plan shows its price, which the user can't change.
 			forms.NewTextInput("price").Key("free_price").Disabled(true).Visible(plan("free")).
-				AfterStateUpdated(hook("free")).RendersOnlyItself(true),
+				AfterStateUpdated(hook("free")).PartiallyRenderAfterStateUpdated(true),
 			forms.NewTextInput("price").Key("paid_price").Required(true).Visible(plan("paid")).
-				AfterStateUpdated(hook("paid")).RendersOnlyItself(true),
+				AfterStateUpdated(hook("paid")).PartiallyRenderAfterStateUpdated(true),
 			forms.NewTextInput("note"),
 		}))
 

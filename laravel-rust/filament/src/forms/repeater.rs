@@ -13,7 +13,7 @@ use super::{
 };
 use crate::props::{Prop, Props};
 use crate::schemas::{
-    Action, Component, ComponentSchema, CustomComponent, Gap, Method, Responsive, TableColumn,
+    Action, Component, ComponentSchema, CustomComponent, Method, Responsive, TableColumn,
 };
 use crate::{Alignment, Context, Schema};
 
@@ -173,10 +173,19 @@ impl Repeater {
         self
     }
 
-    /// Overrides the spacing between components inside each item, not between items.
+    /// Overrides whether components inside each item, not the items, have space between
+    /// them: `false` removes it.
     #[must_use]
-    pub fn gap(mut self, gap: Gap) -> Self {
-        self.field.item_gap = Some(gap);
+    pub fn gap(mut self, gap: bool) -> Self {
+        self.field.item_spacing.gap = Some(gap);
+        self
+    }
+
+    /// Overrides whether the space between components inside each item, not between items,
+    /// is halved.
+    #[must_use]
+    pub fn dense(mut self, dense: bool) -> Self {
+        self.field.item_spacing.dense = Some(dense);
         self
     }
 

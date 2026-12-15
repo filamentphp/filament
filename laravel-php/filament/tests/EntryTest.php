@@ -373,7 +373,7 @@ it('starts independent form scopes and keeps item paths separate from state, met
     ]);
     $items = Repeater::make('rows')->schema(static fn (Context $context, array $subject): Schema => Schema::make()
         ->subject($subject['contacts'][$context->getItemIndex()])->components([
-            TextInput::make('name')->live()->rendersOnly(['summary', 'preview']), $name,
+            TextInput::make('name')->live()->partiallyRenderComponentsAfterStateUpdated(['summary', 'preview']), $name,
             Section::make('Draft')->schema(Schema::make()->fromState()->components([TextEntry::make('name')->key('preview')])),
         ]));
     Panel::make('admin')->pages([Page::make('account')->schema(Schema::make()->subject(['name' => 'Private page'])->components([

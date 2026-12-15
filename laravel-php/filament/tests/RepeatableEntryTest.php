@@ -16,7 +16,6 @@ use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\ActionGroup;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Gap;
 use Filament\Schemas\Method;
 use Filament\Schemas\Modal;
 use Filament\Schemas\TableColumn;
@@ -25,7 +24,7 @@ use Illuminate\Http\Request;
 it('resolves each keyed subject once, keeping slots outside the item layout and private keys off the wire', function (): void {
     $calls = [];
     $entry = RepeatableEntry::make('directory.members')->label(static fn (array $state): string => count($state) . ' people')
-        ->grid(['md' => 2, 'xl' => 3])->gap(Gap::Compact)
+        ->grid(['md' => 2, 'xl' => 3])->dense()
         ->slot('belowLabel', static fn (array $subject): array => [Text::make($subject['name'])])
         ->schema(static function (Context $context, stdClass $subject, array $parentSubject) use (&$calls): Schema {
             $calls[] = [$context->getItemKey(), $context->getItemIndex(), $subject->name, $parentSubject['name']];

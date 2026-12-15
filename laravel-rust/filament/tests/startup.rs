@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
-use filament::schemas::{Breakpoint, Component, CustomComponent, Gap, Section, Span, Text};
+use filament::schemas::{Breakpoint, Component, CustomComponent, Section, Span, Text};
 use filament::{Context, Page, Panel, Schema};
 use serde::de::IgnoredAny;
 use serde_json::json;
@@ -34,7 +34,7 @@ async fn a_well_configured_panel_boots() {
                     Select::new("country")
                         .options([("fr", "France")])
                         .live(true)
-                        .renders_only(["city", "preview"]),
+                        .partially_render_components_after_state_updated(["city", "preview"]),
                 ),
                 Select::new("city").into(),
                 CustomComponent::new("preview", json!({}))
@@ -113,7 +113,7 @@ async fn partial_render_targets_inside_dynamic_items_are_deferred_without_runnin
     ] {
         common::configure([Panel::new("admin").pages([Page::new("settings").schema([
             Form::new("settings").schema([
-                Component::from(TextInput::new("trigger").live(true).renders_only([target])),
+                Component::from(TextInput::new("trigger").live(true).partially_render_components_after_state_updated([target])),
                 repeater.into(),
             ]),
         ])])])
@@ -134,7 +134,7 @@ async fn dynamic_items_do_not_allow_partial_render_targets_outside_their_scope()
         let error = boot_error(
             Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
                 .schema([
-                    Component::from(TextInput::new("trigger").live(true).renders_only([target])),
+                    Component::from(TextInput::new("trigger").live(true).partially_render_components_after_state_updated([target])),
                     Repeater::new("rows")
                         .simple(Repeater::new("cells").schema(|_: Context| async {
                             Err::<Schema, _>(laravel::Error::msg(
@@ -146,7 +146,7 @@ async fn dynamic_items_do_not_allow_partial_render_targets_outside_their_scope()
         )
         .await;
 
-        assert!(error.contains("renders_only() names"), "{error}");
+        assert!(error.contains("partially_render_components_after_state_updated() names"), "{error}");
     }
 }
 
@@ -206,7 +206,7 @@ fn text_rejects_child_columns_even_at_the_default() {
 #[test]
 #[should_panic(expected = "text does not support child schemas")]
 fn text_rejects_a_child_gap_even_at_the_default() {
-    let _ = Component::from(Text::new("Summary").gap(Gap::Default));
+    let _ = Component::from(Text::new("Summary").gap(true));
 }
 
 #[test]
@@ -274,7 +274,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
         ),
         Select::new("city")
             .live(true)
-            .renders_only(["country", "region"])
+            .partially_render_components_after_state_updated(["country", "region"])
             .into(),
         TextInput::new("country").into(),
         CustomComponent::new("preview", json!({}))
@@ -324,7 +324,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
         error,
         [
             r#"panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values"#,
-            r#"panel "admin", page "settings", form "settings", field "city": renders_only() names "region", which isn't a component in the form"#,
+            r#"panel "admin", page "settings", form "settings", field "city": partially_render_components_after_state_updated() names "region", which isn't a component in the form"#,
             r#"panel "admin", page "settings", form "settings", field "status": it has resolve_options_using() without search_options_using(), which is the only kind of select that uses it"#,
             r#"panel "admin", page "settings", form "settings", field "narrow": its options_limit() is 0; use None to show every match"#,
             r#"panel "admin", page "settings", form "settings", field "empty": its max_items() is 0; use None for no maximum"#,
@@ -346,7 +346,7 @@ async fn a_selects_problems_are_listed_in_order() {
     let settings = Form::new("settings").schema([Select::new("tags")
         .multiple(true)
         .default("news")
-        .renders_only(["country"])
+        .partially_render_components_after_state_updated(["country"])
         .search_options_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })]);
     let error =
         boot_error(Panel::new("admin").pages([Page::new("settings").schema([settings])])).await;
@@ -355,7 +355,7 @@ async fn a_selects_problems_are_listed_in_order() {
         error,
         [
             r#"panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values"#,
-            r#"panel "admin", page "settings", form "settings", field "tags": renders_only() names "country", which isn't a component in the form"#,
+            r#"panel "admin", page "settings", form "settings", field "tags": partially_render_components_after_state_updated() names "country", which isn't a component in the form"#,
         ]
         .join("\n"),
     );

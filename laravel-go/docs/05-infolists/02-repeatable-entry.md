@@ -70,7 +70,7 @@ infolists.NewRepeatableEntry("members").
 	Grid(filament.Columns{"md": 2, "xl": 3}).
 	Contained(false).
 	Columns(2).
-	Gap(filament.GapCompact).
+	Dense(true).
 	Schema([]filament.Component{
 		infolists.NewTextEntry("name"),
 		infolists.NewTextEntry("role"),

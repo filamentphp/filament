@@ -54,7 +54,7 @@ class Projects extends Page
                             ->description('Optional. Clear the summary and save to remove the brief.')
                             ->relationship(
                                 'brief',
-                                ModelPersistence::make()
+                                persistence: ModelPersistence::make()
                                     ->authorizeUsing(static fn (Operation $operation, ?ProjectBrief $subject): bool => $operation !== Operation::Delete || ! $subject?->is_locked),
                                 condition: Expression::state('brief.summary')->isFilled(),
                             )

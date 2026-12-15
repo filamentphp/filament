@@ -19,9 +19,14 @@ import {
 } from '@ui-sdk/react/number-input'
 import { useId, useRef, useState, type KeyboardEventHandler } from 'react'
 
-import type { FormValue, TextInputFieldProps } from '../core/contract'
+import type {
+    FieldProps,
+    FormValue,
+    TextInputFieldProps,
+} from '../core/contract'
 import { useClipboard } from './clipboard'
 import { useField } from './component-methods'
+import { withInputAttributes } from './input-attributes'
 
 /** The input types the server validates; an expression may work out another, which shows as text, as the server treats it. */
 const knownTypes: string[] = ['email', 'password', 'tel', 'text', 'url']
@@ -63,6 +68,8 @@ export interface TextInputProps {
     copyMessageDuration?: number
     /** Values the browser suggests as the user types, which don't limit the value. */
     datalist?: string[]
+    /** HTML attributes for the input element, under its own attributes except `class`, which joins them. */
+    extraInputAttributes?: FieldProps['extraInputAttributes']
 }
 
 function useInputClipboard({
@@ -145,6 +152,7 @@ export function TextInput({
     copyable,
     copyMessage,
     copyMessageDuration,
+    extraInputAttributes,
 }: TextInputProps) {
     const datalistId = useId()
     // An expression may work out `null`, and repeated values would share a React key.
@@ -223,7 +231,13 @@ export function TextInput({
                         placeholder={placeholder}
                         maxLength={maxLength}
                         render={(props) => (
-                            <input {...props} defaultValue={undefined} />
+                            <input
+                                {...withInputAttributes(
+                                    extraInputAttributes,
+                                    props,
+                                )}
+                                defaultValue={undefined}
+                            />
                         )}
                     />
                     <PasswordInputToggle
@@ -258,7 +272,13 @@ export function TextInput({
                         maxLength={maxLength}
                         list={hasDatalist ? datalistId : undefined}
                         render={(props) => (
-                            <input {...props} defaultValue={undefined} />
+                            <input
+                                {...withInputAttributes(
+                                    extraInputAttributes,
+                                    props,
+                                )}
+                                defaultValue={undefined}
+                            />
                         )}
                     />
                     {suffixText}
@@ -316,6 +336,7 @@ function NumberInputField({
     copyable,
     copyMessage,
     copyMessageDuration,
+    extraInputAttributes,
 }: TextInputFieldProps & { field: ReturnType<typeof useField> }) {
     const { inputRef, copyButton, copyFeedback } = useInputClipboard({
         label,
@@ -351,11 +372,13 @@ function NumberInputField({
                         </span>
                     )}
                     <NumberInputControl
-                        ref={inputRef}
-                        id={field.id}
-                        className="fi-input"
-                        placeholder={placeholder || undefined}
-                        onBlur={field.blurred}
+                        {...withInputAttributes(extraInputAttributes, {
+                            ref: inputRef,
+                            id: field.id,
+                            className: 'fi-input',
+                            placeholder: placeholder || undefined,
+                            onBlur: field.blurred,
+                        })}
                     />
                     {suffix && (
                         <span className="fi-input-wrp-suffix">

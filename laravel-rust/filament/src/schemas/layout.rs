@@ -23,23 +23,44 @@ pub enum Breakpoint {
     TwoXl,
 }
 
-/// The space between a schema's immediate children.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-#[non_exhaustive]
-pub enum Gap {
-    /// The usual spacing.
-    #[default]
-    Default,
-    /// Half the usual spacing.
-    Compact,
-    /// No spacing.
-    None,
+/// The space between a schema's immediate children, from `gap()` and `dense()`. Each is
+/// `None` until set, so a component's setting overrides only that one of its schema's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Spacing {
+    pub(crate) gap: Option<bool>,
+    pub(crate) dense: Option<bool>,
 }
 
-impl Gap {
-    pub(super) fn non_default(self) -> Option<Self> {
-        (self != Self::Default).then_some(self)
+impl Spacing {
+    fn over(self, schema: Self) -> Self {
+        Self {
+            gap: self.gap.or(schema.gap),
+            dense: self.dense.or(schema.dense),
+        }
+    }
+
+    fn wire(self) -> Option<&'static str> {
+        if self.gap == Some(false) {
+            Some("none")
+        } else if self.dense == Some(true) {
+            Some("compact")
+        } else {
+            None
+        }
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `skip_serializing_if` passes a reference"
+    )]
+    pub(crate) fn is_default(&self) -> bool {
+        self.wire().is_none()
+    }
+}
+
+impl Serialize for Spacing {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.wire().serialize(serializer)
     }
 }
 
@@ -125,23 +146,23 @@ impl<const N: usize> From<[(Breakpoint, Span); N]> for Responsive<Span> {
 pub(crate) struct SchemaLayout {
     #[serde(skip_serializing_if = "Responsive::is_default")]
     pub(super) columns: Responsive<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) gap: Option<Gap>,
+    #[serde(rename = "gap", skip_serializing_if = "Spacing::is_default")]
+    pub(super) spacing: Spacing,
 }
 
 impl SchemaLayout {
     pub(crate) fn with_overrides(
         &self,
         columns: Option<&Responsive<usize>>,
-        gap: Option<Gap>,
+        spacing: Spacing,
     ) -> Self {
         Self {
             columns: columns.unwrap_or(&self.columns).clone(),
-            gap: gap.map_or(self.gap, Gap::non_default),
+            spacing: spacing.over(self.spacing),
         }
     }
 
     pub(crate) fn is_default(&self) -> bool {
-        self.columns.is_default() && self.gap.is_none()
+        self.columns.is_default() && self.spacing.is_default()
     }
 }

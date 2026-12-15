@@ -136,15 +136,15 @@ it('checks tables built by a dynamic section after sibling defaults settle, even
     expect($render)->toThrow(LogicException::class, 'one column');
 });
 
-it('checks the current table columns when `rendersOnly()` targets a keyed row but keeps leaf patches local', function (): void {
+it('checks the current table columns when `partiallyRenderComponentsAfterStateUpdated()` targets a keyed row but keeps leaf patches local', function (): void {
     $form = Form::make('edit')->schema([
-        TextInput::make('mode')->live()->rendersOnly(['/members.a']),
+        TextInput::make('mode')->live()->partiallyRenderComponentsAfterStateUpdated(['/members.a']),
         Repeater::make('members')
             ->table(static fn (Get $get): array => $get('mode') === 'compact'
                 ? [TableColumn::make('Name')]
                 : [TableColumn::make('Name'), TableColumn::make('Role')])
             ->schema(static fn (Get $get): array => [
-                TextInput::make('name')->live()->rendersOnlyItself(),
+                TextInput::make('name')->live()->partiallyRenderAfterStateUpdated(),
                 ...($get('/mode') === 'full' ? [TextInput::make('role')] : []),
             ]),
     ]);
@@ -168,7 +168,7 @@ it('checks the current table columns when `rendersOnly()` targets a keyed row bu
 
 it('refreshes a dynamically built repeater when switching to cards but keeps fixed non-table row patches local', function (): void {
     $form = Form::make('edit')->schema([
-        TextInput::make('mode')->live()->rendersOnly(['/members.a', '/header.teams.b']),
+        TextInput::make('mode')->live()->partiallyRenderComponentsAfterStateUpdated(['/members.a', '/header.teams.b']),
         Section::make()
             ->header([Repeater::make('teams')->schema([TextInput::make('name')])])
             ->schema(static fn (Get $get): array => [

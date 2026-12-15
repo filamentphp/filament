@@ -62,9 +62,9 @@ class Form extends Component
         return 'form';
     }
 
-    public function statePath(string $path): static
+    public function statePath(?string $path): static
     {
-        if ($path !== '') {
+        if (($path ?? '') !== '') {
             throw new LogicException('A form starts a fresh state boundary. Set state paths on layouts inside the form.');
         }
 
@@ -751,7 +751,7 @@ class Form extends Component
                 $collectionUpdated = $collectionUpdated || $field->isCollectionField();
 
                 foreach ([...$field->ancestors, $field] as $ancestor) {
-                    if ($ancestor->component->getAfterStateUpdated() !== null) {
+                    if ($ancestor->component->getAfterStateUpdated() !== []) {
                         $hooked++;
                         $collectionHooked = $collectionHooked || $field->isCollectionField();
 
@@ -777,11 +777,11 @@ class Form extends Component
                     continue;
                 }
 
-                if ($hook = $field->component->getAfterStateUpdated()) {
+                if ($field->component->getAfterStateUpdated() !== []) {
                     /** @var Field $component */
                     $component = $field->component;
                     $old = isset($request['old'][$path]) ? $component->toBrowser($field->context($context, $state), $request['old'][$path]) : null;
-                    $component->evaluate($hook, $field->context($context, $state, true, $old));
+                    $component->callAfterStateUpdated($field->context($context, $state, true, $old));
                 }
             }
         }
@@ -1111,7 +1111,7 @@ class Form extends Component
             $pending = [];
 
             foreach ($chains as $change => $chain) {
-                $chain = array_values(array_filter($chain, static fn (ResolvedComponent $entry): bool => $entry->component->getAfterStateUpdated() !== null));
+                $chain = array_values(array_filter($chain, static fn (ResolvedComponent $entry): bool => $entry->component->getAfterStateUpdated() !== []));
 
                 foreach ($chain as $level => $entry) {
                     $identity = $change . ':' . $level;
@@ -1147,8 +1147,8 @@ class Form extends Component
 
             $entry = $next['entry'];
 
-            if (! $entry->isHidden($context, $state) && ! $entry->isDisabled($context, $state) && ($hook = $entry->component->getAfterStateUpdated())) {
-                $entry->component->evaluate($hook, $entry->context($context, $state, true));
+            if (! $entry->isHidden($context, $state) && ! $entry->isDisabled($context, $state)) {
+                $entry->component->callAfterStateUpdated($entry->context($context, $state, true));
             }
         }
     }
@@ -1454,7 +1454,7 @@ class Form extends Component
             $targets[$methodEntry->key] = $methodEntry;
 
             foreach ([...$methodEntry->ancestors, $methodEntry] as $ancestor) {
-                if ($ancestor->component->getAfterStateUpdated() !== null) {
+                if ($ancestor->component->getAfterStateUpdated() !== []) {
                     $full = true;
 
                     break;
@@ -1469,7 +1469,7 @@ class Form extends Component
 
             /** @var Field $field */
             $field = $entry->component;
-            $keys = $field->getRenderKeys($entry->context($context, $state));
+            $keys = $field->getComponentsToPartiallyRenderAfterStateUpdated($entry->context($context, $state));
             $full = $full || $keys === [];
 
             foreach ($keys as $target) {

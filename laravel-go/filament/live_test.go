@@ -105,12 +105,12 @@ func (*preview) Render(ctx *filament.Context) (filament.Node, error) {
 
 func TestALiveFieldCanRenderOnlySomeComponentsAgain(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-		liveCountry().RendersOnly([]string{"city", "preview"}),
+		liveCountry().PartiallyRenderComponentsAfterStateUpdated([]string{"city", "preview"}),
 		schemas.NewSection("Address").Schema([]filament.Component{forms.NewSelect("city").Options(cities), newPreview()}),
 		forms.NewSelect("region").
 			Options([]forms.SelectOption{forms.NewSelectOption("north", "North")}).
 			Live(true).
-			RendersOnlyItself(true).
+			PartiallyRenderAfterStateUpdated(true).
 			HelperText(func(ctx *filament.Context) (string, error) {
 				if region := ctx.State.String("region"); region != "" {
 					return "In " + region, nil
@@ -213,7 +213,7 @@ func TestWhetherAFieldIsLiveAndWhatItRendersCanComeFromCallbacks(t *testing.T) {
 					return &filament.Live{}, nil
 				}
 			}).
-			RendersOnly(func(ctx *filament.Context) ([]string, error) {
+			PartiallyRenderComponentsAfterStateUpdated(func(ctx *filament.Context) ([]string, error) {
 				if ctx.String("title") == "all" {
 					return nil, nil
 				}
@@ -272,8 +272,8 @@ func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 		forms.NewTextInput("reset").LiveOnBlur().Live(false),
 		forms.NewTextInput("title").
 			Live(true).
-			RendersOnlyItself(true).
-			RendersOnly(filament.When(filament.State("title").Is("wide"), []string{"slug", "summary"}, []string{"slug"})),
+			PartiallyRenderAfterStateUpdated(true).
+			PartiallyRenderComponentsAfterStateUpdated(filament.When(filament.State("title").Is("wide"), []string{"slug", "summary"}, []string{"slug"})),
 		forms.NewTextInput("slug"),
 		forms.NewTextInput("summary"),
 	}))
@@ -283,7 +283,7 @@ func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 		page.AssertProp(fmt.Sprintf("page.schema.0.schema.%d.props.live", index), live)
 	}
 
-	// RendersOnlyItself combines with keys that an expression works out on the
+	// PartiallyRenderAfterStateUpdated combines with keys that an expression works out on the
 	// server.
 	for title, keys := range map[string][]string{
 		"one":  {"form.slug", "form.title"},
@@ -296,9 +296,9 @@ func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 	}
 }
 
-func TestRendersOnlyItselfTakesFalseOrACallbackThatReadsTheValuesAfterTheHooks(t *testing.T) {
+func TestPartiallyRenderAfterStateUpdatedTakesFalseOrACallbackThatReadsTheValuesAfterTheHooks(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-		forms.NewTextInput("whole").Live(true).RendersOnlyItself(false),
+		forms.NewTextInput("whole").Live(true).PartiallyRenderAfterStateUpdated(false),
 		forms.NewTextInput("title").
 			Live(true).
 			AfterStateUpdated(func(ctx *filament.Context) error {
@@ -306,7 +306,7 @@ func TestRendersOnlyItselfTakesFalseOrACallbackThatReadsTheValuesAfterTheHooks(t
 
 				return nil
 			}).
-			RendersOnlyItself(func(ctx *filament.Context) (bool, error) { return ctx.String("slug") == "alone", nil }),
+			PartiallyRenderAfterStateUpdated(func(ctx *filament.Context) (bool, error) { return ctx.String("slug") == "alone", nil }),
 		forms.NewTextInput("slug"),
 	}))
 
