@@ -21,6 +21,7 @@ export class Select {
     constructor({
         accessibilityAttributes = {},
         ariaLabel = null,
+        badgeClasses = '',
         canOptionLabelsWrap = true,
         canSelectPlaceholder = true,
         clearButtonLabel = 'Clear selection',
@@ -65,6 +66,7 @@ export class Select {
     }) {
         this.accessibilityAttributes = accessibilityAttributes
         this.ariaLabel = ariaLabel
+        this.badgeClasses = badgeClasses
         this.canOptionLabelsWrap = canOptionLabelsWrap
         this.canSelectPlaceholder = canSelectPlaceholder
         this.clearButtonLabel = clearButtonLabel
@@ -791,8 +793,9 @@ export class Select {
     // Helper method to create a badge element
     createBadgeElement(value, label) {
         const badge = document.createElement('span')
-        badge.className =
-            'fi-badge fi-size-md fi-color fi-color-primary fi-text-color-700 dark:fi-text-color-200'
+        badge.className = ['fi-badge fi-size-md', this.badgeClasses]
+            .filter(filled)
+            .join(' ')
 
         // Add a data attribute to identify this badge by its value
         if (filled(value)) {
