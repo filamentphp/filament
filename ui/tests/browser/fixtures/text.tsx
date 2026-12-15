@@ -5,7 +5,7 @@ import type {
     Expression,
     SchemaComponent,
     TextSize,
-    TextWeight,
+    FontWeight,
 } from '../../../core/contract'
 import { Badge, Schema, Select, Text } from '../../../react'
 
@@ -16,7 +16,17 @@ const defaults = {
     badge: false,
 } as const
 const sizes: TextSize[] = ['xs', 'sm', 'md', 'lg', 'xl']
-const weights: TextWeight[] = ['normal', 'medium', 'semibold', 'bold']
+const weights: FontWeight[] = [
+    'thin',
+    'extralight',
+    'light',
+    'normal',
+    'medium',
+    'semibold',
+    'bold',
+    'extrabold',
+    'black',
+]
 const colors: Color[] = [
     'gray',
     'primary',
@@ -178,7 +188,7 @@ createRoot(document.getElementById('root')!).render(
                     content="Invalid styling"
                     color={'gray fi-injected-color' as Color}
                     size={'lg fi-injected-size' as TextSize}
-                    weight={'normal fi-injected-weight' as TextWeight}
+                    weight={'normal fi-injected-weight' as FontWeight}
                 />
                 <Schema schema={schema} />
                 <Select

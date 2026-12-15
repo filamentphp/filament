@@ -38,7 +38,7 @@ pub use modal::{Modal, ModalConfiguration, ModalWidth, SlideOverPosition};
 pub use section::{HeadingLevel, Section};
 pub(crate) use surface::{Dispatch, Surfaces};
 pub use table_column::TableColumn;
-pub use text::{Text, TextSize, TextWeight};
+pub use text::Text;
 pub use unordered_list::UnorderedList;
 
 // Optional settings must preserve explicit false values without sending defaults.

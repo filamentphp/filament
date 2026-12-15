@@ -77,14 +77,16 @@ Names must start with a lowercase ASCII letter and contain only lowercase ASCII 
 You may set the font size and weight independently:
 
 ```php
+use Filament\FontWeight;
 use Filament\Schemas\Components\Text;
+use Filament\TextSize;
 
 Text::make('Publication summary')
-    ->size('lg')
-    ->weight('semibold');
+    ->size(TextSize::Large)
+    ->weight(FontWeight::SemiBold);
 ```
 
-Sizes are `xs`, `sm`, `md`, `lg`, and `xl`. Weights are `normal`, `medium`, `semibold`, and `bold`. Pass `null` to restore the theme's defaults: body size and normal weight for text, or caption size and medium weight for badges.
+Sizes are `TextSize::ExtraSmall`, `Small`, `Medium`, `Large` and `ExtraLarge`. Weights are `FontWeight::Thin`, `ExtraLight`, `Light`, `Normal`, `Medium`, `SemiBold`, `Bold`, `ExtraBold` and `Black`. Pass `null` to restore the theme's defaults: body size and normal weight for text, or caption size and medium weight for badges.
 
 <DynamicSetting language="php" methods="size() weight()" expressions="browser" />
 
@@ -115,13 +117,14 @@ Use `UnorderedList` to show one bullet for each visible component in its `schema
 ```php
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\UnorderedList;
+use Filament\TextSize;
 
 UnorderedList::make()
-    ->size('md')
+    ->size(TextSize::Medium)
     ->schema([
         Text::make('Daily backups'),
         Text::make('Priority support')
-            ->size('lg'),
+            ->size(TextSize::Large),
     ]);
 ```
 

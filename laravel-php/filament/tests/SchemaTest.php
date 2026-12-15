@@ -257,7 +257,7 @@ it('includes rejected `Text` styling values in errors', function (string $settin
     $this->withoutExceptionHandling();
 
     expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
-        ->toThrow(LogicException::class, "Unsupported text {$setting} ['{$value}'].");
+        ->toThrow(LogicException::class, sprintf('Unsupported %s [%s].', $setting === 'weight' ? 'font weight' : "text {$setting}", var_export($value, true)));
 })->with([['color', 'bad name'], ['size', 'huge'], ['weight', 'heavy']])->with(['fixed', 'callback', 'expression']);
 
 it('rejects duplicate static keys without running request callbacks', function (): void {

@@ -27,8 +27,8 @@ func Dashboard() *filament.Page {
 						schemas.NewText("").
 							Content(filament.When(filament.State("status").Is("published"), "Ready for readers", "Not published yet")).
 							Color(filament.When(filament.State("status").Is("published"), filament.ColorSuccess, filament.ColorWarning)).
-							Size(filament.When(filament.State("status").Is("published"), schemas.TextSizeLg, schemas.TextSizeSm)).
-							Weight(filament.When(filament.State("status").Is("published"), schemas.TextWeightSemibold, schemas.TextWeightNormal)).
+							Size(filament.When(filament.State("status").Is("published"), filament.TextSizeLarge, filament.TextSizeSmall)).
+							Weight(filament.When(filament.State("status").Is("published"), filament.FontWeightSemiBold, filament.FontWeightNormal)).
 							Badge(filament.State("status").Is("published")).
 							Hidden(filament.State("status").Is("hidden")),
 					}),
@@ -42,11 +42,11 @@ func Dashboard() *filament.Page {
 				schemas.NewText("Information").Color(filament.ColorInfo).Badge(true),
 				schemas.NewText("Needs review").Color(filament.ColorWarning).Badge(true),
 				schemas.NewText("Changes required").Color(filament.ColorDanger).Badge(true),
-				schemas.NewText("Extra small").Size(schemas.TextSizeXs),
-				schemas.NewText("Small (default)").Size(schemas.TextSizeSm),
-				schemas.NewText("Medium").Size(schemas.TextSizeMd).Weight(schemas.TextWeightMedium),
-				schemas.NewText("Large").Size(schemas.TextSizeLg).Weight(schemas.TextWeightSemibold),
-				schemas.NewText("Extra large").Size(schemas.TextSizeXl).Weight(schemas.TextWeightBold),
+				schemas.NewText("Extra small").Size(filament.TextSizeExtraSmall),
+				schemas.NewText("Small (default)").Size(filament.TextSizeSmall),
+				schemas.NewText("Medium").Size(filament.TextSizeMedium).Weight(filament.FontWeightMedium),
+				schemas.NewText("Large").Size(filament.TextSizeLarge).Weight(filament.FontWeightSemiBold),
+				schemas.NewText("Extra large").Size(filament.TextSizeExtraLarge).Weight(filament.FontWeightBold),
 				schemas.NewText("Awaiting editorial approval before this article is published to all readers.").Color(filament.ColorWarning).Badge(true),
 			}),
 	})

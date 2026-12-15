@@ -6,7 +6,7 @@ import "github.com/filamentphp/filament-laravel-go"
 type UnorderedList struct {
 	filament.ComponentBase[*UnorderedList]
 
-	size *filament.Prop[TextSize]
+	size *filament.Prop[filament.TextSize]
 }
 
 // NewUnorderedList returns an empty list. Set its items with Schema.
@@ -18,8 +18,8 @@ func NewUnorderedList() *UnorderedList {
 }
 
 // Size sets the bullet size independently of the item content: a size, a callback or an expression.
-func (u *UnorderedList) Size[V TextSize | func(ctx *filament.Context) (TextSize, error) | filament.Expression[TextSize]](size V) *UnorderedList {
-	setting := filament.NewProp[TextSize](size)
+func (u *UnorderedList) Size[V filament.TextSize | func(ctx *filament.Context) (filament.TextSize, error) | filament.Expression[filament.TextSize]](size V) *UnorderedList {
+	setting := filament.NewProp[filament.TextSize](size)
 	u.size = &setting
 
 	return u
@@ -32,10 +32,14 @@ func (u *UnorderedList) Node() filament.Node {
 
 // Render returns the list's bullet size for the current request and form state.
 func (u *UnorderedList) Render(ctx *filament.Context) (filament.Node, error) {
-	size, err := resolveTextSize(ctx, u.size)
-	if err != nil {
-		return filament.Node{}, err
+	props := map[string]any{"size": nil}
+	if u.size != nil {
+		size, err := filament.TextSizeProp(ctx, *u.size)
+		if err != nil {
+			return filament.Node{}, err
+		}
+		props["size"] = size
 	}
 
-	return filament.Node{Type: "unordered-list", Props: map[string]any{"size": size}}, nil
+	return filament.Node{Type: "unordered-list", Props: props}, nil
 }

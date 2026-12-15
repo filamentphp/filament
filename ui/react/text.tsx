@@ -4,7 +4,17 @@ import { Badge } from './badge'
 import { useComponentColor } from './colors'
 
 const knownSizes: string[] = ['xs', 'sm', 'md', 'lg', 'xl']
-const knownWeights: string[] = ['normal', 'medium', 'semibold', 'bold']
+const knownWeights: string[] = [
+    'thin',
+    'extralight',
+    'light',
+    'normal',
+    'medium',
+    'semibold',
+    'bold',
+    'extrabold',
+    'black',
+]
 
 export function textSizeClass(size: TextSize | null) {
     return size !== null && knownSizes.includes(size) ? ` fi-size-${size}` : ''

@@ -114,14 +114,15 @@ An application that overrides the theme's palettes must preserve readable contra
 You may set the font size and weight independently:
 
 ```rust
-use filament::schemas::{Text, TextSize, TextWeight};
+use filament::schemas::Text;
+use filament::{FontWeight, TextSize};
 
 Text::new("Publication summary")
-    .size(TextSize::Lg)
-    .weight(TextWeight::Semibold)
+    .size(TextSize::Large)
+    .weight(FontWeight::SemiBold)
 ```
 
-Sizes are `TextSize::Xs`, `Sm`, `Md`, `Lg`, and `Xl`. Weights are `TextWeight::Normal`, `Medium`, `Semibold`, and `Bold`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+Sizes are `TextSize::ExtraSmall`, `Small`, `Medium`, `Large`, and `ExtraLarge`. Weights are `FontWeight::Thin`, `ExtraLight`, `Light`, `Normal`, `Medium`, `SemiBold`, `Bold`, `ExtraBold`, and `Black`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
 
 <DynamicSetting language="rust" methods="size() weight()" expressions="browser" />
 
@@ -149,14 +150,15 @@ The `badge()` setting defaults to `false`. Pass `false` to return to ordinary te
 Use `UnorderedList` to show one bullet for each visible component in its `schema()`. Use `Text` for plain, escaped strings. A section or a custom component with its own children still counts as one item:
 
 ```rust
-use filament::schemas::{Text, TextSize, UnorderedList};
+use filament::TextSize;
+use filament::schemas::{Text, UnorderedList};
 
 UnorderedList::new()
-    .size(TextSize::Md)
+    .size(TextSize::Medium)
     .schema([
         Text::new("Daily backups"),
         Text::new("Priority support")
-            .size(TextSize::Lg),
+            .size(TextSize::Large),
     ])
 ```
 

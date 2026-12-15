@@ -45,7 +45,7 @@ export type {
     TextInputFieldProps,
     TextProps,
     TextSize,
-    TextWeight,
+    FontWeight,
     UnorderedListProps,
     UploadFile,
 } from '../core/contract'

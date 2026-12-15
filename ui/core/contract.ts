@@ -310,11 +310,20 @@ export type Color = string
 /** Position along the line in the current reading direction. */
 export type Alignment = 'start' | 'center' | 'end'
 
-/** A schema text's font size. */
+/** A text's font size. */
 export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 
-/** A schema text's font weight. */
-export type TextWeight = 'normal' | 'medium' | 'semibold' | 'bold'
+/** A text's font weight. */
+export type FontWeight =
+    | 'thin'
+    | 'extralight'
+    | 'light'
+    | 'normal'
+    | 'medium'
+    | 'semibold'
+    | 'bold'
+    | 'extrabold'
+    | 'black'
 
 /** Prepared props, with expressions evaluated against the enclosing form. */
 export interface PreparedProps<Props> {
@@ -436,7 +445,7 @@ export interface TextProps {
     content: string
     color: Color
     size: TextSize | null
-    weight: TextWeight | null
+    weight: FontWeight | null
     badge: boolean
 }
 

@@ -26,6 +26,18 @@
         line-height: var(--fi-line-height-xl);
     }
 
+    &.fi-font-thin {
+        font-weight: var(--font-weight-thin, 100);
+    }
+
+    &.fi-font-extralight {
+        font-weight: var(--font-weight-extralight, 200);
+    }
+
+    &.fi-font-light {
+        font-weight: var(--font-weight-light, 300);
+    }
+
     &.fi-font-normal {
         font-weight: var(--font-weight-normal, 400);
     }
@@ -42,13 +54,31 @@
         font-weight: var(--font-weight-bold, 700);
     }
 
+    &.fi-font-extrabold {
+        font-weight: var(--font-weight-extrabold, 800);
+    }
+
+    &.fi-font-black {
+        font-weight: var(--font-weight-black, 900);
+    }
+
     &:is(.fi-size-xs, .fi-size-sm, .fi-size-md, .fi-size-lg, .fi-size-xl)
         .fi-badge {
         font-size: inherit;
         line-height: inherit;
     }
 
-    &:is(.fi-font-normal, .fi-font-medium, .fi-font-semibold, .fi-font-bold)
+    &:is(
+            .fi-font-thin,
+            .fi-font-extralight,
+            .fi-font-light,
+            .fi-font-normal,
+            .fi-font-medium,
+            .fi-font-semibold,
+            .fi-font-bold,
+            .fi-font-extrabold,
+            .fi-font-black
+        )
         .fi-badge {
         font-weight: inherit;
     }

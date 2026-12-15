@@ -4,6 +4,7 @@ mod alignment;
 mod color;
 mod context;
 pub mod expression;
+mod font_weight;
 pub mod forms;
 #[expect(
     clippy::too_many_lines,
@@ -18,6 +19,7 @@ pub mod persistence;
 pub mod props;
 pub mod schemas;
 mod subject;
+mod text_size;
 mod tree;
 mod upload;
 mod vite;
@@ -25,12 +27,14 @@ mod vite;
 pub use alignment::Alignment;
 pub use color::Color;
 pub use context::Context;
+pub use font_weight::FontWeight;
 pub use heroicon::Heroicon;
 pub use icon::{ActionsIconAlias, FilamentIcon, FormsIconAlias, PanelsIconAlias, SupportIconAlias};
 pub use page::Page;
 pub use panel::Panel;
 pub use schemas::Schema;
 pub use subject::Subject;
+pub use text_size::TextSize;
 pub use upload::{Upload, UploadFile, UploadRequest};
 
 /// What [`field_builders!`] and [`entry_builders!`] expand to, which isn't part of the API.

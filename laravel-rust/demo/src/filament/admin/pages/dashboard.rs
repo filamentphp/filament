@@ -1,7 +1,7 @@
 use filament::expression::{state, when};
 use filament::forms::{Form, Select};
-use filament::schemas::{Component, Section, Text, TextSize, TextWeight};
-use filament::{Color, Page};
+use filament::schemas::{Component, Section, Text};
+use filament::{Color, FontWeight, Page, TextSize};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {
@@ -53,13 +53,13 @@ pub fn page() -> Page {
                         ))
                         .size(when(
                             state("status").is("published"),
-                            TextSize::Lg,
-                            TextSize::Sm,
+                            TextSize::Large,
+                            TextSize::Small,
                         ))
                         .weight(when(
                             state("status").is("published"),
-                            TextWeight::Semibold,
-                            TextWeight::Normal,
+                            FontWeight::SemiBold,
+                            FontWeight::Normal,
                         ))
                         .badge(state("status").is("published"))
                         .hidden(state("status").is("hidden"))
@@ -77,17 +77,17 @@ pub fn page() -> Page {
                 Text::new("Changes required")
                     .color(Color::Danger)
                     .badge(true),
-                Text::new("Extra small").size(TextSize::Xs),
-                Text::new("Small (default)").size(TextSize::Sm),
+                Text::new("Extra small").size(TextSize::ExtraSmall),
+                Text::new("Small (default)").size(TextSize::Small),
                 Text::new("Medium")
-                    .size(TextSize::Md)
-                    .weight(TextWeight::Medium),
+                    .size(TextSize::Medium)
+                    .weight(FontWeight::Medium),
                 Text::new("Large")
-                    .size(TextSize::Lg)
-                    .weight(TextWeight::Semibold),
+                    .size(TextSize::Large)
+                    .weight(FontWeight::SemiBold),
                 Text::new("Extra large")
-                    .size(TextSize::Xl)
-                    .weight(TextWeight::Bold),
+                    .size(TextSize::ExtraLarge)
+                    .weight(FontWeight::Bold),
                 Text::new(
                     "Awaiting editorial approval before this article is published to all readers.",
                 )

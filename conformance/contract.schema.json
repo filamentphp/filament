@@ -1753,7 +1753,7 @@
                 "weight": {
                     "anyOf": [
                         {
-                            "$ref": "#/definitions/TextWeight"
+                            "$ref": "#/definitions/FontWeight"
                         },
                         {
                             "type": "null"
@@ -1788,17 +1788,22 @@
                 "lg",
                 "xl"
             ],
-            "description": "A schema text's font size."
+            "description": "A text's font size."
         },
-        "TextWeight": {
+        "FontWeight": {
             "type": "string",
             "enum": [
+                "thin",
+                "extralight",
+                "light",
                 "normal",
                 "medium",
                 "semibold",
-                "bold"
+                "bold",
+                "extrabold",
+                "black"
             ],
-            "description": "A schema text's font weight."
+            "description": "A text's font weight."
         },
         "ActionProps": {
             "type": "object",

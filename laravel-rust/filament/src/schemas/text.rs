@@ -1,54 +1,8 @@
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use super::{Component, CustomComponent};
 use crate::props::{Prop, Props};
-use crate::{Color, Context};
-
-/// A schema text's font size.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[non_exhaustive]
-pub enum TextSize {
-    /// Extra small text.
-    Xs,
-    /// Small text.
-    #[default]
-    Sm,
-    /// Medium text.
-    Md,
-    /// Large text.
-    Lg,
-    /// Extra large text.
-    Xl,
-}
-
-impl From<TextSize> for Prop<TextSize> {
-    fn from(size: TextSize) -> Self {
-        Self::fixed(size)
-    }
-}
-
-/// A schema text's font weight.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[non_exhaustive]
-pub enum TextWeight {
-    /// Normal weight.
-    #[default]
-    Normal,
-    /// Medium weight.
-    Medium,
-    /// Semibold weight.
-    Semibold,
-    /// Bold weight.
-    Bold,
-}
-
-impl From<TextWeight> for Prop<TextWeight> {
-    fn from(weight: TextWeight) -> Self {
-        Self::fixed(weight)
-    }
-}
+use crate::{Color, Context, FontWeight, TextSize};
 
 /// Shows a paragraph of text.
 #[derive(Clone, Debug)]
@@ -57,7 +11,7 @@ pub struct Text {
     content: Prop<String>,
     color: Prop<Color>,
     size: Option<Prop<TextSize>>,
-    weight: Option<Prop<TextWeight>>,
+    weight: Option<Prop<FontWeight>>,
     badge: Prop<bool>,
 }
 
@@ -102,10 +56,10 @@ impl Text {
         self
     }
 
-    /// Sets the font weight: a [`TextWeight`], a closure, or an expression.
+    /// Sets the font weight: a [`FontWeight`], a closure, or an expression.
     /// Without a weight, ordinary text and badges use their shared typography defaults.
     #[must_use]
-    pub fn weight(mut self, weight: impl Into<Prop<TextWeight>>) -> Self {
+    pub fn weight(mut self, weight: impl Into<Prop<FontWeight>>) -> Self {
         self.weight = Some(weight.into());
         self
     }
@@ -166,7 +120,7 @@ impl From<Text> for Component {
                 async move {
                     let mut props = Props::new()
                         .insert("size", None::<TextSize>)
-                        .insert("weight", None::<TextWeight>)
+                        .insert("weight", None::<FontWeight>)
                         .prop("content", &content, &context)
                         .await?
                         .prop("color", &color, &context)
@@ -195,6 +149,6 @@ struct TextProps {
     content: String,
     color: Color,
     size: Option<TextSize>,
-    weight: Option<TextWeight>,
+    weight: Option<FontWeight>,
     badge: bool,
 }

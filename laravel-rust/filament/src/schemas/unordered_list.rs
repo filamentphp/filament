@@ -1,8 +1,8 @@
 use serde::Serialize;
 
-use super::{Component, CustomComponent, TextSize};
-use crate::Context;
+use super::{Component, CustomComponent};
 use crate::props::{Prop, Props};
+use crate::{Context, TextSize};
 
 /// Shows each visible component in its schema as a bulleted item.
 #[derive(Clone, Debug)]

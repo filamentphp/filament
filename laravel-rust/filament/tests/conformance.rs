@@ -34,12 +34,11 @@ use filament::forms::{
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Component, CustomComponent, HeadingLevel, Section, Span, Text, TextSize,
-    TextWeight, UnorderedList,
+    Breakpoint, Component, CustomComponent, HeadingLevel, Section, Span, Text, UnorderedList,
 };
 use filament::{
-    Alignment, Color, Context, FilamentIcon, Heroicon, Page, Panel, Schema, SupportIconAlias,
-    Upload,
+    Alignment, Color, Context, FilamentIcon, FontWeight, Heroicon, Page, Panel, Schema,
+    SupportIconAlias, TextSize, Upload,
 };
 use laravel::http::client::Attachment;
 use laravel::storage;
@@ -1522,8 +1521,8 @@ fn custom_colors() -> Form {
         Component::from(TextInput::new("mode")),
         Text::new("Fixed")
             .color(Color::named("navy"))
-            .size(TextSize::Lg)
-            .weight(TextWeight::Bold)
+            .size(TextSize::Large)
+            .weight(FontWeight::Bold)
             .badge(true)
             .into(),
         Text::new("Callback")
@@ -1564,8 +1563,8 @@ fn text_colors() -> Form {
                 Text::new("Default").into(),
                 Text::new("Published")
                     .color(Color::Success)
-                    .size(TextSize::Lg)
-                    .weight(TextWeight::Bold)
+                    .size(TextSize::Large)
+                    .weight(FontWeight::Bold)
                     .badge(true)
                     .into(),
                 Text::new("")
@@ -1577,13 +1576,13 @@ fn text_colors() -> Form {
                     ))
                     .size(when(
                         state("status").is("published"),
-                        TextSize::Xl,
-                        TextSize::Xs,
+                        TextSize::ExtraLarge,
+                        TextSize::ExtraSmall,
                     ))
                     .weight(when(
                         state("status").is("published"),
-                        TextWeight::Semibold,
-                        TextWeight::Medium,
+                        FontWeight::SemiBold,
+                        FontWeight::Medium,
                     ))
                     .badge(state("status").is("published"))
                     .hidden(state("status").is("hidden"))
@@ -1604,18 +1603,18 @@ fn text_colors() -> Form {
                     .size(|context: Context| async move {
                         Ok(
                             if context.get_string("status").as_deref() == Some("published") {
-                                TextSize::Md
+                                TextSize::Medium
                             } else {
-                                TextSize::Lg
+                                TextSize::Large
                             },
                         )
                     })
                     .weight(|context: Context| async move {
                         Ok(
                             if context.get_string("status").as_deref() == Some("published") {
-                                TextWeight::Bold
+                                FontWeight::Bold
                             } else {
-                                TextWeight::Normal
+                                FontWeight::Normal
                             },
                         )
                     })
@@ -1631,11 +1630,11 @@ fn text_colors() -> Form {
                     .size(|_: Context| async {
                         Err(laravel::Error::msg("replaced size evaluated"))
                     })
-                    .size(TextSize::Sm)
+                    .size(TextSize::Small)
                     .weight(|_: Context| async {
                         Err(laravel::Error::msg("replaced weight evaluated"))
                     })
-                    .weight(TextWeight::Normal)
+                    .weight(FontWeight::Normal)
                     .badge(|_: Context| async {
                         Err(laravel::Error::msg("replaced badge evaluated"))
                     })
@@ -2016,7 +2015,7 @@ fn unordered_list() -> Page {
     Page::new("unordered-list").schema([
         Component::from(UnorderedList::new()),
         UnorderedList::new()
-            .size(TextSize::Md)
+            .size(TextSize::Medium)
             .columns(2)
             .schema([Text::new("Terms")])
             .into(),
@@ -2026,9 +2025,9 @@ fn unordered_list() -> Page {
                 UnorderedList::new()
                     .size(|context: Context| async move {
                         Ok(if context.get("tier") == "plus" {
-                            TextSize::Lg
+                            TextSize::Large
                         } else {
-                            TextSize::Xs
+                            TextSize::ExtraSmall
                         })
                     })
                     .schema([TextInput::new("tier")
@@ -2038,11 +2037,15 @@ fn unordered_list() -> Page {
                     .into(),
                 UnorderedList::new()
                     .key("benefits")
-                    .size(when(state("tier").is("plus"), TextSize::Xl, TextSize::Sm))
+                    .size(when(
+                        state("tier").is("plus"),
+                        TextSize::ExtraLarge,
+                        TextSize::Small,
+                    ))
                     .schema(|context: Context| async move {
                         let reports = Text::new("Reports <CSV>")
                             .key("reports")
-                            .size(TextSize::Lg)
+                            .size(TextSize::Large)
                             .hidden(state("tier").is("trial"));
                         let access =
                             CustomComponent::new("wrap", ())

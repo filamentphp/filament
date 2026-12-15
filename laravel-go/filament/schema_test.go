@@ -284,17 +284,17 @@ func TestTextRejectsUnsupportedStylingWithTheValueInTheError(t *testing.T) {
 		{
 			name: "size", want: `filament: unsupported text size ["huge"]`,
 			texts: []*schemas.Text{
-				schemas.NewText("Invalid").Size(schemas.TextSize("huge")),
-				schemas.NewText("Invalid").Size(func(*filament.Context) (schemas.TextSize, error) { return schemas.TextSize("huge"), nil }),
-				schemas.NewText("Invalid").Size(filament.When(filament.Value(true).Is(true), schemas.TextSize("huge"), schemas.TextSizeLg)),
+				schemas.NewText("Invalid").Size(filament.TextSize("huge")),
+				schemas.NewText("Invalid").Size(func(*filament.Context) (filament.TextSize, error) { return filament.TextSize("huge"), nil }),
+				schemas.NewText("Invalid").Size(filament.When(filament.Value(true).Is(true), filament.TextSizeLarge, filament.TextSize("huge"))),
 			},
 		},
 		{
-			name: "weight", want: `filament: unsupported text weight ["heavy"]`,
+			name: "weight", want: `filament: unsupported font weight ["heavy"]`,
 			texts: []*schemas.Text{
-				schemas.NewText("Invalid").Weight(schemas.TextWeight("heavy")),
-				schemas.NewText("Invalid").Weight(func(*filament.Context) (schemas.TextWeight, error) { return schemas.TextWeight("heavy"), nil }),
-				schemas.NewText("Invalid").Weight(filament.When(filament.Value(true).Is(true), schemas.TextWeight("heavy"), schemas.TextWeightBold)),
+				schemas.NewText("Invalid").Weight(filament.FontWeight("heavy")),
+				schemas.NewText("Invalid").Weight(func(*filament.Context) (filament.FontWeight, error) { return filament.FontWeight("heavy"), nil }),
+				schemas.NewText("Invalid").Weight(filament.When(filament.Value(true).Is(true), filament.FontWeightBold, filament.FontWeight("heavy"))),
 			},
 		},
 	} {

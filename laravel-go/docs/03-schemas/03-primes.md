@@ -72,14 +72,17 @@ Use the same constant in expressions and callbacks returning `(filament.Color, e
 You may set the font size and weight independently:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go/schemas"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
 schemas.NewText("Publication summary").
-	Size(schemas.TextSizeLg).
-	Weight(schemas.TextWeightSemibold)
+	Size(filament.TextSizeLarge).
+	Weight(filament.FontWeightSemiBold)
 ```
 
-Sizes are `schemas.TextSizeXs`, `schemas.TextSizeSm`, `schemas.TextSizeMd`, `schemas.TextSizeLg`, and `schemas.TextSizeXl`. Weights are `schemas.TextWeightNormal`, `schemas.TextWeightMedium`, `schemas.TextWeightSemibold`, and `schemas.TextWeightBold`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+Sizes are `filament.TextSizeExtraSmall`, `filament.TextSizeSmall`, `filament.TextSizeMedium`, `filament.TextSizeLarge`, and `filament.TextSizeExtraLarge`. Weights are `filament.FontWeightThin`, `filament.FontWeightExtraLight`, `filament.FontWeightLight`, `filament.FontWeightNormal`, `filament.FontWeightMedium`, `filament.FontWeightSemiBold`, `filament.FontWeightBold`, `filament.FontWeightExtraBold`, and `filament.FontWeightBlack`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
 
 <DynamicSetting language="go" methods="Size() Weight()" expressions="browser" />
 
@@ -115,11 +118,11 @@ import (
 )
 
 schemas.NewUnorderedList().
-	Size(schemas.TextSizeMd).
+	Size(filament.TextSizeMedium).
 	Schema([]filament.Component{
 		schemas.NewText("Daily backups"),
 		schemas.NewText("Priority support").
-			Size(schemas.TextSizeLg),
+			Size(filament.TextSizeLarge),
 	})
 ```
 

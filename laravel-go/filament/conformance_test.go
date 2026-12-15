@@ -899,7 +899,7 @@ func conformanceCustomColors() *forms.Form {
 
 	return forms.NewForm("styling").Schema([]filament.Component{
 		forms.NewTextInput("mode"),
-		schemas.NewText("Fixed").Color(navy).Size(schemas.TextSizeLg).Weight(schemas.TextWeightBold).Badge(true),
+		schemas.NewText("Fixed").Color(navy).Size(filament.TextSizeLarge).Weight(filament.FontWeightBold).Badge(true),
 		schemas.NewText("Callback").Color(func(ctx *filament.Context) (filament.Color, error) {
 			if ctx.String("mode") == "brand" {
 				return brand, nil
@@ -918,12 +918,12 @@ func conformanceTextColors() *forms.Form {
 		schemas.NewSection("Publication").Key("article").StatePath("article").Schema([]filament.Component{
 			forms.NewTextInput("status"),
 			schemas.NewText("Default"),
-			schemas.NewText("Published").Color(filament.ColorSuccess).Size(schemas.TextSizeLg).Weight(schemas.TextWeightBold).Badge(true),
+			schemas.NewText("Published").Color(filament.ColorSuccess).Size(filament.TextSizeLarge).Weight(filament.FontWeightBold).Badge(true),
 			schemas.NewText("").
 				Content(filament.When(filament.State("status").Is("published"), "Published", "Draft")).
 				Color(filament.When(filament.State("status").Is("published"), filament.ColorSuccess, filament.ColorWarning)).
-				Size(filament.When(filament.State("status").Is("published"), schemas.TextSizeXl, schemas.TextSizeXs)).
-				Weight(filament.When(filament.State("status").Is("published"), schemas.TextWeightSemibold, schemas.TextWeightMedium)).
+				Size(filament.When(filament.State("status").Is("published"), filament.TextSizeExtraLarge, filament.TextSizeExtraSmall)).
+				Weight(filament.When(filament.State("status").Is("published"), filament.FontWeightSemiBold, filament.FontWeightMedium)).
 				Badge(filament.State("status").Is("published")).
 				Hidden(filament.State("status").Is("hidden")),
 			schemas.NewText("Server color").Color(func(ctx *filament.Context) (filament.Color, error) {
@@ -935,19 +935,19 @@ func conformanceTextColors() *forms.Form {
 			}),
 			schemas.NewText("Secret").Color(filament.ColorDanger).Hidden(true),
 			schemas.NewText("Server typography").
-				Size(func(ctx *filament.Context) (schemas.TextSize, error) {
+				Size(func(ctx *filament.Context) (filament.TextSize, error) {
 					if ctx.String("status") == "published" {
-						return schemas.TextSizeMd, nil
+						return filament.TextSizeMedium, nil
 					}
 
-					return schemas.TextSizeLg, nil
+					return filament.TextSizeLarge, nil
 				}).
-				Weight(func(ctx *filament.Context) (schemas.TextWeight, error) {
+				Weight(func(ctx *filament.Context) (filament.FontWeight, error) {
 					if ctx.String("status") == "published" {
-						return schemas.TextWeightBold, nil
+						return filament.FontWeightBold, nil
 					}
 
-					return schemas.TextWeightNormal, nil
+					return filament.FontWeightNormal, nil
 				}).
 				Badge(func(ctx *filament.Context) (bool, error) {
 					return ctx.String("status") == "published", nil
@@ -956,12 +956,12 @@ func conformanceTextColors() *forms.Form {
 				Color(func(*filament.Context) (filament.Color, error) {
 					return "", errors.New("replaced color evaluated")
 				}).Color(filament.ColorGray).
-				Size(func(*filament.Context) (schemas.TextSize, error) {
+				Size(func(*filament.Context) (filament.TextSize, error) {
 					return "", errors.New("replaced size evaluated")
-				}).Size(schemas.TextSizeSm).
-				Weight(func(*filament.Context) (schemas.TextWeight, error) {
+				}).Size(filament.TextSizeSmall).
+				Weight(func(*filament.Context) (filament.FontWeight, error) {
 					return "", errors.New("replaced weight evaluated")
-				}).Weight(schemas.TextWeightNormal).
+				}).Weight(filament.FontWeightNormal).
 				Badge(func(*filament.Context) (bool, error) {
 					return false, errors.New("replaced badge evaluated")
 				}).Badge(false),
@@ -1747,19 +1747,19 @@ func conformanceSections() *filament.Page {
 func conformanceUnorderedList() *filament.Page {
 	return filament.NewPage("unordered-list").Schema([]filament.Component{
 		schemas.NewUnorderedList(),
-		schemas.NewUnorderedList().Size(schemas.TextSizeMd).Columns(2).Schema([]filament.Component{schemas.NewText("Terms")}),
+		schemas.NewUnorderedList().Size(filament.TextSizeMedium).Columns(2).Schema([]filament.Component{schemas.NewText("Terms")}),
 		recordingConformanceForm("plan",
-			schemas.NewUnorderedList().Size(func(ctx *filament.Context) (schemas.TextSize, error) {
+			schemas.NewUnorderedList().Size(func(ctx *filament.Context) (filament.TextSize, error) {
 				if ctx.String("tier") == "plus" {
-					return schemas.TextSizeLg, nil
+					return filament.TextSizeLarge, nil
 				}
 
-				return schemas.TextSizeXs, nil
+				return filament.TextSizeExtraSmall, nil
 			}).Schema([]filament.Component{forms.NewTextInput("tier").Default("basic").Required(true).Live(true)}),
 			schemas.NewUnorderedList().Key("benefits").
-				Size(filament.When(filament.State("tier").Is("plus"), schemas.TextSizeXl, schemas.TextSizeSm)).
+				Size(filament.When(filament.State("tier").Is("plus"), filament.TextSizeExtraLarge, filament.TextSizeSmall)).
 				Schema(func(ctx *filament.Context) ([]filament.Component, error) {
-					reports := schemas.NewText("Reports <CSV>").Key("reports").Size(schemas.TextSizeLg).Hidden(filament.State("tier").Is("trial"))
+					reports := schemas.NewText("Reports <CSV>").Key("reports").Size(filament.TextSizeLarge).Hidden(filament.State("tier").Is("trial"))
 					access := newConformanceNode("wrap", "access", nil).Schema([]filament.Component{
 						schemas.NewText("").Content(func(ctx *filament.Context) (string, error) {
 							return "Access: " + ctx.String("tier"), nil
