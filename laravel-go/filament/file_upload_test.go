@@ -322,7 +322,7 @@ func TestFileUploadsStorePathsOrIDsInOrderOnlyWhenSavingTheForm(t *testing.T) {
 		var submitted map[string]any
 		var processed []string
 		store := func(ctx *filament.Context, reference string) (string, error) {
-			if _, err := ctx.Upload("").Temporary(reference); err != nil {
+			if _, err := ctx.CurrentUpload().Temporary(reference); err != nil {
 				return "", err
 			}
 			processed = append(processed, reference)
@@ -569,7 +569,7 @@ func TestFileUploadsStoreTheCurrentRepeaterItemAfterValidationBeforeTheFormHandl
 		forms.NewRepeater("rows").Schema([]filament.Component{
 			forms.NewFileUpload("photo").Upload(documents()).Required(true).StoreFiles(false).
 				SubmitUsing(func(ctx *filament.Context, value any) (any, error) {
-					path, err := ctx.Upload("").Store(value.(string))
+					path, err := ctx.CurrentUpload().Store(value.(string))
 					paths = append(paths, path)
 
 					return path, err

@@ -29,6 +29,8 @@ import (
 	"go.laravel.com/middleware"
 	"go.laravel.com/storage"
 	"go.laravel.com/web"
+
+	"github.com/filamentphp/filament-laravel-go/internal/uploads"
 )
 
 // UploadComponent opts a keyed field or editor into uploads on its page.
@@ -292,18 +294,31 @@ type BoundUpload struct {
 	err            error
 }
 
-// Upload selects a component by absolute key, or the current
-// component for an empty key. Use the item key, not its position, in repeaters.
+// Upload selects a component by absolute key. Use the item key, not its
+// position, in repeaters.
 func (c *Context) Upload(key string) BoundUpload {
 	resolved := c.where.tree
-	if resolved == nil || memoOf(c).page == nil {
+	if resolved == nil || memoOf(c).page == nil || key == "" {
 		return BoundUpload{err: web.Errorf(http.StatusNotFound, "Upload unavailable.")}
-	}
-	if key == "" {
-		key = c.where.key
 	}
 
 	return resolved.bindUpload(c, key)
+}
+
+// CurrentUpload selects the component the callback belongs to.
+func (c *Context) CurrentUpload() BoundUpload {
+	return c.Upload(c.where.key)
+}
+
+func init() {
+	uploads.IsFilled = func(ctx context.Context, reference string) (bool, error) {
+		c, ok := ctx.(*Context)
+		if !ok {
+			return false, nil
+		}
+
+		return c.CurrentUpload().isFilled(reference)
+	}
 }
 
 func (t *tree) bindUpload(ctx context.Context, key string) BoundUpload {
@@ -378,10 +393,9 @@ func (b BoundUpload) Inspect(reference string, withContents bool) (UploadFile, [
 	return file, contents, err
 }
 
-// IsFilled reports whether the form filled the component with the existing
-// reference itself, rather than the browser sending it alone. It's exported
-// only for forms.FileUpload's validation; applications don't call it.
-func (b BoundUpload) IsFilled(reference string) (bool, error) {
+// isFilled reports whether the form filled the component with the existing
+// reference itself, rather than the browser sending it alone.
+func (b BoundUpload) isFilled(reference string) (bool, error) {
 	if b.err != nil || b.policy == nil || strings.HasPrefix(reference, "tmp:") || strings.HasPrefix(reference, "stage:") {
 		return false, nil
 	}

@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/uploads"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/web"
 	_ "golang.org/x/image/webp"
@@ -669,11 +670,11 @@ func (f *FileUpload) ValidateState(ctx *filament.Context, value any, field filam
 	}
 	checksImage := len(ratios) > 0 || len(dimensions) > 0
 
-	upload := ctx.Upload("")
+	upload := ctx.CurrentUpload()
 	for _, reference := range references {
 		// The server filled this value itself, so it needs no check, as Classic
 		// doesn't check saved files.
-		filled, err := upload.IsFilled(reference)
+		filled, err := uploads.IsFilled(ctx, reference)
 		if err != nil {
 			return "", err
 		}

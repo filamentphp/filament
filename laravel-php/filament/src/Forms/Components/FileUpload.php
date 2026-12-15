@@ -322,12 +322,6 @@ class FileUpload extends Field
     }
 
     /** @internal */
-    public function hasConstantDefault(): bool
-    {
-        return $this->hasDefault && $this->fillUsing === null && ! $this->default instanceof Closure;
-    }
-
-    /** @internal */
     public function savesUploadedFilesWithCallback(): bool
     {
         return $this->saveUploadedFileUsing !== null;

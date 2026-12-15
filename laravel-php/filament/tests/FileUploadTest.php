@@ -385,11 +385,14 @@ it('shows and submits files the form fills without a policy, in any repeater ite
     expect($submitted)->toBe(['cover' => 'covers/a.png', 'rows' => [['photo' => 'rows/c.png']]]);
 });
 
-it('trusts a constant list default in items the browser adds, but nothing an action modal fills from its arguments', function (): void {
+it('trusts constant defaults, including lists and custom upload fields, in items the browser adds, but nothing an action modal fills from its arguments', function (): void {
     $this->disk->put('secret.png', $this->png);
     $this->disk->put('defaults/a.png', $this->png);
     $form = Form::make('files')->schema([
-        Repeater::make('rows')->schema([FileUpload::make('photos')->upload($this->upload)->multiple()->default(['defaults/a.png'])]),
+        Repeater::make('rows')->schema([
+            FileUpload::make('photos')->upload($this->upload)->multiple()->default(['defaults/a.png']),
+            TextInput::make('attachment')->upload($this->upload)->default('defaults/a.png'),
+        ]),
     ])->submitUsing(static fn (): null => null);
     $action = Action::make('avatar')->schema([FileUpload::make('avatar')->upload($this->upload)])
         ->fillForm(static fn (array $arguments): array => ['avatar' => $arguments['path']])
@@ -397,6 +400,9 @@ it('trusts a constant list default in items the browser adds, but nothing an act
     Panel::make('admin')->pages([Page::make('edit')->content([$form, $action])])->register();
 
     $this->postJson('/admin/edit', [...$this->submit, 'state' => ['rows' => ['added'], 'rows.added.photos' => ['defaults/a.png']]])->assertOk()->assertJsonMissingPath('errors');
+    // A custom upload field trusts its constant default too.
+    $this->postJson('/admin/edit', ['component' => 'files.rows.added.attachment', 'reference' => 'defaults/a.png', 'state' => ['rows' => ['added']]], ['X-Filament-Upload' => 'metadata'])->assertOk();
+    $this->postJson('/admin/edit', ['component' => 'files.rows.added.attachment', 'reference' => 'secret.png', 'state' => ['rows' => ['added']]], ['X-Filament-Upload' => 'metadata'])->assertNotFound();
     $this->postJson('/admin/edit', [...$this->submit, 'state' => ['rows' => ['added'], 'rows.added.photos' => ['secret.png']]])->assertOk()->assertJsonStructure(['errors' => ['rows.added.photos']]);
     $this->postJson('/admin/edit', [
         'component' => 'avatar', 'method' => 'applySurface',

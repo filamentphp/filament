@@ -6,6 +6,7 @@ use Aws\Exception\AwsException;
 use Aws\ResultInterface;
 use Closure;
 use DateTimeInterface;
+use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Item;
 use Filament\Schemas\ResolvedComponent;
@@ -1051,7 +1052,7 @@ class Upload
         // A constant default also fills items the browser adds.
         $field = $this->entry->component;
 
-        if ($field instanceof FileUpload && $field->hasConstantDefault() && in_array($reference, static::references($field->getDefault($context)), true)) {
+        if ($field instanceof Field && $field->hasConstantDefault() && in_array($reference, static::references($field->getDefault($context)), true)) {
             return $context;
         }
 

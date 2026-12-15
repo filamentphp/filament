@@ -314,6 +314,12 @@ abstract class Field extends Component
         return $this->fillValue($context, $this->evaluate($this->default, $context));
     }
 
+    /** @internal Whether the default is a fixed value, which no browser input can change. */
+    public function hasConstantDefault(): bool
+    {
+        return $this->fillUsing === null && ! $this->default instanceof Closure;
+    }
+
     /** Whether a new item can use a constant browser value without running application code. */
     public function hasLocalItemDefault(): bool
     {

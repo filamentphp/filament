@@ -359,7 +359,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 				return err
 			}
 			if store {
-				value, err = here.Upload("").storeSubmitted(value, move, save)
+				value, err = here.CurrentUpload().storeSubmitted(value, move, save)
 				if err != nil {
 					return err
 				}

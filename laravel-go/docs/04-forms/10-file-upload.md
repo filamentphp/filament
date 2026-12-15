@@ -415,7 +415,7 @@ import (
 
 forms.NewFileUpload("attachment").
 	SaveUploadedFileUsing(func(ctx *filament.Context, reference string) (string, error) {
-		path, err := ctx.Upload("").Store(reference)
+		path, err := ctx.CurrentUpload().Store(reference)
 		if err != nil {
 			return "", err
 		}
