@@ -104,13 +104,3 @@ When the app lists your package in the plugin's `packages` option, `icons/star.s
 ## Replacing the default icons
 
 Register icon replacements by alias on the backend, in [Laravel PHP](../../laravel-php/docs/02-panels/03-themes.md#replacing-the-default-icons), [Laravel Rust](../../laravel-rust/docs/02-panels/03-themes.md#replacing-the-default-icons) or [Laravel Go](../../laravel-go/docs/02-panels/03-themes.md#replacing-the-default-icons). Each panel page provides them to its components.
-
-To let apps replace an icon in your own component, pass `Icon` an `alias` along with its default `name`:
-
-```tsx
-import { Icon } from '@filament-hq/ui/react'
-
-export function ArchiveIcon() {
-    return <Icon alias="app.archive-button" name="heroicon-archive-box" />
-}
-```
