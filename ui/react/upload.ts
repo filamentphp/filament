@@ -7,7 +7,7 @@ import {
     useState,
 } from 'react'
 
-import type { UploadChunkBytes, UploadFile } from '../core/contract'
+import type { UploadChunkSize, UploadFile } from '../core/contract'
 import { resolveUpload, UploadError, UploadTransfer } from '../core/upload'
 import { MethodsUrlContext } from './call-method'
 import { FormContext } from './form'
@@ -53,7 +53,7 @@ type UploadState =
 export function useUpload({
     componentKey,
     direct = false,
-    chunkBytes,
+    chunkSize,
     disabled = false,
     onUploaded,
 }: {
@@ -61,8 +61,8 @@ export function useUpload({
     componentKey: string
     /** Send bytes to the signed storage URL issued by the component. */
     direct?: boolean
-    /** Match the component's S3 multipart part size when `direct` is enabled. */
-    chunkBytes?: UploadChunkBytes | null
+    /** Match the component's S3 multipart part size in kilobytes when `direct` is enabled. */
+    chunkSize?: UploadChunkSize | null
     disabled?: boolean
     onUploaded: (file: UploadFile) => void
 }) {
@@ -78,8 +78,8 @@ export function useUpload({
     const current = useRef(state)
     // Editors can retain a callback while preparing a file asynchronously.
     const owner = useMemo(
-        () => ({ target, direct, chunkBytes, disabled }),
-        [target, direct, chunkBytes, disabled],
+        () => ({ target, direct, chunkSize, disabled }),
+        [target, direct, chunkSize, disabled],
     )
     const mounted = useRef<typeof owner | null>(null)
     const complete = useRef(onUploaded)
@@ -126,7 +126,7 @@ export function useUpload({
 
         if (!resume) abort()
         const controller =
-            resume ?? new UploadTransfer(target, direct, chunkBytes)
+            resume ?? new UploadTransfer(target, direct, chunkSize)
         const pending: UploadState = { status: 'uploading', controller }
         show(pending)
         setProgress(0)

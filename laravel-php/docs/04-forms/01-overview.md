@@ -208,7 +208,7 @@ TextInput::make('password')
 
 <DynamicSetting language="php" methods="submitUsing()" expressions="none" />
 
-Field submission callbacks return the transformed value and do not run for omitted fields. Keep them free of side effects: an action can validate the parent and run its transforms without saving it. For [file uploads](10-file-upload.md#keeping-or-processing-a-file), use `storeFiles()` or `storeFileUsing()` to store files only on submission. The form's `submitUsing()` receives the resulting `$data` array and handles the operation. Calling either callback setter again replaces its previous callback.
+Field submission callbacks return the transformed value and do not run for omitted fields. Keep them free of side effects: an action can validate the parent and run its transforms without saving it. [File uploads](10-file-upload.md#preventing-files-from-being-stored-permanently) store their files only on submission. The form's `submitUsing()` receives the resulting `$data` array and handles the operation. Calling either callback setter again replaces its previous callback.
 
 ## Field callbacks
 

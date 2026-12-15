@@ -101,9 +101,9 @@ it('uses absolute signed S3 links for temporary PDFs but keeps photos and perman
         ],
     ]);
     $page = FileUploads::make();
-    expect($page->photos->isDirect())->toBeFalse()->and($page->photos->getChunkBytes())->toBeNull()
-        ->and($page->documents->getMaxBytes())->toBe(8 * 1024 * 1024)
-        ->and($page->documents->getChunkBytes())->toBe($chunkBytes);
+    expect($page->photos->isDirect())->toBeFalse()->and($page->photos->getChunkSize())->toBeNull()
+        ->and($page->documents->getMaxSize())->toBe(8 * 1024)
+        ->and($page->documents->getChunkSize())->toBe($chunkBytes / 1024);
 
     Panel::make('direct')->pages([$page])->register();
     $url = '/direct/file-uploads';

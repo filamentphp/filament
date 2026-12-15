@@ -10,8 +10,8 @@ export class ImageExportError extends Error {
     }
 }
 
-export async function checkImageType(file: File, importSvg: boolean) {
-    if (importSvg && file.type === 'image/svg+xml') return
+export async function checkImageType(file: File, editableSvgs: boolean) {
+    if (editableSvgs && file.type === 'image/svg+xml') return
 
     if (file.type === 'image/webp') {
         const header = new DataView(await file.slice(0, 12).arrayBuffer())
@@ -86,10 +86,20 @@ export async function withoutExif(file: File): Promise<File> {
     return file
 }
 
+/** The ratios the editor offers. `null` is a free crop. */
 export function cropRatios(image: FileUploadImage) {
-    return image.circle
-        ? [1]
-        : [...new Set([image.aspectRatio, ...image.aspectRatioOptions])]
+    if (image.circleCropper) return [1]
+    return image.imageEditorAspectRatioOptions.length
+        ? [...new Set(image.imageEditorAspectRatioOptions)]
+        : [image.imageAspectRatio]
+}
+
+/** The ratio processing crops to before upload, without opening the editor. */
+function automaticRatio(image: FileUploadImage) {
+    return image.automaticallyCropImagesToAspectRatio ||
+        image.automaticallyOpenImageEditorForAspectRatio
+        ? image.imageAspectRatio
+        : null
 }
 
 function matchesRatio(width: number, height: number, ratio: number) {
@@ -166,7 +176,12 @@ export function outputSize(
     image: FileUploadImage,
     ratio: number | null,
 ) {
-    const { resizeWidth, resizeHeight, resizeMode, upscale } = image
+    const {
+        automaticallyResizeImagesToWidth: resizeWidth,
+        automaticallyResizeImagesToHeight: resizeHeight,
+        automaticallyResizeImagesMode: resizeMode,
+        automaticallyUpscaleImagesWhenResizing: upscale,
+    } = image
     const pixels = (value: number) => Math.max(1, Math.round(value))
 
     // A required ratio takes precedence over a conflicting resize target.
@@ -205,6 +220,7 @@ export async function applyImageCrop(
     source: ImageBitmap | HTMLImageElement,
     crop: ImageCrop,
     ratio: number | null,
+    circle: boolean,
     signal: AbortSignal,
 ): Promise<File> {
     signal.throwIfAborted()
@@ -214,9 +230,9 @@ export async function applyImageCrop(
     const name = vector ? `${file.name.replace(/\.svg$/i, '')}.png` : file.name
     const fill =
         type !== 'image/jpeg'
-            ? image.fillColor
-            : image.circle
-              ? (image.fillColor ?? 'white')
+            ? image.imageEditorEmptyFillColor
+            : circle
+              ? (image.imageEditorEmptyFillColor ?? 'white')
               : null
 
     // Keep the mask transparent until its background is drawn. JPEG would flatten it to black.
@@ -225,7 +241,7 @@ export async function applyImageCrop(
         height,
         type: fill ? 'image/png' : type,
         name,
-        shape: image.circle ? 'circle' : 'rectangle',
+        shape: circle ? 'circle' : 'rectangle',
     })
     signal.throwIfAborted()
     if (!fill) {
@@ -260,9 +276,8 @@ export async function prepareImage(
     signal: AbortSignal,
 ): Promise<File | null> {
     signal.throwIfAborted()
-    await checkImageType(file, image.importSvg)
+    await checkImageType(file, image.editableSvgs)
     signal.throwIfAborted()
-    if (image.validateOnly) return file
     if (file.type === 'image/svg+xml') return null
 
     const source = await createImageBitmap(file, {
@@ -271,15 +286,23 @@ export async function prepareImage(
     try {
         signal.throwIfAborted()
         const { width, height } = source
-        const ratio = initialRatio(image, width, height)
+        const ratio = automaticRatio(image)
         let crop = { x: 0, y: 0, width, height }
 
         if (ratio && !matchesRatio(width, height, ratio)) {
-            if (image.editor || image.cropOnly) return null
+            if (image.automaticallyOpenImageEditorForAspectRatio) return null
             crop = centerCrop(crop, ratio)
         }
 
-        return await applyImageCrop(file, image, source, crop, ratio, signal)
+        return await applyImageCrop(
+            file,
+            image,
+            source,
+            crop,
+            ratio,
+            false,
+            signal,
+        )
     } finally {
         source.close()
     }

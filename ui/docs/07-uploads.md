@@ -4,7 +4,7 @@ title: Uploads
 
 ## Introduction
 
-Use the built-in `FileUpload` field to choose, drop or paste files. Configure the field's upload policy in [Laravel PHP](../../laravel-php/docs/04-forms/file-upload), [Laravel Rust](../../laravel-rust/docs/04-forms/file-upload) or [Laravel Go](../../laravel-go/docs/04-forms/file-upload). Uploads accept JPEG and PNG by default. Specify other allowed MIME types on the server. Browser checks provide feedback only.
+Use the built-in `FileUpload` field to choose, drop or paste files. Configure the field's upload policy in [Laravel PHP](../../laravel-php/docs/04-forms/file-upload), [Laravel Rust](../../laravel-rust/docs/04-forms/file-upload) or [Laravel Go](../../laravel-go/docs/04-forms/file-upload). Uploads accept JPEG and PNG by default. Specify other allowed MIME types on the server. The field receives them as `acceptedFileTypes`, with `minSize` and `maxSize` in kilobytes. Without `minSize`, any nonempty file passes. Browser checks provide feedback only.
 
 ## Reusing the file picker
 
@@ -14,7 +14,7 @@ For a custom field that sends the same props and enforces the same submission ch
 import { canDuplicateFiles, type ComponentRenderer, FileUpload, type FileUploadFieldProps } from '@filament-hq/ui/react'
 
 const gallery: ComponentRenderer<FileUploadFieldProps> = (props, _children, _schema, key) => (
-    <FileUpload {...props} componentKey={key} layout="grid" />
+    <FileUpload {...props} componentKey={key} panelLayout="grid" />
 )
 gallery.canDuplicateValue = canDuplicateFiles
 
@@ -27,7 +27,7 @@ Use `canDuplicateFiles` with these value shapes to [disable repeater duplication
 
 If the browser doesn't recognize an extension, `mimeTypeMap` can supply a picker hint such as `{ "jfif": "image/jpeg" }`. The browser uses the mapping when its reported type isn't accepted. The panel still detects the type from the bytes and checks it against the upload's allowed types.
 
-The default `list` layout shows one row per file with a small image preview. Set `previewable` to `false` for text-only rows or `layout` to `grid` for large previews. Use `avatar` for a single circular preview. With `reorderable`, users can drag files into place or use the handle's menu or keyboard controls.
+By default, the field shows one row per file with a small image preview, and adds new files at the end. Set `previewable` to `false` for text-only rows or `panelLayout` to `grid` for large previews. Set `avatar` for a single circular preview. With `reorderable`, users can drag files into place or use the handle's menu or keyboard controls. Set `deletable` to `false` to hide the remove button.
 
 Set `fetchFileInformation` to `false` to skip existing file lookups. The field can still show a supplied name, but it won't have the size, preview or links for those files. The server still checks the references on submission.
 
@@ -43,13 +43,17 @@ For a saved image, supply an optional `thumbnailUrl` to display a smaller versio
 
 ### Processing images
 
-An image field processes JPEG, PNG and explicitly allowed WebP images with their EXIF orientation before transfer. Set `orientFromExif` to `false` to crop and edit the stored pixels without applying the camera rotation. Re-encoding removes metadata, flattens animation and can reduce quality. WebP processing requires a browser that can export WebP from a canvas. A required ratio opens the editor on a mismatch when enabled, or crops from the center otherwise. `aspectRatioOptions` adds choices to the initial `aspectRatio`.
+The browser processes images only when `image` is set. The server sets it when the field has an image editor, an automatic crop or resize, or opens the editor for an aspect ratio. Without it, the browser sends the original bytes and the server checks any required aspect ratio on submission, using the dimensions as stored. Checks on the submitted file also apply to existing references.
 
-Use `validateOnly` to send the original bytes without transformations or an editor. This preserves metadata, including any location data. The server checks the dimensions as stored, before EXIF orientation, and any required aspect ratio on submission. Configure dimension bounds on the server. Checks on the submitted file also apply to existing references.
+Processing re-encodes JPEG, PNG and explicitly allowed WebP images with their EXIF orientation. Set `orientImagesFromExif` to `false` to crop and edit the stored pixels without applying the camera rotation. Re-encoding removes metadata, flattens animation and can reduce quality. WebP processing requires a browser that can export WebP from a canvas.
 
-Use `cropOnly` instead of `editor` to ask for a crop only when the selected image doesn't match the required ratio. This keeps pan and zoom available without offering rotation, precision adjustments or later edits.
+With `automaticallyCropImagesToAspectRatio`, an image that doesn't match `imageAspectRatio` is cropped from the center. With `automaticallyOpenImageEditorForAspectRatio`, the user chooses the crop in a dialog instead. `imageAspectRatio` alone doesn't crop.
 
-To import a local SVG, enable `importSvg` with the full editor and allow PNG on the panel. The browser rasterizes the SVG before displaying it in the editor. Only the resulting PNG is uploaded when the user selects **Apply**. After saving, the vector source is unavailable. SVG import doesn't authorize SVG files on the server.
+Images are resized to `automaticallyResizeImagesToWidth` and `automaticallyResizeImagesToHeight` after cropping. The `cover` mode is the default, and images smaller than the target are enlarged unless `automaticallyUpscaleImagesWhenResizing` is `false`.
+
+`imageEditor` adds an Edit button with rotation, flipping and precise adjustments. Without it, the dialog opened for an aspect ratio only offers pan and zoom. The editor offers the `imageEditorAspectRatioOptions` ratios, where `null` is a free crop, or `imageAspectRatio` otherwise. `circleCropper` masks the editor's crop as a circle at 1:1. Automatic crops are never masked.
+
+To import a local SVG, enable `editableSvgs` with the image editor and allow PNG on the panel. The browser rasterizes the SVG before displaying it in the editor. Only the resulting PNG is uploaded when the user selects **Apply**. After saving, the vector source is unavailable. SVG import doesn't authorize SVG files on the server.
 
 ## Uploading from your own control
 
@@ -124,7 +128,7 @@ Call `upload(file)` with a browser `File`, including one from a paste or drop. `
 
 `status` describes the last transfer. Read the current reference from the field, since submitting the form can clear it or replace it with a permanent identifier.
 
-Starting another upload replaces the previous request. Calling `cancel()`, disabling the hook, changing the page URL, `componentKey`, `chunkBytes` or `direct`, or unmounting the component aborts the pending request. Key each upload owner by its stable identity so switching records unmounts the old owner even when both use the same URL. For concurrent uploads, render one keyed owner per file.
+Starting another upload replaces the previous request. Calling `cancel()`, disabling the hook, changing the page URL, `componentKey`, `chunkSize` or `direct`, or unmounting the component aborts the pending request. Key each upload owner by its stable identity so switching records unmounts the old owner even when both use the same URL. For concurrent uploads, render one keyed owner per file.
 
 The enclosing Filament form blocks submission and actions that validate the parent form until all its uploads settle. It doesn't automatically submit afterwards. Outside a Filament form, manage submission in your application.
 
@@ -140,7 +144,7 @@ For a whole file, the hook asks the panel for a short-lived upload ticket, sends
 
 ## Splitting a file into parts
 
-Only direct S3 uploads support `chunkBytes`. Choose a part size from 5 MiB through 5 GiB on the panel, large enough for the largest allowed file to fit in 1,000 parts. `FileUpload` uses it automatically. For a custom control, pass `direct: true` and the same `chunkBytes` to `useUpload()`. With no part size, or for a file no larger than one part, the browser sends one `PUT`. Uploads through the panel always send the whole file in one `POST`.
+Only direct S3 uploads support `chunkSize`. Choose a part size in kilobytes on the panel, from 5120 (5 MiB) through 5242880 (5 GiB), large enough for the largest allowed file to fit in 1,000 parts. `FileUpload` uses it automatically. For a custom control, pass `direct: true` and the same `chunkSize` to `useUpload()`. With no part size, or for a file no larger than one part, the browser sends one `PUT`. Uploads through the panel always send the whole file in one `POST`.
 
 Larger files use S3 multipart upload. The browser sends up to three parts concurrently per file and reports progress across the whole file. Allow one panel request per part plus requests to start and complete the upload in your rate limits. Each signed URL lasts at most five minutes. The upload ticket lasts one hour.
 
@@ -195,7 +199,7 @@ Send `POST` requests to the page's `methodsUrl`, preserving its query parameters
 For S3 multipart uploads, send JSON to the same panel endpoint with the following `X-Filament-Upload` values:
 
 1. `start`: send the total byte count, for example `{ "size": 7340032 }`, and expect `200` with `{ "ticket": "…" }`.
-2. `sign-part`: send `{ "ticket": "…", "partNumber": 1 }` for each part, numbered from 1 in file order. The `200` response contains `url` and `headers`. Send the raw slice to that URL with `PUT` and the supplied headers. Use exactly `chunkBytes` per part except for the final remainder.
+2. `sign-part`: send `{ "ticket": "…", "partNumber": 1 }` for each part, numbered from 1 in file order. The `200` response contains `url` and `headers`. Send the raw slice to that URL with `PUT` and the supplied headers. Use exactly `chunkSize` kilobytes per part except for the final remainder.
 3. `complete`: once storage has accepted every part, send `{ "ticket": "…" }` and expect `201`. The panel lists the parts in S3. You don't need to read or expose `ETag` headers in CORS.
 4. To abandon an unfinished upload instead, use `abort` with `{ "ticket": "…" }` and expect `204`.
 

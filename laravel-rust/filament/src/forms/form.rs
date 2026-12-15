@@ -14,6 +14,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
+use super::file_upload::RULES_CONTAINER_KEY;
 use super::{
     CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys, join, relative,
     set_path,
@@ -831,6 +832,10 @@ impl Form {
                 }
             };
 
+            // `Dimensions` rules find the files the file upload checked by their full path.
+            if laravel::context::Context::current().is_some() {
+                laravel::context::add_hidden(RULES_CONTAINER_KEY, &container);
+            }
             match rules.validate(&input).await {
                 Ok(()) => {}
                 Err(ValidationError::Invalid(errors)) => {

@@ -10,7 +10,6 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\FileUploadImage;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
@@ -177,13 +176,13 @@ class ConformanceFixture
             $tool('approver')->methods(['approve' => Method::write(static fn (Context $context) => $context->set('status', 'approved'))]),
         ])->fillUsing(static fn (): array => ['plan' => 'pro', 'nickname' => 'old']);
 
-        $documents = Upload::make('documents', 68, static fn (): string => 'member', ['image/png'])
+        $documents = Upload::make('documents')->scopeUsing(static fn (): string => 'member')->acceptedFileTypes(['image/png'])->maxSize(1)
             ->previewUrlUsing(static fn (): string => '')
-            ->downloadUrlUsing(static fn (): string => " \u{A0}\u{FEFF}");
-        $receipts = Upload::make('receipts', 68, static fn (): string => 'member', ['image/png'])
+            ->getDownloadableFileUrlUsing(static fn (): string => " \u{A0}\u{FEFF}");
+        $receipts = Upload::make('receipts')->scopeUsing(static fn (): string => 'member')->acceptedFileTypes(['image/png'])->maxSize(1)
             ->rateLimit(1)
             ->metadataRateLimit(2);
-        $restricted = Upload::make('restricted', 1024, static fn (): null => null, ['image/png']);
+        $restricted = Upload::make('restricted')->scopeUsing(static fn (): null => null)->acceptedFileTypes(['image/png'])->maxSize(1);
 
         return Panel::make('admin')->pages([static::primaryPage([
             Form::make('form')->schema([
@@ -261,8 +260,8 @@ class ConformanceFixture
             static::selectsPage(), static::selectCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->schema([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
-                FileUpload::make('photos')->upload($documents)->multiple()->withFileNames()->reorderable()->layout('grid')
-                    ->maxFiles(2)->maxParallelUploads(1)->image(FileUploadImage::make(editor: true, aspectRatio: 1)),
+                FileUpload::make('photos')->upload($documents)->multiple()->withFileNames()->reorderable()->panelLayout('grid')
+                    ->maxFiles(2)->maxParallelUploads(1)->imageEditor()->imageAspectRatio('1:1'),
             ])]),
             Page::make('upload-access')->schema([
                 Form::make('files')->schema([

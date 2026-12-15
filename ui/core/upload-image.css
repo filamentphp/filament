@@ -1,4 +1,4 @@
-.fi-fo-upload-image-backdrop {
+.fi-fo-file-upload-editor-overlay {
     @apply fixed inset-0 m-0 h-auto w-auto p-0;
 
     border: 0;
@@ -17,7 +17,7 @@
     }
 }
 
-.fi-fo-upload-image-editor {
+.fi-fo-file-upload-editor {
     @apply gap-fi-group bg-fi-surface p-fi-section text-fi-body text-fi-text fixed inset-0 m-auto grid h-fit w-fit grid-cols-1 overflow-y-auto overscroll-contain;
 
     max-width: calc(100% - 2rem);
@@ -34,7 +34,7 @@
         max-height: calc(100dvh - 1rem);
     }
 
-    & .fi-fo-upload-image-heading {
+    & .fi-fo-file-upload-editor-header {
         @apply gap-fi-action flex flex-wrap items-center justify-between;
 
         & span {
@@ -44,32 +44,32 @@
         }
     }
 
-    & .fi-fo-upload-image-title {
+    & .fi-fo-file-upload-editor-heading {
         @apply text-fi-title m-0;
 
         font-weight: var(--font-weight-semibold, 600);
         letter-spacing: var(--fi-letter-spacing-title);
     }
 
-    & .fi-fo-upload-image-description {
+    & .fi-fo-file-upload-editor-description {
         @apply text-fi-muted m-0 text-pretty;
     }
 
-    & .fi-fo-upload-image-error {
+    & .fi-fo-file-upload-editor-error-message {
         @apply text-fi-danger m-0;
     }
 
-    & .fi-fo-upload-image-actions {
+    & .fi-fo-file-upload-editor-control-panel-footer {
         @apply gap-fi-action pt-fi-group flex flex-wrap justify-end;
 
         border-top: var(--fi-border-width) solid var(--fi-divider-color);
 
-        & .fi-fo-upload-image-tool {
+        & .fi-fo-file-upload-editor-tool {
             @apply me-auto;
         }
     }
 
-    & .fi-fo-upload-image-tool {
+    & .fi-fo-file-upload-editor-tool {
         @apply rounded-fi text-fi-label gap-fi-control-gap inline-flex cursor-pointer items-center justify-center border-0 bg-transparent px-2 py-0;
 
         min-height: var(--fi-control-min-height);
@@ -104,11 +104,11 @@
     }
 }
 
-.fi-fo-upload-image-cropper,
-.fi-fo-upload-image-precision {
+.fi-fo-file-upload-editor-image-ctn,
+.fi-fo-file-upload-editor-precision {
     @apply gap-fi-action grid min-w-0 grid-cols-1;
 
-    & .fi-fo-upload-image-viewport {
+    & .fi-fo-file-upload-editor-image {
         @apply rounded-fi relative mx-auto max-w-full touch-none overflow-hidden p-5;
 
         max-height: clamp(10rem, 100dvh - 22rem, 65dvh);
@@ -130,7 +130,7 @@
         }
     }
 
-    & .fi-fo-upload-image-selection {
+    & .fi-fo-file-upload-editor-selection {
         color: var(--fi-surface-bg);
         outline: var(--fi-border-width) solid currentColor;
         box-shadow: 0 0 0 100vmax
@@ -152,7 +152,7 @@
         }
     }
 
-    & .fi-fo-upload-image-grid {
+    & .fi-fo-file-upload-editor-grid {
         @apply pointer-events-none absolute inset-0 overflow-hidden;
 
         border-radius: inherit;
@@ -180,7 +180,7 @@
         }
     }
 
-    & .fi-fo-upload-image-handle {
+    & .fi-fo-file-upload-editor-handle {
         @apply size-8;
 
         translate: -50% -50%;
@@ -202,19 +202,19 @@
         }
     }
 
-    & .fi-fo-upload-image-tools {
+    & .fi-fo-file-upload-editor-control-panel-group {
         @apply gap-fi-action flex flex-wrap items-center justify-between;
 
         contain: inline-size;
     }
 
-    & .fi-fo-upload-image-options {
+    & .fi-fo-file-upload-editor-aspect-ratio-options {
         @apply flex flex-wrap gap-0.5 p-1;
 
         background-color: var(--fi-track-fill);
         border-radius: calc(var(--fi-corner-radius) + var(--spacing, 0.25rem));
 
-        & .fi-fo-upload-image-tool[data-checked] {
+        & .fi-fo-file-upload-editor-tool[data-checked] {
             @apply text-fi-text;
 
             background-color: var(--fi-raised-bg);
@@ -230,7 +230,7 @@
         }
     }
 
-    & .fi-fo-upload-image-adjustments {
+    & .fi-fo-file-upload-editor-control-panel {
         @apply gap-fi-action flex flex-wrap items-center justify-center;
 
         & [data-slot='toolbar-group'] {
@@ -259,7 +259,7 @@
         }
     }
 
-    & .fi-fo-upload-image-values {
+    & .fi-fo-file-upload-editor-values {
         @apply gap-fi-action m-0 grid min-w-0 border-0 p-0;
 
         grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr));
@@ -273,10 +273,10 @@
         }
     }
 
-    & .fi-fo-upload-image-zoom {
+    & .fi-fo-file-upload-editor-zoom {
         @apply flex min-w-0 grow basis-56 items-center gap-1;
 
-        & .fi-fo-upload-image-tool:last-child {
+        & .fi-fo-file-upload-editor-tool:last-child {
             @apply min-w-16;
         }
 

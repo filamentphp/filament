@@ -8,17 +8,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::expression::state;
 use filament::forms::{
-    FileUpload, FileUploadImage, FileUploadLayout, FileUploadResizeMode, Form, TextInput,
+    Dimensions, FileUpload, FileUploadPanelLayout, FileUploadResizeMode, Form, TextInput,
 };
 use filament::schemas::{Action, Component, Method, Section};
 use filament::{Context, Page, Panel, Schema, Upload};
 use image::{DynamicImage, ImageFormat};
+use laravel::auth::Authenticatable;
 use laravel::config::filesystems::S3Disk;
+use laravel::hash::PasswordHash;
 use laravel::http::client::Attachment;
 use laravel::storage;
 use laravel::stream::TryStreamExt;
 use laravel::testing::TestRequest;
 use laravel::testing::prelude::*;
+use laravel::validation::Rule;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -27,7 +30,8 @@ use common::{METHODS, PAGE, Submission, Submitted};
 fn documents() -> Upload {
     Upload::new("documents")
         .scope_using(|_| async { Ok(Some("member".to_owned())) })
-        .max_bytes(4096)
+        .max_size(4)
+        .directory("uploads")
 }
 
 fn image(width: u32, height: u32, format: ImageFormat) -> Vec<u8> {
@@ -48,6 +52,27 @@ fn upload(app: &Application, component: &str) -> TestRequest {
         )
 }
 
+type Configure = fn(FileUpload) -> FileUpload;
+
+#[derive(Clone)]
+struct User(i64);
+
+impl Authenticatable for User {
+    type Id = i64;
+
+    fn auth_id(&self) -> i64 {
+        self.0
+    }
+
+    fn auth_password(&self) -> Option<&PasswordHash> {
+        None
+    }
+
+    fn remember_token(&self) -> Option<&str> {
+        None
+    }
+}
+
 #[laravel::test]
 async fn a_field_uses_the_page_url_and_its_own_policy_and_presentation_settings() {
     let upload = documents().temporary_disk("s3").direct(true);
@@ -55,9 +80,8 @@ async fn a_field_uses_the_page_url_and_its_own_policy_and_presentation_settings(
         FileUpload::new("portrait")
             .upload(Upload::new("unused"))
             .upload(upload.clone())
-            .layout(FileUploadLayout::Avatar)
-            .image(FileUploadImage::new())
-            .image(None)
+            .panel_layout(FileUploadPanelLayout::Grid)
+            .panel_layout(None)
             .placeholder(|context: Context| async move {
                 Ok(context
                     .request()
@@ -65,7 +89,7 @@ async fn a_field_uses_the_page_url_and_its_own_policy_and_presentation_settings(
                     .expect("label")
                     .to_owned())
             })
-            .removable(state("portrait").is_filled()),
+            .deletable(state("portrait").is_filled()),
         FileUpload::new("gallery")
             .upload(upload)
             .mime_type_map([("old", "image/png")])
@@ -74,22 +98,16 @@ async fn a_field_uses_the_page_url_and_its_own_policy_and_presentation_settings(
             .max_files(1)
             .multiple(true)
             .max_files(None)
-            .image(FileUploadImage::new().editor(true))
-            .image(
-                FileUploadImage::new()
-                    .orient_from_exif(false)
-                    .min_width(100)
-                    .max_width(200)
-                    .min_height(60)
-                    .max_height(120)
-                    .resize_width(200)
-                    .resize_height(120)
-                    .resize_mode(FileUploadResizeMode::Cover)
-                    .upscale(true)
-                    .viewport_width(300)
-                    .viewport_height(250)
-                    .fill_color("#fff"),
-            ),
+            .panel_layout(FileUploadPanelLayout::Grid)
+            .image_editor(true)
+            .orient_images_from_exif(false)
+            .automatically_resize_images_to_width(200)
+            .automatically_resize_images_to_height(120)
+            .automatically_resize_images_mode(FileUploadResizeMode::Contain)
+            .automatically_upscale_images_when_resizing(false)
+            .image_editor_viewport_width(300)
+            .image_editor_viewport_height(250)
+            .image_editor_empty_fill_color("#fff"),
     ]);
     let app = common::configure([Panel::new("admin")
         .pages([Page::new("settings").schema([form])])
@@ -113,9 +131,9 @@ async fn a_field_uses_the_page_url_and_its_own_policy_and_presentation_settings(
         .equals("page.methodsUrl", "/office/settings?record=4&lang=fr")
         .missing("page.schema.0.schema.0.props.uploadUrl")
         .equals("page.schema.0.schema.0.props.direct", json!(true))
-        .equals("page.schema.0.schema.0.props.minBytes", json!(1))
-        .equals("page.schema.0.schema.0.props.maxBytes", json!(4096))
-        .equals("page.schema.0.schema.0.props.chunkBytes", json!(null))
+        .equals("page.schema.0.schema.0.props.minSize", json!(null))
+        .equals("page.schema.0.schema.0.props.maxSize", json!(4))
+        .equals("page.schema.0.schema.0.props.chunkSize", json!(null))
         .equals("page.schema.0.schema.0.props.mimeTypeMap", json!({}))
         .equals(
             "page.schema.0.schema.1.props.mimeTypeMap",
@@ -124,50 +142,232 @@ async fn a_field_uses_the_page_url_and_its_own_policy_and_presentation_settings(
         .equals("page.schema.0.schema.0.props.fetchFileInformation", true)
         .equals("page.schema.0.schema.1.props.fetchFileInformation", false)
         .equals(
-            "page.schema.0.schema.0.props.acceptedMimeTypes",
+            "page.schema.0.schema.0.props.acceptedFileTypes",
             json!(["image/jpeg", "image/png"]),
         )
-        .equals("page.schema.0.schema.0.props.layout", json!("avatar"))
+        .equals("page.schema.0.schema.0.props.panelLayout", json!(null))
+        .equals("page.schema.0.schema.1.props.panelLayout", json!("grid"))
+        .equals("page.schema.0.schema.0.props.avatar", json!(false))
         .equals("page.schema.0.schema.0.props.image", json!(null))
         .equals(
             "page.schema.0.schema.0.props.placeholder",
             json!("Choose an image"),
         )
         .equals(
-            "page.schema.0.schema.0.expressions.removable",
+            "page.schema.0.schema.0.expressions.deletable",
             json!({ "filled": { "state": "portrait" } }),
         )
         .equals("page.schema.0.schema.1.props.maxFiles", json!(30));
     response.assert_inertia().equals(
         "page.schema.0.schema.1.props.image",
         json!({
-            "validateOnly": false, "orientFromExif": false, "editor": false, "importSvg": false, "cropOnly": false, "circle": false,
-            "aspectRatio": null, "aspectRatioOptions": [],
-            "resizeWidth": 200, "resizeHeight": 120, "resizeMode": "cover", "upscale": true,
-            "viewportWidth": 300, "viewportHeight": 250, "fillColor": "#fff"
+            "imageEditor": true, "circleCropper": false, "editableSvgs": false, "orientImagesFromExif": false,
+            "imageAspectRatio": null, "automaticallyCropImagesToAspectRatio": false,
+            "automaticallyOpenImageEditorForAspectRatio": false, "imageEditorAspectRatioOptions": [],
+            "automaticallyResizeImagesMode": "contain", "automaticallyResizeImagesToWidth": 200,
+            "automaticallyResizeImagesToHeight": 120, "automaticallyUpscaleImagesWhenResizing": false,
+            "imageEditorViewportWidth": 300, "imageEditorViewportHeight": 250, "imageEditorEmptyFillColor": "#fff"
         }),
     );
 }
 
 #[laravel::test]
-async fn the_current_schema_sets_type_size_count_and_image_limits_for_intake_and_submission() {
+async fn without_a_policy_signed_in_users_upload_to_their_own_scope_and_guests_are_denied() {
+    let submitted = Submitted::default();
+    let app = common::form_app(submitted.form().schema([FileUpload::new("cover")]));
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.maxSize", 12 * 1024)
+        .equals("page.schema.0.schema.0.props.minSize", json!(null))
+        .equals(
+            "page.schema.0.schema.0.props.acceptedFileTypes",
+            json!(["image/jpeg", "image/png"]),
+        );
+
+    app.scope(async || {
+        let disk = storage::fake("local").expect("disk");
+        upload(&app, "settings.cover").await.assert_status(403);
+        assert!(
+            disk.all_files("")
+                .try_next()
+                .await
+                .expect("files")
+                .is_none()
+        );
+
+        let owner = User(1);
+        let reference = upload(&app, "settings.cover")
+            .acting_as(&owner)
+            .await
+            .assert_status(201)
+            .json()["reference"]
+            .clone();
+        let metadata = |user: &User| {
+            app.post(METHODS)
+                .header("x-filament-upload", "metadata")
+                .json(json!({ "component": "settings.cover", "reference": reference }))
+                .acting_as(user)
+        };
+        metadata(&User(2)).await.assert_status(404);
+        metadata(&owner).await.assert_ok();
+
+        app.post(METHODS)
+            .json(common::submit(json!({ "cover": reference })))
+            .acting_as(&User(2))
+            .await
+            .assert_errors(&["cover"]);
+        app.post(METHODS)
+            .json(common::submit(json!({ "cover": reference })))
+            .acting_as(&owner)
+            .await
+            .assert_submitted();
+        let path = submitted.get().expect("submitted")["cover"]
+            .as_str()
+            .expect("stored path")
+            .to_owned();
+        assert!(!path.contains('/'), "stored at the disk's root: {path}");
+        disk.assert_contents(&path, &image(4, 4, ImageFormat::Png))
+            .await;
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn field_storage_type_size_and_naming_settings_replace_the_policys_in_either_order() {
+    let submitted = Submitted::default();
+    let policy = documents()
+        .accepted_file_types(["image/jpeg"])
+        .max_size(1)
+        .get_uploaded_file_name_for_storage_using(|_, _| async { Ok("policy".to_owned()) });
+    let form = submitted.form().schema([
+        FileUpload::new("cover")
+            .directory("covers")
+            .accepted_file_types(["image/png"])
+            .max_size(3)
+            .min_size(1)
+            .upload(policy.clone())
+            .get_uploaded_file_name_for_storage_using(|_, _| async { Ok("field".to_owned()) }),
+        FileUpload::new("photo").upload(policy),
+    ]);
+    let app = common::form_app(form);
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.maxSize", 3)
+        .equals("page.schema.0.schema.0.props.minSize", 1)
+        .equals(
+            "page.schema.0.schema.0.props.acceptedFileTypes",
+            json!(["image/png"]),
+        )
+        .equals("page.schema.0.schema.1.props.maxSize", 1)
+        .equals("page.schema.0.schema.1.props.minSize", json!(null))
+        .equals(
+            "page.schema.0.schema.1.props.acceptedFileTypes",
+            json!(["image/jpeg"]),
+        );
+
+    app.scope(async || {
+        let disk = storage::fake("local").expect("disk");
+        let mut bytes = image(4, 4, ImageFormat::Png);
+        let receive = |component, bytes: Vec<u8>| {
+            app.post(METHODS)
+                .header("x-filament-upload", "upload")
+                .form([("component", component)])
+                .attach("file", Attachment::from_data(bytes, "cover.png"))
+        };
+        receive("settings.cover", bytes.clone())
+            .await
+            .assert_status(422);
+        receive("settings.photo", bytes.clone())
+            .await
+            .assert_status(422);
+        bytes.resize(2048, 0);
+        let reference = &receive("settings.cover", bytes.clone())
+            .await
+            .assert_status(201)
+            .json()["reference"];
+        app.post(METHODS)
+            .json(common::submit(json!({ "cover": reference })))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            submitted.get(),
+            Some(json!({ "cover": "covers/field.png", "photo": null }))
+        );
+        disk.assert_contents("covers/field.png", &bytes).await;
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn new_files_are_stored_by_default_and_moving_them_deletes_the_temporary_copy() {
+    let submitted = Submitted::default();
+    let form =
+        submitted.form().schema([
+            FileUpload::new("cover").upload(documents()),
+            FileUpload::new("photo").upload(documents()).move_files(
+                |context: Context| async move { Ok(context.request().header("x-move").is_some()) },
+            ),
+        ]);
+    let app = common::form_app(form);
+    app.scope(async || {
+        let disk = storage::fake("local").expect("disk");
+        let temporary_files = async || {
+            disk.all_files("filament-uploads")
+                .try_collect::<Vec<_>>()
+                .await
+                .expect("files")
+        };
+        let cover = upload(&app, "settings.cover").await;
+        let cover = &cover.assert_status(201).json()["reference"];
+        let photo = upload(&app, "settings.photo").await;
+        let photo = &photo.assert_status(201).json()["reference"];
+        let body = common::submit(json!({ "cover": cover, "photo": photo }));
+
+        app.post(METHODS).json(&body).await.assert_submitted();
+        assert_eq!(temporary_files().await.len(), 2);
+        app.post(METHODS)
+            .header("x-move", "true")
+            .json(&body)
+            .await
+            .assert_submitted();
+        assert_eq!(temporary_files().await.len(), 1);
+        let values = submitted.get().expect("submitted");
+        for path in [&values["cover"], &values["photo"]] {
+            let path = path.as_str().expect("stored path");
+            assert!(path.starts_with("uploads/"));
+            disk.assert_contents(path, &image(4, 4, ImageFormat::Png))
+                .await;
+        }
+        app.post(METHODS)
+            .json(&body)
+            .await
+            .assert_errors(&["photo"]);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn the_current_schema_sets_type_size_count_and_ratio_limits_for_intake_and_submission() {
     let submitted = Submitted::default();
     let attachments = Section::new("Attachments").schema(|context: Context| async move {
         let badge = context.get("kind") == "badge";
         let policy = if badge {
-            documents()
-                .accepted_mime_types(["image/png"])
-                .max_bytes(256)
+            documents().accepted_file_types(["image/png"]).max_size(1)
         } else {
-            documents().accepted_mime_types(["image/png", "application/pdf"])
+            documents().accepted_file_types(["image/png", "application/pdf"])
         };
         Ok(Schema::new([FileUpload::new("files")
             .upload(policy)
+            .store_files(false)
             .multiple(true)
             .max_files(if badge { 1 } else { 2 })
-            .image(
-                badge.then(|| FileUploadImage::new().aspect_ratio(1.0)),
-            )]))
+            .image_aspect_ratio(if badge {
+                vec!["1:1"]
+            } else {
+                Vec::new()
+            })]))
     });
     let app = common::form_app(submitted.form().schema([
         Component::from(TextInput::new("kind").live(true)),
@@ -177,15 +377,16 @@ async fn the_current_schema_sets_type_size_count_and_image_limits_for_intake_and
         .await
         .assert_inertia()
         .equals("page.schema.0.schema.1.schema.0.props.maxFiles", 2)
-        .equals("page.schema.0.schema.1.schema.0.props.maxBytes", 4096)
+        .equals("page.schema.0.schema.1.schema.0.props.maxSize", 4)
         .equals("page.schema.0.schema.1.schema.0.props.image", json!(null));
     let badge = json!({"kind":"badge"});
     let response = app.post(METHODS).json(common::update("kind", &badge)).await;
     let props = &response.assert_ok().json()["schema"][1]["schema"][0]["props"];
-    assert_eq!(props["acceptedMimeTypes"], json!(["image/png"]));
+    assert_eq!(props["acceptedFileTypes"], json!(["image/png"]));
     assert_eq!(props["maxFiles"], 1);
-    assert_eq!(props["maxBytes"], 256);
-    assert_eq!(props["image"]["aspectRatio"], 1.0);
+    assert_eq!(props["maxSize"], 1);
+    // A ratio alone is checked on submission, without cropping in the browser.
+    assert_eq!(props["image"], json!(null));
 
     app.scope(async || storage::fake("local"))
         .await
@@ -206,7 +407,7 @@ async fn the_current_schema_sets_type_size_count_and_image_limits_for_intake_and
     };
     let square = image(4, 4, ImageFormat::Png);
     let mut oversized = square.clone();
-    oversized.resize(257, 0);
+    oversized.resize(1025, 0);
     for bytes in [b"%PDF-1.7".to_vec(), oversized] {
         upload(&badge.to_string(), bytes.clone())
             .await
@@ -234,29 +435,38 @@ async fn the_current_schema_sets_type_size_count_and_image_limits_for_intake_and
 }
 
 #[laravel::test]
-async fn svg_import_and_crop_only_leave_upload_types_and_required_ratios_enforced() {
+async fn svg_editing_and_the_crop_prompt_leave_upload_types_and_required_ratios_enforced() {
     let submitted = Submitted::default();
-    let upload = documents().accepted_mime_types(["image/png"]);
+    let upload = documents().accepted_file_types(["image/png"]);
     let form = submitted.form().schema([
         FileUpload::new("logo")
             .upload(upload.clone())
-            .image(FileUploadImage::new().import_svg(true).editor(true)),
+            .editable_svgs(true)
+            .image_editor(true),
         FileUpload::new("cover")
             .upload(upload)
-            .image(FileUploadImage::new().crop_only(true).aspect_ratio(1.0)),
+            .automatically_open_image_editor_for_aspect_ratio(true)
+            .image_aspect_ratio("1:1"),
     ]);
     let app = common::form_app(form);
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.image.importSvg", true)
-        .equals("page.schema.0.schema.0.props.image.cropOnly", false)
+        .equals("page.schema.0.schema.0.props.image.editableSvgs", true)
         .equals(
-            "page.schema.0.schema.0.props.acceptedMimeTypes",
+            "page.schema.0.schema.0.props.image.automaticallyOpenImageEditorForAspectRatio",
+            false,
+        )
+        .equals(
+            "page.schema.0.schema.0.props.acceptedFileTypes",
             json!(["image/png"]),
         )
-        .equals("page.schema.0.schema.1.props.image.cropOnly", true)
-        .equals("page.schema.0.schema.1.props.image.editor", false);
+        .equals(
+            "page.schema.0.schema.1.props.image.automaticallyOpenImageEditorForAspectRatio",
+            true,
+        )
+        .equals("page.schema.0.schema.1.props.image.imageAspectRatio", 1.0)
+        .equals("page.schema.0.schema.1.props.image.imageEditor", false);
 
     app.scope(async || {
         let _disk = storage::fake("local").expect("disk");
@@ -303,23 +513,21 @@ async fn svg_import_and_crop_only_leave_upload_types_and_required_ratios_enforce
 }
 
 #[laravel::test]
-async fn the_avatar_preset_replaces_multiple_and_image_settings_and_can_be_overridden() {
+async fn the_avatar_shortcut_sets_one_square_image_and_later_settings_replace_its_own() {
     let form = Form::new("settings").schema([
         FileUpload::new("portrait")
             .upload(documents())
             .multiple(true)
             .max_files(4)
-            .image(FileUploadImage::new().upscale(true).editor(true))
+            .automatically_upscale_images_when_resizing(true)
+            .image_editor(true)
             .avatar(),
         FileUpload::new("thumbnail")
             .upload(documents())
             .avatar()
-            .image(
-                FileUploadImage::new()
-                    .aspect_ratio(1.0)
-                    .editor(true)
-                    .circle(true),
-            ),
+            .image_editor(true)
+            .circle_cropper(true)
+            .automatically_resize_images_to_width(None),
     ]);
     let app = common::form_app(form);
     app.get(PAGE)
@@ -327,18 +535,43 @@ async fn the_avatar_preset_replaces_multiple_and_image_settings_and_can_be_overr
         .assert_inertia()
         .equals("page.schema.0.schema.0.props.multiple", false)
         .equals("page.schema.0.schema.0.props.maxFiles", 1)
-        .equals("page.schema.0.schema.0.props.layout", "avatar")
-        .equals("page.schema.0.schema.0.props.image.aspectRatio", 1.0)
-        .equals("page.schema.0.schema.0.props.image.resizeWidth", 500)
-        .equals("page.schema.0.schema.0.props.image.resizeHeight", 500)
-        .equals("page.schema.0.schema.0.props.image.resizeMode", "cover")
-        .equals("page.schema.0.schema.0.props.image.upscale", false)
-        .equals("page.schema.0.schema.0.props.image.orientFromExif", true)
-        .equals("page.schema.0.schema.0.props.image.editor", false)
-        .equals("page.schema.0.schema.1.props.image.editor", true)
-        .equals("page.schema.0.schema.1.props.image.circle", true)
+        .equals("page.schema.0.schema.0.props.avatar", true)
+        .equals("page.schema.0.schema.0.props.panelLayout", json!(null))
         .equals(
-            "page.schema.0.schema.1.props.image.resizeWidth",
+            "page.schema.0.schema.0.props.acceptedFileTypes",
+            json!(["image/jpeg", "image/png", "image/webp"]),
+        )
+        .equals("page.schema.0.schema.0.props.image.imageAspectRatio", 1.0)
+        .equals(
+            "page.schema.0.schema.0.props.image.automaticallyCropImagesToAspectRatio",
+            true,
+        )
+        .equals(
+            "page.schema.0.schema.0.props.image.automaticallyResizeImagesToWidth",
+            500,
+        )
+        .equals(
+            "page.schema.0.schema.0.props.image.automaticallyResizeImagesToHeight",
+            500,
+        )
+        .equals(
+            "page.schema.0.schema.0.props.image.automaticallyResizeImagesMode",
+            "cover",
+        )
+        .equals(
+            "page.schema.0.schema.0.props.image.automaticallyUpscaleImagesWhenResizing",
+            false,
+        )
+        .equals(
+            "page.schema.0.schema.0.props.image.orientImagesFromExif",
+            true,
+        )
+        .equals("page.schema.0.schema.0.props.image.imageEditor", true)
+        .equals("page.schema.0.schema.0.props.image.circleCropper", false)
+        .equals("page.schema.0.schema.1.props.image.imageEditor", true)
+        .equals("page.schema.0.schema.1.props.image.circleCropper", true)
+        .equals(
+            "page.schema.0.schema.1.props.image.automaticallyResizeImagesToWidth",
             json!(null),
         );
 }
@@ -346,22 +579,19 @@ async fn the_avatar_preset_replaces_multiple_and_image_settings_and_can_be_overr
 #[laravel::test]
 async fn the_panel_checks_the_fields_limits_image_settings_and_policy_at_startup() {
     let form = Form::new("settings").schema([
-        FileUpload::new("missing"),
         FileUpload::new("photos")
             .upload(documents())
+            .avatar()
             .multiple(true)
-            .layout(FileUploadLayout::Avatar),
+            .max_files(2),
         FileUpload::new("cover")
-            .upload(documents().accepted_mime_types(["image/png", "application/pdf"]))
+            .upload(documents().accepted_file_types(["image/png", "application/pdf"]))
             .max_files(2)
             .min_files(3)
             .max_parallel_uploads(0)
-            .image(
-                FileUploadImage::new()
-                    .aspect_ratio(f64::NAN)
-                    .circle(true)
-                    .resize_width(0),
-            ),
+            .image_aspect_ratio(["0:1", "1:1"])
+            .automatically_crop_images_to_aspect_ratio(true)
+            .automatically_resize_images_to_width(0),
     ]);
     let app = common::form_app(form);
     let error = app
@@ -370,18 +600,27 @@ async fn the_panel_checks_the_fields_limits_image_settings_and_policy_at_startup
         .expect_err("invalid upload configuration")
         .to_string();
     for problem in [
-        "upload()",
-        "avatar layout",
+        "avatar()",
         "max_files()",
         "min_files()",
         "max_parallel_uploads()",
-        "aspect_ratio()",
-        "circle(true)",
-        "dimensions",
-        "PNG, JPEG and WebP",
+        "\"W:H\"",
+        "exactly one image_aspect_ratio()",
+        "dimensions must be positive",
+        "JPEG, PNG and WebP",
     ] {
         assert!(error.contains(problem), "missing {problem}: {error}");
     }
+}
+
+#[laravel::test]
+async fn a_closure_setting_is_checked_when_it_is_evaluated() {
+    let form = Form::new("settings").schema([FileUpload::new("cover")
+        .upload(documents())
+        .max_parallel_uploads(|_| async { Ok(0) })]);
+    let app = common::form_app(form);
+    app.boot().await.expect("closures are checked later");
+    app.get(PAGE).await.assert_status(500);
 }
 
 #[laravel::test]
@@ -395,7 +634,7 @@ async fn extension_hints_must_use_lowercase_ascii_letters_or_digits_and_an_accep
     ] {
         let form = Form::new("settings").schema([FileUpload::new("cover")
             .mime_type_map([mapping])
-            .upload(documents().accepted_mime_types(["image/png"]))]);
+            .upload(documents().accepted_file_types(["image/png"]))]);
         let error = common::form_app(form)
             .boot()
             .await
@@ -405,35 +644,42 @@ async fn extension_hints_must_use_lowercase_ascii_letters_or_digits_and_an_accep
 }
 
 #[laravel::test]
-async fn the_panel_rejects_incompatible_svg_import_and_crop_only_settings() {
-    for (image, mime_type, problem) in [
+async fn the_panel_rejects_incompatible_svg_editing_and_automatic_cropping_settings() {
+    let cases: [(Configure, &str, &str); 5] = [
         (
-            FileUploadImage::new().import_svg(true).editor(false),
+            |field| field.editable_svgs(true).image_editor(false),
             "image/png",
-            "editor(true)",
+            "image_editor(true)",
         ),
         (
-            FileUploadImage::new().editor(true).import_svg(true),
+            |field| field.image_editor(true).editable_svgs(true),
             "image/jpeg",
             "image/png",
         ),
         (
-            FileUploadImage::new().crop_only(true),
+            |field| field.automatically_open_image_editor_for_aspect_ratio(true),
             "image/png",
-            "aspect_ratio()",
+            "exactly one image_aspect_ratio()",
         ),
         (
-            FileUploadImage::new()
-                .editor(true)
-                .aspect_ratio(1.0)
-                .crop_only(true),
+            |field| {
+                field
+                    .image_aspect_ratio(["1:1", "4:3"])
+                    .automatically_crop_images_to_aspect_ratio(true)
+            },
             "image/png",
-            "editor(false)",
+            "exactly one image_aspect_ratio()",
         ),
-    ] {
-        let form = Form::new("settings").schema([FileUpload::new("cover")
-            .upload(documents().accepted_mime_types([mime_type]))
-            .image(image)]);
+        (
+            |field| field.image_editor(true),
+            "application/pdf",
+            "JPEG, PNG and WebP",
+        ),
+    ];
+    for (configure, mime_type, problem) in cases {
+        let form = Form::new("settings").schema([configure(
+            FileUpload::new("cover").upload(documents().accepted_file_types([mime_type])),
+        )]);
         let error = common::form_app(form)
             .boot()
             .await
@@ -446,74 +692,49 @@ async fn the_panel_rejects_incompatible_svg_import_and_crop_only_settings() {
 }
 
 #[laravel::test]
-async fn validation_only_rejects_browser_transformations_and_ratios_without_a_required_ratio() {
-    let original = FileUploadImage::new().validate_only(true).aspect_ratio(1.0);
-    for image in [
-        original.clone().editor(true),
-        original.clone().crop_only(true),
-        original.clone().circle(true),
-        original.clone().import_svg(true),
-        original.clone().resize_width(10),
-        original.clone().resize_height(10),
-        original.clone().fill_color("#fff"),
-        original.aspect_ratio(None).aspect_ratio_options([1.0]),
-    ] {
-        let form = Form::new("settings")
-            .schema([FileUpload::new("cover").upload(documents()).image(image)]);
+async fn browser_image_dimensions_must_be_positive() {
+    let cases: [Configure; 4] = [
+        |field| field.automatically_resize_images_to_width(0),
+        |field| field.automatically_resize_images_to_height(0),
+        |field| field.image_editor_viewport_width(0),
+        |field| field.image_editor_viewport_height(0),
+    ];
+    for configure in cases {
+        let form =
+            Form::new("settings").schema([configure(FileUpload::new("cover").upload(documents()))]);
         let error = common::form_app(form)
             .boot()
             .await
-            .expect_err("incompatible validation settings");
-        assert!(error.to_string().contains("validate_only(true)"));
+            .expect_err("invalid image dimensions");
+        assert!(error.to_string().contains("dimensions must be positive"));
     }
 }
 
 #[laravel::test]
-async fn image_limits_must_be_positive_and_ordered() {
-    for (image, problem) in [
-        (FileUploadImage::new().min_width(0), "min_width()"),
-        (FileUploadImage::new().max_width(0), "max_width()"),
-        (FileUploadImage::new().min_height(0), "min_height()"),
-        (FileUploadImage::new().max_height(0), "max_height()"),
-        (
-            FileUploadImage::new().min_width(2).max_width(1),
-            "min_width()",
-        ),
-        (
-            FileUploadImage::new().max_height(1).min_height(2),
-            "min_height()",
-        ),
-    ] {
-        let form = Form::new("settings")
-            .schema([FileUpload::new("cover").upload(documents()).image(image)]);
+async fn every_image_ratio_needs_positive_finite_width_and_height() {
+    let cases: [Configure; 5] = [
+        |field| field.image_aspect_ratio("16x9"),
+        |field| field.image_aspect_ratio("0:1"),
+        |field| field.image_aspect_ratio(["1:1", "inf:1"]),
+        |field| {
+            field
+                .image_editor(true)
+                .image_editor_aspect_ratio_options([Some("1:-1")])
+        },
+        |field| {
+            field
+                .image_editor(true)
+                .image_editor_aspect_ratio_options([None, Some("NaN:1")])
+        },
+    ];
+    for configure in cases {
+        let form =
+            Form::new("settings").schema([configure(FileUpload::new("cover").upload(documents()))]);
         let error = common::form_app(form)
             .boot()
             .await
-            .expect_err("invalid image limits");
-        assert!(error.to_string().contains(problem));
-    }
-}
-
-#[laravel::test]
-async fn extra_crop_ratios_need_a_non_circular_editor_and_positive_finite_values() {
-    let editor = FileUploadImage::new().editor(true);
-    for image in [
-        FileUploadImage::new().aspect_ratio_options([1.0]),
-        editor
-            .clone()
-            .aspect_ratio(1.0)
-            .circle(true)
-            .aspect_ratio_options([1.5]),
-        editor.clone().aspect_ratio_options([1.0, 0.0]),
-        editor.aspect_ratio_options([f64::INFINITY]),
-    ] {
-        let form = Form::new("settings")
-            .schema([FileUpload::new("cover").upload(documents()).image(image)]);
-        let error = common::form_app(form)
-            .boot()
-            .await
-            .expect_err("invalid crop ratios");
-        assert!(error.to_string().contains("aspect_ratio_options()"));
+            .expect_err("invalid ratios");
+        assert!(error.to_string().contains("\"W:H\""), "{error}");
     }
 }
 
@@ -539,6 +760,7 @@ async fn only_a_valid_form_can_store_a_checked_file_and_only_moving_deletes_the_
         .subject(json!({ "id": 42 }))
         .schema([FileUpload::new("cover")
             .upload(upload)
+            .store_files(false)
             .required(true)
             .validated(false)])
         .submit_using(|context, input: Cover| async move {
@@ -632,7 +854,9 @@ async fn a_form_without_a_handler_or_persistence_only_validates_its_files() {
                 .store_files(true),
             FileUpload::new("photo")
                 .upload(documents())
-                .store_file_using(|_, _| async { panic!("validation must not process files") }),
+                .save_uploaded_file_using(|_, _| async {
+                    panic!("validation must not process files")
+                }),
         ]),
     );
     app.scope(async || {
@@ -672,16 +896,15 @@ async fn only_a_successful_validation_for_submission_stores_paths_and_processes_
         .upload(
             policy
                 .clone()
-                .file_name_using(|_, _| async { Ok("cover".to_owned()) }),
+                .get_uploaded_file_name_for_storage_using(|_, _| async { Ok("cover".to_owned()) }),
         )
-        .store_file_using(|_, _| async { panic!("replaced processor") })
         .store_files(true);
     let photos = FileUpload::new("photos")
         .upload(policy)
         .multiple(true)
         .with_file_names(true)
         .store_files(true)
-        .store_file_using(move |context, reference| {
+        .save_uploaded_file_using(move |context, reference| {
             let count = processed.fetch_add(1, Ordering::SeqCst);
             async move {
                 let file = context.current_upload()?.temporary(&reference).await?;
@@ -755,7 +978,7 @@ async fn automatic_storage_preserves_names_order_and_empty_values_and_never_trus
         .resolve_existing_using(|_, reference| async move {
             Ok((reference == "saved").then(|| "old/photo.png".to_owned()))
         })
-        .file_name_using(|_, _| async { Ok("fresh".to_owned()) });
+        .get_uploaded_file_name_for_storage_using(|_, _| async { Ok("fresh".to_owned()) });
     let app = common::form_app(
         submitted.form().schema([
             FileUpload::new("photos")
@@ -768,7 +991,7 @@ async fn automatic_storage_preserves_names_order_and_empty_values_and_never_trus
                 .store_files(true),
             FileUpload::new("original")
                 .upload(policy)
-                .store_file_using(|_, _| async { panic!("disabled processor") })
+                .save_uploaded_file_using(|_, _| async { panic!("disabled processor") })
                 .store_files(false),
         ]),
     );
@@ -798,7 +1021,6 @@ async fn automatic_storage_preserves_names_order_and_empty_values_and_never_trus
             .json(common::submit(values.clone()))
             .await
             .assert_submitted();
-        values["photos"][0]["reference"] = json!("old/photo.png");
         values["photos"][1]["reference"] = json!("uploads/fresh.png");
         assert_eq!(submitted.get(), Some(values));
         disk.assert_contents("uploads/fresh.png", &bytes).await;
@@ -820,7 +1042,7 @@ async fn custom_storage_requires_a_durable_id_before_calling_the_form_handler() 
     let submitted = Submitted::default();
     let field = FileUpload::new("cover")
         .upload(documents())
-        .store_file_using(|context, reference| async move {
+        .save_uploaded_file_using(|context, reference| async move {
             match context.request().header("x-result") {
                 Some("temporary") => Ok(reference),
                 Some("failure") => Err(laravel::Error::msg("processing failed")),
@@ -860,6 +1082,7 @@ async fn a_multiple_upload_checks_every_name_and_reference_before_submitting_the
         .preview_url_using(|_, _| async { panic!("validation must not generate links") });
     let form = submitted.form().schema([FileUpload::new("photos")
         .upload(upload)
+        .store_files(false)
         .multiple(true)
         .min_files(1)
         .max_files(2)
@@ -946,6 +1169,128 @@ async fn a_protected_reference_opted_into_submission_still_needs_authorization()
 }
 
 #[laravel::test]
+async fn storing_submits_existing_values_unchanged_even_from_a_disabled_field() {
+    let submitted = Submitted::default();
+    let policy = documents().resolve_existing_using(|_, reference| async move {
+        Ok((reference == "saved").then(|| "old/photo.png".to_owned()))
+    });
+    let form = submitted
+        .form()
+        .fill_using(|_| async { Ok(json!({ "locked": "saved" })) })
+        .schema([
+            FileUpload::new("cover").upload(policy.clone()),
+            FileUpload::new("photo")
+                .upload(policy.clone())
+                .move_files(true),
+            FileUpload::new("locked")
+                .upload(policy)
+                .disabled(true)
+                .submitted_when_disabled(true),
+        ]);
+    let app = common::form_app(form);
+    app.scope(async || {
+        let disk = storage::fake("local").expect("disk");
+        disk.put("old/photo.png", image(4, 4, ImageFormat::Png))
+            .await
+            .expect("photo");
+        app.post(METHODS)
+            .json(common::submit(
+                json!({ "cover": "saved", "photo": "saved", "locked": "forged" }),
+            ))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            submitted.get(),
+            Some(json!({ "cover": "saved", "photo": "saved", "locked": "saved" }))
+        );
+        assert_eq!(
+            disk.all_files("")
+                .try_collect::<Vec<_>>()
+                .await
+                .expect("files"),
+            ["old/photo.png"]
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn image_ratios_must_be_plain_positive_decimals() {
+    let cases: [Configure; 7] = [
+        |field| field.image_aspect_ratio(" 1:1"),
+        |field| field.image_aspect_ratio("+1:1"),
+        |field| field.image_aspect_ratio("1e2:1"),
+        |field| field.image_aspect_ratio("1.:1"),
+        |field| field.image_aspect_ratio(".5:1"),
+        |field| field.image_aspect_ratio("0.0:1"),
+        |field| field.image_aspect_ratio("1:1:1"),
+    ];
+    for configure in cases {
+        let form =
+            Form::new("settings").schema([configure(FileUpload::new("cover").upload(documents()))]);
+        let error = common::form_app(form)
+            .boot()
+            .await
+            .expect_err("invalid ratio");
+        assert!(error.to_string().contains("\"W:H\""), "{error}");
+    }
+    let form = Form::new("settings").schema([FileUpload::new("cover")
+        .upload(documents())
+        .image_aspect_ratio(["1.5:1", "16:9", "007:3"])]);
+    common::form_app(form).boot().await.expect("valid ratios");
+}
+
+#[laravel::test]
+async fn dimension_rules_fail_non_images_and_keep_each_fields_results_apart() {
+    let submitted = Submitted::default();
+    let upload = documents()
+        .accepted_file_types(["image/png", "application/pdf"])
+        .resolve_existing_using(|_, reference| async move { Ok(Some(reference)) });
+    let form = submitted.form().schema([
+        FileUpload::new("wide")
+            .upload(upload.clone())
+            .rules([Rule::from(Dimensions::new().min_width(8))])
+            .validation_messages([("dimensions", "Too narrow.")]),
+        FileUpload::new("narrow")
+            .upload(upload.clone())
+            .rules([Rule::from(Dimensions::new().max_width(4))])
+            .validation_messages([("dimensions", "Too wide.")]),
+        FileUpload::new("inverted")
+            .upload(upload)
+            .rules([Rule::from(Dimensions::new().min_height(5).max_height(4))]),
+    ]);
+    let app = common::form_app(form);
+    app.scope(async || {
+        let disk = storage::fake("local").expect("disk");
+        disk.put("small.png", image(4, 4, ImageFormat::Png))
+            .await
+            .expect("image");
+        disk.put("large.png", image(8, 8, ImageFormat::Png))
+            .await
+            .expect("image");
+        disk.put("document.pdf", b"%PDF-1.7".to_vec())
+            .await
+            .expect("document");
+        let submit = |values: Value| app.post(METHODS).json(common::submit(values));
+        submit(json!({ "wide": "large.png", "narrow": "small.png" }))
+            .await
+            .assert_submitted();
+        let response = submit(json!({ "wide": "small.png", "narrow": "small.png" })).await;
+        assert_eq!(
+            response.assert_errors(&["wide"]).json()["errors"],
+            json!({ "wide": "Too narrow." })
+        );
+        submit(json!({ "wide": "large.png", "narrow": "document.pdf" }))
+            .await
+            .assert_errors(&["narrow"]);
+        submit(json!({ "inverted": "small.png" }))
+            .await
+            .assert_status(500);
+    })
+    .await;
+}
+
+#[laravel::test]
 async fn custom_storage_preserves_a_disabled_fields_authorized_id_but_cannot_process_a_new_file() {
     let submitted = Submitted::default();
     let policy = documents().resolve_existing_using(|context, reference| async move {
@@ -960,7 +1305,9 @@ async fn custom_storage_preserves_a_disabled_fields_authorized_id_but_cannot_pro
             Ok(context.request().header("x-filament-upload").is_none())
         })
         .submitted_when_disabled(true)
-        .store_file_using(|_, _| async { panic!("a disabled field must never process files") });
+        .save_uploaded_file_using(|_, _| async {
+            panic!("a disabled field must never process files")
+        });
     let app = common::form_app(
         submitted
             .form()
@@ -1011,6 +1358,7 @@ async fn a_protected_file_validates_but_cannot_be_stored_by_a_field_or_form_hand
         });
         let field = FileUpload::new("cover")
             .upload(policy)
+            .store_files(false)
             .submitted_when_hidden(true)
             .submitted_when_disabled(true)
             .submit_using(|context, value| async move {
@@ -1063,13 +1411,10 @@ async fn the_field_checks_image_headers_and_accepts_only_configured_ratios_with_
     let upload = documents().resolve_existing_using(|_, _| async { Ok(Some("cover".to_owned())) });
     let form = submitted.form().schema([FileUpload::new("cover")
         .upload(upload)
-        .image(
-            FileUploadImage::new()
-                .editor(true)
-                .aspect_ratio(16.0 / 9.0)
-                .aspect_ratio_options([1.0])
-                .aspect_ratio_options([4.0 / 3.0]),
-        )
+        .store_files(false)
+        .image_editor(true)
+        .image_aspect_ratio("1:1")
+        .image_aspect_ratio(["16:9", "4:3"])
         .validation_messages([("dimensions", "Choose a wide image.")])]);
     let app = common::form_app(form);
     app.scope(async || {
@@ -1103,19 +1448,13 @@ async fn the_field_checks_image_headers_and_accepts_only_configured_ratios_with_
 }
 
 #[laravel::test]
-async fn webp_requires_opt_in_and_validation_only_checks_the_uploaded_header_size_and_ratio() {
+async fn webp_requires_opt_in_and_ratios_and_dimension_rules_check_the_uploaded_header() {
     let submitted = Submitted::default();
-    let upload = documents().accepted_mime_types(["image/webp"]);
-    let form = submitted
-        .form()
-        .schema([FileUpload::new("cover").upload(upload).image(
-            FileUploadImage::new()
-                .validate_only(true)
-                .aspect_ratio(1.0)
-                .aspect_ratio_options([2.0])
-                .min_width(12)
-                .max_height(16),
-        )]);
+    let upload = documents().accepted_file_types(["image/webp"]);
+    let form = submitted.form().schema([FileUpload::new("cover")
+        .upload(upload)
+        .image_aspect_ratio(["1:1", "2:1"])
+        .rules([Rule::from(Dimensions::new().min_width(12).max_height(16))])]);
     let defaults = Form::new("settings").schema([FileUpload::new("cover").upload(documents())]);
     let app = common::app([
         Panel::new("admin").pages([Page::new("settings").schema([form])]),
@@ -1124,9 +1463,9 @@ async fn webp_requires_opt_in_and_validation_only_checks_the_uploaded_header_siz
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.image.validateOnly", true)
+        .equals("page.schema.0.schema.0.props.image", json!(null))
         .equals(
-            "page.schema.0.schema.0.props.acceptedMimeTypes",
+            "page.schema.0.schema.0.props.acceptedFileTypes",
             json!(["image/webp"]),
         );
 
@@ -1174,33 +1513,39 @@ async fn webp_requires_opt_in_and_validation_only_checks_the_uploaded_header_siz
 }
 
 #[laravel::test]
-async fn image_limits_also_apply_to_existing_files_with_the_editor_enabled() {
+async fn dimension_rules_apply_to_existing_files_and_pass_on_other_fields() {
     let submitted = Submitted::default();
     let upload = documents().resolve_existing_using(|_, _| async { Ok(Some("cover".to_owned())) });
-    let form = submitted
-        .form()
-        .schema([FileUpload::new("cover").upload(upload).image(
-            FileUploadImage::new()
-                .validate_only(true)
-                .editor(true)
-                .validate_only(false)
-                .min_width(12)
-                .max_width(12)
-                .min_height(8)
-                .max_height(10),
-        )]);
+    let dimensions = Dimensions::new()
+        .min_width(12)
+        .max_width(12)
+        .min_height(8)
+        .max_height(10);
+    let form = submitted.form().schema([
+        Component::from(
+            FileUpload::new("cover")
+                .upload(upload)
+                .image_editor(true)
+                .rules([Rule::from(dimensions)])
+                .validation_messages([("dimensions", "Choose another size.")]),
+        ),
+        TextInput::new("title")
+            .rules([Rule::from(Dimensions::new().min_width(1000))])
+            .into(),
+    ]);
     let app = common::form_app(form);
     app.scope(async || {
         let disk = storage::fake("local").expect("disk");
-        let body = common::submit(json!({ "cover": "current" }));
+        let body = common::submit(json!({ "cover": "current", "title": "Draft" }));
         for (width, height) in [(11, 8), (13, 10), (12, 7), (12, 11)] {
             disk.put("cover", image(width, height, ImageFormat::Png))
                 .await
                 .expect("outside limits");
-            app.post(METHODS)
-                .json(&body)
-                .await
-                .assert_errors(&["cover"]);
+            let response = app.post(METHODS).json(&body).await;
+            assert_eq!(
+                response.assert_errors(&["cover"]).json()["errors"],
+                json!({ "cover": "Choose another size." })
+            );
         }
         for height in [8, 10] {
             disk.put("cover", image(12, height, ImageFormat::Png))
@@ -1213,29 +1558,28 @@ async fn image_limits_also_apply_to_existing_files_with_the_editor_enabled() {
 }
 
 #[laravel::test]
-async fn free_cropping_allows_other_ratios_but_skipping_metadata_never_skips_byte_limits() {
+async fn free_cropping_allows_other_ratios_but_skipping_metadata_never_skips_size_limits() {
     let submitted = Submitted::default();
-    let bytes = image(5, 10, ImageFormat::Png);
+    // Image readers ignore bytes after the end of the image.
+    let mut bytes = image(5, 10, ImageFormat::Png);
+    bytes.resize(1024, 0);
     let upload = documents()
-        .min_bytes(bytes.len())
+        .min_size(1)
         .resolve_existing_using(|_, _| async { Ok(Some("cover".to_owned())) });
     let form = submitted.form().schema([FileUpload::new("cover")
         .upload(upload)
         .fetch_file_information(false)
-        .image(
-            FileUploadImage::new()
-                .editor(true)
-                .aspect_ratio_options([1.5]),
-        )]);
+        .image_editor(true)
+        .image_editor_aspect_ratio_options([Some("3:2"), None])]);
     let app = common::form_app(form);
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.minBytes", bytes.len())
-        .equals("page.schema.0.schema.0.props.chunkBytes", json!(null))
+        .equals("page.schema.0.schema.0.props.minSize", 1)
+        .equals("page.schema.0.schema.0.props.chunkSize", json!(null))
         .equals(
-            "page.schema.0.schema.0.props.image.aspectRatioOptions",
-            json!([1.5]),
+            "page.schema.0.schema.0.props.image.imageEditorAspectRatioOptions",
+            json!([1.5, null]),
         );
     app.scope(async || {
         let disk = storage::fake("local").expect("disk");

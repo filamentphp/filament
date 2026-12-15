@@ -4,458 +4,574 @@ title: File upload
 
 ## Introduction
 
-Use `FileUpload` to attach files to a form in a page schema. Transfers inside modals and slide-overs aren't supported. The browser uploads each file separately and puts an opaque reference in form state. **Existing files are denied by default**, including real paths on your disk. To edit saved files, fill the field with IDs and [authorize each file](#showing-existing-files-and-links).
-
-After [installing Filament](../01-introduction/02-installation.md), pass an [upload policy](09-uploads.md) directly to the field with `upload()`. This example lets signed-in members add receipts to their own account. It assumes a working login, a private Laravel `local` disk and a `receipts` table with `user_id` and `path` columns:
+The file upload field uploads each file as soon as it's chosen and submits its stored path:
 
 ```php
 use Filament\Forms\Components\FileUpload;
-use Filament\Forms\Components\Form;
-use Filament\Page;
-use Filament\Panel;
-use Filament\Upload;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
-$receipts = Upload::make(
-    'receipts',
-    maxBytes: 2 * 1024 * 1024,
-    scopeUsing: static function (Request $request): ?string {
-        $owner = $request->user()?->getAuthIdentifier();
-
-        return $owner === null ? null : "member:{$owner}";
-    },
-)
-    ->storage(directory: 'receipts');
-
-$form = Form::make('claim')
-    ->schema([
-        FileUpload::make('receipt')
-            ->upload($receipts)
-            ->storeFiles()
-            ->required(),
-    ])
-    ->submitUsing(static function (Request $request, array $data): void {
-        DB::table('receipts')->insert([
-            'user_id' => $request->user()->getAuthIdentifier(),
-            'path' => $data['receipt'],
-        ]);
-    });
-
-Panel::make('admin')
-    ->middleware(['auth'])
-    ->pages([
-        Page::make('add-receipt')
-            ->schema([$form]),
-    ])
-    ->register();
+FileUpload::make('attachment');
 ```
 
-The example assumes every member may add a receipt. `scopeUsing` must authorize **every operation**. For a tenant or record, recheck the user's permission to edit it, include its verified ID in the scope and authorize any database changes separately. Neither the page query nor form state proves access. See [authorizing uploads for a record](09-uploads.md#authorizing-an-upload-and-saving-a-receipt).
+By default, only signed-in users can upload JPEG and PNG files of up to 12 MB. To authorize uploads differently, for example for a tenant or a record, pass an [upload policy](09-uploads.md) to `upload()`. Transfers inside modals and slide-overs aren't supported.
 
-The page handles uploads without a separate route. Hiding the field or an ancestor blocks all upload operations. Disabling either blocks writes but permits authorized metadata lookups for visible fields. You can reuse a policy on multiple fields without sharing temporary references or S3 tickets between them.
+> [!CAUTION]
+> Restrict [accepted file types](#file-type-validation) to what you need, and configure your web server so uploaded files can't execute as code. The browser submits an opaque reference, and Filament denies any existing file you haven't [authorized](#showing-existing-files).
 
-The upload accepts JPEG and PNG by default, from one byte through `maxBytes`. Set `acceptedMimeTypes`, `minBytes` and [direct uploads to private S3](09-uploads.md#uploading-directly-to-s3) on the upload, not the field. Only direct S3 uploads support [multipart transfers](09-uploads.md#uploading-in-chunks). Filament checks the actual bytes, not the filename or browser's claimed type. Type detection does not establish that content is safe. Configure [storage and cleanup](09-uploads.md#choosing-disks-and-cleaning-up) before accepting files.
+## Configuring the storage disk and directory
 
-## Keeping or processing a file
-
-By default, a single field submits a reference string or `null`. Filament checks the reference, current access and contents again before calling your handler, including for submitted protected values. An unavailable file produces a field error. `validated(false)` cannot bypass these checks on submitted references.
-
-Use `storeFiles()` as above to receive permanent paths instead. It copies each new file using the policy's [storage and naming settings](09-uploads.md#naming-permanent-copies). An existing ID becomes the trusted path returned by `resolveExistingUsing()` without a copy. Never fill a field with those paths. For [Eloquent persistence](08-persistence.md), map stored paths back to authorized IDs on fill.
-
-Alternatively, use `storeFileUsing()` to process each new temporary `$reference` and return a durable, nonblank string ID. Existing authorized IDs pass through unchanged. Don't return a `tmp:` reference or `stage:` ticket. See [saving ordered IDs](#saving-order-and-removing-files).
-
-These settings replace one another. `storeFiles(false)` or `storeFileUsing(null)` restores the default. Both preserve `null`, list order and [display names](#accepting-multiple-files-and-keeping-display-names). Only the submitted copy changes, not the browser draft.
-
-Storage runs after all fields validate, before field transforms and the form handler or persistence. It never runs for omitted fields, live updates, a form without a submit handler or persistence, or an action's `validateParentForm()`. Parent validation still runs ordinary field `submitUsing()` transforms with references, so keep those transforms free of side effects.
-
-### Processing references manually
-
-Leave both storage settings off to make your own decision in the form's `submitUsing()` callback. Request `Context $context` from `Filament\Context` and use the field's absolute component key, not its state path. For the example above, set `$reference = $data['receipt']` and choose one operation:
-
-- `$context->upload('claim.receipt')->store($reference)` copies the checked bytes to a permanent path and leaves the temporary file available until expiry.
-- `$context->upload('claim.receipt')->move($reference)` makes the same copy, then deletes the authorized temporary source. The temporary reference stops working. Moving is not atomic: if deletion fails, the permanent copy may already exist.
-- `$context->upload('claim.receipt')->temporaryFile($reference)` [hands off a temporary file](09-uploads.md#processing-temporary-files-instead) for your own processing without making a permanent copy.
-
-Both `store()` and `move()` return the server-side path. For an authorized existing reference, they return its path without copying or deleting anything. The temporary handoff rejects existing references. Don't save temporary references as permanent model attributes.
-
-Repeating a copy can create another file. Database rollback cannot undo a file operation. Plan for failures partway through a batch, and clean up expired uploads, abandoned copies and replaced files. Removing a file from the field does not delete it from storage.
-
-### Saving files inside a repeater
-
-Temporary references belong to the item that uploaded them. The browser disables Duplicate for that item and its enclosing items until you remove or save those files. Filament rejects a temporary reference submitted under a different item key.
-
-The form's submit handler receives an ordered list without browser item keys. Don't reconstruct component keys from list positions. Instead, use `storeFiles()` on the file field to store each receipt through the upload bound to its current item. For example, pass the receipt policy above to this [repeater](04-repeater.md) in your form schema:
+By default, files are stored at the root of your application's default filesystem disk. To change the disk and directory for a specific field, and the visibility of files, use the `disk()`, `directory()` and `visibility()` methods. Files are private unless the disk is named `public`:
 
 ```php
 use Filament\Forms\Components\FileUpload;
-use Filament\Forms\Components\Repeater;
-use Filament\Upload;
 
-function expenseLines(Upload $receipts): Repeater
-{
-    return Repeater::make('lines')
-        ->schema([
-            FileUpload::make('receipt')
-                ->upload($receipts)
-                ->storeFiles(),
-        ]);
-}
+FileUpload::make('attachment')
+    ->disk('s3')
+    ->directory('form-attachments')
+    ->visibility('public');
 ```
 
-After all fields validate, Filament transforms each submitted receipt **before** converting the repeater to a list and running the form handler or persistence. Each `receipt` in `$data['lines']` is now a permanent path or `null`. When filling the form again, supply authorized file IDs, not these paths.
+<DynamicSetting language="php" methods="disk() directory() visibility()" expressions="none" />
 
-Authorize the operation in the policy, not only in the later form handler. If another transform, the handler or a database write fails, the copied file remains. Arrange cleanup of orphaned copies as well as expired temporary files.
+Filament never deletes stored files. Your application owns cleanup of files that are replaced or removed.
 
-## Mapping file extensions to MIME types
+## Uploading multiple files
 
-Use `mimeTypeMap()` to give the browser an extension hint when it doesn't recognize a file type. For example, let the receipt picker recognize `.jfif` files as JPEGs:
+You may also upload multiple files. This submits an ordered list of stored paths:
 
 ```php
 use Filament\Forms\Components\FileUpload;
-use Filament\Upload;
 
-function receiptPicker(Upload $receipts): FileUpload
-{
-    return FileUpload::make('receipt')
-        ->upload($receipts)
-        ->mimeTypeMap(['jfif' => 'image/jpeg']);
-}
+FileUpload::make('attachments')
+    ->multiple();
 ```
 
-Use string keys containing only lowercase ASCII letters and digits, without the dot. PHP converts integer-like keys to integers, which aren't supported. Each MIME type must already be accepted by the selected upload. Pass a fixed array; each call replaces the whole map and `[]` clears it. These hints don't change server-side content checks or storage names.
+<DynamicSetting language="php" methods="multiple()" expressions="none" />
 
-## Accepting multiple files and keeping display names
+If you're saving the paths using Eloquent, add an `array` [cast](https://laravel.com/docs/eloquent-mutators#array-and-json-casting) to the model attribute.
 
-`multiple()` submits an ordered list of distinct references, empty by default. When no value is loaded and you haven't set a default, the field's `fillUsing()` callback receives `[]` as [`$state`](01-overview.md#field-callbacks). A loaded `null` or an explicit `default(null)` still passes `null` to the callback.
+### Controlling the maximum parallel uploads
 
-`withFileNames()` replaces **each** reference, including on a single field, with an array containing exactly `reference` and `name`. `storeFiles()` puts the permanent path in `reference`; `storeFileUsing()` puts the durable ID there. To keep names separately, add a `display_name` column and use this form with the panel above:
+You can control the maximum number of parallel uploads using the `maxParallelUploads()` method. It defaults to `2`:
 
 ```php
 use Filament\Forms\Components\FileUpload;
-use Filament\Forms\Components\Form;
-use Filament\Upload;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
-function receiptBatch(Upload $receipts): Form
-{
-    return Form::make('batch')
-        ->schema([
-            FileUpload::make('attachments')
-                ->upload($receipts)
-                ->storeFiles()
-                ->multiple()
-                ->withFileNames()
-                ->minFiles(1)
-                ->maxFiles(5)
-                ->maxParallelUploads(2)
-                ->reorderable()
-                ->layout('grid'),
-        ])
-        ->submitUsing(static function (Request $request, array $data): void {
-            foreach ($data['attachments'] as $attachment) {
-                DB::table('receipts')->insert([
-                    'user_id' => $request->user()->getAuthIdentifier(),
-                    'path' => $attachment['reference'],
-                    'display_name' => $attachment['name'],
-                ]);
-            }
-        });
-}
+FileUpload::make('attachments')
+    ->multiple()
+    ->maxParallelUploads(1);
 ```
 
-Names are untrusted display text, not verified original filenames. They must be nonblank, at most 255 UTF-8 bytes and contain no slash, backslash or ASCII control character. Escape them when displaying them. Never use them as storage keys or to decide the content type.
+<DynamicSetting language="php" methods="maxParallelUploads()" expressions="none" />
 
-`minFiles()` defaults to zero. `maxFiles()` defaults to one for a single file and 30 for multiple files. The minimum must be between zero and the positive maximum. A single field must keep a maximum of one. `required()` also rejects an empty selection. Use `validationMessages()` with `file`, `min_files`, `max_files` or `dimensions` to customize the corresponding field error.
+## Controlling file names
 
-The browser's `maxParallelUploads()` defaults to two and must be positive. Check your [server rate limits](09-uploads.md#limiting-requests-per-minute) before raising the file count. Fields using the same upload share those limits.
+By default, a random file name is generated for each stored file, with an extension based on its detected type.
 
-## Changing upload rules with form state
+### Generating custom file names
 
-Build the field and its policy together in a section's `schema()` callback. For example, pass the same authorization callback you use for `scopeUsing` to `attachmentFields()` and use the returned fields in your form:
+You may customize how file names are generated using the `getUploadedFileNameForStorageUsing()` method. The callback can request the temporary `$reference`, the detected `$mimeType` and the `$size` in bytes:
 
 ```php
 use Filament\Forms\Components\FileUpload;
-use Filament\Forms\Components\Select;
-use Filament\Forms\FileUploadImage;
-use Filament\Forms\Get;
-use Filament\Schemas\Components\Section;
-use Filament\Upload;
+use Illuminate\Support\Str;
 
-function attachmentFields(Closure $scopeUsing): array
-{
-    return [
-        Select::make('kind')
-            ->options(['documents' => 'Documents', 'portrait' => 'Portrait'])
-            ->default('documents')
-            ->required()
-            ->live(),
-        Section::make('Attachments')
-            ->schema(static function (Get $get) use ($scopeUsing): array {
-                $portrait = $get('kind') === 'portrait';
-
-                return [
-                    FileUpload::make('files')
-                        ->upload(Upload::make(
-                            'attachments',
-                            maxBytes: $portrait ? 512 * 1024 : 2 * 1024 * 1024,
-                            scopeUsing: $scopeUsing,
-                            acceptedMimeTypes: $portrait ? ['image/png'] : ['image/png', 'application/pdf'],
-                        ))
-                        ->multiple()
-                        ->maxFiles($portrait ? 1 : 3)
-                        ->image($portrait ? FileUploadImage::make(aspectRatio: 1) : null),
-                ];
-            }),
-    ];
-}
+FileUpload::make('attachment')
+    ->getUploadedFileNameForStorageUsing(fn (): string => now()->format('Ymd') . '-' . Str::uuid());
 ```
 
-`live()` refreshes the picker when the selection changes. Keeping `multiple()` in both branches preserves the list shape. Filament checks type and bytes on upload, then rechecks them alongside the current count and image requirements on submission. Previously selected files may no longer qualify. Never use the selected branch as proof of permission.
+Return 1 to 128 ASCII letters, digits, hyphens or underscores, without a path or extension. Filament appends the extension it detects from the file's contents.
 
-## Showing existing files and links
+### Keeping display names
 
-Fill the field with authorized application IDs in the same shape it submits. For example, a named multiple field can hold `[['reference' => 'receipt-42', 'name' => 'Taxi.png']]`. Configure [existing-file resolution](09-uploads.md#resolving-existing-files-and-links) with `resolveExistingUsing()` on the upload. Check the current owner and record before returning a path. Without a resolver, existing references are denied.
-
-By default the browser requests metadata for each existing file when the field loads. Use `fetchFileInformation(false)` to skip these requests if you don't need file sizes, previews or links for saved files. Keep display names with `withFileNames()`. This fixed setting doesn't disable temporary upload metadata, metadata requests to the page or server checks on submission.
+You can keep each file's display name alongside its path using the `withFileNames()` method. Each file is then submitted as an array containing `reference` and `name`:
 
 ```php
 use Filament\Forms\Components\FileUpload;
-use Filament\Upload;
 
-function linkedReceipt(Upload $receipts): FileUpload
-{
-    return FileUpload::make('receipt')
-        ->upload($receipts)
-        ->openable()
-        ->downloadable()
-        ->placeholder('Choose a receipt')
-        ->uploadingMessage('Sending receipt…')
-        ->uploadFailedMessage('Could not upload this receipt.');
-}
+FileUpload::make('attachments')
+    ->multiple()
+    ->withFileNames();
 ```
 
-`openable()` uses the link from `openUrlUsing()`, falling back to `previewUrlUsing()` if no open URL is available. `downloadable()` uses `downloadUrlUsing()`. Neither action is enabled by default. Supply trusted URLs and protect the routes that serve them. The links are unavailable without URLs.
+Names come from the browser. Escape them when you display them, and never use them as storage paths.
 
-By default, `FileUpload` shows one row per file with a small image preview. Use `previewable(false)` for text-only rows or `layout('grid')` for large previews. Hiding previews doesn't revoke access to a URL.
+## Showing existing files
 
-Set `thumbnailUrlUsing()` on the [upload policy](09-uploads.md#resolving-existing-files-and-links) to supply a smaller image or a raster thumbnail you generate for a document, such as a PNG of a PDF's first page. Without a thumbnail, the field displays the full-size image or a document icon. It uses native players for audio and video. Editing uses the full-size preview, never the thumbnail or open URL.
+Filament denies existing files by default, even real paths on your disk. To show saved files, fill the field with the values it submitted and authorize each one with the policy's `resolveExistingUsing()` method, as described in [resolving existing files](09-uploads.md#resolving-existing-files). Existing values are submitted unchanged.
 
-The field offers Open for [supported media](../../../ui/docs/07-uploads.md#providing-previews-and-links), PDFs and plain text. It doesn't embed documents or open raw SVG or HTML. Serve untrusted files from a separate origin without application cookies and force downloads with `Content-Disposition: attachment`.
+## Avatar mode
 
-`layout('avatar')` requires a maximum of one file, including when you use `multiple()`. The layout alone doesn't enable image processing. `appendFiles(false)` puts new files first. `reorderable()` enables reordering. `removable(false)` hides removal controls and `pasteable(false)` disables pasting. These are browser controls, not authorization or checks on the submitted order or membership.
+You can enable avatar mode for your file upload field using the `avatar()` method:
 
-`placeholder()` sets the picker prompt. `uploadingMessage()` appears during transfer and `uploadFailedMessage()` on transfer failure, not during form validation.
+```php
+use Filament\Forms\Components\FileUpload;
 
-<DynamicSetting language="php" methods="appendFiles() reorderable() removable() pasteable() previewable() openable() downloadable() placeholder() uploadingMessage() uploadFailedMessage()" expressions="browser" />
+FileUpload::make('avatar')
+    ->avatar();
+```
 
-## Saving order and removing files
+This only allows images to be uploaded, crops them to a square, resizes larger ones to 500 × 500 pixels and displays them in a compact circle.
 
-Use one form `submitUsing()` callback to save the ordered IDs and compare them with the user's previous membership. Don't delete files when a selection changes or during validation. This example assumes each signed-in member owns one gallery and can edit all its photos. The `photos` table has a UUID `id`, `user_id`, `path` and nullable `position`. A `null` position means the photo isn't attached. Pass a member-scoped upload policy and a callback that queues cleanup for a member and a list of photo IDs:
+This feature pairs well with the [circle cropper](#allowing-users-to-crop-images-as-a-circle).
+
+## Image editor
+
+You can enable an image editor for your file upload field using the `imageEditor()` method:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('image')
+    ->image()
+    ->imageEditor();
+```
+
+You can open the editor once you upload an image by clicking the pencil icon. Image processing works with JPEG, PNG and WebP files.
+
+<DynamicSetting language="php" methods="imageEditor()" expressions="none" />
+
+### Allowing users to crop images to aspect ratios
+
+You can allow users to crop images to a set of specific aspect ratios using the `imageEditorAspectRatioOptions()` method. Pass `null` as an option to allow free cropping:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('image')
+    ->image()
+    ->imageEditor()
+    ->imageEditorAspectRatioOptions([
+        null,
+        '16:9',
+        '4:3',
+        '1:1',
+    ]);
+```
+
+<DynamicSetting language="php" methods="imageEditorAspectRatioOptions()" expressions="none" />
+
+### Customizing the image editor's empty fill color
+
+By default, the image editor makes the empty space around the image transparent. You can customize this using the `imageEditorEmptyFillColor()` method:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('image')
+    ->image()
+    ->imageEditor()
+    ->imageEditorEmptyFillColor('#000000');
+```
+
+<DynamicSetting language="php" methods="imageEditorEmptyFillColor()" expressions="none" />
+
+### Setting the image editor's viewport size
+
+You can change the size of the image editor's viewport using the `imageEditorViewportWidth()` and `imageEditorViewportHeight()` methods. They default to 600 × 400 pixels:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('image')
+    ->image()
+    ->imageEditor()
+    ->imageEditorViewportWidth(1920)
+    ->imageEditorViewportHeight(1080);
+```
+
+<DynamicSetting language="php" methods="imageEditorViewportWidth() imageEditorViewportHeight()" expressions="none" />
+
+### Allowing users to crop images as a circle
+
+You can allow users to crop images as a circle using the `circleCropper()` method:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('image')
+    ->avatar()
+    ->imageEditor()
+    ->circleCropper();
+```
+
+<DynamicSetting language="php" methods="circleCropper()" expressions="none" />
+
+### Allowing users to edit SVG files
+
+You can allow users to import a local SVG file into the editor using the `editableSvgs()` method. The browser converts it to a PNG and uploads only the PNG, so the upload must accept `image/png`:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('logo')
+    ->image()
+    ->imageEditor()
+    ->editableSvgs();
+```
+
+<DynamicSetting language="php" methods="editableSvgs()" expressions="none" />
+
+### Enforcing a specific aspect ratio
+
+If you need all uploaded images to have a specific aspect ratio, combine the [`imageAspectRatio()` validation method](#image-aspect-ratio-validation) with `automaticallyOpenImageEditorForAspectRatio()`. This opens a simplified crop editor when an image doesn't match:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('banner')
+    ->image()
+    ->imageAspectRatio('16:9')
+    ->automaticallyOpenImageEditorForAspectRatio();
+```
+
+With `imageEditor()` as well, users can also reopen the full editor on each uploaded image.
+
+<DynamicSetting language="php" methods="automaticallyOpenImageEditorForAspectRatio()" expressions="none" />
+
+### Cropping and resizing images without the editor
+
+You can crop images to their aspect ratio using `automaticallyCropImagesToAspectRatio()`, and resize them using `automaticallyResizeImagesToWidth()` and `automaticallyResizeImagesToHeight()`. `automaticallyResizeImagesMode()` accepts `force`, `cover` (the default) or `contain`:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('image')
+    ->image()
+    ->imageAspectRatio('16:9')
+    ->automaticallyCropImagesToAspectRatio()
+    ->automaticallyResizeImagesMode('cover')
+    ->automaticallyResizeImagesToWidth(1920)
+    ->automaticallyResizeImagesToHeight(1080);
+```
+
+Images are upscaled to fit by default. Use `automaticallyUpscaleImagesWhenResizing(false)` to keep smaller images at their original size.
+
+<DynamicSetting language="php" methods="automaticallyCropImagesToAspectRatio() automaticallyResizeImagesMode() automaticallyResizeImagesToWidth() automaticallyResizeImagesToHeight() automaticallyUpscaleImagesWhenResizing()" expressions="none" />
+
+> [!WARNING]
+> Automatic cropping keeps the center of the image. If you want users to choose which part to keep, use [`automaticallyOpenImageEditorForAspectRatio()`](#enforcing-a-specific-aspect-ratio) instead.
+
+## Altering the appearance of the file upload area
+
+### Displaying files in a grid
+
+You can display files in a grid with large previews by setting the `panelLayout()` to `grid`:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('attachments')
+    ->multiple()
+    ->panelLayout('grid');
+```
+
+<DynamicSetting language="php" methods="panelLayout()" expressions="none" />
+
+## Reordering files
+
+You can allow users to reorder uploaded files using the `reorderable()` method. New files are always added to the end of the list:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('attachments')
+    ->multiple()
+    ->reorderable();
+```
+
+<DynamicSetting language="php" methods="reorderable()" expressions="browser" />
+
+## Opening files in a new tab
+
+You can add a button to open each file in a new tab with the `openable()` method:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('attachments')
+    ->multiple()
+    ->openable();
+```
+
+<DynamicSetting language="php" methods="openable()" expressions="browser" />
+
+### Customizing the URL used when opening a file
+
+By default, the "open" button links to the file's preview URL. You can use a different URL with the `getOpenableFileUrlUsing()` method, which can request the stored `$file` path and its `$disk`:
+
+```php
+use Filament\Forms\Components\FileUpload;
+use Illuminate\Support\Facades\URL;
+
+FileUpload::make('attachments')
+    ->multiple()
+    ->openable()
+    ->getOpenableFileUrlUsing(fn (string $file): string => URL::temporarySignedRoute('attachments.show', now()->addMinutes(5), ['path' => $file]));
+```
+
+Returning `null` falls back to the preview URL. Protect the routes that serve your files.
+
+## Downloading files
+
+You can add a download button to each file with the `downloadable()` method:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('attachments')
+    ->multiple()
+    ->downloadable();
+```
+
+<DynamicSetting language="php" methods="downloadable()" expressions="browser" />
+
+### Customizing the URL used when downloading a file
+
+The download button needs a URL. Supply it using the `getDownloadableFileUrlUsing()` method, which can request the stored `$file` path and its `$disk`:
+
+```php
+use Filament\Forms\Components\FileUpload;
+use Illuminate\Support\Facades\URL;
+
+FileUpload::make('attachments')
+    ->multiple()
+    ->downloadable()
+    ->getDownloadableFileUrlUsing(fn (string $file): string => URL::temporarySignedRoute('attachments.download', now()->addMinutes(5), ['path' => $file]));
+```
+
+## Previewing files
+
+By default, images, audio and video are previewed using the policy's [preview URLs](09-uploads.md#providing-preview-and-thumbnail-urls). If you wish to disable the preview for all files, you can use the `previewable(false)` method:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('attachments')
+    ->multiple()
+    ->previewable(false);
+```
+
+<DynamicSetting language="php" methods="previewable()" expressions="browser" />
+
+## Moving files instead of copying when the form is submitted
+
+By default, files are uploaded to temporary storage and copied to their destination when the form is submitted. If you wish to delete the temporary file after copying it, you can use the `moveFiles()` method:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('attachment')
+    ->moveFiles();
+```
+
+<DynamicSetting language="php" methods="moveFiles()" expressions="none" />
+
+## Preventing files from being stored permanently
+
+If you wish to prevent files from being stored permanently when the form is submitted, you can use the `storeFiles(false)` method:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('attachment')
+    ->storeFiles(false);
+```
+
+When the form is submitted, the temporary reference is submitted instead of a stored path. You can then [process the temporary file](09-uploads.md#processing-temporary-files) yourself. This is perfect for temporary files like imported CSVs.
+
+<DynamicSetting language="php" methods="storeFiles()" expressions="none" />
+
+### Saving uploaded files with a callback
+
+You may completely customize how new files are saved using the `saveUploadedFileUsing()` method. The callback receives each temporary `$reference` and returns a durable ID to submit instead:
 
 ```php
 use Filament\Context;
 use Filament\Forms\Components\FileUpload;
-use Filament\Forms\Components\Form;
-use Filament\Upload;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
-function editGallery(Upload $photos, Closure $queueCleanup): Form
-{
-    $owned = static fn (Request $request) => DB::table('photos')
-        ->useWritePdo()
-        ->where('user_id', $request->user()->getAuthIdentifier());
-
-    $photos->resolveExistingUsing(static fn (Request $request, string $reference): ?string =>
-        Str::isUuid($reference) && strtolower($reference) === $reference
-            ? $owned($request)->whereNotNull('position')->where('id', $reference)->value('path')
-            : null
-    );
-
-    return Form::make('gallery')
-        ->fillUsing(static fn (Request $request): array => [
-            'photos' => $owned($request)->whereNotNull('position')->orderBy('position')->pluck('id')->all(),
-        ])
-        ->schema([
-            FileUpload::make('photos')
-                ->upload($photos)
-                ->multiple()
-                ->reorderable()
-                ->storeFileUsing(static function (Context $context, string $reference): string {
-                    $id = (string) Str::uuid();
-                    DB::table('photos')->insert([
-                        'id' => $id,
-                        'user_id' => $context->request->user()->getAuthIdentifier(),
-                        'path' => $context->upload()->store($reference),
-                    ]);
-
-                    return $id;
-                }),
-        ])
-        ->submitUsing(static function (Request $request, array $data) use ($owned, $queueCleanup): void {
-            DB::transaction(static function () use ($request, $data, $owned, $queueCleanup): void {
-                $member = $request->user()->getAuthIdentifier();
-                DB::table('users')->where('id', $member)->lockForUpdate()->firstOrFail();
-                $previous = $owned($request)->whereNotNull('position')->pluck('id')->all();
-                $ordered = $data['photos'];
-                $removed = array_values(array_diff($previous, $ordered));
-
-                abort_unless($owned($request)->whereIn('id', $ordered)->count() === count($ordered), 403);
-
-                foreach ($ordered as $position => $id) {
-                    $owned($request)->where('id', $id)->update(['position' => $position]);
-                }
-
-                if ($removed !== []) {
-                    $owned($request)->whereIn('id', $removed)->update(['position' => null]);
-                    DB::afterCommit(static fn () => $queueCleanup($member, $removed));
-                }
-            });
-        });
-}
+FileUpload::make('attachment')
+    ->saveUploadedFileUsing(fn (Context $context, string $reference): string => (string) DB::table('attachments')->insertGetId([
+        'path' => $context->upload()->store($reference),
+    ]));
 ```
 
-Use the same locking convention in every writer and cleanup worker. Before deleting anything, recheck ownership and that the file is still detached and unused elsewhere. Look up paths from trusted records, not the request. This example replaces the whole gallery; add a version check if concurrent edits must not overwrite each other. Clean up abandoned copies and unattached records separately: `storeFileUsing()` runs before the transaction and a later failure won't undo it.
+Existing IDs are submitted unchanged.
 
-## Cropping and resizing images
+### Storing files inside a repeater
 
-Use `image()` or `avatar()` with an upload limited to JPEG, PNG and WebP, or a subset of those formats. JPEG and PNG are the defaults. To also accept WebP, pass `acceptedMimeTypes: ['image/jpeg', 'image/png', 'image/webp']` to `Upload::make()`.
+Inside a [repeater](04-repeater.md), each item's files are stored through that item's field before the form handler runs, so `$data` contains stored paths. A temporary reference belongs to the item that uploaded it, so duplicating that item is disabled until the form is saved.
 
-The browser needs WebP canvas export support to transform WebP files. Processing an animated image flattens it to a single frame. To preserve the original bytes, [validate without processing](#validating-image-dimensions).
+## Orienting images from their EXIF data
 
-By default the browser follows EXIF orientation when processing an image. Pass `orientFromExif: false` to `FileUploadImage::make()` to ignore that orientation before cropping, editing or resizing. This doesn't change server dimension checks or strip metadata when `validateOnly: true` preserves the original bytes.
-
-For a single portrait, `avatar()` sets the avatar layout, a maximum of one file, a square crop and a 500 × 500 pixel `cover` resize without upscaling:
+By default, images are oriented based on their EXIF data before they're processed. If you wish to disable this behavior, you can use the `orientImagesFromExif(false)` method:
 
 ```php
 use Filament\Forms\Components\FileUpload;
-use Filament\Upload;
 
-function portrait(Upload $portraits): FileUpload
-{
-    return FileUpload::make('portrait')
-        ->upload($portraits)
-        ->avatar();
-}
+FileUpload::make('image')
+    ->imageEditor()
+    ->orientImagesFromExif(false);
 ```
 
-The shortcut doesn't choose an upload or enable editing. Call `image()` afterwards to replace all image settings. For example, enable the editor with a circular mask and use a smaller size:
+<DynamicSetting language="php" methods="orientImagesFromExif()" expressions="none" />
+
+## Hiding the remove file button
+
+It is also possible to hide the remove uploaded file button by using `deletable(false)`:
 
 ```php
 use Filament\Forms\Components\FileUpload;
-use Filament\Forms\FileUploadImage;
-use Filament\Upload;
 
-function editablePortrait(Upload $portraits): FileUpload
-{
-    return FileUpload::make('portrait')
-        ->upload($portraits)
-        ->avatar()
-        ->image(FileUploadImage::make(
-            editor: true,
-            circle: true,
-            aspectRatio: 1,
-            resizeWidth: 256,
-            resizeHeight: 256,
-            fillColor: '#ffffff',
-        ));
-}
+FileUpload::make('attachment')
+    ->deletable(false);
 ```
 
-`image(null)` turns off image processing. `FileUploadImage::make()` leaves the crop free and resizing off. Set `aspectRatio` to a positive width divided by height. `circle: true` requires `aspectRatio: 1`. Set `editor: true` to enable editing; `viewportWidth` and `viewportHeight` default to 600 and 400 pixels. `fillColor` sets a background behind transparent areas.
+<DynamicSetting language="php" methods="deletable()" expressions="browser" />
 
-Use `aspectRatioOptions` to offer extra crops in the editor. For example, allow square, 4:3 and 16:9 images:
+`deletable()` and `reorderable()` only control the built-in buttons. Compare the submitted paths with the saved ones before saving if users mustn't change them.
+
+## Preventing pasting files
+
+You can disable the ability to paste files via the clipboard using the `pasteable(false)` method:
 
 ```php
 use Filament\Forms\Components\FileUpload;
-use Filament\Forms\FileUploadImage;
-use Filament\Upload;
 
-function gallery(Upload $photos): FileUpload
-{
-    return FileUpload::make('gallery')
-        ->upload($photos)
-        ->multiple()
-        ->image(FileUploadImage::make(
-            editor: true,
-            aspectRatio: 1,
-            aspectRatioOptions: [4 / 3, 16 / 9],
-        ));
-}
+FileUpload::make('attachment')
+    ->pasteable(false);
 ```
 
-Options default to an empty list. Each must be a positive finite number. To offer crop presets, enable the editor and leave `circle` off. With `aspectRatio` set, submission accepts that ratio or any option. Leave `aspectRatio` at `null` to allow a free crop alongside the presets in the editor.
+<DynamicSetting language="php" methods="pasteable()" expressions="browser" />
 
-Set `resizeWidth` or `resizeHeight` in pixels. With both dimensions, `resizeMode: 'contain'` fits inside the box, `'cover'` scales to cover it and `'force'` scales each axis independently. Upscaling is off unless you set `upscale: true`. Avoid forcing a size that conflicts with your aspect ratio.
+## Preventing file information fetching
 
-### Validating image dimensions
-
-The browser normally processes images before transfer. Set `validateOnly: true` to upload the original bytes instead. For example, accept square or 4:3 photos without cropping them:
+While the form is loaded, the browser fetches the size, type and links of each existing file. You can use the `fetchFileInformation(false)` method to skip these requests:
 
 ```php
 use Filament\Forms\Components\FileUpload;
-use Filament\Forms\FileUploadImage;
-use Filament\Upload;
 
-function originalPhoto(Upload $photos): FileUpload
-{
-    return FileUpload::make('photo')
-        ->upload($photos)
-        ->image(FileUploadImage::make(
-            validateOnly: true,
-            aspectRatio: 1,
-            aspectRatioOptions: [4 / 3],
-            minWidth: 800,
-            minHeight: 600,
-            maxWidth: 4096,
-            maxHeight: 4096,
-        ));
-}
+FileUpload::make('attachment')
+    ->fetchFileInformation(false);
 ```
 
-Unmodified files retain EXIF metadata, which can include location data. With `validateOnly`, you can use `aspectRatioOptions` only if you set `aspectRatio`. You can't enable `editor`, `cropOnly`, `circle` or `importSvg`, or set `resizeWidth`, `resizeHeight` or `fillColor`.
+<DynamicSetting language="php" methods="fetchFileInformation()" expressions="none" />
 
-In either mode, `minWidth`, `maxWidth`, `minHeight` and `maxHeight` are optional, inclusive, server-only pixel limits. Use positive integers and keep each minimum at or below its maximum. They apply to the submitted file, **after** any browser transforms.
+## Customizing the placeholder and messages
 
-On submission, Filament uses PHP's `getimagesize()` to check the headers of both new and existing files. It checks for positive dimensions, your limits and any required ratio, allowing pixel rounding for the ratio. Dimensions use the stored pixel orientation, not rotation from EXIF. Filament doesn't verify a mask, enforce resize settings or fully decode the file. Use [an upload acceptance check](09-uploads.md#understanding-request-and-validation-limits) to enforce limits before temporary storage and on each read. Apply stricter decoding or scanning as needed.
-
-### Prompting for a crop only when needed
-
-Set `cropOnly: true` with a fixed `aspectRatio` and leave `editor` off. For example, prompt for a crop only when a new cover image doesn't match 16:9:
+You may customize the text inviting users to choose a file using the `placeholder()` method, the message shown during a transfer using `uploadingMessage()`, and the message shown when a transfer fails using `uploadFailedMessage()`:
 
 ```php
 use Filament\Forms\Components\FileUpload;
-use Filament\Forms\FileUploadImage;
-use Filament\Upload;
 
-function coverImage(Upload $photos): FileUpload
-{
-    return FileUpload::make('cover')
-        ->upload($photos)
-        ->image(FileUploadImage::make(aspectRatio: 16 / 9, cropOnly: true));
-}
+FileUpload::make('attachment')
+    ->placeholder('Choose an attachment')
+    ->uploadingMessage('Uploading attachment...')
+    ->uploadFailedMessage('The attachment could not be uploaded.');
 ```
 
-The simplified dialog lets users choose which part of the image to keep. Matching images skip the dialog. Users can't reopen it to edit uploaded images. `cropOnly` is off by default.
+<DynamicSetting language="php" methods="placeholder() uploadingMessage() uploadFailedMessage()" expressions="browser" />
 
-### Importing local SVG files as PNGs
+## File upload validation
 
-Set `importSvg: true` to let users import a local SVG into the editor. This option is off by default and requires `editor: true` and an upload policy that accepts `image/png`:
+As well as all rules listed on the [forms](01-overview.md) page, there are additional rules that are specific to file uploads. Filament checks each file's contents again when the form is submitted, including existing files.
+
+### File type validation
+
+You may restrict the types of files that may be uploaded using the `acceptedFileTypes()` method, and passing an array of exact MIME types. Filament detects each type from the file's contents, not its name:
 
 ```php
 use Filament\Forms\Components\FileUpload;
-use Filament\Forms\FileUploadImage;
-use Filament\Upload;
 
-function logo(Upload $photos): FileUpload
-{
-    return FileUpload::make('logo')
-        ->upload($photos)
-        ->image(FileUploadImage::make(editor: true, importSvg: true));
-}
+FileUpload::make('document')
+    ->acceptedFileTypes(['application/pdf']);
 ```
 
-When the user selects **Apply**, the browser converts the SVG to a PNG and uploads only the PNG. The SVG stays on the user's device. Don't add `image/svg+xml` to `acceptedMimeTypes`: the server still accepts only the configured JPEG, PNG or WebP types for this field.
+You may also use the `image()` method as shorthand to allow JPEG, PNG and WebP images:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('image')
+    ->image();
+```
+
+#### Custom MIME type mapping
+
+Some file formats may not be recognized correctly by the browser. You can define MIME types for specific file extensions using the `mimeTypeMap()` method. Each type must already be accepted:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('receipt')
+    ->mimeTypeMap([
+        'jfif' => 'image/jpeg',
+    ]);
+```
+
+<DynamicSetting language="php" methods="mimeTypeMap()" expressions="none" />
+
+### File size validation
+
+You may also restrict the size of uploaded files in kilobytes:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('attachment')
+    ->minSize(512)
+    ->maxSize(1024);
+```
+
+The maximum defaults to 12 MB. Check your `upload_max_filesize`, `post_max_size` and proxy limits before raising it, or [upload directly to S3](09-uploads.md#uploading-directly-to-s3).
+
+### Image dimension validation
+
+You may restrict the dimensions of uploaded images using the `rules()` method with Laravel's `Rule::dimensions()`:
+
+```php
+use Filament\Forms\Components\FileUpload;
+use Illuminate\Validation\Rule;
+
+FileUpload::make('photo')
+    ->image()
+    ->rules([
+        Rule::dimensions()->minWidth(800)->minHeight(600),
+    ]);
+```
+
+Dimensions are checked in the stored pixel orientation, after any cropping or resizing in the browser.
+
+### Image aspect ratio validation
+
+You may restrict the aspect ratio of uploaded images using the `imageAspectRatio()` method. Pass an array to allow several ratios:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('banner')
+    ->image()
+    ->imageAspectRatio(['16:9', '4:3']);
+```
+
+<DynamicSetting language="php" methods="imageAspectRatio()" expressions="none" />
+
+> [!TIP]
+> To help users meet the ratio instead of rejecting their images, use [`automaticallyOpenImageEditorForAspectRatio()`](#enforcing-a-specific-aspect-ratio) or [`automaticallyCropImagesToAspectRatio()`](#cropping-and-resizing-images-without-the-editor).
+
+### Number of files validation
+
+You may customize the number of files that may be uploaded, using the `minFiles()` and `maxFiles()` methods. `maxFiles()` defaults to `30` with `multiple()`:
+
+```php
+use Filament\Forms\Components\FileUpload;
+
+FileUpload::make('attachments')
+    ->multiple()
+    ->minFiles(2)
+    ->maxFiles(5);
+```
+
+<DynamicSetting language="php" methods="minFiles() maxFiles()" expressions="none" />
+
+You can customize the error messages with `validationMessages()`, using the `file`, `min_files`, `max_files` and `dimensions` keys.

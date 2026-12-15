@@ -64,7 +64,7 @@ impl UploadRequest<'_> {
         input: &Value,
     ) -> laravel::Result<Response> {
         let scope = self.scope().await?;
-        let chunk_bytes = self.upload.chunk_bytes.or_abort(404)? as u64;
+        let chunk_bytes = self.upload.chunk_bytes().or_abort(404)?;
         let config = laravel::config();
         let Some(DiskConfig::S3(disk)) = config.filesystems.disks.get(&self.upload.temporary_disk)
         else {
@@ -86,7 +86,7 @@ impl UploadRequest<'_> {
                 .bucket(&disk.bucket)
                 .key(self.temporary_path(&staging));
             // S3 fixes the content type at initiation. Never take it from the browser.
-            if let [mime_type] = self.upload.accepted_mime_types.as_slice() {
+            if let [mime_type] = self.upload.accepted_file_types.as_slice() {
                 request = request.content_type(mime_type);
             }
             let created = request.send().await.map_err(s3_failure)?;

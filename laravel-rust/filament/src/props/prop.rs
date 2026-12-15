@@ -375,6 +375,46 @@ impl<S: Into<String>, const N: usize> From<[S; N]> for Prop<Vec<String>> {
     }
 }
 
+impl From<&str> for Prop<Vec<String>> {
+    fn from(value: &str) -> Self {
+        Self::fixed(vec![value.to_owned()])
+    }
+}
+
+impl<S: Into<String>> From<Vec<Option<S>>> for Prop<Vec<Option<String>>> {
+    fn from(values: Vec<Option<S>>) -> Self {
+        Self::fixed(
+            values
+                .into_iter()
+                .map(|value| value.map(Into::into))
+                .collect(),
+        )
+    }
+}
+
+impl<S: Into<String>, const N: usize> From<[Option<S>; N]> for Prop<Vec<Option<String>>> {
+    fn from(values: [Option<S>; N]) -> Self {
+        Self::fixed(
+            values
+                .into_iter()
+                .map(|value| value.map(Into::into))
+                .collect(),
+        )
+    }
+}
+
+impl From<usize> for Prop<Option<usize>> {
+    fn from(value: usize) -> Self {
+        Self::fixed(Some(value))
+    }
+}
+
+impl From<Option<usize>> for Prop<Option<usize>> {
+    fn from(value: Option<usize>) -> Self {
+        Self::fixed(value)
+    }
+}
+
 impl<T: Clone> Clone for Prop<T> {
     fn clone(&self) -> Self {
         Self(match &self.0 {

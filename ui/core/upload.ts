@@ -172,7 +172,8 @@ export class UploadTransfer {
     constructor(
         private target: UploadTarget,
         private direct: boolean,
-        private chunkBytes?: number | null,
+        /** The S3 multipart part size in kilobytes. */
+        private chunkSize?: number | null,
     ) {}
 
     abort() {
@@ -194,7 +195,7 @@ export class UploadTransfer {
     }
 
     async upload(file: File, progress: (percentage: number) => void) {
-        const { signal, chunkBytes, target } = this
+        const { signal, chunkSize, target } = this
         const report: Progress = (loaded, total) =>
             progress(Math.floor((100 * loaded) / total))
         if (!this.direct) {
@@ -204,14 +205,15 @@ export class UploadTransfer {
             )
         }
 
-        if (chunkBytes != null) {
+        if (chunkSize != null) {
             if (
-                !Number.isSafeInteger(chunkBytes) ||
-                chunkBytes < 5 * 1024 ** 2 ||
-                chunkBytes > 5 * 1024 ** 3
+                !Number.isSafeInteger(chunkSize) ||
+                chunkSize < 5 * 1024 ||
+                chunkSize > 5 * 1024 ** 2
             ) {
                 throw new UploadError(422)
             }
+            const chunkBytes = chunkSize * 1024
             if (file.size > chunkBytes) {
                 return this.multipart(file, chunkBytes, report)
             }

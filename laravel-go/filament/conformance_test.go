@@ -528,13 +528,13 @@ func conformanceFixture() *filament.Panel {
 			}),
 		})
 
-	policy := documents().MaxBytes(68).
+	policy := documents().
 		PreviewURLUsing(func(*filament.Context, filament.UploadFile) (string, error) { return "", nil }).
-		DownloadURLUsing(func(*filament.Context, filament.UploadFile) (string, error) { return " \u00a0\ufeff", nil })
-	receipts := filament.NewUpload("receipts").MaxBytes(68).AcceptedMIMETypes("image/png").
+		GetDownloadableFileURLUsing(func(*filament.Context, filament.UploadFile) (string, error) { return " \u00a0\ufeff", nil })
+	receipts := filament.NewUpload("receipts").MaxSize(1).AcceptedFileTypes("image/png").
 		RateLimit(1).MetadataRateLimit(2).
 		ScopeUsing(func(*filament.Context) (string, error) { return "member", nil })
-	restricted := filament.NewUpload("restricted").MaxBytes(1024).AcceptedMIMETypes("image/png").
+	restricted := filament.NewUpload("restricted").MaxSize(1).AcceptedFileTypes("image/png").
 		ScopeUsing(func(*filament.Context) (string, error) { return "", nil })
 
 	return filament.NewPanel("admin").Pages(
@@ -559,8 +559,8 @@ func conformanceFixture() *filament.Panel {
 		filament.NewPage("file-upload").Schema([]filament.Component{acceptingConformanceForm("files",
 			forms.NewFileUpload("cover").Upload(policy).Required(true),
 			forms.NewFileUpload("photos").Upload(policy).Multiple(true).WithFileNames(true).
-				Reorderable(true).Layout("grid").MaxFiles(2).MaxParallelUploads(1).
-				Image(&forms.FileUploadImage{Editor: true, AspectRatio: 1}),
+				Reorderable(true).PanelLayout("grid").MaxFiles(2).MaxParallelUploads(1).
+				ImageEditor(true).ImageAspectRatio("1:1"),
 		)}),
 		filament.NewPage("upload-access").Schema([]filament.Component{
 			acceptingConformanceForm("files",

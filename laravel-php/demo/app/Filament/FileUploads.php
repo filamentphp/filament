@@ -5,7 +5,6 @@ namespace App\Filament;
 use Filament\Context;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
-use Filament\Forms\FileUploadImage;
 use Filament\Page;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
@@ -28,25 +27,33 @@ class FileUploads extends Page
         parent::__construct($slug);
 
         $scope = static fn (Request $request): string => $request->session()->getId();
-        $link = static function (string $disk, string $path, string $mimeType, string $disposition = 'inline'): string {
+        $link = static function (string $disk, string $file, string $mimeType, string $disposition = 'inline'): string {
             $storage = Storage::disk($disk);
 
             return $storage instanceof AwsS3V3Adapter
-                ? $storage->temporaryUrl($path, now()->addMinutes(5), ['ResponseContentType' => $mimeType, 'ResponseContentDisposition' => $disposition])
-                : URL::temporarySignedRoute('storage.local', now()->addMinutes(5), ['path' => $path], absolute: false);
+                ? $storage->temporaryUrl($file, now()->addMinutes(5), ['ResponseContentType' => $mimeType, 'ResponseContentDisposition' => $disposition])
+                : URL::temporarySignedRoute('storage.local', now()->addMinutes(5), ['path' => $file], absolute: false);
         };
         $direct = Config::boolean('filesystems.demo_s3');
-        $this->photos = Upload::make('photos', 2 * 1024 * 1024, $scope, ['image/jpeg', 'image/png', 'image/webp'])
+        $this->photos = Upload::make('photos')
+            ->scopeUsing($scope)
+            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+            ->maxSize(2 * 1024)
             ->previewUrlUsing($link);
-        $this->documents = Upload::make('documents', 8 * 1024 * 1024, $scope, ['application/pdf'], chunkBytes: $direct ? 5 * 1024 * 1024 : null)
-            ->temporaryStorage($direct ? 's3' : 'local')
+        $this->documents = Upload::make('documents')
+            ->scopeUsing($scope)
+            ->acceptedFileTypes(['application/pdf'])
+            ->maxSize(8 * 1024)
+            ->chunkSize($direct ? 5 * 1024 : null)
+            ->temporaryDisk($direct ? 's3' : 'local')
             ->direct($direct)
             ->previewUrlUsing($link)
-            ->downloadUrlUsing(static fn (string $disk, string $path, string $mimeType): string => $link($disk, $path, $mimeType, 'attachment'));
+            ->getDownloadableFileUrlUsing(static fn (string $disk, string $file, string $mimeType): string => $link($disk, $file, $mimeType, 'attachment'));
 
         foreach ([$this->photos, $this->documents] as $upload) {
             $pathsKey = $this->pathsKey($upload);
-            $upload->storage(directory: $upload->getName())
+            $upload->disk('local')
+                ->directory($upload->getName())
                 ->resolveExistingUsing(static function (Request $request, string $reference) use ($pathsKey): ?string {
                     $paths = $request->session()->get($pathsKey);
 
@@ -77,18 +84,27 @@ class FileUploads extends Page
                         ->schema([
                             FileUpload::make('avatar')
                                 ->upload($this->photos)
+                                ->storeFiles(false)
                                 ->withFileNames()
-                                ->layout('avatar')
+                                ->avatar()
                                 ->openable()
-                                ->image(FileUploadImage::make(editor: true, circle: true, aspectRatio: 1, resizeWidth: 256)),
+                                ->imageEditor()
+                                ->circleCropper()
+                                ->automaticallyResizeImagesToWidth(256)
+                                ->automaticallyResizeImagesToHeight(256),
                             FileUpload::make('gallery')
                                 ->upload($this->photos)
+                                ->storeFiles(false)
                                 ->withFileNames()
                                 ->multiple()
                                 ->maxFiles(4)
                                 ->reorderable()
                                 ->openable()
-                                ->image(FileUploadImage::make(editor: true, importSvg: true, aspectRatio: 1, aspectRatioOptions: [4 / 3, 16 / 9], resizeWidth: 480)),
+                                ->image()
+                                ->imageEditor()
+                                ->editableSvgs()
+                                ->imageEditorAspectRatioOptions(['1:1', '4:3', '16:9'])
+                                ->automaticallyResizeImagesToWidth(480),
                         ])
                         ->submitUsing($this->saveFiles(...)),
                 ]),
@@ -101,6 +117,7 @@ class FileUploads extends Page
                         ->schema([
                             FileUpload::make('documents')
                                 ->upload($this->documents)
+                                ->storeFiles(false)
                                 ->multiple()
                                 ->maxFiles(3)
                                 ->withFileNames()

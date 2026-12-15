@@ -23,9 +23,9 @@ type profile struct {
 
 func Documents() *filament.Upload {
 	return sessionUpload("documents").
-		AcceptedMIMETypes("application/pdf").
-		MaxBytes(8 << 20).
-		DownloadURLUsing(func(ctx *filament.Context, file filament.UploadFile) (string, error) {
+		AcceptedFileTypes("application/pdf").
+		MaxSize(8 << 10).
+		GetDownloadableFileURLUsing(func(ctx *filament.Context, file filament.UploadFile) (string, error) {
 			// Cross-origin downloads need an attachment header that `TemporaryURL()` can't set.
 			link, err := signedFileURL(ctx, file)
 			if err != nil || !strings.HasPrefix(link, "/") {
@@ -68,8 +68,8 @@ func signedFileURL(ctx *filament.Context, file filament.UploadFile) (string, err
 
 func FileUploads(documents *filament.Upload) *filament.Page {
 	photos := sessionUpload("photos").
-		AcceptedMIMETypes("image/jpeg", "image/png", "image/webp").
-		MaxBytes(2 << 20)
+		AcceptedFileTypes("image/jpeg", "image/png", "image/webp").
+		MaxSize(2 << 10)
 
 	return filament.NewPage("file-uploads").Title("File uploads").Schema([]filament.Component{
 		schemas.NewSection("Profile photos").
@@ -79,18 +79,18 @@ func FileUploads(documents *filament.Upload) *filament.Page {
 					SubmitActionLabel("Save photos").
 					FillUsing(fillFromSession("profile", map[string]any{})).
 					SubmitUsing(func(ctx *filament.Context, data profile) error {
-						if err := storeFiles(ctx, "photos", "profile.gallery", data.Gallery, data.Avatar); err != nil {
-							return err
-						}
+						rememberFiles(ctx, "photos", data.Gallery, data.Avatar)
 						ctx.Request().Session().Put("profile", data)
 
 						return nil
 					}).
 					Schema([]filament.Component{
-						forms.NewFileUpload("avatar").Upload(photos).WithFileNames(true).Layout("avatar").Openable(true).
-							Image(&forms.FileUploadImage{Editor: true, Circle: true, AspectRatio: 1, ResizeWidth: 256}),
+						forms.NewFileUpload("avatar").Upload(photos).WithFileNames(true).Avatar().Openable(true).
+							ImageEditor(true).CircleCropper(true).
+							AutomaticallyResizeImagesToWidth(256).AutomaticallyResizeImagesToHeight(256),
 						forms.NewFileUpload("gallery").Upload(photos).WithFileNames(true).Multiple(true).MaxFiles(4).Reorderable(true).Openable(true).
-							Image(&forms.FileUploadImage{Editor: true, ImportSVG: true, AspectRatio: 1, AspectRatioOptions: []float64{4.0 / 3, 16.0 / 9}, ResizeWidth: 480}),
+							ImageEditor(true).EditableSVGs(true).ImageEditorAspectRatioOptions([]string{"1:1", "4:3", "16:9"}).
+							AutomaticallyResizeImagesToWidth(480),
 					}),
 			}),
 		schemas.NewSection("Attachments").
@@ -100,9 +100,7 @@ func FileUploads(documents *filament.Upload) *filament.Page {
 					SubmitActionLabel("Save documents").
 					FillUsing(fillFromSession("documents", map[string]any{})).
 					SubmitUsing(func(ctx *filament.Context, data map[string][]namedFile) error {
-						if err := storeFiles(ctx, "documents", "documents.documents", data["documents"], nil); err != nil {
-							return err
-						}
+						rememberFiles(ctx, "documents", data["documents"], nil)
 						ctx.Request().Session().Put("documents", data)
 
 						return nil
@@ -115,29 +113,20 @@ func FileUploads(documents *filament.Upload) *filament.Page {
 	})
 }
 
-func storeFiles(ctx *filament.Context, name, key string, files []namedFile, avatar *namedFile) error {
+// The form has stored new files and submits their paths. Keep only each
+// file's name in the browser and remember where it is for this session.
+func rememberFiles(ctx *filament.Context, name string, files []namedFile, avatar *namedFile) {
 	paths := make(map[string]string)
-	store := func(key string, file *namedFile) error {
-		location, err := ctx.Upload(key).Store(file.Reference)
-		if err != nil {
-			return err
-		}
+	remember := func(file *namedFile) {
+		location := file.Reference
 		file.Reference = path.Base(location)
 		paths[file.Reference] = location
-
-		return nil
 	}
 	if avatar != nil {
-		if err := store("profile.avatar", avatar); err != nil {
-			return err
-		}
+		remember(avatar)
 	}
 	for index := range files {
-		if err := store(key, &files[index]); err != nil {
-			return err
-		}
+		remember(&files[index])
 	}
 	ctx.Request().Session().Put(name+"-paths", paths)
-
-	return nil
 }

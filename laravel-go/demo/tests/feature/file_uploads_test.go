@@ -23,9 +23,9 @@ func TestSavedGalleryPhotosBelongToTheUploadingSession(t *testing.T) {
 	}).AssertOK().AssertJSONMissingPath("errors")
 
 	gallery := client.Get("/admin/file-uploads").AssertOK().
-		AssertProp("page.schema.0.schema.0.schema.1.props.acceptedMimeTypes", []string{"image/jpeg", "image/png", "image/webp"}).
-		AssertProp("page.schema.0.schema.0.schema.0.props.image.importSvg", false).
-		AssertProp("page.schema.0.schema.0.schema.1.props.image.importSvg", true).
+		AssertProp("page.schema.0.schema.0.schema.1.props.acceptedFileTypes", []string{"image/jpeg", "image/png", "image/webp"}).
+		AssertProp("page.schema.0.schema.0.schema.0.props.image.editableSvgs", false).
+		AssertProp("page.schema.0.schema.0.schema.1.props.image.editableSvgs", true).
 		AssertProp("page.schema.0.schema.0.props.state.gallery.0.name", "coast.png").
 		Prop[[]map[string]string]("page.schema.0.schema.0.props.state.gallery")
 	reference := gallery[0]["reference"]
@@ -82,10 +82,10 @@ func TestOnlyDocumentsUseDirectMultipartTransfersWhenS3IsEnabled(t *testing.T) {
 	}))
 	client.Get("/admin/file-uploads").AssertOK().
 		AssertProp("page.schema.0.schema.0.schema.0.props.direct", false).
-		AssertProp("page.schema.0.schema.0.schema.1.props.chunkBytes", nil).
+		AssertProp("page.schema.0.schema.0.schema.1.props.chunkSize", nil).
 		AssertProp("page.schema.1.schema.0.schema.0.props.direct", true).
-		AssertProp("page.schema.1.schema.0.schema.0.props.chunkBytes", 5<<20).
-		AssertProp("page.schema.1.schema.0.schema.0.props.maxBytes", 8<<20)
+		AssertProp("page.schema.1.schema.0.schema.0.props.chunkSize", 5<<10).
+		AssertProp("page.schema.1.schema.0.schema.0.props.maxSize", 8<<10)
 	client.WithHeader("X-Filament-Upload", "sign").PostJSON("/admin/file-uploads", map[string]any{"component": "documents.documents", "size": 42}).
 		AssertOK().AssertSee("https://storage.example.com/documents/filament-uploads/staging/")
 }

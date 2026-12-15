@@ -16,6 +16,7 @@ use laravel::stream::{self, StreamExt, TryStreamExt};
 use laravel::time::Timestamp;
 use laravel::validation::Validate;
 use laravel::{OrAbort, crypt, str};
+use laravel_http::http::identity::Identify;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -36,36 +37,36 @@ pub(crate) const FORM_OVERHEAD: usize = 64 * 1024;
 type Scope = Arc<dyn Fn(Context) -> CallbackFuture<Option<String>> + Send + Sync>;
 type Accept = Arc<dyn Fn(Context, Bytes, String) -> CallbackFuture<bool> + Send + Sync>;
 type Resolver = Arc<dyn Fn(Context, String) -> CallbackFuture<Option<String>> + Send + Sync>;
-type FileName = Arc<dyn Fn(Context, UploadFile) -> CallbackFuture<String> + Send + Sync>;
-type Url = Arc<dyn Fn(Context, UploadFile) -> CallbackFuture<Option<String>> + Send + Sync>;
+pub(crate) type FileName = Arc<dyn Fn(Context, UploadFile) -> CallbackFuture<String> + Send + Sync>;
+pub(crate) type Url =
+    Arc<dyn Fn(Context, UploadFile) -> CallbackFuture<Option<String>> + Send + Sync>;
 
-/// A reusable component upload policy. Set its scope and maximum bytes before attaching it
-/// to a field or editor. Accepts JPEG and PNG files by default.
+/// A reusable component upload policy. Without [`Self::scope_using`], it authorizes signed-in
+/// users and denies guests. Accepts JPEG and PNG files up to 12 MB by default.
 #[derive(Clone)]
 pub struct Upload {
     pub(crate) name: String,
     scope: Option<Scope>,
-    min_bytes: usize,
-    max_bytes: usize,
-    chunk_bytes: Option<usize>,
+    pub(crate) min_size: Option<u64>,
+    pub(crate) max_size: u64,
+    chunk_size: Option<u64>,
     #[cfg(feature = "s3")]
     multipart: multipart::Storage,
-    accepted_mime_types: Vec<String>,
+    pub(crate) accepted_file_types: Vec<String>,
     accept: Option<Accept>,
     temporary_disk: String,
     direct: bool,
     rate_limit: u32,
     metadata_rate_limit: u32,
     expires_after: Duration,
-    disk: Prop<String>,
-    directory: Prop<String>,
-    name_prefix: Prop<String>,
-    file_name: Option<FileName>,
+    pub(crate) disk: Prop<String>,
+    pub(crate) directory: Prop<String>,
+    pub(crate) file_name: Option<FileName>,
     resolve_existing: Option<Resolver>,
     preview_url: Option<Url>,
-    open_url: Option<Url>,
+    pub(crate) open_url: Option<Url>,
     thumbnail_url: Option<Url>,
-    download_url: Option<Url>,
+    pub(crate) download_url: Option<Url>,
 }
 
 impl Upload {
@@ -75,12 +76,12 @@ impl Upload {
         Self {
             name: name.into(),
             scope: None,
-            min_bytes: 1,
-            max_bytes: 0,
-            chunk_bytes: None,
+            min_size: None,
+            max_size: 12 * 1024,
+            chunk_size: None,
             #[cfg(feature = "s3")]
             multipart: multipart::Storage::default(),
-            accepted_mime_types: vec!["image/jpeg".to_owned(), "image/png".to_owned()],
+            accepted_file_types: vec!["image/jpeg".to_owned(), "image/png".to_owned()],
             accept: None,
             temporary_disk: "local".to_owned(),
             direct: false,
@@ -88,8 +89,7 @@ impl Upload {
             metadata_rate_limit: 60,
             expires_after: Duration::from_secs(3600),
             disk: "local".into(),
-            directory: "uploads".into(),
-            name_prefix: "".into(),
+            directory: "".into(),
             file_name: None,
             resolve_existing: None,
             preview_url: None,
@@ -101,6 +101,7 @@ impl Upload {
 
     /// Authorizes each operation. Check that the field is still editable for this user,
     /// record and row. Return their stable scope, or `None` to deny. Never trust browser state.
+    /// Without it, signed-in users each get their own scope and guests are denied.
     #[must_use]
     pub fn scope_using<F, Fut>(mut self, scope: F) -> Self
     where
@@ -111,37 +112,40 @@ impl Upload {
         self
     }
 
-    /// Sets the minimum size of uploaded and resolved files, one byte by default.
+    /// Sets the minimum size of uploaded and resolved files in kilobytes, or `None` for any
+    /// nonempty file, the default.
     #[must_use]
-    pub fn min_bytes(mut self, bytes: usize) -> Self {
-        self.min_bytes = bytes;
+    pub fn min_size(mut self, kilobytes: impl Into<Option<u64>>) -> Self {
+        self.min_size = kilobytes.into();
         self
     }
 
-    /// Sets the byte limit for uploaded and resolved files. Explicit reads and `accept_using()`
-    /// buffer up to this limit. Direct uploads over 5 GiB require `chunk_bytes()`.
+    /// Sets the size limit of uploaded and resolved files in kilobytes, 12,288 (12 MB) by
+    /// default. Explicit reads and `accept_using()` buffer up to this limit. Direct uploads over
+    /// 5 GiB require `chunk_size()`.
     #[must_use]
-    pub fn max_bytes(mut self, bytes: usize) -> Self {
-        self.max_bytes = bytes;
+    pub fn max_size(mut self, kilobytes: u64) -> Self {
+        self.max_size = kilobytes;
         self
     }
 
-    /// Enables direct S3 multipart transfers above this size. Requires Filament's `s3` feature,
-    /// `direct(true)` and a private S3 temporary disk. Choose 5 MiB to 5 GiB below `max_bytes()`
-    /// and allow at most 1,000 parts. Pass `None` to disable multipart transfers, the default.
+    /// Enables direct S3 multipart transfers above this size in kilobytes. Requires Filament's
+    /// `s3` feature, `direct(true)` and a private S3 temporary disk. Choose 5,120 to 5,242,880
+    /// below `max_size()` and allow at most 1,000 parts. Pass `None` to disable multipart
+    /// transfers, the default.
     #[must_use]
-    pub fn chunk_bytes(mut self, bytes: impl Into<Option<usize>>) -> Self {
-        self.chunk_bytes = bytes.into();
+    pub fn chunk_size(mut self, kilobytes: impl Into<Option<u64>>) -> Self {
+        self.chunk_size = kilobytes.into();
         self
     }
 
     /// Replaces the exact MIME types to accept, detected from file signatures.
     #[must_use]
-    pub fn accepted_mime_types(
+    pub fn accepted_file_types(
         mut self,
         types: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
-        self.accepted_mime_types = types.into_iter().map(Into::into).collect();
+        self.accepted_file_types = types.into_iter().map(Into::into).collect();
         self
     }
 
@@ -168,7 +172,7 @@ impl Upload {
     }
 
     /// Allows signed PUTs to private S3 in addition to whole-file uploads through the panel.
-    /// Off by default. The bucket may accept more than `max_bytes()` before Filament checks it.
+    /// Off by default. The bucket may accept more than `max_size()` before Filament checks it.
     #[must_use]
     pub fn direct(mut self, direct: bool) -> Self {
         self.direct = direct;
@@ -206,32 +210,24 @@ impl Upload {
         self
     }
 
-    /// Sets the directory for new permanent files, `uploads` by default. Use a fixed path or
-    /// a closure, not an expression.
+    /// Sets the directory for new permanent files, the disk's root by default. Use a fixed
+    /// path or a closure, not an expression.
     #[must_use]
     pub fn directory(mut self, directory: impl Into<Prop<String>>) -> Self {
         self.directory = directory.into();
         self
     }
 
-    /// Prepends letters, digits, underscores or hyphens to each new permanent name.
-    /// Use a fixed prefix or a closure, not an expression.
+    /// Replaces the random name of new permanent copies. Return 1–128 ASCII letters, digits,
+    /// hyphens or underscores starting with a letter or digit. Filament adds the detected
+    /// extension. Choose unique names: the destination check and write aren't atomic.
     #[must_use]
-    pub fn name_prefix(mut self, prefix: impl Into<Prop<String>>) -> Self {
-        self.name_prefix = prefix.into();
-        self
-    }
-
-    /// Replaces the random stem for new permanent copies. Return 1–128 ASCII letters, digits,
-    /// hyphens or underscores starting with a letter or digit. Filament adds the prefix and
-    /// detected extension. Choose unique names: the destination check and write aren't atomic.
-    #[must_use]
-    pub fn file_name_using<F, Fut>(mut self, name: F) -> Self
+    pub fn get_uploaded_file_name_for_storage_using<F, Fut>(mut self, name: F) -> Self
     where
         F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<String>> + Send + 'static,
     {
-        self.file_name = Some(Arc::new(move |context, file| Box::pin(name(context, file))));
+        self.file_name = Some(file_name(name));
         self
     }
 
@@ -257,21 +253,19 @@ impl Upload {
         F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
     {
-        self.preview_url = Some(Arc::new(move |context, source| {
-            Box::pin(url(context, source))
-        }));
+        self.preview_url = Some(link(url));
         self
     }
 
     /// Supplies a separate link for opening an authorized file. The browser falls back to
     /// [`Self::preview_url_using`] without one.
     #[must_use]
-    pub fn open_url_using<F, Fut>(mut self, url: F) -> Self
+    pub fn get_openable_file_url_using<F, Fut>(mut self, url: F) -> Self
     where
         F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
     {
-        self.open_url = Some(Arc::new(move |context, file| Box::pin(url(context, file))));
+        self.open_url = Some(link(url));
         self
     }
 
@@ -283,47 +277,40 @@ impl Upload {
         F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
     {
-        self.thumbnail_url = Some(Arc::new(move |context, source| {
-            Box::pin(url(context, source))
-        }));
+        self.thumbnail_url = Some(link(url));
         self
     }
 
     /// Supplies a download URL for an authorized file, or `None` to omit it.
     #[must_use]
-    pub fn download_url_using<F, Fut>(mut self, url: F) -> Self
+    pub fn get_downloadable_file_url_using<F, Fut>(mut self, url: F) -> Self
     where
         F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
     {
-        self.download_url = Some(Arc::new(move |context, source| {
-            Box::pin(url(context, source))
-        }));
+        self.download_url = Some(link(url));
         self
     }
 
-    /// The minimum size of one upload or existing file in bytes.
-    #[must_use]
-    pub fn byte_minimum(&self) -> usize {
-        self.min_bytes
+    /// The minimum size of one upload or existing file in kilobytes, or `None` for any
+    /// nonempty file.
+    pub(crate) fn size_minimum(&self) -> Option<u64> {
+        self.min_size
     }
 
-    /// The maximum size of one upload or existing file in bytes.
-    #[must_use]
-    pub fn byte_limit(&self) -> usize {
-        self.max_bytes
+    /// The maximum size of one upload or existing file in kilobytes.
+    pub(crate) fn size_limit(&self) -> u64 {
+        self.max_size
     }
 
-    /// The browser's part size in bytes, or `None` for whole-file transfers only.
-    #[must_use]
-    pub fn chunk_size(&self) -> Option<usize> {
-        self.chunk_bytes
+    /// The browser's part size in kilobytes, or `None` for whole-file transfers only.
+    pub(crate) fn chunk_size_kilobytes(&self) -> Option<u64> {
+        self.chunk_size
     }
 
     /// The exact content types accepted by this policy.
-    #[must_use]
-    pub fn mime_types(&self) -> &[String] {
-        &self.accepted_mime_types
+    pub(crate) fn file_types(&self) -> &[String] {
+        &self.accepted_file_types
     }
 
     /// Whether the browser can upload directly to S3.
@@ -332,40 +319,56 @@ impl Upload {
         self.direct
     }
 
+    pub(crate) fn min_bytes(&self) -> u64 {
+        self.min_size
+            .map_or(1, |kilobytes| kilobytes.saturating_mul(1024))
+    }
+
+    pub(crate) fn max_bytes(&self) -> u64 {
+        self.max_size.saturating_mul(1024)
+    }
+
+    #[cfg(feature = "s3")]
+    pub(crate) fn chunk_bytes(&self) -> Option<u64> {
+        self.chunk_size
+            .map(|kilobytes| kilobytes.saturating_mul(1024))
+    }
+
     pub(crate) fn problems(&self, filesystems: &Filesystems) -> Vec<&'static str> {
         let mut problems = Vec::new();
         if !simple_name(&self.name) {
             problems.push("use a simple upload name with letters, digits, hyphens or underscores");
         }
-        if self.scope.is_none() {
-            problems.push("authorize the upload with scope_using()");
+        let max_bytes = usize::try_from(self.max_bytes()).unwrap_or(usize::MAX);
+        if self.max_size == 0 || max_bytes.checked_add(FORM_OVERHEAD).is_none() {
+            problems.push("set a positive max_size() with room for multipart headers");
         }
-        if self.max_bytes == 0 || self.max_bytes.checked_add(FORM_OVERHEAD).is_none() {
-            problems.push("set a positive max_bytes() with room for multipart headers");
+        if self
+            .min_size
+            .is_some_and(|minimum| minimum == 0 || minimum > self.max_size)
+        {
+            problems.push("min_size() must be positive and must not exceed max_size()");
         }
-        if self.min_bytes == 0 || self.min_bytes > self.max_bytes {
-            problems.push("min_bytes() must be positive and must not exceed max_bytes()");
-        }
-        if let Some(chunk) = self.chunk_bytes {
+        if let Some(chunk) = self.chunk_size {
             if !self.direct || !cfg!(feature = "s3") {
-                problems.push("chunk_bytes() needs direct(true) and Filament's s3 feature");
+                problems.push("chunk_size() needs direct(true) and Filament's s3 feature");
             }
-            if !(5 * 1024 * 1024..=MAX_PUT_BYTES).contains(&(chunk as u64))
-                || chunk >= self.max_bytes
-                || self.max_bytes.div_ceil(chunk) > usize::from(MAX_PARTS)
+            if !(5 * 1024..=MAX_PUT_BYTES / 1024).contains(&chunk)
+                || chunk >= self.max_size
+                || self.max_size.div_ceil(chunk) > u64::from(MAX_PARTS)
             {
-                problems.push("chunk_bytes() must be between 5 MiB and 5 GiB, less than max_bytes() and allow at most 1000 parts");
+                problems.push("chunk_size() must be between 5120 and 5242880 kilobytes, less than max_size() and allow at most 1000 parts");
             }
-        } else if self.direct && self.max_bytes as u64 > MAX_PUT_BYTES {
-            problems.push("direct() uploads above 5 GiB require chunk_bytes()");
+        } else if self.direct && self.max_bytes() > MAX_PUT_BYTES {
+            problems.push("direct() uploads above 5 GiB require chunk_size()");
         }
-        if self.accepted_mime_types.is_empty()
+        if self.accepted_file_types.is_empty()
             || !self
-                .accepted_mime_types
+                .accepted_file_types
                 .iter()
                 .all(|mime| infer::is_mime_supported(mime))
         {
-            problems.push("set accepted_mime_types() to explicit, detectable MIME types");
+            problems.push("set accepted_file_types() to explicit, detectable MIME types");
         }
         if self.expires_after.as_secs() == 0 {
             problems.push("expires_after() needs at least one second");
@@ -383,11 +386,8 @@ impl Upload {
             Some(DiskConfig::Local(disk)) if !disk.public => {}
             _ => problems.push("temporary_disk() needs a private local or S3 disk"),
         }
-        if self.disk.is_expression()
-            || self.directory.is_expression()
-            || self.name_prefix.is_expression()
-        {
-            problems.push("disk(), directory() and name_prefix() take fixed values or closures, not expressions");
+        if self.disk.is_expression() || self.directory.is_expression() {
+            problems.push("disk() and directory() take fixed values or closures, not expressions");
         }
         if let Some(disk) = self.disk.value()
             && let Some(problem) = self.disk_problem(filesystems, disk)
@@ -400,13 +400,6 @@ impl Upload {
             .is_some_and(|path| !valid_directory(path))
         {
             problems.push("directory() needs a safe path outside the temporary directory");
-        }
-        if self
-            .name_prefix
-            .value()
-            .is_some_and(|prefix| !valid_prefix(prefix))
-        {
-            problems.push("name_prefix() must not include a path or extension");
         }
         problems
     }
@@ -429,6 +422,22 @@ impl fmt::Debug for Upload {
             .field("name", &self.name)
             .finish_non_exhaustive()
     }
+}
+
+pub(crate) fn file_name<F, Fut>(name: F) -> FileName
+where
+    F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<String>> + Send + 'static,
+{
+    Arc::new(move |context, file| Box::pin(name(context, file)))
+}
+
+pub(crate) fn link<F, Fut>(url: F) -> Url
+where
+    F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
+{
+    Arc::new(move |context, file| Box::pin(url(context, file)))
 }
 
 enum Operation {
@@ -531,7 +540,7 @@ impl Middleware for UploadThrottle {
             Operation::Finish if upload.direct => ("intake", upload.rate_limit),
             Operation::Sign if upload.direct => ("sign", upload.rate_limit),
             #[cfg(feature = "s3")]
-            Operation::Multipart(action) if upload.chunk_bytes.is_some() => {
+            Operation::Multipart(action) if upload.chunk_size.is_some() => {
                 (action.bucket(), upload.rate_limit)
             }
             _ => return Err(laravel::abort(404)),
@@ -715,17 +724,32 @@ impl<'a> UploadRequest<'a> {
     /// # Errors
     /// Fails when access is denied, the file is unavailable, or a callback fails.
     pub async fn read(&self, reference: &str) -> laravel::Result<(UploadFile, Bytes)> {
+        let (file, bytes) = self.read_if(reference, |_| true).await?;
+        Ok((file, bytes.or_abort(404)?))
+    }
+
+    /// Checks a file like [`Self::read`], but buffers its bytes only when `buffer` accepts its
+    /// detected MIME type.
+    pub(crate) async fn read_if(
+        &self,
+        reference: &str,
+        buffer: impl Fn(&str) -> bool,
+    ) -> laravel::Result<(UploadFile, Option<Bytes>)> {
         let (file, mut stream) = self.open(reference, false).await?;
+        if !buffer(&file.mime_type) {
+            drain(stream).await?;
+            return Ok((file, None));
+        }
         let first = stream.try_next().await?.or_abort(404)?;
         if first.len() as u64 == file.size {
             drain(stream).await?;
-            return Ok((file, first));
+            return Ok((file, Some(first)));
         }
         let mut bytes = first.to_vec();
         while let Some(chunk) = stream.try_next().await? {
             bytes.extend_from_slice(&chunk);
         }
-        Ok((file, bytes.into()))
+        Ok((file, Some(bytes.into())))
     }
 
     /// Hands a temporary file to your application for processing without making a permanent copy.
@@ -773,23 +797,35 @@ impl<'a> UploadRequest<'a> {
 
         let disk = self.permanent_disk().await?;
         let directory = self.storage_setting(&self.upload.directory).await?;
-        let prefix = self.storage_setting(&self.upload.name_prefix).await?;
-        if !valid_directory(&directory) || !valid_prefix(&prefix) {
+        if !valid_directory(&directory) {
             return Err(storage_failure(laravel::Error::msg(
-                "invalid upload directory or name prefix",
+                "invalid upload directory",
             )));
         }
 
         let stem = if let Some(name) = &self.upload.file_name {
             let stem = name(self.context.for_upload(), source.clone()).await?;
             if !simple_name(&stem) {
-                return Err(laravel::Error::msg("invalid file_name_using() stem"));
+                return Err(laravel::Error::msg(
+                    "invalid get_uploaded_file_name_for_storage_using() name",
+                ));
             }
             stem
         } else {
             str::random(40)
         };
-        let path = format!("{directory}/{prefix}{stem}{}", extension(&source.mime_type));
+        let name = format!("{stem}{}", extension(&source.mime_type));
+        let path = if directory.is_empty() {
+            name
+        } else {
+            format!("{directory}/{name}")
+        };
+        // A name at the disk's root must not address the temporary directory.
+        if !permanent_path(&path) {
+            return Err(laravel::Error::msg(
+                "invalid get_uploaded_file_name_for_storage_using() name",
+            ));
+        }
         let disk = storage::disk(&disk).map_err(storage_failure)?;
         if disk.exists(&path).await.map_err(storage_failure)? {
             return Err(laravel::abort(500));
@@ -828,11 +864,18 @@ impl<'a> UploadRequest<'a> {
     }
 
     async fn scope(&self) -> laravel::Result<String> {
-        let authorize = self.upload.scope.as_ref().or_abort(403)?;
-        authorize(self.context.for_upload())
-            .await?
-            .filter(|scope| !scope.trim().is_empty())
-            .or_abort(403)
+        let scope = if let Some(authorize) = &self.upload.scope {
+            authorize(self.context.for_upload()).await?
+        } else {
+            // The key names the user's type as well as their ID, so users of different types
+            // never share files.
+            laravel::container::resolve::<dyn Identify>()
+                .await?
+                .user_key(self.context.request())
+                .await?
+                .map(|user| format!("user:{user}"))
+        };
+        scope.filter(|scope| !scope.trim().is_empty()).or_abort(403)
     }
 
     fn issue(&self, scope: String, size: u64, expires: Timestamp) -> Temporary {
@@ -937,8 +980,8 @@ impl<'a> UploadRequest<'a> {
                 }
             })?;
         let size = file.metadata.size;
-        if size < self.upload.min_bytes as u64
-            || size > self.upload.max_bytes as u64
+        if size < self.upload.min_bytes()
+            || size > self.upload.max_bytes()
             || expected.is_some_and(|expected| expected != size)
         {
             return Err(laravel::abort(rejection));
@@ -974,7 +1017,7 @@ impl<'a> UploadRequest<'a> {
 
     fn accepts(&self, mime_type: &str) -> bool {
         self.upload
-            .accepted_mime_types
+            .accepted_file_types
             .iter()
             .any(|accepted| accepted == mime_type)
     }
@@ -992,7 +1035,7 @@ impl<'a> UploadRequest<'a> {
         bytes: &Bytes,
         rejection: u16,
     ) -> laravel::Result<&'static str> {
-        if bytes.len() < self.upload.min_bytes {
+        if (bytes.len() as u64) < self.upload.min_bytes() {
             return Err(laravel::abort(rejection));
         }
         let mime_type = self.signature(bytes, rejection)?;
@@ -1010,12 +1053,11 @@ impl<'a> UploadRequest<'a> {
     }
 
     async fn receive(&self, file: &UploadedFile) -> laravel::Result<UploadFile> {
-        if file.size() > self.upload.max_bytes.saturating_add(FORM_OVERHEAD) as u64 {
+        if file.size() > self.upload.max_bytes().saturating_add(FORM_OVERHEAD as u64) {
             return Err(laravel::abort(413));
         }
         let scope = self.scope().await?;
-        if file.size() < self.upload.min_bytes as u64 || file.size() > self.upload.max_bytes as u64
-        {
+        if file.size() < self.upload.min_bytes() || file.size() > self.upload.max_bytes() {
             return Err(laravel::abort(422));
         }
         let mime_type = file
@@ -1077,10 +1119,10 @@ impl<'a> UploadRequest<'a> {
     }
 
     fn checked_size(&self, size: u64) -> laravel::Result<u64> {
-        if size < self.upload.min_bytes as u64 {
+        if size < self.upload.min_bytes() {
             return Err(laravel::abort(422));
         }
-        if size > self.upload.max_bytes as u64 {
+        if size > self.upload.max_bytes() {
             return Err(laravel::abort(413));
         }
         Ok(size)
@@ -1140,9 +1182,7 @@ impl<'a> UploadRequest<'a> {
         let scope = self.scope().await?;
         let ticket = self.verify_ticket::<()>(&input["ticket"], &scope)?;
         let disk = storage::disk(&self.upload.temporary_disk).map_err(storage_failure)?;
-        let bytes = ticket
-            .read(&ticket.path(), self.upload.max_bytes as u64)
-            .await?;
+        let bytes = ticket.read(&ticket.path(), self.upload.max_bytes()).await?;
         let mime_type = self.checked_mime_type(&bytes, 422).await?;
 
         // A signed PUT may be replayed. Never expose the staging key or re-read it to copy.
@@ -1292,11 +1332,7 @@ fn simple_name(name: &str) -> bool {
 }
 
 fn valid_directory(path: &str) -> bool {
-    permanent_path(path) && path.split('/').all(simple_name)
-}
-
-fn valid_prefix(prefix: &str) -> bool {
-    prefix.is_empty() || simple_name(prefix)
+    path.is_empty() || (permanent_path(path) && path.split('/').all(simple_name))
 }
 
 // Laravel's disks infer the content type from the path, not from the bytes passed to `put()`.

@@ -336,9 +336,12 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		value := converted[index]
 		// A validating action needs the draft's references, not permanent copies.
 		if field, ok := entry.component.(uploadStorage); ok && saving {
-			if enabled, store := field.FileStorage(); enabled {
-				var err error
-				value, err = here.Upload("").storeSubmitted(value, store)
+			store, move, save, err := field.FileStorage(here)
+			if err != nil {
+				return err
+			}
+			if store {
+				value, err = here.Upload("").storeSubmitted(value, move, save)
 				if err != nil {
 					return err
 				}

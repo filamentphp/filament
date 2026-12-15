@@ -5,7 +5,9 @@
             "request": {
                 "method": "GET",
                 "path": "/admin/file-upload?project=7",
-                "headers": { "X-Inertia": "true" }
+                "headers": {
+                    "X-Inertia": "true"
+                }
             },
             "response": {
                 "status": 200,
@@ -31,11 +33,11 @@
                                                 "disabled": false,
                                                 "live": null,
                                                 "direct": false,
-                                                "minBytes": 1,
-                                                "chunkBytes": null,
+                                                "minSize": null,
+                                                "chunkSize": null,
                                                 "fetchFileInformation": true,
-                                                "maxBytes": 68,
-                                                "acceptedMimeTypes": [
+                                                "maxSize": 1,
+                                                "acceptedFileTypes": [
                                                     "image/png"
                                                 ],
                                                 "mimeTypeMap": {},
@@ -44,14 +46,14 @@
                                                 "maxFiles": 1,
                                                 "maxParallelUploads": 2,
                                                 "withFileNames": false,
-                                                "appendFiles": true,
                                                 "reorderable": false,
-                                                "removable": true,
+                                                "deletable": true,
                                                 "pasteable": true,
                                                 "previewable": true,
                                                 "openable": false,
                                                 "downloadable": false,
-                                                "layout": "list",
+                                                "panelLayout": null,
+                                                "avatar": false,
                                                 "placeholder": null,
                                                 "uploadingMessage": null,
                                                 "uploadFailedMessage": null,
@@ -69,11 +71,11 @@
                                                 "disabled": false,
                                                 "live": null,
                                                 "direct": false,
-                                                "minBytes": 1,
-                                                "chunkBytes": null,
+                                                "minSize": null,
+                                                "chunkSize": null,
                                                 "fetchFileInformation": true,
-                                                "maxBytes": 68,
-                                                "acceptedMimeTypes": [
+                                                "maxSize": 1,
+                                                "acceptedFileTypes": [
                                                     "image/png"
                                                 ],
                                                 "mimeTypeMap": {},
@@ -82,33 +84,33 @@
                                                 "maxFiles": 2,
                                                 "maxParallelUploads": 1,
                                                 "withFileNames": true,
-                                                "appendFiles": true,
                                                 "reorderable": true,
-                                                "removable": true,
+                                                "deletable": true,
                                                 "pasteable": true,
                                                 "previewable": true,
                                                 "openable": false,
                                                 "downloadable": false,
-                                                "layout": "grid",
+                                                "panelLayout": "grid",
+                                                "avatar": false,
                                                 "placeholder": null,
                                                 "uploadingMessage": null,
                                                 "uploadFailedMessage": null,
                                                 "image": {
-                                                    "editor": true,
-                                                    "orientFromExif": true,
-                                                    "importSvg": false,
-                                                    "cropOnly": false,
-                                                    "validateOnly": false,
-                                                    "circle": false,
-                                                    "aspectRatio": 1,
-                                                    "aspectRatioOptions": [],
-                                                    "resizeWidth": null,
-                                                    "resizeHeight": null,
-                                                    "resizeMode": "contain",
-                                                    "upscale": false,
-                                                    "viewportWidth": 600,
-                                                    "viewportHeight": 400,
-                                                    "fillColor": null
+                                                    "imageEditor": true,
+                                                    "circleCropper": false,
+                                                    "editableSvgs": false,
+                                                    "orientImagesFromExif": true,
+                                                    "imageAspectRatio": 1,
+                                                    "automaticallyCropImagesToAspectRatio": false,
+                                                    "automaticallyOpenImageEditorForAspectRatio": false,
+                                                    "imageEditorAspectRatioOptions": [],
+                                                    "automaticallyResizeImagesMode": "cover",
+                                                    "automaticallyResizeImagesToWidth": null,
+                                                    "automaticallyResizeImagesToHeight": null,
+                                                    "automaticallyUpscaleImagesWhenResizing": true,
+                                                    "imageEditorViewportWidth": 600,
+                                                    "imageEditorViewportHeight": 400,
+                                                    "imageEditorEmptyFillColor": null
                                                 }
                                             }
                                         }
@@ -127,14 +129,20 @@
                 "json": {
                     "component": "files",
                     "method": "submit",
-                    "state": { "cover": null, "photos": ["invalid"] }
+                    "state": {
+                        "cover": null,
+                        "photos": ["invalid"]
+                    }
                 }
             },
             "response": {
                 "status": 200,
                 "json": {
                     "$etc": true,
-                    "errors": { "cover": "$any", "photos": "$any" }
+                    "errors": {
+                        "cover": "$any",
+                        "photos": "$any"
+                    }
                 }
             }
         },
@@ -148,7 +156,10 @@
                     "state": {
                         "cover": "uploads/cover.png",
                         "photos": [
-                            { "reference": "tmp:unknown", "name": "cover.png" }
+                            {
+                                "reference": "tmp:unknown",
+                                "name": "cover.png"
+                            }
                         ]
                     }
                 }
@@ -157,7 +168,10 @@
                 "status": 200,
                 "json": {
                     "$etc": true,
-                    "errors": { "cover": "$any", "photos": "$any" }
+                    "errors": {
+                        "cover": "$any",
+                        "photos": "$any"
+                    }
                 }
             }
         },
@@ -165,7 +179,9 @@
             "request": {
                 "method": "POST",
                 "path": "/admin/file-upload",
-                "headers": { "X-Filament-Upload": "upload" },
+                "headers": {
+                    "X-Filament-Upload": "upload"
+                },
                 "fields": {
                     "component": "files.cover",
                     "state": "{\"cover\":null,\"photos\":[]}"
@@ -182,16 +198,25 @@
                     ]
                 }
             },
-            "response": { "status": 201 }
+            "response": {
+                "status": 201
+            }
         },
         {
             "request": {
                 "method": "POST",
                 "path": "/admin/file-upload",
-                "headers": { "X-Filament-Upload": "metadata" },
-                "json": { "component": "files.photos", "reference": "$upload" }
+                "headers": {
+                    "X-Filament-Upload": "metadata"
+                },
+                "json": {
+                    "component": "files.photos",
+                    "reference": "$upload"
+                }
             },
-            "response": { "status": 404 }
+            "response": {
+                "status": 404
+            }
         },
         {
             "request": {
@@ -213,7 +238,12 @@
             },
             "response": {
                 "status": 200,
-                "json": { "$etc": true, "errors": { "photos": "$any" } }
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "photos": "$any"
+                    }
+                }
             }
         },
         {
@@ -223,7 +253,10 @@
                 "json": {
                     "component": "files",
                     "method": "submit",
-                    "state": { "cover": "$upload", "photos": [] }
+                    "state": {
+                        "cover": "$upload",
+                        "photos": []
+                    }
                 }
             },
             "response": {
@@ -231,7 +264,10 @@
                 "json": {
                     "$etc": true,
                     "result": null,
-                    "submitted": { "$etc": true, "schema": ["$any", "$any"] }
+                    "submitted": {
+                        "$etc": true,
+                        "schema": ["$any", "$any"]
+                    }
                 }
             }
         }

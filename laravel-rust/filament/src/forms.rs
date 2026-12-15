@@ -396,7 +396,7 @@ pub use field::FieldTransform;
 pub(crate) use field::valid_item_key;
 pub use field::{DEFAULT_ITEM_LIMIT, Field, FieldBase, Live, ResolvedField};
 pub use field_name::FieldName;
-pub use file_upload::{FileUpload, FileUploadImage, FileUploadLayout, FileUploadResizeMode};
+pub use file_upload::{Dimensions, FileUpload, FileUploadPanelLayout, FileUploadResizeMode};
 pub(crate) use form::disabled_component;
 #[cfg(feature = "database")]
 pub(crate) use form::submitted_anyway;

@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
-	"math"
 	"net/http"
 	"net/url"
+	"path"
+	"slices"
 	"strings"
 	"testing"
 
+	"go.laravel.com/validation"
 	"go.laravel.com/web"
 	"go.laravel.com/webtest"
 
@@ -25,77 +27,113 @@ func fileUploadPanel(form *forms.Form) *filament.Panel {
 }
 
 func TestFileUploadsUseThePageURLAndReplaceSettingsIndependently(t *testing.T) {
-	upload := documents().AcceptedMIMETypes("image/png", "image/jpeg")
-	options := &forms.FileUploadImage{
-		Editor: true, Circle: true, AspectRatio: 1, IgnoreExifOrientation: true,
-		MinWidth: 32, MaxWidth: 128, MinHeight: 32, MaxHeight: 128,
-		ResizeWidth: 64, ResizeHeight: 64, ResizeMode: "cover", Upscale: true,
-		ViewportWidth: 300, ViewportHeight: 200, FillColor: "#fff",
-	}
+	upload := documents().AcceptedFileTypes("image/png", "image/jpeg")
+	options := []string{"4:3", ""}
 	form := forms.NewForm("form").Schema([]filament.Component{
-		forms.NewFileUpload("avatar").Upload(filament.NewUpload("old")).Upload(upload).Layout("avatar").Image(options).Image(nil),
+		forms.NewFileUpload("avatar").Upload(filament.NewUpload("old")).Upload(upload).
+			PanelLayout("grid").PanelLayout("").ImageEditor(true).ImageEditor(false),
 		forms.NewFileUpload("photos").Upload(upload).Multiple(true).
-			Image(&forms.FileUploadImage{ResizeMode: "invalid"}).Image(options).
-			MinFiles(1).AppendFiles(false).Reorderable(true).Pasteable(false).
-			Previewable(false).Removable(false).Openable(true).Downloadable(true).
+			ImageEditor(true).CircleCropper(true).ImageAspectRatio("2:1").ImageAspectRatio("1:1").
+			ImageEditorAspectRatioOptions(options).OrientImagesFromExif(false).
+			AutomaticallyResizeImagesToWidth(64).AutomaticallyResizeImagesToHeight(64).
+			AutomaticallyResizeImagesMode("invalid").AutomaticallyResizeImagesMode("contain").
+			AutomaticallyUpscaleImagesWhenResizing(false).ImageEditorViewportWidth(300).ImageEditorViewportHeight(200).
+			ImageEditorEmptyFillColor("#fff").PanelLayout("grid").
+			MinFiles(1).Reorderable(true).Pasteable(false).
+			Previewable(false).Deletable(false).Openable(true).Downloadable(true).
 			Placeholder("Choose photos").UploadingMessage(func(ctx *filament.Context) (string, error) {
 			return "Sending to " + ctx.Request().URL.Query().Get("record"), nil
 		}).UploadFailedMessage(filament.When(filament.State("avatar").IsBlank(), "Try again", "Choose another photo")),
 	})
-	options.ResizeMode = "changed"
+	options[0] = "invalid"
 	client := newClient(t, fileUploadPanel(form).Path("/desk"))
 	client.Get("/desk/edit?record=a%2Fb").AssertOK().
 		AssertProp("page.methodsUrl", "/desk/edit?record=a%2Fb").
 		AssertProp("page.schema.0.props.state", map[string]any{"avatar": nil, "photos": []any{}}).
-		AssertProp("page.schema.0.schema.0.props.layout", "avatar").
+		AssertProp("page.schema.0.schema.0.props.panelLayout", nil).
 		AssertProp("page.schema.0.schema.0.props.image", nil).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "photos", "label": "Photos", "helperText": nil, "live": nil, "disabled": false, "required": false,
-			"acceptedMimeTypes": []string{"image/png", "image/jpeg"},
-			"minBytes":          1, "chunkBytes": nil, "fetchFileInformation": true, "mimeTypeMap": map[string]string{},
-			"maxBytes": 1024, "direct": false, "multiple": true, "minFiles": 1, "maxFiles": 30, "maxParallelUploads": 2,
-			"withFileNames": false, "appendFiles": false, "reorderable": true, "pasteable": false, "removable": false,
-			"previewable": false, "openable": true, "downloadable": true, "layout": "list", "placeholder": "Choose photos",
-			"uploadingMessage": "Sending to a/b", "uploadFailedMessage": "Try again",
+			"acceptedFileTypes": []string{"image/png", "image/jpeg"},
+			"minSize":           nil, "chunkSize": nil, "fetchFileInformation": true, "mimeTypeMap": map[string]string{},
+			"maxSize": 1, "direct": false, "multiple": true, "minFiles": 1, "maxFiles": 30, "maxParallelUploads": 2,
+			"withFileNames": false, "reorderable": true, "pasteable": false, "deletable": false,
+			"previewable": false, "openable": true, "downloadable": true, "panelLayout": "grid", "avatar": false,
+			"placeholder": "Choose photos", "uploadingMessage": "Sending to a/b", "uploadFailedMessage": "Try again",
 			"image": map[string]any{
-				"orientFromExif": false,
-				"validateOnly":   false, "editor": true, "importSvg": false, "cropOnly": false, "circle": true,
-				"aspectRatio": 1, "aspectRatioOptions": []float64{}, "resizeWidth": 64, "resizeHeight": 64,
-				"resizeMode": "cover", "upscale": true, "viewportWidth": 300, "viewportHeight": 200, "fillColor": "#fff",
+				"imageEditor": true, "circleCropper": true, "editableSvgs": false, "orientImagesFromExif": false,
+				"imageAspectRatio": 1, "automaticallyCropImagesToAspectRatio": false,
+				"automaticallyOpenImageEditorForAspectRatio": false, "imageEditorAspectRatioOptions": []any{4.0 / 3, nil},
+				"automaticallyResizeImagesMode": "contain", "automaticallyResizeImagesToWidth": 64,
+				"automaticallyResizeImagesToHeight": 64, "automaticallyUpscaleImagesWhenResizing": false,
+				"imageEditorViewportWidth": 300, "imageEditorViewportHeight": 200, "imageEditorEmptyFillColor": "#fff",
 			},
 		})
 }
 
-func TestFileUploadsReplaceAvatarImageSettingsAndExtensionHintsIndependently(t *testing.T) {
+func TestFileUploadsSendAvatarPropsAndReplaceItsSettingsAndExtensionHintsIndependently(t *testing.T) {
 	upload := documents()
 	hints := map[string]string{"png8": "image/png"}
 	form := forms.NewForm("form").Schema([]filament.Component{
 		forms.NewFileUpload("avatar").Upload(upload).Multiple(true).MaxFiles(3).
-			Image(&forms.FileUploadImage{Editor: true, ImportSVG: true, Upscale: true}).Avatar().
+			ImageEditor(true).AutomaticallyUpscaleImagesWhenResizing(true).Avatar().
 			MIMETypeMap(map[string]string{"jpg": "image/jpeg"}).MIMETypeMap(hints),
-		forms.NewFileUpload("portrait").Upload(upload).Avatar().
-			Image(&forms.FileUploadImage{Editor: true, Circle: true, AspectRatio: 1}).
-			MIMETypeMap(hints).MIMETypeMap(nil),
+		forms.NewFileUpload("portrait").Upload(upload).Avatar().CircleCropper(true).
+			AutomaticallyResizeImagesToWidth(0).AutomaticallyResizeImagesToHeight(0).
+			MIMETypeMap(hints).MIMETypeMap(map[string]string{}),
 	})
 	hints["png8"] = "application/pdf"
 	client := newClient(t, fileUploadPanel(form))
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schema.0.props.layout", "avatar").
+		AssertProp("page.schema.0.schema.0.props.avatar", true).
+		AssertProp("page.schema.0.schema.0.props.panelLayout", nil).
 		AssertProp("page.schema.0.schema.0.props.multiple", false).
 		AssertProp("page.schema.0.schema.0.props.maxFiles", 1).
+		AssertProp("page.schema.0.schema.0.props.acceptedFileTypes", []string{"image/jpeg", "image/png", "image/webp"}).
 		AssertProp("page.schema.0.schema.0.props.mimeTypeMap", map[string]string{"png8": "image/png"}).
 		AssertProp("page.schema.0.schema.0.props.image", map[string]any{
-			"orientFromExif": true,
-			"validateOnly":   false, "editor": false, "importSvg": false, "cropOnly": false, "circle": false,
-			"aspectRatio": 1, "aspectRatioOptions": []float64{},
-			"resizeWidth": 500, "resizeHeight": 500, "resizeMode": "cover", "upscale": false,
-			"viewportWidth": 600, "viewportHeight": 400, "fillColor": nil,
+			"imageEditor": true, "circleCropper": false, "editableSvgs": false, "orientImagesFromExif": true,
+			"imageAspectRatio": 1, "automaticallyCropImagesToAspectRatio": true,
+			"automaticallyOpenImageEditorForAspectRatio": false, "imageEditorAspectRatioOptions": []any{},
+			"automaticallyResizeImagesMode": "cover", "automaticallyResizeImagesToWidth": 500,
+			"automaticallyResizeImagesToHeight": 500, "automaticallyUpscaleImagesWhenResizing": false,
+			"imageEditorViewportWidth": 600, "imageEditorViewportHeight": 400, "imageEditorEmptyFillColor": nil,
 		}).
-		AssertProp("page.schema.0.schema.1.props.layout", "avatar").
-		AssertProp("page.schema.0.schema.1.props.image.circle", true).
-		AssertProp("page.schema.0.schema.1.props.image.resizeWidth", nil).
+		AssertProp("page.schema.0.schema.1.props.avatar", true).
+		AssertProp("page.schema.0.schema.1.props.image.circleCropper", true).
+		AssertProp("page.schema.0.schema.1.props.image.automaticallyResizeImagesToWidth", nil).
 		AssertProp("page.schema.0.schema.1.props.mimeTypeMap", map[string]string{})
 	uploadFile(client, methodsURL, "form.avatar", webtest.File{Field: "file", Name: "photo.png8", Content: []byte("text")}).AssertUnprocessable()
+}
+
+func TestFileUploadsRestoreTheDefaultFileLimitWithZeroMaxFiles(t *testing.T) {
+	form := forms.NewForm("form").Schema([]filament.Component{
+		forms.NewFileUpload("cover").Upload(documents()).MaxFiles(3).MaxFiles(0),
+		forms.NewFileUpload("photos").Upload(documents()).MaxFiles(3).Multiple(true).MaxFiles(0),
+	})
+	client := newClient(t, fileUploadPanel(form))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.props.maxFiles", 1).
+		AssertProp("page.schema.0.schema.1.props.maxFiles", 30)
+}
+
+func TestFileUploadsEvaluateSettingCallbacksAndRejectInvalidResults(t *testing.T) {
+	parallel := 3
+	form := forms.NewForm("form").Schema([]filament.Component{
+		forms.NewFileUpload("photos").Upload(documents()).
+			Multiple(func(*filament.Context) (bool, error) { return true, nil }).
+			MaxParallelUploads(func(*filament.Context) (int, error) { return parallel, nil }).
+			PanelLayout(func(*filament.Context) (string, error) { return "grid", nil }),
+	})
+	client := newClient(t, fileUploadPanel(form))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.state.photos", []any{}).
+		AssertProp("page.schema.0.schema.0.props.multiple", true).
+		AssertProp("page.schema.0.schema.0.props.maxFiles", 30).
+		AssertProp("page.schema.0.schema.0.props.maxParallelUploads", 3).
+		AssertProp("page.schema.0.schema.0.props.panelLayout", "grid")
+	parallel = 0
+	client.Get(editPage).AssertServerError()
 }
 
 func TestFileUploadsRejectInvalidSettingsBeforeHandlingRequests(t *testing.T) {
@@ -104,45 +142,40 @@ func TestFileUploadsRejectInvalidSettingsBeforeHandlingRequests(t *testing.T) {
 		field   *forms.FileUpload
 		problem string
 	}{
-		{field().Upload(nil), "Upload"},
 		{field().MinFiles(-1), "MinFiles"},
 		{field().MaxFiles(2).Multiple(true).MinFiles(3), "MinFiles"},
-		{field().Multiple(true).MaxFiles(0), "MaxFiles"},
+		{field().Multiple(true).MaxFiles(-1), "MaxFiles"},
 		{field().MaxFiles(2).Multiple(false), "MaxFiles"},
 		{field().MaxParallelUploads(0), "MaxParallelUploads"},
-		{field().Layout("unknown"), "Layout"},
-		{field().Layout("avatar").Multiple(true), "avatar"},
-		{field().Avatar().Multiple(true).MaxFiles(2), "avatar"},
+		{field().PanelLayout("list"), "PanelLayout"},
+		{field().Avatar().Multiple(true).MaxFiles(2), "Avatar"},
 		{field().MIMETypeMap(map[string]string{".png": "image/png"}), "MIMETypeMap"},
 		{field().MIMETypeMap(map[string]string{"PNG": "image/png"}), "MIMETypeMap"},
 		{field().MIMETypeMap(map[string]string{"": "image/png"}), "MIMETypeMap"},
 		{field().MIMETypeMap(map[string]string{"jpg": "image/jpeg"}), "MIMETypeMap"},
-		{field().Image(&forms.FileUploadImage{ValidateOnly: true, Editor: true}), "ValidateOnly"},
-		{field().Image(&forms.FileUploadImage{ValidateOnly: true, CropOnly: true, AspectRatio: 1}), "ValidateOnly"},
-		{field().Image(&forms.FileUploadImage{ValidateOnly: true, Circle: true, AspectRatio: 1}), "ValidateOnly"},
-		{field().Image(&forms.FileUploadImage{ValidateOnly: true, ImportSVG: true}), "ValidateOnly"},
-		{field().Image(&forms.FileUploadImage{ValidateOnly: true, ResizeWidth: 1}), "ValidateOnly"},
-		{field().Image(&forms.FileUploadImage{ValidateOnly: true, ResizeHeight: 1}), "ValidateOnly"},
-		{field().Image(&forms.FileUploadImage{ValidateOnly: true, FillColor: "#fff"}), "ValidateOnly"},
-		{field().Image(&forms.FileUploadImage{ValidateOnly: true, AspectRatioOptions: []float64{1}}), "AspectRatioOptions"},
-		{field().Image(&forms.FileUploadImage{MinWidth: -1}), "MinWidth"},
-		{field().Image(&forms.FileUploadImage{MaxWidth: -1}), "MaxWidth"},
-		{field().Image(&forms.FileUploadImage{MinHeight: -1}), "MinHeight"},
-		{field().Image(&forms.FileUploadImage{MaxHeight: -1}), "MaxHeight"},
-		{field().Image(&forms.FileUploadImage{MinWidth: 2, MaxWidth: 1}), "MinWidth"},
-		{field().Image(&forms.FileUploadImage{MinHeight: 2, MaxHeight: 1}), "MinHeight"},
-		{field().Image(&forms.FileUploadImage{ImportSVG: true}), "ImportSVG"},
-		{field().Image(&forms.FileUploadImage{CropOnly: true}), "CropOnly"},
-		{field().Image(&forms.FileUploadImage{CropOnly: true, AspectRatio: 1, Editor: true}), "CropOnly"},
-		{field().Image(&forms.FileUploadImage{Circle: true}), "Circle"},
-		{field().Image(&forms.FileUploadImage{AspectRatio: math.Inf(1)}), "AspectRatio"},
-		{field().Image(&forms.FileUploadImage{AspectRatioOptions: []float64{1}}), "AspectRatioOptions"},
-		{field().Image(&forms.FileUploadImage{Editor: true, Circle: true, AspectRatio: 1, AspectRatioOptions: []float64{2}}), "AspectRatioOptions"},
-		{field().Image(&forms.FileUploadImage{Editor: true, AspectRatioOptions: []float64{1, 0}}), "AspectRatioOptions"},
-		{field().Image(&forms.FileUploadImage{Editor: true, AspectRatioOptions: []float64{math.Inf(1)}}), "AspectRatioOptions"},
-		{field().Image(&forms.FileUploadImage{Editor: true, AspectRatioOptions: []float64{math.NaN()}}), "AspectRatioOptions"},
-		{field().Image(&forms.FileUploadImage{ViewportWidth: -1}), "dimensions"},
-		{field().Image(&forms.FileUploadImage{ResizeMode: "stretch"}), "ResizeMode"},
+		{field().ImageAspectRatio("16/9"), "ImageAspectRatio"},
+		{field().ImageAspectRatio([]string{"1:1", "0:1"}), "ImageAspectRatio"},
+		{field().ImageAspectRatio("Inf:1"), "ImageAspectRatio"},
+		{field().ImageAspectRatio("NaN:1"), "ImageAspectRatio"},
+		{field().ImageAspectRatio("1:-1"), "ImageAspectRatio"},
+		{field().ImageAspectRatio(" 1:1"), "ImageAspectRatio"},
+		{field().ImageAspectRatio("+1:1"), "ImageAspectRatio"},
+		{field().ImageAspectRatio("1e2:1"), "ImageAspectRatio"},
+		{field().ImageAspectRatio("0x10:1"), "ImageAspectRatio"},
+		{field().ImageAspectRatio("1.:1"), "ImageAspectRatio"},
+		{field().ImageAspectRatio("0.0:1"), "ImageAspectRatio"},
+		{field().Rules([]validation.Rule{forms.NewDimensions().MinWidth(10).MaxWidth(5)}), "Dimensions"},
+		{field().Rules([]validation.Rule{forms.NewDimensions().MinHeight(-1)}), "Dimensions"},
+		{field().ImageEditor(true).ImageEditorAspectRatioOptions([]string{"1:1", "0:1"}), "ImageEditorAspectRatioOptions"},
+		{field().AutomaticallyCropImagesToAspectRatio(true), "AutomaticallyCropImagesToAspectRatio"},
+		{field().ImageAspectRatio([]string{"1:1", "4:3"}).AutomaticallyCropImagesToAspectRatio(true), "AutomaticallyCropImagesToAspectRatio"},
+		{field().AutomaticallyOpenImageEditorForAspectRatio(true), "AutomaticallyOpenImageEditorForAspectRatio"},
+		{field().EditableSVGs(true), "EditableSVGs requires ImageEditor"},
+		{field().AutomaticallyResizeImagesToWidth(-1), "AutomaticallyResizeImagesToWidth"},
+		{field().AutomaticallyResizeImagesToHeight(-1), "AutomaticallyResizeImagesToHeight"},
+		{field().ImageEditorViewportWidth(0), "ImageEditorViewportWidth"},
+		{field().ImageEditorViewportHeight(-1), "ImageEditorViewportHeight"},
+		{field().AutomaticallyResizeImagesMode("stretch"), "AutomaticallyResizeImagesMode"},
 	} {
 		form := forms.NewForm("form").Schema([]filament.Component{test.field})
 		if err := startupError(fileUploadPanel(form)); err == nil || !strings.Contains(err.Error(), test.problem) {
@@ -152,18 +185,18 @@ func TestFileUploadsRejectInvalidSettingsBeforeHandlingRequests(t *testing.T) {
 
 	for _, types := range [][]string{{"image/jpeg"}, {"image/png", "image/svg+xml"}} {
 		form := forms.NewForm("form").Schema([]filament.Component{
-			field().Upload(documents().AcceptedMIMETypes(types...)).Image(&forms.FileUploadImage{Editor: true, ImportSVG: true}),
+			field().AcceptedFileTypes(types...).ImageEditor(true).EditableSVGs(true),
 		})
-		if err := startupError(fileUploadPanel(form)); err == nil || !strings.Contains(err.Error(), "AcceptedMIMETypes") {
-			t.Errorf("got %v, want a problem with AcceptedMIMETypes %v for ImportSVG", err, types)
+		if err := startupError(fileUploadPanel(form)); err == nil || !strings.Contains(err.Error(), "AcceptedFileTypes") {
+			t.Errorf("got %v, want a problem with AcceptedFileTypes %v for EditableSVGs", err, types)
 		}
 	}
 
-	upload := documents().AcceptedMIMETypes("image/png", "image/gif")
-	cover := field().Upload(upload).Image(&forms.FileUploadImage{})
+	upload := documents().AcceptedFileTypes("image/png", "image/gif")
+	cover := field().Upload(upload).AutomaticallyResizeImagesToWidth(100)
 	form := forms.NewForm("form").Schema([]filament.Component{cover})
-	if err := startupError(fileUploadPanel(form)); err == nil || !strings.Contains(err.Error(), "AcceptedMIMETypes") {
-		t.Errorf("got %v, want a problem with AcceptedMIMETypes", err)
+	if err := startupError(fileUploadPanel(form)); err == nil || !strings.Contains(err.Error(), "AcceptedFileTypes") {
+		t.Errorf("got %v, want a problem with AcceptedFileTypes", err)
 	}
 
 	dynamic := schemas.NewSection("Cover").Schema(func(*filament.Context) ([]filament.Component, error) {
@@ -178,49 +211,56 @@ func TestFileUploadsResolveTheCurrentTypeSizeCountAndImageLimitsTogether(t *test
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewTextInput("kind").Live(true),
 		schemas.NewSection("Attachments").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
-			upload := documents().AcceptedMIMETypes("image/png", "text/plain")
+			upload := documents().AcceptedFileTypes("image/png", "text/plain").MaxSize(4)
 			field := forms.NewFileUpload("files").Upload(upload).Multiple(true).MaxFiles(3)
 			if ctx.String("kind") == "portrait" {
-				upload.AcceptedMIMETypes("image/png").MinBytes(32).MaxBytes(256)
-				field.MinFiles(1).MaxFiles(1).Image(&forms.FileUploadImage{ValidateOnly: true, MinHeight: 16})
+				upload.AcceptedFileTypes("image/png").MinSize(1).MaxSize(2)
+				field.MinFiles(1).MaxFiles(1).Rules([]validation.Rule{forms.NewDimensions().MinHeight(16)})
 			}
 
 			return []filament.Component{field}, nil
 		}),
 	}))
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schema.1.schema.0.props.acceptedMimeTypes", []string{"image/png", "text/plain"}).
-		AssertProp("page.schema.0.schema.1.schema.0.props.maxBytes", 1024).
-		AssertProp("page.schema.0.schema.1.schema.0.props.maxFiles", 3).
-		AssertProp("page.schema.0.schema.1.schema.0.props.image", nil)
+		AssertProp("page.schema.0.schema.1.schema.0.props.acceptedFileTypes", []string{"image/png", "text/plain"}).
+		AssertProp("page.schema.0.schema.1.schema.0.props.minSize", nil).
+		AssertProp("page.schema.0.schema.1.schema.0.props.maxSize", 4).
+		AssertProp("page.schema.0.schema.1.schema.0.props.maxFiles", 3)
 	client.PostJSON(methodsURL, map[string]any{
 		"form": "form", "component": "form", "method": "afterStateUpdated", "updated": []string{"kind"}, "state": map[string]string{"kind": "portrait"},
 	}).AssertOK().
-		AssertJSONPath("schema.1.schema.0.props.acceptedMimeTypes", []string{"image/png"}).
-		AssertJSONPath("schema.1.schema.0.props.minBytes", 32).AssertJSONPath("schema.1.schema.0.props.maxBytes", 256).
+		AssertJSONPath("schema.1.schema.0.props.acceptedFileTypes", []string{"image/png"}).
+		AssertJSONPath("schema.1.schema.0.props.minSize", 1).AssertJSONPath("schema.1.schema.0.props.maxSize", 2).
 		AssertJSONPath("schema.1.schema.0.props.minFiles", 1).AssertJSONPath("schema.1.schema.0.props.maxFiles", 1).
-		AssertJSONPath("schema.1.schema.0.props.image.validateOnly", true)
+		AssertJSONPath("schema.1.schema.0.props.image", nil)
 
 	portrait := func(file webtest.File) *webtest.Response {
 		return client.WithHeader("X-Filament-Upload", "upload").Upload(methodsURL, url.Values{
 			"form": {"form"}, "component": {"form.files"}, "state": {`{"kind":"portrait"}`},
 		}, file)
 	}
-	photo := webtest.FakeImage("file", "portrait.png", 8, 16)
+	// PNG decoders ignore trailing bytes, so padding reaches the minimum size.
+	padded := func(name string, width, height int) webtest.File {
+		photo := webtest.FakeImage("file", name, width, height)
+		photo.Content = append(photo.Content, make([]byte, 1024-len(photo.Content))...)
+
+		return photo
+	}
+	photo := padded("portrait.png", 8, 16)
 	valid := portrait(photo).AssertCreated().JSON[filament.UploadFile]().Reference
 	state := map[string]any{"kind": "portrait", "files": []string{valid}}
 	assertSubmitted(t, submit(client, state))
 	for _, file := range []webtest.File{
-		{Field: "file", Name: "notes.txt", Content: bytes.Repeat([]byte("text"), 16)},
+		{Field: "file", Name: "notes.txt", Content: bytes.Repeat([]byte("text"), 256)},
 		{Field: "file", Name: "small.png", Content: photo.Content[:16]},
-		{Field: "file", Name: "large.png", Content: append(photo.Content, make([]byte, 256)...)},
+		{Field: "file", Name: "large.png", Content: append(slices.Clone(photo.Content), make([]byte, 2048)...)},
 	} {
 		portrait(file).AssertUnprocessable()
 		other := uploadFile(client, methodsURL, "form.files", file).AssertCreated().JSON[filament.UploadFile]()
 		state["files"] = []string{other.Reference}
 		assertErrors(t, submit(client, state), "files")
 	}
-	short := portrait(webtest.FakeImage("file", "short.png", 8, 8)).AssertCreated().JSON[filament.UploadFile]().Reference
+	short := portrait(padded("short.png", 8, 8)).AssertCreated().JSON[filament.UploadFile]().Reference
 	second := portrait(photo).AssertCreated().JSON[filament.UploadFile]().Reference
 	for _, files := range [][]string{{}, {short}, {valid, second}} {
 		state["files"] = files
@@ -242,8 +282,8 @@ func TestFileUploadsAuthorizeEveryReferenceBeforeTheHandlerStoresAnything(t *tes
 			return "/preview", nil
 		})
 	form := forms.NewForm("form").Schema([]filament.Component{
-		forms.NewFileUpload("cover").Upload(upload).Required(true).Validated(false),
-		forms.NewFileUpload("photos").Upload(upload).Multiple(true),
+		forms.NewFileUpload("cover").Upload(upload).Required(true).Validated(false).StoreFiles(false),
+		forms.NewFileUpload("photos").Upload(upload).Multiple(true).StoreFiles(false),
 	}).SubmitUsing(func(ctx *filament.Context, values struct {
 		Cover  string   `json:"cover"`
 		Photos []string `json:"photos"`
@@ -289,17 +329,17 @@ func TestFileUploadsStorePathsOrIDsInOrderOnlyWhenSavingTheForm(t *testing.T) {
 			return fmt.Sprintf("new-%d", len(processed)), nil
 		}
 		paths := map[string]string{}
-		policy := documents().Disk("public").FileNameUsing(func(_ *filament.Context, file filament.UploadFile) (string, error) {
+		policy := documents().Disk("public").Directory("uploads").GetUploadedFileNameForStorageUsing(func(_ *filament.Context, file filament.UploadFile) (string, error) {
 			return paths[file.Reference], nil
 		})
 		form := recordingForm(&submitted).Schema([]filament.Component{
-			forms.NewFileUpload("cover").Upload(policy).WithFileNames(named).StoreFileUsing(store).StoreFiles(true),
-			forms.NewFileUpload("gallery").Upload(policy).Multiple(true).WithFileNames(named).StoreFiles(true),
-			forms.NewFileUpload("photos").Upload(policy).Multiple(true).WithFileNames(named).StoreFiles(true).StoreFileUsing(store),
-			forms.NewFileUpload("other").Upload(policy).StoreFiles(true).StoreFileUsing(nil),
-			forms.NewFileUpload("original").Upload(policy).StoreFileUsing(store).StoreFiles(false),
-			forms.NewFileUpload("empty").Upload(policy).StoreFiles(true),
-			forms.NewFileUpload("unused").Upload(policy).StoreFiles(true).Submitted(false),
+			forms.NewFileUpload("cover").Upload(policy).WithFileNames(named).SaveUploadedFileUsing(store).SaveUploadedFileUsing(nil),
+			forms.NewFileUpload("gallery").Upload(policy).Multiple(true).WithFileNames(named).StoreFiles(false).StoreFiles(true),
+			forms.NewFileUpload("photos").Upload(policy).Multiple(true).WithFileNames(named).SaveUploadedFileUsing(store),
+			forms.NewFileUpload("other").Upload(policy).StoreFiles(false),
+			forms.NewFileUpload("original").Upload(policy).SaveUploadedFileUsing(store).StoreFiles(false),
+			forms.NewFileUpload("empty").Upload(policy),
+			forms.NewFileUpload("unused").Upload(policy).Submitted(false),
 			forms.NewTextInput("title").Required(true),
 			schemas.NewAction("review").ValidateParentForm(true).Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
 				return ctx.ParentData(), nil
@@ -351,7 +391,7 @@ func TestFileUploadsStorePathsOrIDsInOrderOnlyWhenSavingTheForm(t *testing.T) {
 		assertUploadFiles(t, client, "public", existing)
 		assertSubmitted(t, submit(client, state))
 		want["cover"] = file("uploads/cover.png", "Cover.php")
-		want["gallery"] = []any{file(existing, "Saved"), file("uploads/gallery.png", "Gallery")}
+		want["gallery"] = []any{file("saved", "Saved"), file("uploads/gallery.png", "Gallery")}
 		want["photos"] = []any{file("new-1", "Second"), file("saved", "Saved"), file("new-2", "First")}
 		assertJSONEqual(t, processed, []string{second, first})
 		assertJSONEqual(t, submitted, want)
@@ -363,7 +403,7 @@ func TestFileUploadsValidateWithoutStorageWhenTheFormHasNoHandlerOrPersistence(t
 	policy := documents().Disk("public")
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewFileUpload("cover").Upload(policy).StoreFiles(true),
-		forms.NewFileUpload("photo").Upload(policy).StoreFileUsing(func(*filament.Context, string) (string, error) {
+		forms.NewFileUpload("photo").Upload(policy).SaveUploadedFileUsing(func(*filament.Context, string) (string, error) {
 			t.Error("validation invoked the storage callback")
 
 			return "photo", nil
@@ -382,7 +422,7 @@ func TestFileUploadsRequireADurableIDFromTheStorageCallback(t *testing.T) {
 	var identifier string
 	var failure error
 	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		forms.NewFileUpload("cover").Upload(documents()).StoreFileUsing(func(*filament.Context, string) (string, error) {
+		forms.NewFileUpload("cover").Upload(documents()).SaveUploadedFileUsing(func(*filament.Context, string) (string, error) {
 			return identifier, failure
 		}),
 	}))
@@ -415,7 +455,7 @@ func TestFileUploadsInspectRestoredHiddenReferencesOnlyDuringValidation(t *testi
 	form := forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
 		return map[string]string{"cover": restored}, nil
 	}).Schema([]filament.Component{
-		forms.NewFileUpload("cover").Upload(policy).SubmittedWhenHidden(true).Validated(false).
+		forms.NewFileUpload("cover").Upload(policy).SubmittedWhenHidden(true).Validated(false).StoreFiles(false).
 			Hidden(func(*filament.Context) (bool, error) { return restored != "", nil }),
 	}).SubmitUsing(func(ctx *filament.Context, values map[string]string) error {
 		if values["cover"] != restored {
@@ -443,7 +483,7 @@ func TestFileUploadsStoreTheCurrentRepeaterItemAfterValidationBeforeTheFormHandl
 	var submitted []map[string]string
 	form := forms.NewForm("form").Schema([]filament.Component{
 		forms.NewRepeater("rows").Schema([]filament.Component{
-			forms.NewFileUpload("photo").Upload(documents()).Required(true).
+			forms.NewFileUpload("photo").Upload(documents()).Required(true).StoreFiles(false).
 				SubmitUsing(func(ctx *filament.Context, value any) (any, error) {
 					path, err := ctx.Upload("").Store(value.(string))
 					paths = append(paths, path)
@@ -474,23 +514,23 @@ func TestFileUploadsStoreTheCurrentRepeaterItemAfterValidationBeforeTheFormHandl
 	client.Disk("local").AssertContents(paths[0], string(image.Content))
 }
 
-func TestFileUploadsStillEnforceMinimumBytesWithoutBrowserMetadata(t *testing.T) {
-	upload := documents().AcceptedMIMETypes("text/plain").MinBytes(1).MinBytes(5).
+func TestFileUploadsStillEnforceMinimumSizesWithoutBrowserMetadata(t *testing.T) {
+	upload := documents().AcceptedFileTypes("text/plain").MaxSize(2).MinSize(2).MinSize(1).
 		ResolveExistingUsing(func(*filament.Context, string, string) (string, error) { return "document.txt", nil })
 	form := forms.NewForm("form").Schema([]filament.Component{
 		forms.NewFileUpload("document").Upload(upload).FetchFileInformation(false),
 	})
 	client := newClient(t, fileUploadPanel(form))
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.fetchFileInformation", false).
-		AssertProp("page.schema.0.schema.0.props.minBytes", 5).AssertProp("page.schema.0.schema.0.props.chunkBytes", nil)
-	file := webtest.File{Field: "file", Name: "document.txt", Content: []byte("text")}
+		AssertProp("page.schema.0.schema.0.props.minSize", 1).AssertProp("page.schema.0.schema.0.props.chunkSize", nil)
+	file := webtest.File{Field: "file", Name: "document.txt", Content: bytes.Repeat([]byte("t"), 1023)}
 	uploadFile(client, methodsURL, "form.document", file).AssertUnprocessable()
 	if err := client.Disk("local").Put(client.Context(), file.Name, file.Content); err != nil {
 		t.Fatal(err)
 	}
 	metadata(client, methodsURL, "form.document", "existing").AssertNotFound()
 	assertErrors(t, submit(client, map[string]any{"document": "existing"}), "document")
-	file.Content = []byte("texts")
+	file.Content = bytes.Repeat([]byte("t"), 1024)
 	uploaded := uploadFile(client, methodsURL, "form.document", file).AssertCreated().JSON[filament.UploadFile]()
 	assertSubmitted(t, submit(client, map[string]any{"document": uploaded.Reference}))
 }
@@ -507,7 +547,7 @@ func TestFileUploadsValidateFileNamesAndCountsBeforeReadingFilesAndKeepTheirOrde
 	})
 	var received map[string]any
 	form := forms.NewForm("form").Schema([]filament.Component{
-		forms.NewFileUpload("photos").Upload(upload).MaxFiles(2).Multiple(true).MinFiles(2).WithFileNames(true),
+		forms.NewFileUpload("photos").Upload(upload).MaxFiles(2).Multiple(true).MinFiles(2).WithFileNames(true).StoreFiles(false),
 	}).SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 		received = values
 
@@ -547,12 +587,14 @@ func TestFileUploadsValidateFileNamesAndCountsBeforeReadingFilesAndKeepTheirOrde
 }
 
 func TestFileUploadsCheckImageHeadersAndAllowPixelRounding(t *testing.T) {
-	upload := filament.NewUpload("documents").MaxBytes(1024).ScopeUsing(func(*filament.Context) (string, error) { return "member", nil })
+	upload := filament.NewUpload("documents").MaxSize(1).ScopeUsing(func(*filament.Context) (string, error) { return "member", nil })
 	form := forms.NewForm("form").Schema([]filament.Component{
-		forms.NewFileUpload("cover").Upload(upload).Image(&forms.FileUploadImage{AspectRatio: 16.0 / 9}),
+		forms.NewFileUpload("cover").Upload(upload).ImageAspectRatio("16:9"),
 	})
 	client := newClient(t, fileUploadPanel(form))
-	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.acceptedMimeTypes", []string{"image/jpeg", "image/png"})
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.props.acceptedFileTypes", []string{"image/jpeg", "image/png"}).
+		AssertProp("page.schema.0.schema.0.props.image", nil)
 	uploadFile(client, methodsURL, "form.cover", webtest.File{Field: "file", Name: "photo.png", Content: []byte("%PDF-1.7\n")}).AssertUnprocessable()
 	var encoded bytes.Buffer
 	if err := jpeg.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 16, 9)), nil); err != nil {
@@ -576,20 +618,20 @@ func TestFileUploadsCheckImageHeadersAndAllowPixelRounding(t *testing.T) {
 func TestFileUploadsCheckWebPHeadersAndRatiosOnlyWhenTheUploadAcceptsWebP(t *testing.T) {
 	// A lossless 16 by 9 WebP, generated with `magick -size 16x9 xc:red -define webp:lossless=true webp:-`.
 	photo := webtest.File{Field: "file", Name: "cover.webp", Content: []byte("RIFF\x1c\x00\x00\x00WEBPVP8L\x0f\x00\x00\x00/\x0f\x00\x02\x00\x07\x10\xfd\x8f\xfe\x07\x22\xa2\xff\x01\x00")}
-	upload := filament.NewUpload("documents").MaxBytes(1024).ScopeUsing(func(*filament.Context) (string, error) { return "member", nil })
+	upload := filament.NewUpload("documents").MaxSize(1).ScopeUsing(func(*filament.Context) (string, error) { return "member", nil })
 	client := newClient(t, uploadPanel("admin", upload))
 	uploadFile(client, methodsURL, "form.reference", photo).AssertUnprocessable()
 
-	upload = documents().AcceptedMIMETypes("image/webp")
+	upload = documents().AcceptedFileTypes("image/webp")
 	form := forms.NewForm("form").Schema([]filament.Component{
-		forms.NewFileUpload("cover").Upload(upload).Image(&forms.FileUploadImage{Editor: true, AspectRatio: 16.0 / 9}),
-		forms.NewFileUpload("original").Upload(upload).Image(&forms.FileUploadImage{ValidateOnly: true, AspectRatio: 1, AspectRatioOptions: []float64{16.0 / 9}}),
-		forms.NewFileUpload("square").Upload(upload).Image(&forms.FileUploadImage{ValidateOnly: true, AspectRatio: 1}),
+		forms.NewFileUpload("cover").Upload(upload).ImageEditor(true).ImageAspectRatio("16:9"),
+		forms.NewFileUpload("original").Upload(upload).ImageAspectRatio([]string{"1:1", "16:9"}),
+		forms.NewFileUpload("square").Upload(upload).ImageAspectRatio("1:1"),
 	})
 	client = newClient(t, fileUploadPanel(form))
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schema.1.props.acceptedMimeTypes", []string{"image/webp"}).
-		AssertProp("page.schema.0.schema.1.props.image.validateOnly", true)
+		AssertProp("page.schema.0.schema.1.props.acceptedFileTypes", []string{"image/webp"}).
+		AssertProp("page.schema.0.schema.1.props.image", nil)
 	file := uploadFile(client, methodsURL, "form.cover", photo).AssertCreated().JSON[filament.UploadFile]()
 	original := uploadFile(client, methodsURL, "form.original", photo).AssertCreated().JSON[filament.UploadFile]()
 	square := uploadFile(client, methodsURL, "form.square", photo).AssertCreated().JSON[filament.UploadFile]()
@@ -600,14 +642,13 @@ func TestFileUploadsCheckWebPHeadersAndRatiosOnlyWhenTheUploadAcceptsWebP(t *tes
 	assertErrors(t, submit(client, map[string]any{"original": truncated.Reference}), "original")
 }
 
-func TestFileUploadsCheckInclusivePixelBoundsOnNewAndExistingImagesWithOrWithoutProcessing(t *testing.T) {
+func TestFileUploadsCheckInclusiveDimensionsOnNewAndExistingImagesWithOrWithoutProcessing(t *testing.T) {
 	upload := documents().ResolveExistingUsing(func(*filament.Context, string, string) (string, error) { return "photo.png", nil })
-	bounds := &forms.FileUploadImage{MinWidth: 8, MaxWidth: 16, MinHeight: 4, MaxHeight: 10}
-	processed := forms.NewFileUpload("processed").Upload(upload).Image(bounds)
-	bounds.ValidateOnly = true
+	bounds := []validation.Rule{forms.NewDimensions().MinWidth(8).MaxWidth(16).MinHeight(4).MaxHeight(10)}
 	form := forms.NewForm("form").Schema([]filament.Component{
-		processed,
-		forms.NewFileUpload("original").Upload(upload).Image(bounds).FetchFileInformation(false),
+		forms.NewFileUpload("processed").Upload(upload).ImageEditor(true).Rules(bounds),
+		forms.NewFileUpload("original").Upload(upload).Rules(bounds).FetchFileInformation(false),
+		forms.NewTextInput("caption").Rules(bounds),
 	})
 	client := newClient(t, fileUploadPanel(form))
 	for _, test := range []struct {
@@ -626,7 +667,7 @@ func TestFileUploadsCheckInclusivePixelBoundsOnNewAndExistingImagesWithOrWithout
 			t.Fatal(err)
 		}
 		file := uploadFile(client, methodsURL, "form.processed", photo).AssertCreated().JSON[filament.UploadFile]()
-		response := submit(client, map[string]any{"processed": file.Reference, "original": "existing"})
+		response := submit(client, map[string]any{"processed": file.Reference, "original": "existing", "caption": "Sunset"})
 		if test.valid {
 			assertSubmitted(t, response)
 		} else {
@@ -635,16 +676,19 @@ func TestFileUploadsCheckInclusivePixelBoundsOnNewAndExistingImagesWithOrWithout
 	}
 }
 
-func TestFileUploadsAcceptTheConfiguredRatioOrAnEditorOptionWithoutRestrictingFreeCrops(t *testing.T) {
+func TestFileUploadsAcceptAnyConfiguredRatioWithoutEditorOptionsRestrictingImages(t *testing.T) {
 	upload := documents()
-	options := []float64{4.0 / 3, 16.0 / 9}
+	options := []string{"4:3", "16:9", ""}
 	form := forms.NewForm("form").Schema([]filament.Component{
-		forms.NewFileUpload("cover").Upload(upload).Image(&forms.FileUploadImage{Editor: true, AspectRatio: 1, AspectRatioOptions: options}),
-		forms.NewFileUpload("free").Upload(upload).Image(&forms.FileUploadImage{Editor: true, AspectRatioOptions: options}),
+		forms.NewFileUpload("cover").Upload(upload).ImageEditor(true).ImageAspectRatio([]string{"1:1", "4:3", "16:9"}),
+		forms.NewFileUpload("free").Upload(upload).ImageEditor(true).ImageEditorAspectRatioOptions(options),
 	})
-	options[1] = 2
+	options[1] = "2:1"
 	client := newClient(t, fileUploadPanel(form))
-	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.image.aspectRatioOptions", []float64{4.0 / 3, 16.0 / 9})
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.props.image.imageAspectRatio", 1).
+		AssertProp("page.schema.0.schema.1.props.image.imageAspectRatio", nil).
+		AssertProp("page.schema.0.schema.1.props.image.imageEditorAspectRatioOptions", []any{4.0 / 3, 16.0 / 9, nil})
 	for _, height := range []int{16, 12, 9} {
 		file := uploadFile(client, methodsURL, "form.cover", webtest.FakeImage("file", "photo.png", 16, height)).AssertCreated().JSON[filament.UploadFile]()
 		assertSubmitted(t, submit(client, map[string]any{"cover": file.Reference}))
@@ -655,20 +699,20 @@ func TestFileUploadsAcceptTheConfiguredRatioOrAnEditorOptionWithoutRestrictingFr
 	assertSubmitted(t, submit(client, map[string]any{"free": free.Reference}))
 }
 
-func TestFileUploadsKeepMIMEAndRatioChecksWithSVGImportAndCropOnly(t *testing.T) {
+func TestFileUploadsKeepMIMEAndRatioChecksWithEditableSVGsAndTheCropPrompt(t *testing.T) {
 	upload := documents()
 	form := forms.NewForm("form").Schema([]filament.Component{
-		forms.NewFileUpload("logo").Upload(upload).Image(&forms.FileUploadImage{Editor: true, ImportSVG: true}),
-		forms.NewFileUpload("cover").Upload(upload).Image(&forms.FileUploadImage{CropOnly: true, AspectRatio: 2}),
+		forms.NewFileUpload("logo").Upload(upload).ImageEditor(true).EditableSVGs(true),
+		forms.NewFileUpload("cover").Upload(upload).ImageAspectRatio("2:1").AutomaticallyOpenImageEditorForAspectRatio(true),
 	})
 	client := newClient(t, fileUploadPanel(form))
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.schema.0.props.acceptedMimeTypes", []string{"image/png"}).
-		AssertProp("page.schema.0.schema.0.props.image.importSvg", true).
-		AssertProp("page.schema.0.schema.0.props.image.cropOnly", false).
-		AssertProp("page.schema.0.schema.1.props.image.editor", false).
-		AssertProp("page.schema.0.schema.1.props.image.cropOnly", true).
-		AssertProp("page.schema.0.schema.1.props.image.importSvg", false)
+		AssertProp("page.schema.0.schema.0.props.acceptedFileTypes", []string{"image/png"}).
+		AssertProp("page.schema.0.schema.0.props.image.editableSvgs", true).
+		AssertProp("page.schema.0.schema.0.props.image.automaticallyOpenImageEditorForAspectRatio", false).
+		AssertProp("page.schema.0.schema.1.props.image.imageEditor", false).
+		AssertProp("page.schema.0.schema.1.props.image.automaticallyOpenImageEditorForAspectRatio", true).
+		AssertProp("page.schema.0.schema.1.props.image.editableSvgs", false)
 	uploadFile(client, methodsURL, "form.logo", webtest.File{Field: "file", Name: "logo.svg", Content: []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)}).AssertUnprocessable()
 	logo := uploadFile(client, methodsURL, "form.logo", webtest.FakeImage("file", "logo.png", 8, 8)).AssertCreated().JSON[filament.UploadFile]()
 	square := uploadFile(client, methodsURL, "form.cover", webtest.FakeImage("file", "logo.png", 8, 8)).AssertCreated().JSON[filament.UploadFile]()
@@ -679,7 +723,7 @@ func TestFileUploadsKeepMIMEAndRatioChecksWithSVGImportAndCropOnly(t *testing.T)
 
 func TestFileUploadsMoveOnlyTemporaryFilesAfterASuccessfulCopy(t *testing.T) {
 	var stored string
-	upload := documents().Disk("public").ResolveExistingUsing(func(_ *filament.Context, reference, scope string) (string, error) {
+	upload := documents().Disk("public").Directory("uploads").ResolveExistingUsing(func(_ *filament.Context, reference, scope string) (string, error) {
 		if reference == "existing" {
 			return stored, nil
 		}
@@ -687,7 +731,7 @@ func TestFileUploadsMoveOnlyTemporaryFilesAfterASuccessfulCopy(t *testing.T) {
 		return "", nil
 	})
 	form := forms.NewForm("form").Schema([]filament.Component{
-		forms.NewFileUpload("cover").Upload(upload),
+		forms.NewFileUpload("cover").Upload(upload).StoreFiles(false),
 	}).SubmitUsing(func(ctx *filament.Context, values map[string]string) error {
 		var err error
 		stored, err = ctx.Upload("form.cover").Move(values["cover"])
@@ -714,4 +758,162 @@ func TestFileUploadsMoveOnlyTemporaryFilesAfterASuccessfulCopy(t *testing.T) {
 	assertSubmitted(t, submit(client, map[string]any{"cover": "existing"}))
 	assertUploadFiles(t, client, "public", path)
 	disk.AssertContents(path, string(photo.Content))
+}
+
+type uploadingUser struct {
+	ID int64
+}
+
+func TestFileUploadsWithoutAPolicyLetOnlyTheSignedInUserUploadAndStoreAtTheDiskRoot(t *testing.T) {
+	var submitted map[string]any
+	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{forms.NewFileUpload("cover")}))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.props.acceptedFileTypes", []string{"image/jpeg", "image/png"}).
+		AssertProp("page.schema.0.schema.0.props.maxSize", 12288).
+		AssertProp("page.schema.0.schema.0.props.minSize", nil)
+	photo := webtest.FakeImage("file", "cover.png", 8, 8)
+	uploadFile(client, methodsURL, "form.cover", photo).AssertForbidden()
+
+	member := client.ActingAs(&uploadingUser{ID: 7})
+	file := uploadFile(member, methodsURL, "form.cover", photo).AssertCreated().JSON[filament.UploadFile]()
+	metadata(member, methodsURL, "form.cover", file.Reference).AssertOK()
+	metadata(client.ActingAs(&uploadingUser{ID: 8}), methodsURL, "form.cover", file.Reference).AssertNotFound()
+	metadata(client, methodsURL, "form.cover", file.Reference).AssertForbidden()
+
+	assertSubmitted(t, submit(member, map[string]any{"cover": file.Reference}))
+	stored, _ := submitted["cover"].(string)
+	if path.Dir(stored) != "." || path.Ext(stored) != ".png" {
+		t.Fatalf("got %q, want a stored PNG at the disk root", stored)
+	}
+	client.Disk("local").AssertContents(stored, string(photo.Content))
+}
+
+func TestFileUploadsOverridePolicySettingsForTheFieldInEitherOrder(t *testing.T) {
+	var submitted map[string]any
+	link := func(url string) func(*filament.Context, filament.UploadFile) (string, error) {
+		return func(*filament.Context, filament.UploadFile) (string, error) { return url, nil }
+	}
+	policy := documents().Disk("public").Directory("shared").MaxSize(4)
+	notes := forms.NewFileUpload("notes").Upload(policy).
+		Disk("local").Directory(func(*filament.Context) (string, error) { return "notes", nil }).
+		MaxSize(2).MinSize(1).AcceptedFileTypes("text/plain").
+		GetUploadedFileNameForStorageUsing(func(*filament.Context, filament.UploadFile) (string, error) { return "minutes", nil }).
+		GetOpenableFileURLUsing(link("/open")).GetDownloadableFileURLUsing(link("/download"))
+	policy.Disk("public").Directory("later").MaxSize(1).MinSize(0).AcceptedFileTypes("image/png").
+		GetUploadedFileNameForStorageUsing(func(*filament.Context, filament.UploadFile) (string, error) { return "photo", nil }).
+		GetOpenableFileURLUsing(link("/policy")).GetDownloadableFileURLUsing(link("/policy"))
+	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		notes,
+		forms.NewFileUpload("photo").Upload(policy),
+		forms.NewFileUpload("cover").Upload(policy).Image(),
+	}))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.props.acceptedFileTypes", []string{"text/plain"}).
+		AssertProp("page.schema.0.schema.0.props.minSize", 1).
+		AssertProp("page.schema.0.schema.0.props.maxSize", 2).
+		AssertProp("page.schema.0.schema.1.props.acceptedFileTypes", []string{"image/png"}).
+		AssertProp("page.schema.0.schema.1.props.minSize", nil).
+		AssertProp("page.schema.0.schema.1.props.maxSize", 1).
+		AssertProp("page.schema.0.schema.2.props.acceptedFileTypes", []string{"image/jpeg", "image/png", "image/webp"})
+
+	text := webtest.File{Field: "file", Name: "minutes.txt", Content: bytes.Repeat([]byte("t"), 1500)}
+	uploadFile(client, methodsURL, "form.photo", text).AssertUnprocessable()
+	note := uploadFile(client, methodsURL, "form.notes", text).AssertCreated()
+	note.AssertJSONPath("openUrl", "/open").AssertJSONPath("downloadUrl", "/download")
+	photo := webtest.FakeImage("file", "photo.png", 8, 8)
+	uploadFile(client, methodsURL, "form.notes", photo).AssertUnprocessable()
+	picture := uploadFile(client, methodsURL, "form.photo", photo).AssertCreated()
+	picture.AssertJSONPath("openUrl", "/policy")
+
+	assertSubmitted(t, submit(client, map[string]any{
+		"notes": note.JSON[filament.UploadFile]().Reference, "photo": picture.JSON[filament.UploadFile]().Reference,
+	}))
+	if submitted["notes"] != "notes/minutes.txt" || submitted["photo"] != "later/photo.png" {
+		t.Fatalf("got %v, want the field's and the policy's own destinations", submitted)
+	}
+	client.Disk("local").AssertContents("notes/minutes.txt", string(text.Content))
+	client.Disk("public").AssertContents("later/photo.png", string(photo.Content))
+}
+
+func TestFileUploadsMoveStoredFilesOnlyWhenAsked(t *testing.T) {
+	var submitted map[string]any
+	moving := true
+	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewFileUpload("moved").Upload(documents().Disk("public")).MoveFiles(true),
+		forms.NewFileUpload("copied").Upload(documents().Disk("public")).MoveFiles(true).
+			MoveFiles(func(*filament.Context) (bool, error) { return !moving, nil }),
+	}))
+	photo := webtest.FakeImage("file", "photo.png", 8, 8)
+	moved := uploadFile(client, methodsURL, "form.moved", photo).AssertCreated().JSON[filament.UploadFile]()
+	copied := uploadFile(client, methodsURL, "form.copied", photo).AssertCreated().JSON[filament.UploadFile]()
+	assertSubmitted(t, submit(client, map[string]any{"moved": moved.Reference, "copied": copied.Reference}))
+	assertUploadFiles(t, client, "public", submitted["moved"].(string), submitted["copied"].(string))
+	metadata(client, methodsURL, "form.moved", moved.Reference).AssertNotFound()
+	metadata(client, methodsURL, "form.copied", copied.Reference).AssertOK()
+}
+
+func TestFileUploadsResolveImageAspectRatiosFromACallbackOnEachRequest(t *testing.T) {
+	ratios := []string{"2:1"}
+	form := forms.NewForm("form").Schema([]filament.Component{
+		forms.NewFileUpload("cover").Upload(documents()).ImageEditor(true).
+			ImageAspectRatio(func(*filament.Context) ([]string, error) { return ratios, nil }),
+	})
+	client := newClient(t, fileUploadPanel(form))
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.image.imageAspectRatio", 2)
+	wide := uploadFile(client, methodsURL, "form.cover", webtest.FakeImage("file", "wide.png", 16, 8)).AssertCreated().JSON[filament.UploadFile]()
+	square := uploadFile(client, methodsURL, "form.cover", webtest.FakeImage("file", "square.png", 8, 8)).AssertCreated().JSON[filament.UploadFile]()
+	assertSubmitted(t, submit(client, map[string]any{"cover": wide.Reference}))
+	assertErrors(t, submit(client, map[string]any{"cover": square.Reference}), "cover")
+	ratios = []string{"1:1", "4:3"}
+	assertSubmitted(t, submit(client, map[string]any{"cover": square.Reference}))
+	ratios = []string{"1 : 1"}
+	client.Get(editPage).AssertServerError()
+}
+
+func TestFileUploadsOnlyDecodeImagesForARatioOrDimensionsRule(t *testing.T) {
+	// The PNG signature passes MIME detection but its header can't be decoded.
+	broken := webtest.File{Field: "file", Name: "broken.png", Content: []byte("\x89PNG\r\n\x1a\nbroken")}
+	form := forms.NewForm("form").Schema([]filament.Component{
+		forms.NewFileUpload("edited").Upload(documents()).ImageEditor(true).AutomaticallyResizeImagesToWidth(100),
+		forms.NewFileUpload("bounded").Upload(documents()).ImageEditor(true).Rules([]validation.Rule{forms.NewDimensions().MaxWidth(100)}),
+	})
+	client := newClient(t, fileUploadPanel(form))
+	edited := uploadFile(client, methodsURL, "form.edited", broken).AssertCreated().JSON[filament.UploadFile]()
+	bounded := uploadFile(client, methodsURL, "form.bounded", broken).AssertCreated().JSON[filament.UploadFile]()
+	assertSubmitted(t, submit(client, map[string]any{"edited": edited.Reference}))
+	assertErrors(t, submit(client, map[string]any{"bounded": bounded.Reference}), "bounded")
+}
+
+func TestFileUploadsSubmitExistingReferencesUnchangedWhileStoringNewFiles(t *testing.T) {
+	var submitted map[string]any
+	saves := 0
+	policy := documents().Disk("public").ResolveExistingUsing(func(_ *filament.Context, reference, _ string) (string, error) {
+		if reference == "saved" {
+			return "photos/saved.png", nil
+		}
+
+		return "", nil
+	})
+	form := recordingForm(&submitted).FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"locked": "saved", "moved": "saved", "custom": "saved"}, nil
+	}).Schema([]filament.Component{
+		forms.NewFileUpload("locked").Upload(policy).Disabled(true).SubmittedWhenDisabled(true),
+		forms.NewFileUpload("moved").Upload(policy).MoveFiles(true),
+		forms.NewFileUpload("custom").Upload(policy).SaveUploadedFileUsing(func(*filament.Context, string) (string, error) {
+			saves++
+
+			return "new", nil
+		}),
+	})
+	client := newClient(t, fileUploadPanel(form))
+	photo := webtest.FakeImage("file", "saved.png", 8, 8)
+	if err := client.Disk("public").Put(client.Context(), "photos/saved.png", photo.Content); err != nil {
+		t.Fatal(err)
+	}
+	assertSubmitted(t, submit(client, map[string]any{"locked": "saved", "moved": "saved", "custom": "saved"}))
+	assertJSONEqual(t, submitted, map[string]any{"locked": "saved", "moved": "saved", "custom": "saved"})
+	if saves != 0 {
+		t.Fatalf("got %d saves, want existing references to skip the callback", saves)
+	}
+	assertUploadFiles(t, client, "public", "photos/saved.png")
 }

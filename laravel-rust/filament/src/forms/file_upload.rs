@@ -1,32 +1,81 @@
 use std::collections::{BTreeMap, HashSet};
+use std::fmt;
+use std::future;
 use std::io::Cursor;
 use std::slice;
 use std::sync::Arc;
 
 use image::{ImageFormat, ImageReader};
-use serde::Serialize;
-use serde_json::Value;
+use laravel::validation::{self, InputValue, Rule, RuleError, ValidationRule};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use super::{
     BoxFuture, CallbackFuture, Field, FieldBase, FieldName, FieldTransform, ResolvedField,
 };
 use crate::props::{Prop, Props, non_empty};
-use crate::{Context, Upload};
+use crate::upload::{self, FileName, Url};
+use crate::{Context, Upload, UploadFile};
 
-type StoreFile = Arc<dyn Fn(Context, String) -> CallbackFuture<String> + Send + Sync>;
+type SaveFile = Arc<dyn Fn(Context, String) -> CallbackFuture<String> + Send + Sync>;
 
-/// How a [`FileUpload`] displays files. Layout doesn't change the value or enable image editing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+const IMAGE_TYPES: [&str; 3] = ["image/jpeg", "image/png", "image/webp"];
+const DIMENSIONS_MESSAGE: &str = "The :attribute field has invalid image dimensions.";
+/// The hidden context value holding the state path of the object whose fields' rules run.
+pub(crate) const RULES_CONTAINER_KEY: &str = "filament.validation.container";
+
+/// Builds [`Settings`] from a file upload, reading each setting with the macro `$read`.
+macro_rules! settings {
+    ($upload:expr, $read:ident) => {
+        Settings {
+            multiple: $read!($upload.multiple),
+            min_files: $read!($upload.min_files),
+            max_files: $read!($upload.max_files),
+            max_parallel_uploads: $read!($upload.max_parallel_uploads),
+            fetch_file_information: $read!($upload.fetch_file_information),
+            mime_type_map: $read!($upload.mime_type_map),
+            panel_layout: $read!($upload.panel_layout),
+            avatar: $upload.avatar,
+            image: ImageSettings {
+                editor: $read!($upload.image_editor),
+                circle_cropper: $read!($upload.circle_cropper),
+                editable_svgs: $read!($upload.editable_svgs),
+                orient_from_exif: $read!($upload.orient_images_from_exif),
+                aspect_ratios: $read!($upload.image_aspect_ratio),
+                crop: $read!($upload.automatically_crop_images_to_aspect_ratio),
+                open_editor: $read!($upload.automatically_open_image_editor_for_aspect_ratio),
+                editor_aspect_ratios: $read!($upload.image_editor_aspect_ratio_options),
+                resize_mode: $read!($upload.automatically_resize_images_mode),
+                resize_width: $read!($upload.automatically_resize_images_to_width),
+                resize_height: $read!($upload.automatically_resize_images_to_height),
+                upscale: $read!($upload.automatically_upscale_images_when_resizing),
+                viewport_width: $read!($upload.image_editor_viewport_width),
+                viewport_height: $read!($upload.image_editor_viewport_height),
+                fill_color: $read!($upload.image_editor_empty_fill_color).and_then(non_empty),
+            },
+        }
+    };
+}
+
+/// How a [`FileUpload`] arranges its files, in rows without one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
-pub enum FileUploadLayout {
-    /// A list of files.
-    #[default]
-    List,
+pub enum FileUploadPanelLayout {
     /// A grid of files.
     Grid,
-    /// A compact avatar.
-    Avatar,
+}
+
+impl From<FileUploadPanelLayout> for Prop<Option<FileUploadPanelLayout>> {
+    fn from(layout: FileUploadPanelLayout) -> Self {
+        Self::fixed(Some(layout))
+    }
+}
+
+impl From<Option<FileUploadPanelLayout>> for Prop<Option<FileUploadPanelLayout>> {
+    fn from(layout: Option<FileUploadPanelLayout>) -> Self {
+        Self::fixed(layout)
+    }
 }
 
 /// How the browser fits an image to its target dimensions.
@@ -35,387 +84,412 @@ pub enum FileUploadLayout {
 #[non_exhaustive]
 pub enum FileUploadResizeMode {
     /// Fit within the dimensions while preserving the aspect ratio.
-    #[default]
     Contain,
     /// Fill the dimensions by cropping.
+    #[default]
     Cover,
     /// Stretch to the dimensions.
     Force,
 }
 
-/// PNG, JPEG and WebP settings for [`FileUpload::image`]. The server checks the stored
-/// pixel dimensions and required aspect ratio on submission, without applying EXIF rotation.
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "the settings map directly to the browser's boolean options"
-)]
-pub struct FileUploadImage {
-    validate_only: bool,
-    orient_from_exif: bool,
-    editor: bool,
-    import_svg: bool,
-    crop_only: bool,
-    circle: bool,
-    aspect_ratio: Option<f64>,
-    aspect_ratio_options: Vec<f64>,
-    #[serde(skip)]
-    min_width: Option<u32>,
-    #[serde(skip)]
-    max_width: Option<u32>,
-    #[serde(skip)]
-    min_height: Option<u32>,
-    #[serde(skip)]
-    max_height: Option<u32>,
-    resize_width: Option<u32>,
-    resize_height: Option<u32>,
-    resize_mode: FileUploadResizeMode,
-    upscale: bool,
-    viewport_width: u32,
-    viewport_height: u32,
-    fill_color: Option<String>,
+impl From<FileUploadResizeMode> for Prop<FileUploadResizeMode> {
+    fn from(mode: FileUploadResizeMode) -> Self {
+        Self::fixed(mode)
+    }
 }
 
-impl FileUploadImage {
-    /// Accepts images of any aspect ratio without enabling the editor or resizing.
+/// Laravel's `dimensions` rule for the images of a [`FileUpload`], which checks each file's
+/// stored pixel dimensions on submission. Pass it to the field's `rules()`. It passes on other
+/// fields.
+///
+/// ```no_run
+/// use filament::forms::{Dimensions, FileUpload};
+///
+/// let banner = FileUpload::new("banner")
+///     .image()
+///     .rules([Dimensions::new().min_width(800).max_height(1080)]);
+/// ```
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Dimensions {
+    min_width: Option<u32>,
+    max_width: Option<u32>,
+    min_height: Option<u32>,
+    max_height: Option<u32>,
+}
+
+impl Dimensions {
+    /// Allows images of any dimensions.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Uploads the original bytes, including EXIF metadata, without browser transformations.
-    /// Incompatible with editing, cropping, SVG import, resize targets and fill colors.
+    /// Requires at least this many pixels of width.
     #[must_use]
-    pub fn validate_only(mut self, validate_only: bool) -> Self {
-        self.validate_only = validate_only;
+    pub fn min_width(mut self, pixels: u32) -> Self {
+        self.min_width = Some(pixels);
         self
     }
 
-    /// Applies EXIF orientation during browser transformations by default. Doesn't affect
-    /// original bytes in validation-only mode or the server's pixel dimension checks.
+    /// Allows at most this many pixels of width.
     #[must_use]
-    pub fn orient_from_exif(mut self, orient: bool) -> Self {
-        self.orient_from_exif = orient;
+    pub fn max_width(mut self, pixels: u32) -> Self {
+        self.max_width = Some(pixels);
         self
     }
 
-    /// Enables the browser's image editor.
+    /// Requires at least this many pixels of height.
     #[must_use]
-    pub fn editor(mut self, editor: bool) -> Self {
-        self.editor = editor;
+    pub fn min_height(mut self, pixels: u32) -> Self {
+        self.min_height = Some(pixels);
         self
     }
 
-    /// Lets the editor import a local SVG. On confirmation the browser uploads a PNG, never
-    /// the SVG. Requires `editor(true)` and an upload accepting `image/png`.
+    /// Allows at most this many pixels of height.
     #[must_use]
-    pub fn import_svg(mut self, import_svg: bool) -> Self {
-        self.import_svg = import_svg;
+    pub fn max_height(mut self, pixels: u32) -> Self {
+        self.max_height = Some(pixels);
         self
     }
 
-    /// Prompts for a one-time crop only when the image doesn't match the required
-    /// [`Self::aspect_ratio`]. Requires `editor(false)` and doesn't allow later edits.
-    #[must_use]
-    pub fn crop_only(mut self, crop_only: bool) -> Self {
-        self.crop_only = crop_only;
-        self
-    }
-
-    /// Uses a circular crop. Set `aspect_ratio(1.0)` for a square image.
-    #[must_use]
-    pub fn circle(mut self, circle: bool) -> Self {
-        self.circle = circle;
-        self
-    }
-
-    /// Requires a positive, finite width divided by height, or `None` for any ratio.
-    #[must_use]
-    pub fn aspect_ratio(mut self, ratio: impl Into<Option<f64>>) -> Self {
-        self.aspect_ratio = ratio.into();
-        self
-    }
-
-    /// Replaces the additional ratios for a non-circular editor or validation only.
-    /// The editor allows free cropping without [`Self::aspect_ratio`], but validation-only
-    /// mode requires it when specifying alternatives.
-    #[must_use]
-    pub fn aspect_ratio_options(mut self, ratios: impl IntoIterator<Item = f64>) -> Self {
-        self.aspect_ratio_options = ratios.into_iter().collect();
-        self
-    }
-
-    /// Requires at least this many pixels of width on submission, or `None` for no limit.
-    #[must_use]
-    pub fn min_width(mut self, width: impl Into<Option<u32>>) -> Self {
-        self.min_width = width.into();
-        self
-    }
-
-    /// Allows at most this many pixels of width on submission, or `None` for no limit.
-    #[must_use]
-    pub fn max_width(mut self, width: impl Into<Option<u32>>) -> Self {
-        self.max_width = width.into();
-        self
-    }
-
-    /// Requires at least this many pixels of height on submission, or `None` for no limit.
-    #[must_use]
-    pub fn min_height(mut self, height: impl Into<Option<u32>>) -> Self {
-        self.min_height = height.into();
-        self
-    }
-
-    /// Allows at most this many pixels of height on submission, or `None` for no limit.
-    #[must_use]
-    pub fn max_height(mut self, height: impl Into<Option<u32>>) -> Self {
-        self.max_height = height.into();
-        self
-    }
-
-    /// Sets the browser's target width in pixels, or `None` for no target.
-    #[must_use]
-    pub fn resize_width(mut self, width: impl Into<Option<u32>>) -> Self {
-        self.resize_width = width.into();
-        self
-    }
-
-    /// Sets the browser's target height in pixels, or `None` for no target.
-    #[must_use]
-    pub fn resize_height(mut self, height: impl Into<Option<u32>>) -> Self {
-        self.resize_height = height.into();
-        self
-    }
-
-    /// Chooses how to resize the image, [`FileUploadResizeMode::Contain`] by default.
-    #[must_use]
-    pub fn resize_mode(mut self, mode: FileUploadResizeMode) -> Self {
-        self.resize_mode = mode;
-        self
-    }
-
-    /// Allows resizing to enlarge a smaller image.
-    #[must_use]
-    pub fn upscale(mut self, upscale: bool) -> Self {
-        self.upscale = upscale;
-        self
-    }
-
-    /// Sets the editor viewport width in pixels, 600 by default.
-    #[must_use]
-    pub fn viewport_width(mut self, width: u32) -> Self {
-        self.viewport_width = width;
-        self
-    }
-
-    /// Sets the editor viewport height in pixels, 400 by default.
-    #[must_use]
-    pub fn viewport_height(mut self, height: u32) -> Self {
-        self.viewport_height = height;
-        self
-    }
-
-    /// Sets the browser's background fill color. Empty text clears it.
-    #[must_use]
-    pub fn fill_color(mut self, color: impl Into<String>) -> Self {
-        self.fill_color = non_empty(color.into());
-        self
-    }
-
-    fn format(mime_type: &str) -> Option<ImageFormat> {
-        match mime_type {
-            "image/png" => Some(ImageFormat::Png),
-            "image/jpeg" => Some(ImageFormat::Jpeg),
-            "image/webp" => Some(ImageFormat::WebP),
-            _ => None,
+    fn check(&self, field: &validation::Field<'_>) -> Result<(), RuleError> {
+        for (dimension, minimum, maximum) in [
+            ("width", self.min_width, self.max_width),
+            ("height", self.min_height, self.max_height),
+        ] {
+            if minimum.unwrap_or(0) > maximum.unwrap_or(u32::MAX) {
+                return Err(RuleError::Failed(laravel::Error::msg(format!(
+                    "Dimensions min_{dimension}() must not exceed max_{dimension}()"
+                ))));
+            }
         }
-    }
-
-    fn accepts(&self, mime_type: &str, bytes: &[u8]) -> bool {
-        let Some(format) = Self::format(mime_type) else {
-            return false;
-        };
-        let reader = ImageReader::with_format(Cursor::new(bytes), format);
-        let Ok((width, height)) = reader.into_dimensions() else {
-            return false;
-        };
-        if !(self.min_width.unwrap_or(1)..=self.max_width.unwrap_or(u32::MAX)).contains(&width)
-            || !(self.min_height.unwrap_or(1)..=self.max_height.unwrap_or(u32::MAX))
-                .contains(&height)
-        {
-            return false;
+        // The file upload records each file it checked before the field's rules run.
+        if laravel::context::Context::current().is_none() {
+            return Ok(());
         }
-
-        // Allow half a pixel on the short edge, plus floating-point error.
-        let matches = |ratio: f64| {
-            let width = f64::from(width);
-            let height = f64::from(height);
-            let difference = if ratio >= 1.0 {
-                height - width / ratio
-            } else {
-                width - height * ratio
+        // Rules run against the object holding the field, so `name` is relative to it.
+        let container: String =
+            laravel::context::get_hidden(RULES_CONTAINER_KEY).unwrap_or_default();
+        let path = if container.is_empty() {
+            field.name.to_owned()
+        } else {
+            format!("{container}.{}", field.name)
+        };
+        let mut references = Vec::new();
+        submitted_references(field.value, &mut references);
+        for reference in references {
+            let Some(checked) =
+                laravel::context::get_hidden::<CheckedImage>(&checked_image_key(&path, reference))
+            else {
+                continue;
             };
-            difference.abs() <= 0.500_001
-        };
-        self.aspect_ratio.is_none_or(matches)
-            || self.aspect_ratio_options.iter().copied().any(matches)
+            if !checked
+                .dimensions
+                .is_some_and(|(width, height)| self.allows(width, height))
+            {
+                return Err(RuleError::invalid(checked.message));
+            }
+        }
+        Ok(())
+    }
+
+    fn allows(&self, width: u32, height: u32) -> bool {
+        (self.min_width.unwrap_or(0)..=self.max_width.unwrap_or(u32::MAX)).contains(&width)
+            && (self.min_height.unwrap_or(0)..=self.max_height.unwrap_or(u32::MAX))
+                .contains(&height)
     }
 }
 
-impl Default for FileUploadImage {
-    fn default() -> Self {
-        Self {
-            validate_only: false,
-            orient_from_exif: true,
-            editor: false,
-            import_svg: false,
-            crop_only: false,
-            circle: false,
-            aspect_ratio: None,
-            aspect_ratio_options: Vec::new(),
-            min_width: None,
-            max_width: None,
-            min_height: None,
-            max_height: None,
-            resize_width: None,
-            resize_height: None,
-            resize_mode: FileUploadResizeMode::Contain,
-            upscale: false,
-            viewport_width: 600,
-            viewport_height: 400,
-            fill_color: None,
+impl ValidationRule for Dimensions {
+    fn validate(
+        &self,
+        field: &validation::Field<'_>,
+    ) -> impl Future<Output = Result<(), RuleError>> + Send {
+        future::ready(self.check(field))
+    }
+}
+
+impl From<Dimensions> for Rule {
+    fn from(dimensions: Dimensions) -> Self {
+        Rule::custom(dimensions)
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+struct CheckedImage {
+    dimensions: Option<(u32, u32)>,
+    message: String,
+}
+
+fn checked_image_key(path: &str, reference: &str) -> String {
+    // A JSON pair keeps a path ending in a dot apart from a reference starting with one.
+    format!("filament.uploads.dimensions.{}", json!([path, reference]))
+}
+
+fn submitted_references<'a>(value: Option<&'a InputValue>, references: &mut Vec<&'a str>) {
+    match value {
+        Some(InputValue::String(reference)) => references.push(reference),
+        Some(InputValue::Array(files)) => {
+            for file in files {
+                submitted_references(Some(file), references);
+            }
         }
+        Some(InputValue::Object(file)) => submitted_references(file.get("reference"), references),
+        _ => {}
     }
 }
 
 /// A field holding a reference to an authorized temporary or existing file, or an ordered list
-/// of references with [`Self::multiple`]. Opt into storage or handle references yourself.
+/// of references with [`Self::multiple`]. Stores new files on submission by default.
 #[derive(Clone, Debug)]
 pub struct FileUpload {
     field: FieldBase,
-    upload: Option<Upload>,
-    mime_type_map: BTreeMap<String, String>,
-    multiple: bool,
-    min_files: usize,
-    max_files: Option<usize>,
-    max_parallel_uploads: usize,
+    upload: Upload,
+    overrides: PolicyOverrides,
+    policy: Upload,
+    storage: Storage,
+    mime_type_map: Prop<BTreeMap<String, String>>,
+    multiple: Prop<bool>,
+    min_files: Prop<usize>,
+    max_files: Prop<Option<usize>>,
+    max_parallel_uploads: Prop<usize>,
     with_file_names: bool,
-    fetch_file_information: bool,
-    append_files: Prop<bool>,
+    fetch_file_information: Prop<bool>,
     reorderable: Prop<bool>,
-    removable: Prop<bool>,
+    deletable: Prop<bool>,
     pasteable: Prop<bool>,
     previewable: Prop<bool>,
     openable: Prop<bool>,
     downloadable: Prop<bool>,
-    layout: FileUploadLayout,
+    panel_layout: Prop<Option<FileUploadPanelLayout>>,
+    avatar: bool,
     placeholder: Prop<String>,
     uploading_message: Prop<String>,
     upload_failed_message: Prop<String>,
-    image: Option<FileUploadImage>,
+    image_editor: Prop<bool>,
+    circle_cropper: Prop<bool>,
+    editable_svgs: Prop<bool>,
+    orient_images_from_exif: Prop<bool>,
+    image_aspect_ratio: Prop<Vec<String>>,
+    automatically_crop_images_to_aspect_ratio: Prop<bool>,
+    automatically_open_image_editor_for_aspect_ratio: Prop<bool>,
+    image_editor_aspect_ratio_options: Prop<Vec<Option<String>>>,
+    automatically_resize_images_mode: Prop<FileUploadResizeMode>,
+    automatically_resize_images_to_width: Prop<Option<u32>>,
+    automatically_resize_images_to_height: Prop<Option<u32>>,
+    automatically_upscale_images_when_resizing: Prop<bool>,
+    image_editor_viewport_width: Prop<u32>,
+    image_editor_viewport_height: Prop<u32>,
+    image_editor_empty_fill_color: Prop<Option<String>>,
 }
 
 field_builders!(FileUpload);
 
 impl FileUpload {
-    /// Creates a field for `name`. Set its policy with [`Self::upload`].
+    /// Creates a field for `name` with the default `file-upload` policy, which authorizes
+    /// signed-in users. Replace it with [`Self::upload`].
     #[must_use]
     pub fn new(name: impl Into<FieldName>) -> Self {
+        let upload = Upload::new("file-upload");
         Self {
             field: FieldBase::new("file-upload", name),
-            upload: None,
-            mime_type_map: BTreeMap::new(),
-            multiple: false,
-            min_files: 0,
-            max_files: None,
-            max_parallel_uploads: 2,
+            policy: upload.clone(),
+            upload,
+            overrides: PolicyOverrides::default(),
+            storage: Storage {
+                store_files: true.into(),
+                move_files: false.into(),
+                save: None,
+            },
+            mime_type_map: Prop::fixed(BTreeMap::new()),
+            multiple: false.into(),
+            min_files: 0.into(),
+            max_files: Prop::fixed(None),
+            max_parallel_uploads: 2.into(),
             with_file_names: false,
-            fetch_file_information: true,
-            append_files: true.into(),
+            fetch_file_information: true.into(),
             reorderable: false.into(),
-            removable: true.into(),
+            deletable: true.into(),
             pasteable: true.into(),
             previewable: true.into(),
             openable: false.into(),
             downloadable: false.into(),
-            layout: FileUploadLayout::List,
+            panel_layout: Prop::fixed(None),
+            avatar: false,
             placeholder: "".into(),
             uploading_message: "".into(),
             upload_failed_message: "".into(),
-            image: None,
+            image_editor: false.into(),
+            circle_cropper: false.into(),
+            editable_svgs: false.into(),
+            orient_images_from_exif: true.into(),
+            image_aspect_ratio: Prop::fixed(Vec::new()),
+            automatically_crop_images_to_aspect_ratio: false.into(),
+            automatically_open_image_editor_for_aspect_ratio: false.into(),
+            image_editor_aspect_ratio_options: Prop::fixed(Vec::new()),
+            automatically_resize_images_mode: FileUploadResizeMode::Cover.into(),
+            automatically_resize_images_to_width: Prop::fixed(None),
+            automatically_resize_images_to_height: Prop::fixed(None),
+            automatically_upscale_images_when_resizing: true.into(),
+            image_editor_viewport_width: 600.into(),
+            image_editor_viewport_height: 400.into(),
+            image_editor_empty_fill_color: Prop::fixed(None),
         }
+        .with_storage()
     }
 
-    /// Sets the policy for this field's uploads and existing files.
+    /// Replaces the policy for this field's uploads and existing files. The field's own
+    /// storage, type, size, naming and link settings replace the policy's.
     #[must_use]
     pub fn upload(mut self, policy: Upload) -> Self {
-        self.upload = Some(policy);
-        self
+        self.upload = policy;
+        self.with_policy()
     }
 
-    /// Submits disk-relative paths instead of references. Copies new files only after form
-    /// validation, before `submit_using()`. `false` restores the default reference behaviour.
-    /// Replaces any [`Self::store_file_using`] callback.
+    /// Sets the disk for this field's permanent files, instead of the policy's. Use a fixed name
+    /// or a closure, not an expression.
     #[must_use]
-    pub fn store_files(mut self, store: bool) -> Self {
-        self.field.store_uploads = store.then(|| store_references(None));
-        self
+    pub fn disk(mut self, disk: impl Into<Prop<String>>) -> Self {
+        self.overrides.disk = Some(disk.into());
+        self.with_policy()
     }
 
-    /// On form submission, converts each validated temporary reference to a durable ID,
-    /// leaving authorized existing IDs untouched. Replaces [`Self::store_files`].
+    /// Sets the directory for this field's new permanent files, instead of the policy's. Use a
+    /// fixed path or a closure, not an expression.
     #[must_use]
-    pub fn store_file_using<F, Fut>(mut self, store: F) -> Self
+    pub fn directory(mut self, directory: impl Into<Prop<String>>) -> Self {
+        self.overrides.directory = Some(directory.into());
+        self.with_policy()
+    }
+
+    /// Replaces the exact MIME types this field accepts, instead of the policy's.
+    #[must_use]
+    pub fn accepted_file_types(
+        mut self,
+        types: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.overrides.accepted_file_types = Some(types.into_iter().map(Into::into).collect());
+        self.with_policy()
+    }
+
+    /// Accepts JPEG, PNG and WebP images, replacing the accepted file types.
+    #[must_use]
+    pub fn image(self) -> Self {
+        self.accepted_file_types(IMAGE_TYPES)
+    }
+
+    /// Sets this field's size limit in kilobytes, instead of the policy's.
+    #[must_use]
+    pub fn max_size(mut self, kilobytes: u64) -> Self {
+        self.overrides.max_size = Some(kilobytes);
+        self.with_policy()
+    }
+
+    /// Sets this field's minimum size in kilobytes, or `None` for any nonempty file, instead of
+    /// the policy's.
+    #[must_use]
+    pub fn min_size(mut self, kilobytes: impl Into<Option<u64>>) -> Self {
+        self.overrides.min_size = Some(kilobytes.into());
+        self.with_policy()
+    }
+
+    /// Replaces the random name of this field's new permanent copies, instead of the policy's,
+    /// as [`Upload::get_uploaded_file_name_for_storage_using`] does.
+    #[must_use]
+    pub fn get_uploaded_file_name_for_storage_using<F, Fut>(mut self, name: F) -> Self
+    where
+        F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
+    {
+        self.overrides.file_name = Some(upload::file_name(name));
+        self.with_policy()
+    }
+
+    /// Supplies the link for opening this field's files, instead of the policy's.
+    #[must_use]
+    pub fn get_openable_file_url_using<F, Fut>(mut self, url: F) -> Self
+    where
+        F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
+    {
+        self.overrides.open_url = Some(upload::link(url));
+        self.with_policy()
+    }
+
+    /// Supplies the download link for this field's files, instead of the policy's.
+    #[must_use]
+    pub fn get_downloadable_file_url_using<F, Fut>(mut self, url: F) -> Self
+    where
+        F: Fn(Context, UploadFile) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
+    {
+        self.overrides.download_url = Some(upload::link(url));
+        self.with_policy()
+    }
+
+    /// Submits disk-relative paths, copying new files only after form validation, before
+    /// `submit_using()`. On by default. `false` submits temporary references for you to handle.
+    #[must_use]
+    pub fn store_files(mut self, store: impl Into<Prop<bool>>) -> Self {
+        self.storage.store_files = store.into();
+        self.with_storage()
+    }
+
+    /// Deletes each temporary file after storing its permanent copy. Off by default.
+    #[must_use]
+    pub fn move_files(mut self, move_files: impl Into<Prop<bool>>) -> Self {
+        self.storage.move_files = move_files.into();
+        self.with_storage()
+    }
+
+    /// While storing files, converts each validated temporary reference to a durable ID
+    /// instead, leaving authorized existing IDs untouched.
+    #[must_use]
+    pub fn save_uploaded_file_using<F, Fut>(mut self, save: F) -> Self
     where
         F: Fn(Context, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<String>> + Send + 'static,
     {
-        self.field.store_uploads = Some(store_references(Some(Arc::new(
-            move |context, reference| Box::pin(store(context, reference)),
-        ))));
-        self
+        self.storage.save = Some(Arc::new(move |context, reference| {
+            Box::pin(save(context, reference))
+        }));
+        self.with_storage()
     }
 
     /// Replaces the browser's extension hints. Map lowercase ASCII letters and digits without
     /// a leading dot to MIME types already accepted by the upload.
     #[must_use]
-    pub fn mime_type_map(
-        mut self,
-        map: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
-    ) -> Self {
-        self.mime_type_map = map
-            .into_iter()
-            .map(|(extension, mime_type)| (extension.into(), mime_type.into()))
-            .collect();
+    pub fn mime_type_map(mut self, map: impl Into<Prop<BTreeMap<String, String>>>) -> Self {
+        self.mime_type_map = map.into();
         self
     }
 
     /// Submits an ordered list of distinct files instead of one file or `null`.
     #[must_use]
-    pub fn multiple(mut self, multiple: bool) -> Self {
-        self.multiple = multiple;
+    pub fn multiple(mut self, multiple: impl Into<Prop<bool>>) -> Self {
+        self.multiple = multiple.into();
         self
     }
 
     /// Sets the fewest files required on submission, zero by default.
     #[must_use]
-    pub fn min_files(mut self, minimum: usize) -> Self {
-        self.min_files = minimum;
+    pub fn min_files(mut self, minimum: impl Into<Prop<usize>>) -> Self {
+        self.min_files = minimum.into();
         self
     }
 
-    /// Sets the most files allowed, one by default, or 30 for a multiple upload.
+    /// Sets the most files allowed, one by default, or 30 for a multiple upload. `None`
+    /// restores the default.
     #[must_use]
-    pub fn max_files(mut self, maximum: impl Into<Option<usize>>) -> Self {
+    pub fn max_files(mut self, maximum: impl Into<Prop<Option<usize>>>) -> Self {
         self.max_files = maximum.into();
         self
     }
 
     /// Sets the number of concurrent transfers in the browser, two by default.
     #[must_use]
-    pub fn max_parallel_uploads(mut self, maximum: usize) -> Self {
-        self.max_parallel_uploads = maximum;
+    pub fn max_parallel_uploads(mut self, maximum: impl Into<Prop<usize>>) -> Self {
+        self.max_parallel_uploads = maximum.into();
         self
     }
 
@@ -429,15 +503,8 @@ impl FileUpload {
     /// Fetches metadata for existing references in the browser by default. Disabling this
     /// doesn't skip the server's checks on submission.
     #[must_use]
-    pub fn fetch_file_information(mut self, fetch: bool) -> Self {
-        self.fetch_file_information = fetch;
-        self
-    }
-
-    /// Adds new files after the current ones rather than before them, by default.
-    #[must_use]
-    pub fn append_files(mut self, append: impl Into<Prop<bool>>) -> Self {
-        self.append_files = append.into();
+    pub fn fetch_file_information(mut self, fetch: impl Into<Prop<bool>>) -> Self {
+        self.fetch_file_information = fetch.into();
         self
     }
 
@@ -448,10 +515,10 @@ impl FileUpload {
         self
     }
 
-    /// Shows removal controls by default. Removing a file doesn't delete it from storage.
+    /// Shows deletion controls by default. Deleting a file doesn't remove it from storage.
     #[must_use]
-    pub fn removable(mut self, removable: impl Into<Prop<bool>>) -> Self {
-        self.removable = removable.into();
+    pub fn deletable(mut self, deletable: impl Into<Prop<bool>>) -> Self {
+        self.deletable = deletable.into();
         self
     }
 
@@ -469,41 +536,44 @@ impl FileUpload {
         self
     }
 
-    /// Offers to open files at their [`Upload::open_url_using`] links or preview links.
+    /// Offers to open files at their [`Self::get_openable_file_url_using`] links or preview
+    /// links.
     #[must_use]
     pub fn openable(mut self, openable: impl Into<Prop<bool>>) -> Self {
         self.openable = openable.into();
         self
     }
 
-    /// Offers to download files at their [`Upload::download_url_using`] links.
+    /// Offers to download files at their [`Self::get_downloadable_file_url_using`] links.
     #[must_use]
     pub fn downloadable(mut self, downloadable: impl Into<Prop<bool>>) -> Self {
         self.downloadable = downloadable.into();
         self
     }
 
-    /// Sets the presentation, [`FileUploadLayout::List`] by default.
+    /// Arranges the files, in rows by default.
     #[must_use]
-    pub fn layout(mut self, layout: FileUploadLayout) -> Self {
-        self.layout = layout;
+    pub fn panel_layout(mut self, layout: impl Into<Prop<Option<FileUploadPanelLayout>>>) -> Self {
+        self.panel_layout = layout.into();
         self
     }
 
-    /// Uses the single-file avatar layout with a square, 500-pixel cover crop and no upscaling.
-    /// Call [`Self::image`] afterwards to replace the image settings.
+    /// Shows one image as a compact circle, cropped square and covering 500 by 500 pixels
+    /// without upscaling. Later image settings replace these.
     #[must_use]
     pub fn avatar(self) -> Self {
-        self.multiple(false)
+        let mut avatar = self
+            .multiple(false)
             .max_files(1)
-            .layout(FileUploadLayout::Avatar)
-            .image(
-                FileUploadImage::new()
-                    .aspect_ratio(1.0)
-                    .resize_width(500)
-                    .resize_height(500)
-                    .resize_mode(FileUploadResizeMode::Cover),
-            )
+            .image()
+            .image_aspect_ratio("1:1")
+            .automatically_crop_images_to_aspect_ratio(true)
+            .automatically_resize_images_mode(FileUploadResizeMode::Cover)
+            .automatically_resize_images_to_width(500)
+            .automatically_resize_images_to_height(500)
+            .automatically_upscale_images_when_resizing(false);
+        avatar.avatar = true;
+        avatar
     }
 
     /// Sets the text inviting the user to add files.
@@ -527,41 +597,228 @@ impl FileUpload {
         self
     }
 
-    /// Replaces the image settings. Limit the upload to PNG, JPEG and WebP files.
-    /// Pass `None` to disable image mode.
+    /// Enables the browser's image editor. Accept only JPEG, PNG and WebP files.
     #[must_use]
-    pub fn image(mut self, image: impl Into<Option<FileUploadImage>>) -> Self {
-        self.image = image.into();
+    pub fn image_editor(mut self, editor: impl Into<Prop<bool>>) -> Self {
+        self.image_editor = editor.into();
         self
     }
 
-    fn maximum(&self) -> usize {
-        self.max_files.unwrap_or(if self.multiple { 30 } else { 1 })
+    /// Masks the editor's crop as a circle, cropping 1:1.
+    #[must_use]
+    pub fn circle_cropper(mut self, circle: impl Into<Prop<bool>>) -> Self {
+        self.circle_cropper = circle.into();
+        self
     }
 
-    fn upload_problem(&self, upload: &Upload) -> Option<String> {
-        for (extension, mime_type) in &self.mime_type_map {
-            if extension.is_empty()
-                || !extension
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
-                || !upload.mime_types().contains(mime_type)
-            {
-                return Some("mime_type_map() must map lowercase ASCII alphanumeric extensions to accepted MIME types".to_owned());
-            }
+    /// Lets the editor convert a local SVG to PNG before uploading, never uploading the SVG.
+    /// Requires `image_editor(true)` and accepting `image/png`.
+    #[must_use]
+    pub fn editable_svgs(mut self, editable: impl Into<Prop<bool>>) -> Self {
+        self.editable_svgs = editable.into();
+        self
+    }
+
+    /// Applies EXIF orientation before the browser crops or resizes, on by default. Doesn't
+    /// affect the server's checks of the stored pixels.
+    #[must_use]
+    pub fn orient_images_from_exif(mut self, orient: impl Into<Prop<bool>>) -> Self {
+        self.orient_images_from_exif = orient.into();
+        self
+    }
+
+    /// Requires every file to be an image with one of these `"W:H"` ratios, such as `"16:9"`
+    /// or `["16:9", "4:3"]`, checked on submission within half a pixel. An empty list allows any
+    /// ratio.
+    #[must_use]
+    pub fn image_aspect_ratio(mut self, ratios: impl Into<Prop<Vec<String>>>) -> Self {
+        self.image_aspect_ratio = ratios.into();
+        self
+    }
+
+    /// Crops new images to the one [`Self::image_aspect_ratio`] in the browser.
+    #[must_use]
+    pub fn automatically_crop_images_to_aspect_ratio(
+        mut self,
+        crop: impl Into<Prop<bool>>,
+    ) -> Self {
+        self.automatically_crop_images_to_aspect_ratio = crop.into();
+        self
+    }
+
+    /// Opens the editor to crop a new image that doesn't match the one
+    /// [`Self::image_aspect_ratio`].
+    #[must_use]
+    pub fn automatically_open_image_editor_for_aspect_ratio(
+        mut self,
+        open: impl Into<Prop<bool>>,
+    ) -> Self {
+        self.automatically_open_image_editor_for_aspect_ratio = open.into();
+        self
+    }
+
+    /// Replaces the `"W:H"` ratios the editor offers. `None` offers a free crop.
+    #[must_use]
+    pub fn image_editor_aspect_ratio_options(
+        mut self,
+        ratios: impl Into<Prop<Vec<Option<String>>>>,
+    ) -> Self {
+        self.image_editor_aspect_ratio_options = ratios.into();
+        self
+    }
+
+    /// Chooses how the browser resizes images, [`FileUploadResizeMode::Cover`] by default.
+    #[must_use]
+    pub fn automatically_resize_images_mode(
+        mut self,
+        mode: impl Into<Prop<FileUploadResizeMode>>,
+    ) -> Self {
+        self.automatically_resize_images_mode = mode.into();
+        self
+    }
+
+    /// Sets the browser's target width in pixels, or `None` for no target.
+    #[must_use]
+    pub fn automatically_resize_images_to_width(
+        mut self,
+        width: impl Into<Prop<Option<u32>>>,
+    ) -> Self {
+        self.automatically_resize_images_to_width = width.into();
+        self
+    }
+
+    /// Sets the browser's target height in pixels, or `None` for no target.
+    #[must_use]
+    pub fn automatically_resize_images_to_height(
+        mut self,
+        height: impl Into<Prop<Option<u32>>>,
+    ) -> Self {
+        self.automatically_resize_images_to_height = height.into();
+        self
+    }
+
+    /// Allows resizing to enlarge a smaller image, on by default.
+    #[must_use]
+    pub fn automatically_upscale_images_when_resizing(
+        mut self,
+        upscale: impl Into<Prop<bool>>,
+    ) -> Self {
+        self.automatically_upscale_images_when_resizing = upscale.into();
+        self
+    }
+
+    /// Sets the editor viewport width in pixels, 600 by default.
+    #[must_use]
+    pub fn image_editor_viewport_width(mut self, width: impl Into<Prop<u32>>) -> Self {
+        self.image_editor_viewport_width = width.into();
+        self
+    }
+
+    /// Sets the editor viewport height in pixels, 400 by default.
+    #[must_use]
+    pub fn image_editor_viewport_height(mut self, height: impl Into<Prop<u32>>) -> Self {
+        self.image_editor_viewport_height = height.into();
+        self
+    }
+
+    /// Sets the color filling the editor's empty space. `None` or empty text clears it.
+    #[must_use]
+    pub fn image_editor_empty_fill_color(mut self, color: impl Into<Prop<Option<String>>>) -> Self {
+        self.image_editor_empty_fill_color = color.into();
+        self
+    }
+
+    fn with_policy(mut self) -> Self {
+        let overrides = &self.overrides;
+        let mut policy = self.upload.clone();
+        if let Some(disk) = &overrides.disk {
+            policy.disk = disk.clone();
         }
-        let image = self.image.as_ref()?;
-        if upload
-            .mime_types()
-            .iter()
-            .any(|mime| FileUploadImage::format(mime).is_none())
-        {
-            return Some("image() requires an upload limited to PNG, JPEG and WebP".to_owned());
+        if let Some(directory) = &overrides.directory {
+            policy.directory = directory.clone();
         }
-        if image.import_svg && !upload.mime_types().iter().any(|mime| mime == "image/png") {
-            return Some("import_svg(true) requires an upload accepting image/png".to_owned());
+        if let Some(types) = &overrides.accepted_file_types {
+            policy.accepted_file_types.clone_from(types);
         }
-        None
+        if let Some(maximum) = overrides.max_size {
+            policy.max_size = maximum;
+        }
+        if let Some(minimum) = overrides.min_size {
+            policy.min_size = minimum;
+        }
+        if let Some(name) = &overrides.file_name {
+            policy.file_name = Some(Arc::clone(name));
+        }
+        if let Some(url) = &overrides.open_url {
+            policy.open_url = Some(Arc::clone(url));
+        }
+        if let Some(url) = &overrides.download_url {
+            policy.download_url = Some(Arc::clone(url));
+        }
+        self.policy = policy;
+        self
+    }
+
+    fn with_storage(mut self) -> Self {
+        self.field.store_uploads = Some(store_references(self.storage.clone()));
+        self
+    }
+
+    /// The settings, or `None` while a closure decides one of them.
+    fn fixed_settings(&self) -> Option<Settings> {
+        macro_rules! fixed {
+            ($setting:expr) => {
+                $setting.value()?.clone()
+            };
+        }
+        Some(settings!(self, fixed))
+    }
+
+    /// The settings for `context`, failing when a closure's result is invalid.
+    async fn settings(&self, context: &Context) -> laravel::Result<Settings> {
+        macro_rules! resolved {
+            ($setting:expr) => {
+                $setting.resolve(context).await?
+            };
+        }
+        let settings = settings!(self, resolved);
+        if let Some(problem) = settings.problems(&self.policy).into_iter().next() {
+            return Err(laravel::Error::msg(problem));
+        }
+        Ok(settings)
+    }
+
+    fn has_expression(&self) -> bool {
+        self.mime_type_map.is_expression()
+            || self.multiple.is_expression()
+            || self.min_files.is_expression()
+            || self.max_files.is_expression()
+            || self.max_parallel_uploads.is_expression()
+            || self.fetch_file_information.is_expression()
+            || self.storage.store_files.is_expression()
+            || self.storage.move_files.is_expression()
+            || self.panel_layout.is_expression()
+            || self.image_editor.is_expression()
+            || self.circle_cropper.is_expression()
+            || self.editable_svgs.is_expression()
+            || self.orient_images_from_exif.is_expression()
+            || self.image_aspect_ratio.is_expression()
+            || self
+                .automatically_crop_images_to_aspect_ratio
+                .is_expression()
+            || self
+                .automatically_open_image_editor_for_aspect_ratio
+                .is_expression()
+            || self.image_editor_aspect_ratio_options.is_expression()
+            || self.automatically_resize_images_mode.is_expression()
+            || self.automatically_resize_images_to_width.is_expression()
+            || self.automatically_resize_images_to_height.is_expression()
+            || self
+                .automatically_upscale_images_when_resizing
+                .is_expression()
+            || self.image_editor_viewport_width.is_expression()
+            || self.image_editor_viewport_height.is_expression()
+            || self.image_editor_empty_fill_color.is_expression()
     }
 
     fn reference<'a>(&self, file: &'a Value) -> Option<&'a str> {
@@ -594,124 +851,40 @@ impl Field for FileUpload {
     }
 
     fn problems(&self) -> Vec<String> {
-        let mut problems = Vec::new();
-        match &self.upload {
-            Some(upload) => problems.extend(self.upload_problem(upload)),
-            None => problems.push("set the file upload policy with upload()".to_owned()),
+        if self.has_expression() {
+            return vec!["file upload count, storage, layout and image settings take fixed values or closures, not expressions".to_owned()];
         }
-        if self.maximum() == 0 || (!self.multiple && self.maximum() != 1) {
-            problems
-                .push("max_files() must be positive and must be one for a single file".to_owned());
-        }
-        if self.layout == FileUploadLayout::Avatar && self.maximum() > 1 {
-            problems.push("the avatar layout allows at most one file".to_owned());
-        }
-        if self.min_files > self.maximum() {
-            problems.push("min_files() must not exceed max_files()".to_owned());
-        }
-        if self.max_parallel_uploads == 0 {
-            problems.push("max_parallel_uploads() must be positive".to_owned());
-        }
-
-        let Some(image) = &self.image else {
-            return problems;
-        };
-        if image.validate_only
-            && (image.editor
-                || image.crop_only
-                || image.circle
-                || image.import_svg
-                || image.resize_width.is_some()
-                || image.resize_height.is_some()
-                || image.fill_color.is_some())
-        {
-            problems.push("validate_only(true) cannot be combined with editing, cropping, SVG import, resize targets or fill color".to_owned());
-        }
-        if image.import_svg && !image.editor {
-            problems.push("import_svg(true) requires editor(true)".to_owned());
-        }
-        if image.crop_only && (image.editor || image.aspect_ratio.is_none()) {
-            problems.push("crop_only(true) requires aspect_ratio() and editor(false)".to_owned());
-        }
-        if image
-            .aspect_ratio
-            .is_some_and(|ratio| !ratio.is_finite() || ratio <= 0.0)
-        {
-            problems.push("aspect_ratio() must be positive and finite".to_owned());
-        }
-        if image.circle && image.aspect_ratio != Some(1.0) {
-            problems.push("circle(true) requires aspect_ratio(1.0)".to_owned());
-        }
-        if !image.aspect_ratio_options.is_empty() {
-            if image.validate_only && image.aspect_ratio.is_none() {
-                problems.push(
-                    "aspect_ratio_options() requires aspect_ratio() with validate_only(true)"
-                        .to_owned(),
-                );
-            } else if !image.validate_only && (!image.editor || image.circle) {
-                problems.push(
-                    "aspect_ratio_options() requires editor(true) without circle(true)".to_owned(),
-                );
-            }
-        }
-        if image
-            .aspect_ratio_options
-            .iter()
-            .any(|ratio| !ratio.is_finite() || *ratio <= 0.0)
-        {
-            problems.push("aspect_ratio_options() must be positive and finite".to_owned());
-        }
-        for (dimension, minimum, maximum) in [
-            ("width", image.min_width, image.max_width),
-            ("height", image.min_height, image.max_height),
-        ] {
-            if minimum == Some(0) || maximum == Some(0) {
-                problems.push(format!(
-                    "min_{dimension}() and max_{dimension}() must be positive"
-                ));
-            } else if minimum.unwrap_or(1) > maximum.unwrap_or(u32::MAX) {
-                problems.push(format!(
-                    "min_{dimension}() must not exceed max_{dimension}()"
-                ));
-            }
-        }
-        if image.resize_width == Some(0)
-            || image.resize_height == Some(0)
-            || image.viewport_width == 0
-            || image.viewport_height == 0
-        {
-            problems.push("resize and viewport dimensions must be positive".to_owned());
-        }
-        problems
+        self.fixed_settings()
+            .map_or_else(Vec::new, |settings| settings.problems(&self.policy))
     }
 
     fn upload_policy(&self) -> Option<&Upload> {
-        self.upload.as_ref()
+        Some(&self.policy)
     }
 
     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
+            let settings = self.settings(context).await?;
             let definition = context.current_upload()?.definition();
             Props::new()
                 .insert("direct", definition.is_direct())
-                .insert("acceptedMimeTypes", definition.mime_types())
-                .insert("mimeTypeMap", &self.mime_type_map)
-                .insert("minBytes", definition.byte_minimum())
-                .insert("maxBytes", definition.byte_limit())
-                .insert("chunkBytes", definition.chunk_size())
-                .insert("multiple", self.multiple)
-                .insert("minFiles", self.min_files)
-                .insert("maxFiles", self.maximum())
-                .insert("maxParallelUploads", self.max_parallel_uploads)
+                .insert("acceptedFileTypes", definition.file_types())
+                .insert("mimeTypeMap", &settings.mime_type_map)
+                .insert("minSize", definition.size_minimum())
+                .insert("maxSize", definition.size_limit())
+                .insert("chunkSize", definition.chunk_size_kilobytes())
+                .insert("multiple", settings.multiple)
+                .insert("minFiles", settings.min_files)
+                .insert("maxFiles", settings.maximum())
+                .insert("maxParallelUploads", settings.max_parallel_uploads)
                 .insert("withFileNames", self.with_file_names)
-                .insert("fetchFileInformation", self.fetch_file_information)
-                .insert("layout", self.layout)
-                .insert("image", &self.image)
-                .prop("appendFiles", &self.append_files, context)
-                .await?
+                .insert("fetchFileInformation", settings.fetch_file_information)
+                .insert("panelLayout", settings.panel_layout)
+                .insert("avatar", self.avatar)
+                .insert("image", settings.image.browser())
                 .prop("reorderable", &self.reorderable, context)
                 .await?
-                .prop("removable", &self.removable, context)
+                .prop("deletable", &self.deletable, context)
                 .await?
                 .prop("pasteable", &self.pasteable, context)
                 .await?
@@ -744,13 +917,15 @@ impl Field for FileUpload {
         self.browser_state(context, Value::Null)
     }
 
-    fn browser_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+    fn browser_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            Ok(if self.multiple && value.is_null() {
-                Value::Array(Vec::new())
-            } else {
-                value
-            })
+            Ok(
+                if value.is_null() && self.multiple.resolve(context).await? {
+                    Value::Array(Vec::new())
+                } else {
+                    value
+                },
+            )
         })
     }
 
@@ -765,6 +940,7 @@ impl Field for FileUpload {
         field: &'a ResolvedField,
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
+            let settings = self.settings(context).await?;
             let upload = context.current_upload()?;
             let invalid = || {
                 Ok(Some(field.validation_message(
@@ -773,32 +949,32 @@ impl Field for FileUpload {
                 )))
             };
             let files = match value {
-                Value::Array(files) if self.multiple => files.as_slice(),
-                _ if self.multiple => return invalid(),
+                Value::Array(files) if settings.multiple => files.as_slice(),
+                _ if settings.multiple => return invalid(),
                 Value::Null => &[],
                 file => slice::from_ref(file),
             };
             if files.is_empty() && field.is_required() {
                 return Ok(field.required_error(value));
             }
-            if files.len() < self.min_files {
+            if files.len() < settings.min_files {
                 return Ok(Some(
                     field
                         .validation_message(
                             "min_files",
                             "The :attribute field must have at least :min files.",
                         )
-                        .replace(":min", &self.min_files.to_string()),
+                        .replace(":min", &settings.min_files.to_string()),
                 ));
             }
-            if files.len() > self.maximum() {
+            if files.len() > settings.maximum() {
                 return Ok(Some(
                     field
                         .validation_message(
                             "max_files",
                             "The :attribute field must not have more than :max files.",
                         )
-                        .replace(":max", &self.maximum().to_string()),
+                        .replace(":max", &settings.maximum().to_string()),
                 ));
             }
 
@@ -815,22 +991,40 @@ impl Field for FileUpload {
                 references.push(reference);
             }
 
+            let ratios: Vec<f64> = settings
+                .image
+                .aspect_ratios
+                .iter()
+                .filter_map(|ratio| parse_ratio(ratio))
+                .collect();
+            // `Dimensions` rules read the checked images after this validation. A rule is opaque,
+            // so any rules count, but only images are ever buffered.
+            let checks = !ratios.is_empty()
+                || self
+                    .field
+                    .rules
+                    .value()
+                    .is_none_or(|rules| !rules.is_empty());
             for reference in references {
-                let valid = if let Some(image) = &self.image {
+                let checked = if checks {
                     upload
-                        .read(reference)
+                        .read_if(reference, |mime_type| IMAGE_TYPES.contains(&mime_type))
                         .await
-                        .map(|(file, bytes)| image.accepts(&file.mime_type, &bytes))
+                        .map(|(file, bytes)| {
+                            Some(bytes.and_then(|bytes| dimensions(&file.mime_type, &bytes)))
+                        })
                 } else {
-                    upload.inspect(reference, false).await.map(|_| true)
+                    upload.inspect(reference, false).await.map(|_| None)
                 };
-                match valid {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        return Ok(Some(field.validation_message(
-                            "dimensions",
-                            "The :attribute field has invalid image dimensions.",
-                        )));
+                match checked {
+                    Ok(None) => {}
+                    Ok(Some(size)) => {
+                        let message = field.validation_message("dimensions", DIMENSIONS_MESSAGE);
+                        if let Some(message) =
+                            check_image(field.state_path(), reference, size, &ratios, message)
+                        {
+                            return Ok(Some(message));
+                        }
                     }
                     Err(error) if matches!(error.status().as_u16(), 403 | 404 | 422) => {
                         return invalid();
@@ -843,10 +1037,206 @@ impl Field for FileUpload {
     }
 }
 
-fn store_references(custom: Option<StoreFile>) -> FieldTransform {
+/// A file upload's settings that closures may decide.
+struct Settings {
+    multiple: bool,
+    min_files: usize,
+    max_files: Option<usize>,
+    max_parallel_uploads: usize,
+    fetch_file_information: bool,
+    mime_type_map: BTreeMap<String, String>,
+    panel_layout: Option<FileUploadPanelLayout>,
+    avatar: bool,
+    image: ImageSettings,
+}
+
+impl Settings {
+    fn maximum(&self) -> usize {
+        self.max_files.unwrap_or(if self.multiple { 30 } else { 1 })
+    }
+
+    fn problems(&self, upload: &Upload) -> Vec<String> {
+        let mut problems = Vec::new();
+        let types = upload.file_types();
+        for (extension, mime_type) in &self.mime_type_map {
+            if extension.is_empty()
+                || !extension
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+                || !types.contains(mime_type)
+            {
+                problems.push("mime_type_map() must map lowercase ASCII alphanumeric extensions to accepted MIME types".to_owned());
+                break;
+            }
+        }
+        if self.maximum() == 0 || (!self.multiple && self.maximum() != 1) {
+            problems
+                .push("max_files() must be positive and must be one for a single file".to_owned());
+        }
+        if self.avatar && self.maximum() > 1 {
+            problems.push("avatar() allows at most one file".to_owned());
+        }
+        if self.min_files > self.maximum() {
+            problems.push("min_files() must not exceed max_files()".to_owned());
+        }
+        if self.max_parallel_uploads == 0 {
+            problems.push("max_parallel_uploads() must be positive".to_owned());
+        }
+
+        let image = &self.image;
+        if image
+            .aspect_ratios
+            .iter()
+            .chain(image.editor_aspect_ratios.iter().flatten())
+            .any(|ratio| parse_ratio(ratio).is_none())
+        {
+            problems.push(
+                "image aspect ratios must be \"W:H\" with positive, finite numbers".to_owned(),
+            );
+        }
+        if (image.crop || image.open_editor) && image.aspect_ratios.len() != 1 {
+            problems.push("automatically cropping or opening the editor for an aspect ratio requires exactly one image_aspect_ratio()".to_owned());
+        }
+        if image.editable_svgs && (!image.editor || !types.iter().any(|mime| mime == "image/png")) {
+            problems.push(
+                "editable_svgs(true) requires image_editor(true) and accepting image/png"
+                    .to_owned(),
+            );
+        }
+        if image.is_processed()
+            && !types
+                .iter()
+                .all(|mime| IMAGE_TYPES.contains(&mime.as_str()))
+        {
+            problems.push(
+                "browser image processing requires accepting only JPEG, PNG and WebP".to_owned(),
+            );
+        }
+        if image.resize_width == Some(0)
+            || image.resize_height == Some(0)
+            || image.viewport_width == 0
+            || image.viewport_height == 0
+        {
+            problems.push("resize and viewport dimensions must be positive".to_owned());
+        }
+        problems
+    }
+}
+
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the settings map directly to the browser's boolean options"
+)]
+struct ImageSettings {
+    editor: bool,
+    circle_cropper: bool,
+    editable_svgs: bool,
+    orient_from_exif: bool,
+    aspect_ratios: Vec<String>,
+    crop: bool,
+    open_editor: bool,
+    editor_aspect_ratios: Vec<Option<String>>,
+    resize_mode: FileUploadResizeMode,
+    resize_width: Option<u32>,
+    resize_height: Option<u32>,
+    upscale: bool,
+    viewport_width: u32,
+    viewport_height: u32,
+    fill_color: Option<String>,
+}
+
+impl ImageSettings {
+    /// Whether the browser processes new images before uploading them.
+    fn is_processed(&self) -> bool {
+        self.editor
+            || self.crop
+            || self.open_editor
+            || self.resize_width.is_some()
+            || self.resize_height.is_some()
+    }
+
+    fn browser(&self) -> Option<Value> {
+        self.is_processed().then(|| {
+            json!({
+                "imageEditor": self.editor,
+                "circleCropper": self.circle_cropper,
+                "editableSvgs": self.editable_svgs,
+                "orientImagesFromExif": self.orient_from_exif,
+                "imageAspectRatio": self.aspect_ratios.first().and_then(|ratio| parse_ratio(ratio)),
+                "automaticallyCropImagesToAspectRatio": self.crop,
+                "automaticallyOpenImageEditorForAspectRatio": self.open_editor,
+                "imageEditorAspectRatioOptions": self
+                    .editor_aspect_ratios
+                    .iter()
+                    .map(|ratio| ratio.as_deref().and_then(parse_ratio))
+                    .collect::<Vec<_>>(),
+                "automaticallyResizeImagesMode": self.resize_mode,
+                "automaticallyResizeImagesToWidth": self.resize_width,
+                "automaticallyResizeImagesToHeight": self.resize_height,
+                "automaticallyUpscaleImagesWhenResizing": self.upscale,
+                "imageEditorViewportWidth": self.viewport_width,
+                "imageEditorViewportHeight": self.viewport_height,
+                "imageEditorEmptyFillColor": self.fill_color,
+            })
+        })
+    }
+}
+
+/// The field's replacements for its policy's settings.
+#[derive(Clone, Default)]
+struct PolicyOverrides {
+    disk: Option<Prop<String>>,
+    directory: Option<Prop<String>>,
+    accepted_file_types: Option<Vec<String>>,
+    max_size: Option<u64>,
+    #[expect(
+        clippy::option_option,
+        reason = "`None` keeps the policy's minimum and `Some(None)` removes it"
+    )]
+    min_size: Option<Option<u64>>,
+    file_name: Option<FileName>,
+    open_url: Option<Url>,
+    download_url: Option<Url>,
+}
+
+impl fmt::Debug for PolicyOverrides {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PolicyOverrides")
+            .field("disk", &self.disk)
+            .field("directory", &self.directory)
+            .field("accepted_file_types", &self.accepted_file_types)
+            .field("max_size", &self.max_size)
+            .field("min_size", &self.min_size)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone)]
+struct Storage {
+    store_files: Prop<bool>,
+    move_files: Prop<bool>,
+    save: Option<SaveFile>,
+}
+
+impl fmt::Debug for Storage {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Storage")
+            .field("store_files", &self.store_files)
+            .field("move_files", &self.move_files)
+            .finish_non_exhaustive()
+    }
+}
+
+fn store_references(storage: Storage) -> FieldTransform {
     FieldTransform::new(move |context, mut value| {
-        let custom = custom.clone();
+        let storage = storage.clone();
         async move {
+            if !storage.store_files.resolve(&context).await? {
+                return Ok(value);
+            }
+            let move_files = storage.move_files.resolve(&context).await?;
             // Validation has already checked the entire shape, including named references.
             let files = match &mut value {
                 Value::Null => return Ok(value),
@@ -861,19 +1251,22 @@ fn store_references(custom: Option<StoreFile>) -> FieldTransform {
                 let Value::String(reference) = reference else {
                     return Err(laravel::Error::msg("expected a validated file reference"));
                 };
-                // Keeping an already authorized ID doesn't require permission to write.
-                if custom.is_some() && !reference.starts_with("tmp:") {
+                // Validation already authorized existing files, and keeping one doesn't
+                // require permission to write.
+                if !reference.starts_with("tmp:") {
                     continue;
                 }
                 let upload = context.current_upload()?;
-                if let Some(store) = &custom {
-                    let id = store(context.for_upload(), reference.clone()).await?;
+                if let Some(save) = &storage.save {
+                    let id = save(context.for_upload(), reference.clone()).await?;
                     if id.trim().is_empty() || id.starts_with("tmp:") || id.starts_with("stage:") {
                         return Err(laravel::Error::msg(
-                            "store_file_using() must return a durable file ID",
+                            "save_uploaded_file_using() must return a durable file ID",
                         ));
                     }
                     *reference = id;
+                } else if move_files {
+                    *reference = upload.r#move(reference).await?;
                 } else {
                     *reference = upload.store(reference).await?;
                 }
@@ -881,4 +1274,77 @@ fn store_references(custom: Option<StoreFile>) -> FieldTransform {
             Ok(value)
         }
     })
+}
+
+/// Returns `message` when an image doesn't match one of `ratios`, and otherwise records its
+/// dimensions for the field's [`Dimensions`] rules.
+fn check_image(
+    path: &str,
+    reference: &str,
+    size: Option<(u32, u32)>,
+    ratios: &[f64],
+    message: String,
+) -> Option<String> {
+    if !ratios.is_empty()
+        && !size.is_some_and(|(width, height)| {
+            ratios
+                .iter()
+                .any(|ratio| matches_ratio(*ratio, width, height))
+        })
+    {
+        return Some(message);
+    }
+    if laravel::context::Context::current().is_some() {
+        laravel::context::add_hidden(
+            &checked_image_key(path, reference),
+            CheckedImage {
+                dimensions: size,
+                message,
+            },
+        );
+    }
+    None
+}
+
+/// The width divided by the height of a `"W:H"` ratio of unsigned decimal numbers, such as
+/// `16:9` or `1.5:1`.
+fn parse_ratio(ratio: &str) -> Option<f64> {
+    let number = |part: &str| {
+        let (whole, fraction) = part.split_once('.').unwrap_or((part, "0"));
+        let digits =
+            |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+        if !digits(whole) || !digits(fraction) {
+            return None;
+        }
+        part.parse::<f64>().ok().filter(|number| *number > 0.0)
+    };
+    let (width, height) = ratio.split_once(':')?;
+    let quotient = number(width)? / number(height)?;
+    (quotient.is_finite() && quotient > 0.0).then_some(quotient)
+}
+
+/// The stored pixel dimensions of a PNG, JPEG or WebP image, without applying EXIF rotation.
+fn dimensions(mime_type: &str, bytes: &[u8]) -> Option<(u32, u32)> {
+    let format = match mime_type {
+        "image/png" => ImageFormat::Png,
+        "image/jpeg" => ImageFormat::Jpeg,
+        "image/webp" => ImageFormat::WebP,
+        _ => return None,
+    };
+    ImageReader::with_format(Cursor::new(bytes), format)
+        .into_dimensions()
+        .ok()
+        .filter(|(width, height)| *width > 0 && *height > 0)
+}
+
+fn matches_ratio(ratio: f64, width: u32, height: u32) -> bool {
+    // Allow half a pixel on the short edge, plus floating-point error.
+    let width = f64::from(width);
+    let height = f64::from(height);
+    let difference = if ratio >= 1.0 {
+        height - width / ratio
+    } else {
+        width - height * ratio
+    };
+    difference.abs() <= 0.500_001
 }

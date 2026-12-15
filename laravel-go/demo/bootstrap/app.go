@@ -26,7 +26,7 @@ func Options() laravel.Options {
 	return laravel.Options{
 		Configure: func(_ *config.Config, env *config.Env) {
 			if env.Bool("FILAMENT_DEMO_S3", false) {
-				documents.TemporaryDisk("s3").Direct(true).ChunkBytes(5 << 20)
+				documents.TemporaryDisk("s3").Direct(true).ChunkSize(5 << 10)
 			}
 		},
 		Packages: []laravel.Package{

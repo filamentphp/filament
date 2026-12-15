@@ -35,11 +35,11 @@ async fn saved_gallery_photos_belong_to_the_uploading_session(app: Application) 
         .await
         .assert_inertia()
         .equals(
-            "page.schema.0.schema.0.schema.0.props.image.importSvg",
+            "page.schema.0.schema.0.schema.0.props.image.editableSvgs",
             false,
         )
         .equals(
-            "page.schema.0.schema.0.schema.1.props.image.importSvg",
+            "page.schema.0.schema.0.schema.1.props.image.editableSvgs",
             true,
         )
         .equals(

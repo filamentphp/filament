@@ -5,7 +5,7 @@ use serde_json::{Map, Value, json};
 use crate::panel::MethodRequest;
 use crate::schemas::{Component, Dispatch, Inner, MethodMode, Node, SchemaLayout};
 use crate::tree::{self, Mode, Tree};
-use crate::{Context, Schema, Upload};
+use crate::{Context, Schema};
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
 #[derive(Clone, Debug)]
@@ -169,7 +169,9 @@ impl Page {
                     };
                     component
                         .upload_policy()
-                        .map_or(0, Upload::byte_limit)
+                        .map_or(0, |upload| {
+                            usize::try_from(upload.max_bytes()).unwrap_or(usize::MAX)
+                        })
                         .max(children)
                         .max(slots)
                 })

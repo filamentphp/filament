@@ -30,15 +30,26 @@ use serde_json::Value;
 use common::{METHODS, PAGE, Submission};
 
 const TARGET: &str = "settings.attachment";
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+// A PNG signature padded to one kilobyte, the smallest size limit.
+const PNG: &[u8] = &{
+    let mut bytes = [0; 1024];
+    let signature = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+    let mut index = 0;
+    while index < signature.len() {
+        bytes[index] = signature[index];
+        index += 1;
+    }
+    bytes
+};
 
 fn upload(name: &str) -> Upload {
     Upload::new(name)
         .scope_using(
             |context| async move { Ok(context.request().header("x-owner").map(str::to_owned)) },
         )
-        .accepted_mime_types(["image/png"])
-        .max_bytes(PNG.len())
+        .accepted_file_types(["image/png"])
+        .max_size(1)
+        .directory("uploads")
 }
 
 fn panel(id: &str, policies: impl IntoIterator<Item = Upload>) -> Panel {
@@ -187,7 +198,7 @@ impl Field for Editor {
     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             let policy = context.current_upload()?.definition();
-            Ok(Props::new().insert("maxBytes", policy.byte_limit()))
+            Ok(Props::new().insert("direct", policy.is_direct()))
         })
     }
 
@@ -365,15 +376,16 @@ async fn uploads_resolve_protected_row_state_without_hooks_and_bind_the_referenc
                 .into(),
             Section::new("File")
                 .hidden(state("title").is("Hidden"))
-                .schema([FileUpload::new("receipt").upload(policy).submit_using(
-                    |context, value| async move {
+                .schema([FileUpload::new("receipt")
+                    .upload(policy)
+                    .store_files(false)
+                    .submit_using(|context, value| async move {
                         let Some(reference) = value.as_str() else {
                             return Ok(Value::Null);
                         };
                         let path = context.current_upload()?.store(reference).await?;
                         Ok(Value::String(path))
-                    },
-                )])
+                    })])
                 .into(),
         ]))
     });
@@ -469,7 +481,7 @@ async fn the_minimum_applies_to_intake_and_every_read_of_temporary_and_existing_
     let saved = Saved::default();
     let app = saved.app(
         upload("documents")
-            .min_bytes(PNG.len())
+            .min_size(1)
             .resolve_existing_using(|_, _| async { Ok(Some("existing.png".to_owned())) }),
     );
     app.scope(async || {
@@ -505,8 +517,8 @@ async fn disabled_and_unknown_upload_operations_are_unavailable() {
     let documents = upload("documents")
         .temporary_disk("s3")
         .direct(true)
-        .chunk_bytes(8)
-        .chunk_bytes(None);
+        .chunk_size(8)
+        .chunk_size(None);
     let app = s3_app([panel("admin", [documents])]);
     for operation in [
         "start",
@@ -805,7 +817,7 @@ async fn direct_uploads_check_the_declaration_the_staged_size_and_the_contents_b
         finish(json!("invalid")).await.assert_status(404);
         let (ticket, staging) = sign(&app, METHODS, PNG.len()).await;
         let mut rejected = PNG.to_vec();
-        rejected[PNG.len() - 1] = 0;
+        rejected[PNG.len() - 1] = 1;
         for (bytes, status) in [
             (PNG.repeat(2), 413),
             (PNG[..8].to_vec(), 422),
@@ -827,7 +839,7 @@ async fn direct_uploads_check_the_declaration_the_staged_size_and_the_contents_b
 #[laravel::test]
 async fn a_single_signed_upload_must_meet_the_minimum_size() {
     let documents = upload("documents")
-        .min_bytes(PNG.len())
+        .min_size(1)
         .temporary_disk("s3")
         .direct(true);
     let app = s3_app([panel("admin", [documents])]);
@@ -1058,8 +1070,10 @@ async fn a_failed_copy_can_be_retried_and_success_keeps_the_temporary_file() {
             .disk("public")
             .directory(|_| async { Ok("../invalid".to_owned()) })
             .directory("images")
-            .name_prefix(|_| async { Ok("bad.php".to_owned()) })
-            .name_prefix("logo-"),
+            .get_uploaded_file_name_for_storage_using(|_, _| async { Ok("bad.php".to_owned()) })
+            .get_uploaded_file_name_for_storage_using(|_, _| async {
+                Ok(format!("logo-{}", laravel::str::random(40)))
+            }),
     );
     app.scope(async || {
         let local = storage::fake("local").expect("local");
@@ -1117,7 +1131,7 @@ async fn a_failed_copy_can_be_retried_and_success_keeps_the_temporary_file() {
             let suffix = path
                 .strip_prefix("images/logo-")
                 .and_then(|name| name.strip_suffix(".png"))
-                .expect("configured prefix");
+                .expect("configured name");
             assert!(suffix.bytes().all(|byte| byte.is_ascii_alphanumeric()));
             public.assert_contents(path, PNG).await;
         }
@@ -1151,7 +1165,7 @@ async fn permanent_names_use_only_known_extensions_from_the_detected_type() {
         (b"BM0000", "image/bmp", ""),
     ];
     let documents =
-        upload("documents").accepted_mime_types(examples.iter().map(|example| example.1));
+        upload("documents").accepted_file_types(examples.iter().map(|example| example.1));
     let saved = Saved::default();
     let app = saved.app(documents);
     app.scope(async || {
@@ -1197,9 +1211,8 @@ async fn a_custom_stem_only_names_new_permanent_copies_and_cannot_overwrite_file
         .resolve_existing_using(|_, reference| async move {
             Ok((reference == "saved").then(|| "old.png".to_owned()))
         })
-        .name_prefix("claim-")
-        .file_name_using(|_, _| async { panic!("replaced callback") })
-        .file_name_using(|context, file| async move {
+        .get_uploaded_file_name_for_storage_using(|_, _| async { panic!("replaced callback") })
+        .get_uploaded_file_name_for_storage_using(|context, file| async move {
             assert!(file.is_temporary());
             assert_eq!(context.get("reference"), file.reference);
             assert_eq!(file.size, PNG.len() as u64);
@@ -1237,14 +1250,14 @@ async fn a_custom_stem_only_names_new_permanent_copies_and_cannot_overwrite_file
         }
         assert_eq!(saved.paths(), ["old.png"]);
         let stem = format!("7_{}-x", "a".repeat(124));
-        let path = format!("uploads/claim-{stem}.png");
+        let path = format!("uploads/{stem}.png");
         store(&stem, &reference).await.assert_submitted();
         disk.assert_contents(&path, PNG).await;
         disk.put(&path, "other contents").await.expect("replace");
         store(&stem, &reference).await.assert_status(500);
         disk.assert_contents(&path, b"other contents").await;
         store("1", &reference).await.assert_submitted();
-        assert_eq!(saved.paths(), ["old.png", &path, "uploads/claim-1.png"]);
+        assert_eq!(saved.paths(), ["old.png", &path, "uploads/1.png"]);
     })
     .await;
 }
@@ -1395,10 +1408,9 @@ async fn storage_settings_use_isolated_context_and_existing_files_follow_the_cur
             context.set("reference", "from directory");
             Ok("claims/7".to_owned())
         })
-        .name_prefix("bad.php")
-        .name_prefix(|context: Context| async move {
+        .get_uploaded_file_name_for_storage_using(|context, _| async move {
             assert!(context.get_string("reference").unwrap().starts_with("tmp:"));
-            Ok("receipt-".to_owned())
+            Ok("receipt-7".to_owned())
         });
     let files = saved.clone();
     let app = saved.app(documents.resolve_existing_using(move |_, reference| {
@@ -1461,8 +1473,8 @@ async fn existing_files_need_permission_and_valid_bytes_before_links_or_submissi
                 assert_eq!(file.path, "private/receipt.txt");
                 async { Ok(Some("/preview/42".to_owned())) }
             })
-            .open_url_using(|_, _| async { panic!("replaced open callback") })
-            .open_url_using(|context, file| async move {
+            .get_openable_file_url_using(|_, _| async { panic!("replaced open callback") })
+            .get_openable_file_url_using(|context, file| async move {
                 assert_eq!(context.request().header("x-owner"), Some("member"));
                 assert_eq!(file.reference, "receipt-42");
                 Ok(Some("/open/42".to_owned()))
@@ -1473,7 +1485,7 @@ async fn existing_files_need_permission_and_valid_bytes_before_links_or_submissi
                 assert_eq!(file.reference, "receipt-42");
                 Ok(Some("/thumbnail/42".to_owned()))
             })
-            .download_url_using(|_, _| async { Ok(Some("/download/42".to_owned())) });
+            .get_downloadable_file_url_using(|_, _| async { Ok(Some("/download/42".to_owned())) });
     let app = common::app([Panel::new("admin")
         .middleware(TrimStrings::default())
         .middleware(ConvertEmptyStringsToNull::default())
@@ -1565,7 +1577,7 @@ async fn unsafe_existing_paths_are_unavailable_before_disk_access_or_link_genera
         })
         .preview_url_using(no_link.clone())
         .thumbnail_url_using(no_link.clone())
-        .download_url_using(no_link);
+        .get_downloadable_file_url_using(no_link);
     let app = saved.app(documents);
     app.scope(async || {
         let disk = storage::fake("local").expect("local");
@@ -1820,7 +1832,9 @@ async fn dynamic_storage_rejects_invalid_destinations_before_writing_or_promotin
             200,
         ),
         (
-            upload("documents").name_prefix(|_| async { Ok("bad.php".to_owned()) }),
+            upload("documents").get_uploaded_file_name_for_storage_using(|_, _| async {
+                Ok("bad.php".to_owned())
+            }),
             200,
         ),
     ] {
@@ -1865,7 +1879,6 @@ async fn storage_settings_cannot_be_browser_expressions() {
     for documents in [
         upload("documents").disk(expression()),
         upload("documents").directory(expression()),
-        upload("documents").name_prefix(expression()),
     ] {
         let error = common::app([panel("admin", [documents])])
             .boot()
@@ -1941,15 +1954,13 @@ async fn empty_types_and_inconsistent_byte_or_part_limits_stop_the_panel_at_star
     let documents = || upload("documents");
     for (invalid, setting) in [
         (
-            documents().accepted_mime_types(Vec::<String>::new()),
-            "accepted_mime_types()",
+            documents().accepted_file_types(Vec::<String>::new()),
+            "accepted_file_types()",
         ),
-        (documents().min_bytes(0), "min_bytes()"),
-        (documents().min_bytes(PNG.len() + 1), "min_bytes()"),
+        (documents().min_size(0), "min_size()"),
+        (documents().min_size(2), "min_size()"),
         (
-            documents()
-                .max_bytes(8 * 1024 * 1024)
-                .chunk_bytes(5 * 1024 * 1024),
+            documents().max_size(8 * 1024).chunk_size(5 * 1024),
             "direct(true)",
         ),
     ] {
@@ -1972,9 +1983,9 @@ async fn invalid_settings_stop_the_panel_at_startup() {
                 .metadata_rate_limit(0)
                 .disk("missing")
                 .directory("../outside")
-                .name_prefix("unsafe.php")
+                .max_size(0)
                 .expires_after(Duration::ZERO),
-            upload("documents").accepted_mime_types(["image/*"]),
+            upload("documents").accepted_file_types(["image/*"]),
             upload("documents").directory("filament-uploads"),
         ],
     )])
@@ -1984,15 +1995,13 @@ async fn invalid_settings_stop_the_panel_at_startup() {
     .to_string();
     for problem in [
         "simple upload name",
-        "scope_using()",
-        "max_bytes()",
-        "accepted_mime_types()",
+        "max_size()",
+        "accepted_file_types()",
         "temporary_disk()",
         "rate_limit()",
         "metadata_rate_limit()",
         "disk() needs a configured",
         "directory()",
-        "name_prefix()",
         "expires_after()",
     ] {
         assert!(error.contains(problem), "missing {problem}: {error}");

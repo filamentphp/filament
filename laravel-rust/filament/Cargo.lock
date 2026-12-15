@@ -1528,6 +1528,7 @@ dependencies = [
  "infer",
  "jsonschema",
  "laravel-rust",
+ "laravel-rust-http",
  "serde",
  "serde_json",
  "sha2",
