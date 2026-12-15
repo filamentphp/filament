@@ -39,6 +39,10 @@ language_only_settings = {
     ("Form", "relationship"): (("php",), "Forms own state through subjects and persistence; PHP rejects a form's relationship, which goes on a layout inside it"),
     ("Form", "submit_result_using"): (("go",), "Go can't infer a submit handler's values type through one setter that takes both handler shapes"),
     **{
+        (name, "visibility"): (("php",), "V11: Laravel Rust and Laravel Go storage set visibility per disk")
+        for name in ("FileUpload", "Upload")
+    },
+    **{
         ("*", f"merge_{name}"): (("rust", "go"), "PHP and Classic pass `merge: true`; a per-call argument is its own method")
         for name in ("extra_attributes", "extra_input_attributes", "extra_field_wrapper_attributes", "extra_entry_wrapper_attributes")
     },
