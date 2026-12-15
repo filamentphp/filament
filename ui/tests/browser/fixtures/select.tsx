@@ -521,16 +521,24 @@ function AffixesExample() {
 
 function PlainMultipleExample() {
     const [topics, setTopics] = useState<string | string[] | null>(null)
+    const [searchable, setSearchable] = useState(false)
+    const [limit, setLimit] = useState(2)
 
     return (
         <main>
+            <button onClick={() => setSearchable(!searchable)}>
+                Toggle search
+            </button>
+            <button onClick={() => setLimit(3)}>Allow three</button>
+            <button onClick={() => setLimit(1)}>Allow one</button>
             <Select
                 name="topics"
                 label="Topics"
-                options={options}
+                options={[...options, { value: 'archived', label: 'Archived' }]}
                 defaultValue={['draft']}
                 multiple
-                maxItems={2}
+                searchable={searchable}
+                maxItems={limit}
                 extraAttributes={{ 'data-test': 'topics' }}
                 onValueChange={setTopics}
             />

@@ -173,34 +173,29 @@ export function Select({
         },
     )
     const [query, setQuery] = useState('')
+    const filterable = searchable || search !== undefined
     // Switching between a select and a combobox mounts a fresh search input.
     useEffect(() => {
         setQuery('')
-    }, [multiple])
+    }, [multiple, filterable])
     const remoteQuery = search ? query : ''
     useEffect(() => {
         results.setQuery(remoteQuery)
     }, [remoteQuery])
     // Remembers the labels of options the user chose, which a new search may not include.
     const [chosenLabels, setChosenLabels] = useState<Record<string, string>>({})
-    // How many values an uncontrolled multiple select holds, to hide the placeholder.
-    const [defaultChoiceCount, setDefaultChoiceCount] = useState(
-        toList(defaultValue)?.length ?? 0,
-    )
-    const choiceCount =
-        value === undefined ? defaultChoiceCount : (toList(value)?.length ?? 0)
     const maxSelected =
         maxItems != null && Number.isInteger(maxItems) && maxItems > 0
             ? maxItems
             : undefined
-    // As in Classic, only a searchable select filters as the user types.
-    const filterable = searchable || search !== undefined
-    // A multiple select that can't be searched holds its own choices while
-    // uncontrolled, so its badges can remove them.
-    const [ownChoices, setOwnChoices] = useState<string[]>(
-        toList(defaultValue) ?? [],
+    // Keep uncontrolled choices above both controls so changing `searchable` preserves them.
+    const [ownChoices, setOwnChoices] = useState<string[] | undefined>(
+        multiple ? (toList(defaultValue) ?? []) : undefined,
     )
-    const choices = value === undefined ? ownChoices : (toList(value) ?? [])
+    if (Boolean(multiple) !== (ownChoices !== undefined)) {
+        setOwnChoices(multiple ? (toList(defaultValue) ?? []) : undefined)
+    }
+    const choices = (value === undefined ? ownChoices : toList(value)) ?? []
     // Its list opens under the whole row of badges, not only its button.
     const [badges, setBadges] = useState<HTMLElement | null>(null)
     const options = distinctOptions(initialOptions)
@@ -244,7 +239,9 @@ export function Select({
         onValueChange: (next: string | string[] | null) => {
             const chosen = [next ?? []].flat()
 
-            setDefaultChoiceCount(chosen.length)
+            if (multiple && value === undefined) {
+                setOwnChoices(chosen)
+            }
             setChosenLabels((current) => ({
                 ...current,
                 ...Object.fromEntries(
@@ -281,13 +278,6 @@ export function Select({
     const panelClass = wrapOptionLabels
         ? 'fi-dropdown-panel'
         : 'fi-dropdown-panel fi-select-input-ctn-option-labels-not-wrapped'
-    const choose = (next: string[]) => {
-        if (value === undefined) {
-            setOwnChoices(next)
-        }
-
-        root.onValueChange(next)
-    }
     const maxItemsText = (count: number) =>
         maxSelected !== undefined && count >= maxSelected
             ? (maxItemsMessage || 'Only :count can be selected.').replaceAll(
@@ -391,8 +381,8 @@ export function Select({
                     {...root}
                     multiple
                     maxSelected={maxSelected}
-                    value={toList(value)}
-                    defaultValue={toList(defaultValue)}
+                    value={choices}
+                    defaultValue={toList(defaultValue) ?? []}
                 >
                     <InputWrapper {...inputWrapper}>
                         <ComboboxChips
@@ -441,7 +431,7 @@ export function Select({
                                     id,
                                     className: 'fi-input',
                                     placeholder:
-                                        choiceCount > 0
+                                        choices.length > 0
                                             ? undefined
                                             : placeholder,
                                 })}
@@ -484,25 +474,12 @@ export function Select({
                             }
                         </ComboboxList>
                         {messages(ComboboxEmpty, ComboboxStatus)}
-                        <ComboboxValue>
-                            {(state) => (
-                                <p
-                                    className="fi-select-input-max-items-message"
-                                    role="status"
-                                >
-                                    {maxSelected !== undefined &&
-                                    (state.value as string[]).length >=
-                                        maxSelected
-                                        ? (
-                                              maxItemsMessage ||
-                                              'Only :count can be selected.'
-                                          ).replaceAll(':count', () =>
-                                              String(maxSelected),
-                                          )
-                                        : null}
-                                </p>
-                            )}
-                        </ComboboxValue>
+                        <p
+                            className="fi-select-input-max-items-message"
+                            role="status"
+                        >
+                            {maxItemsText(choices.length)}
+                        </p>
                     </ComboboxContent>
                 </Combobox>
             ) : multiple ? (
@@ -510,14 +487,17 @@ export function Select({
                     {...root}
                     multiple
                     value={choices}
+                    defaultValue={toList(defaultValue) ?? []}
                     onValueChange={(next) => {
                         // Its options at the limit are disabled, but a keyboard
                         // shortcut could still choose past it.
+                        const count = (next as string[]).length
                         if (
                             maxSelected === undefined ||
-                            (next as string[]).length <= maxSelected
+                            count <= maxSelected ||
+                            count < choices.length
                         ) {
-                            choose(next as string[])
+                            root.onValueChange(next)
                         }
                     }}
                     placeholder={placeholder}
@@ -549,7 +529,7 @@ export function Select({
                                                 className="fi-badge-delete-btn"
                                                 aria-label={`Remove ${chosenLabel}`}
                                                 onClick={() =>
-                                                    choose(
+                                                    root.onValueChange(
                                                         choices.filter(
                                                             (other) =>
                                                                 other !==
