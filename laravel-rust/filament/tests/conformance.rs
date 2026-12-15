@@ -829,7 +829,6 @@ fn repeater_counts() -> Page {
             .default_items(0_usize)
             .schema([TextInput::new("name")])
     };
-    let strict = || state("mode").is("strict");
     let schema: Vec<Component> = vec![
         TextInput::new("mode").into(),
         repeater("members")
@@ -846,7 +845,7 @@ fn repeater_counts() -> Page {
             .min_items(|context: Context| async move {
                 Ok((context.get_string("mode").as_deref() == Some("strict")).then_some(1))
             })
-            .max_items(when(strict(), Some(1), Some(3)))
+            .max_items(when(state("mode").is("strict"), Some(1), Some(3)))
             .into(),
         repeater("needed").required(true).min_items(2).into(),
         repeater("locked").disabled(true).min_items(2).into(),
