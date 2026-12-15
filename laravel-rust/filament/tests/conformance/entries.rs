@@ -159,11 +159,11 @@ pub(super) fn text() -> Page {
             .separator(",")
             .badge(true)
             .color(|context: Context| async move {
-                Ok(Some(if context.entry_state() == "red" {
+                Ok(if context.entry_state() == "red" {
                     Color::Danger
                 } else {
                     Color::Gray
-                }))
+                })
             })
             .into(),
         TextEntry::new("authors")

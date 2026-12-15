@@ -15,14 +15,8 @@ pub enum FontFamily {
     Mono,
 }
 
-impl From<FontFamily> for Prop<Option<FontFamily>> {
+impl From<FontFamily> for Prop<FontFamily> {
     fn from(family: FontFamily) -> Self {
-        Self::fixed(Some(family))
-    }
-}
-
-impl From<Option<FontFamily>> for Prop<Option<FontFamily>> {
-    fn from(family: Option<FontFamily>) -> Self {
         Self::fixed(family)
     }
 }

@@ -17,7 +17,7 @@ Section::new("Rate limiting")
 
 <DynamicSetting language="rust" methods="heading() description()" expressions="browser" />
 
-You can also use a section without a header, which just wraps the components in a simple card. An empty heading or description is left out:
+You can also use a section without a header, which just wraps the components in a simple card. Pass an empty heading, as in `Section::new("")`, and leave out the description:
 
 ```rust
 use filament::forms::TextInput;

@@ -30,15 +30,3 @@ impl From<TextSize> for Prop<TextSize> {
         Self::fixed(size)
     }
 }
-
-impl From<TextSize> for Prop<Option<TextSize>> {
-    fn from(size: TextSize) -> Self {
-        Self::fixed(Some(size))
-    }
-}
-
-impl From<Option<TextSize>> for Prop<Option<TextSize>> {
-    fn from(size: Option<TextSize>) -> Self {
-        Self::fixed(size)
-    }
-}

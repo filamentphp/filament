@@ -735,10 +735,10 @@ impl FileUpload {
         self
     }
 
-    /// Sets the color filling the editor's empty space. `None` or empty text clears it.
+    /// Sets the color filling the editor's empty space. Empty text clears it.
     #[must_use]
-    pub fn image_editor_empty_fill_color(mut self, color: impl Into<Prop<Option<String>>>) -> Self {
-        self.image_editor_empty_fill_color = color.into();
+    pub fn image_editor_empty_fill_color(mut self, color: impl Into<Prop<String>>) -> Self {
+        self.image_editor_empty_fill_color = color.into().optional();
         self
     }
 

@@ -33,15 +33,3 @@ impl From<FontWeight> for Prop<FontWeight> {
         Self::fixed(weight)
     }
 }
-
-impl From<FontWeight> for Prop<Option<FontWeight>> {
-    fn from(weight: FontWeight) -> Self {
-        Self::fixed(Some(weight))
-    }
-}
-
-impl From<Option<FontWeight>> for Prop<Option<FontWeight>> {
-    fn from(weight: Option<FontWeight>) -> Self {
-        Self::fixed(weight)
-    }
-}

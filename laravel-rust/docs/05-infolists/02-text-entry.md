@@ -75,12 +75,12 @@ use filament::{Color, Context};
 TextEntry::new("status")
     .badge(true)
     .color(|context: Context| async move {
-        Ok(Some(match context.entry_state().as_str() {
+        Ok(match context.entry_state().as_str() {
             Some("reviewing") => Color::Warning,
             Some("published") => Color::Success,
             Some("rejected") => Color::Danger,
             _ => Color::Gray,
-        }))
+        })
     })
 ```
 

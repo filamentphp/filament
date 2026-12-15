@@ -320,22 +320,22 @@ impl TextEntry {
 
     /// Sets the text color. A callback runs for each value of a list.
     #[must_use]
-    pub fn color(mut self, color: impl Into<Prop<Option<Color>>>) -> Self {
-        self.text().color = color.into();
+    pub fn color(mut self, color: impl Into<Prop<Color>>) -> Self {
+        self.text().color = color.into().optional();
         self
     }
 
     /// Sets the icon beside the text. A callback runs for each value of a list.
     #[must_use]
-    pub fn icon(mut self, icon: impl Into<Prop<Option<String>>>) -> Self {
-        self.text().icon = icon.into();
+    pub fn icon(mut self, icon: impl Into<Prop<String>>) -> Self {
+        self.text().icon = icon.into().optional();
         self
     }
 
     /// Sets the icon color, by default the text color. A callback runs for each value of a list.
     #[must_use]
-    pub fn icon_color(mut self, color: impl Into<Prop<Option<Color>>>) -> Self {
-        self.text().icon_color = color.into();
+    pub fn icon_color(mut self, color: impl Into<Prop<Color>>) -> Self {
+        self.text().icon_color = color.into().optional();
         self
     }
 
@@ -355,22 +355,22 @@ impl TextEntry {
 
     /// Sets the font size.
     #[must_use]
-    pub fn size(mut self, size: impl Into<Prop<Option<TextSize>>>) -> Self {
-        self.text().size = size.into();
+    pub fn size(mut self, size: impl Into<Prop<TextSize>>) -> Self {
+        self.text().size = size.into().optional();
         self
     }
 
     /// Sets the font weight.
     #[must_use]
-    pub fn weight(mut self, weight: impl Into<Prop<Option<FontWeight>>>) -> Self {
-        self.text().weight = weight.into();
+    pub fn weight(mut self, weight: impl Into<Prop<FontWeight>>) -> Self {
+        self.text().weight = weight.into().optional();
         self
     }
 
     /// Sets the font family.
     #[must_use]
-    pub fn font_family(mut self, family: impl Into<Prop<Option<FontFamily>>>) -> Self {
-        self.text().font_family = family.into();
+    pub fn font_family(mut self, family: impl Into<Prop<FontFamily>>) -> Self {
+        self.text().font_family = family.into().optional();
         self
     }
 
