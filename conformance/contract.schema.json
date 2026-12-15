@@ -2662,6 +2662,9 @@
                 "alignment": {
                     "$ref": "#/definitions/Alignment"
                 },
+                "verticalAlignment": {
+                    "$ref": "#/definitions/VerticalAlignment"
+                },
                 "width": {
                     "type": [
                         "string",
@@ -2674,9 +2677,19 @@
                 "hiddenHeaderLabel",
                 "wrapHeader",
                 "alignment",
+                "verticalAlignment",
                 "width"
             ],
             "additionalProperties": false
+        },
+        "VerticalAlignment": {
+            "type": "string",
+            "enum": [
+                "start",
+                "center",
+                "end"
+            ],
+            "description": "Where a table column's cells sit vertically."
         },
         "UnorderedListProps": {
             "type": "object",

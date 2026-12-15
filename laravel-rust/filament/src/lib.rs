@@ -28,6 +28,7 @@ mod subject;
 mod text_size;
 mod tree;
 mod upload;
+mod vertical_alignment;
 mod vite;
 mod width;
 
@@ -47,6 +48,7 @@ pub use slide_over_position::SlideOverPosition;
 pub use subject::Subject;
 pub use text_size::TextSize;
 pub use upload::{Upload, UploadFile, UploadRequest};
+pub use vertical_alignment::VerticalAlignment;
 pub use width::Width;
 
 /// What [`field_builders!`] and [`entry_builders!`] expand to, which isn't part of the API.

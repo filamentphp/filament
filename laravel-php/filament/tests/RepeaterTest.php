@@ -16,6 +16,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\TableColumn;
+use Filament\VerticalAlignment;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
@@ -78,6 +79,29 @@ it('resolves `table()` once for all rows and counts hidden and grouped component
         ->and($node['props']->table[1])->not->toHaveKey('required')
         ->and($node['schema'][0]['schema'][0]['schema'][0]['props']->required)->toBeFalse()
         ->and($node['schema'][1]['schema'][1]['hidden'])->toBeTrue();
+});
+
+it('applies `TableColumn` alignment shortcuts while their condition holds, and lets the last alignment call win', function (): void {
+    $columns = [
+        TableColumn::make('A')->alignRight()->width(200),
+        TableColumn::make('B')->alignCenter(static fn (array $state): bool => count($state) > 1)->verticallyAlignEnd(),
+        TableColumn::make('C')->alignCenter(static fn (array $state): bool => count($state) > 5)->verticallyAlignCenter(false),
+        TableColumn::make('D')->alignBetween()->alignment(Alignment::End)->verticalAlignment(VerticalAlignment::Center),
+        TableColumn::make('E')->alignEnd(false)->verticallyAlignCenter(),
+    ];
+    $form = Form::make('edit')->fillUsing(static fn (): array => ['members' => [['a' => 1], ['a' => 2]]])->schema([
+        Repeater::make('members')->table($columns)->schema(array_map(static fn (string $name): TextInput => TextInput::make($name), ['a', 'b', 'c', 'd', 'e'])),
+    ]);
+
+    $table = Schema::render([$form], new Context(Request::create('/')))[0]['schema'][0]['props']->table;
+
+    expect(array_map(static fn (array $column): array => [$column['alignment'], $column['verticalAlignment'], $column['width']], $table))->toBe([
+        ['right', 'start', '200px'],
+        ['center', 'end', null],
+        ['start', 'start', null],
+        ['end', 'center', null],
+        ['start', 'center', null],
+    ]);
 });
 
 it('lets the last of `simple()` and `table()` choose the layout and submitted item shape', function (): void {

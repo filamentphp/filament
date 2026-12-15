@@ -138,12 +138,12 @@ func TestRepeatableEntriesPreviewOnlyShownCollectionFieldsByKeyAfterReordering(t
 				}, nil
 			}),
 		}),
-		forms.NewRepeater("teams").Schema([]filament.Component{
-			forms.NewRepeater("members").Schema([]filament.Component{
+		forms.NewRepeater("teams").DefaultItems(0).Schema([]filament.Component{
+			forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
 				forms.NewTextInput("name"), forms.NewTextInput("private").Default("secret").Hidden(true),
 			}),
 		}),
-		forms.NewRepeater("hidden").Hidden(func(*filament.Context) (bool, error) { return true, nil }),
+		forms.NewRepeater("hidden").DefaultItems(0).Hidden(func(*filament.Context) (bool, error) { return true, nil }),
 		infolists.NewRepeatableEntry("hidden"), infolists.NewRepeatableEntry("unknown"),
 		infolists.NewRepeatableEntry("teams").State([]map[string]any{{"name": "Explicit"}}).
 			Schema([]filament.Component{infolists.NewTextEntry("name")}),
@@ -186,7 +186,7 @@ func TestRepeatableEntriesPreviewOnlyShownCollectionFieldsByKeyAfterReordering(t
 
 func TestRepeatableEntriesPreviewAbsoluteCollectionPathsFromNestedSections(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{
-		forms.NewRepeater("teams").Schema([]filament.Component{forms.NewTextInput("name")}),
+		forms.NewRepeater("teams").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
 		schemas.NewSection("Account").StatePath("account").Schema([]filament.Component{
 			infolists.NewRepeatableEntry("/teams").Schema([]filament.Component{
 				infolists.NewTextEntry("name").Label(func(ctx *filament.Context) (string, error) {
@@ -240,8 +240,8 @@ func TestRepeatableEntriesApplyDefaultsAndTableSettingsWithoutRunningHiddenSourc
 	)
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.table", []map[string]any{
-			{"label": "Private", "hiddenHeaderLabel": true, "wrapHeader": false, "alignment": "start", "width": nil},
-			{"label": "Team", "hiddenHeaderLabel": false, "wrapHeader": true, "alignment": "end", "width": "30%"},
+			{"label": "Private", "hiddenHeaderLabel": true, "wrapHeader": false, "alignment": "start", "verticalAlignment": "start", "width": nil},
+			{"label": "Team", "hiddenHeaderLabel": false, "wrapHeader": true, "alignment": "end", "verticalAlignment": "start", "width": "30%"},
 		}).AssertProp("page.schema.0.schema.0.schema.0.hidden", true).
 		AssertProp("page.schema.0.schema.0.schema.1.props.state", "Fallback").
 		AssertProp("page.schema.1.props.table", nil).
@@ -273,7 +273,7 @@ func TestRepeatableEntriesEnforceTheirOwnLimitsBeforeResolvingAnyItemSchema(t *t
 		client.Get(editPage).AssertInternalServerError()
 	}
 	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(1).Schema([]filament.Component{
-		forms.NewRepeater("items").MaxItemsForProcessing(1),
+		forms.NewRepeater("items").DefaultItems(0).MaxItemsForProcessing(1),
 		infolists.NewRepeatableEntry("items").MaxItemsForProcessing(1).State([]struct{}{{}}),
 		infolists.NewRepeatableEntry("items").MaxItemsForProcessing(2).State([]struct{}{{}, {}}),
 	}))

@@ -47,3 +47,15 @@ func AlignmentProp(ctx *Context, setting Prop[Alignment]) (any, error) {
 
 	return check(string(alignment))
 }
+
+// VerticalAlignment positions a table column's cells vertically.
+type VerticalAlignment string
+
+const (
+	// VerticalAlignmentStart is the top, as by default.
+	VerticalAlignmentStart VerticalAlignment = "start"
+	// VerticalAlignmentCenter is the middle.
+	VerticalAlignmentCenter VerticalAlignment = "center"
+	// VerticalAlignmentEnd is the bottom.
+	VerticalAlignmentEnd VerticalAlignment = "end"
+)

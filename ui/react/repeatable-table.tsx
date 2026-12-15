@@ -93,7 +93,10 @@ export function RepeatableTableCells({
         const column = columns?.[index]
 
         return (
-            <td key={keys[index]}>
+            <td
+                key={keys[index]}
+                data-vertical-alignment={column?.verticalAlignment}
+            >
                 {isVisible(cell) && (
                     <TableColumns.Provider value={null}>
                         {column && !column.hiddenHeaderLabel && (

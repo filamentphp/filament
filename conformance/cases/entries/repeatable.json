@@ -207,6 +207,7 @@
                                                         "hiddenHeaderLabel": false,
                                                         "wrapHeader": false,
                                                         "alignment": "start",
+                                                        "verticalAlignment": "start",
                                                         "width": null
                                                     }
                                                 ]
@@ -226,6 +227,7 @@
                                                         "hiddenHeaderLabel": false,
                                                         "wrapHeader": false,
                                                         "alignment": "start",
+                                                        "verticalAlignment": "start",
                                                         "width": null
                                                     }
                                                 ]

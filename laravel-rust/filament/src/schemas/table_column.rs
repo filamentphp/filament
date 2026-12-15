@@ -1,7 +1,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::props::{Prop, non_empty};
-use crate::{Alignment, Context};
+use crate::{Alignment, Context, VerticalAlignment};
 
 /// One header in a [`Repeater`](crate::forms::Repeater) or
 /// [`RepeatableEntry`](crate::infolists::RepeatableEntry) table, in item schema order.
@@ -12,7 +12,36 @@ pub struct TableColumn {
     required: Prop<bool>,
     wrap_header: Prop<bool>,
     alignment: Prop<Alignment>,
+    vertical_alignment: Prop<VerticalAlignment>,
     width: Prop<String>,
+}
+
+/// A [`TableColumn::width`]: a CSS width such as `"12rem"`, a number of pixels such as `120`,
+/// a closure or an expression, or `""` for automatic sizing.
+#[derive(Clone, Debug)]
+pub struct TableColumnWidth(Prop<String>);
+
+impl<T: Into<Prop<String>>> From<T> for TableColumnWidth {
+    fn from(width: T) -> Self {
+        Self(width.into())
+    }
+}
+
+impl From<u32> for TableColumnWidth {
+    fn from(pixels: u32) -> Self {
+        Self(Prop::fixed(format!("{pixels}px")))
+    }
+}
+
+macro_rules! alignment_shortcut {
+    ($name:ident, $field:ident, $value:expr, $doc:literal) => {
+        #[doc = $doc]
+        #[must_use]
+        pub fn $name(mut self) -> Self {
+            self.$field = $value.into();
+            self
+        }
+    };
 }
 
 impl TableColumn {
@@ -25,6 +54,7 @@ impl TableColumn {
             required: false.into(),
             wrap_header: false.into(),
             alignment: Alignment::Start.into(),
+            vertical_alignment: VerticalAlignment::Start.into(),
             width: String::new().into(),
         }
     }
@@ -57,10 +87,80 @@ impl TableColumn {
         self
     }
 
-    /// Sets a CSS width, or an empty string for automatic sizing.
+    alignment_shortcut!(
+        align_start,
+        alignment,
+        Alignment::Start,
+        "Aligns the column to the start."
+    );
+    alignment_shortcut!(
+        align_center,
+        alignment,
+        Alignment::Center,
+        "Centers the column."
+    );
+    alignment_shortcut!(
+        align_end,
+        alignment,
+        Alignment::End,
+        "Aligns the column to the end."
+    );
+    alignment_shortcut!(
+        align_left,
+        alignment,
+        Alignment::Left,
+        "Aligns the column to the left."
+    );
+    alignment_shortcut!(
+        align_right,
+        alignment,
+        Alignment::Right,
+        "Aligns the column to the right."
+    );
+    alignment_shortcut!(
+        align_justify,
+        alignment,
+        Alignment::Justify,
+        "Justifies the column."
+    );
+    alignment_shortcut!(
+        align_between,
+        alignment,
+        Alignment::Between,
+        "Spreads the column's content."
+    );
+
+    /// Sets where the column's cells sit vertically. Defaults to [`VerticalAlignment::Start`].
     #[must_use]
-    pub fn width(mut self, width: impl Into<Prop<String>>) -> Self {
-        self.width = width.into();
+    pub fn vertical_alignment(mut self, alignment: impl Into<Prop<VerticalAlignment>>) -> Self {
+        self.vertical_alignment = alignment.into();
+        self
+    }
+
+    alignment_shortcut!(
+        vertically_align_start,
+        vertical_alignment,
+        VerticalAlignment::Start,
+        "Aligns the column's cells to the top."
+    );
+    alignment_shortcut!(
+        vertically_align_center,
+        vertical_alignment,
+        VerticalAlignment::Center,
+        "Centers the column's cells vertically."
+    );
+    alignment_shortcut!(
+        vertically_align_end,
+        vertical_alignment,
+        VerticalAlignment::End,
+        "Aligns the column's cells to the bottom."
+    );
+
+    /// Sets a CSS width such as `"12rem"`, a number of pixels such as `120`, or `""` for
+    /// automatic sizing.
+    #[must_use]
+    pub fn width(mut self, width: impl Into<TableColumnWidth>) -> Self {
+        self.width = width.into().0;
         self
     }
 
@@ -76,6 +176,7 @@ impl TableColumn {
             "hiddenHeaderLabel": self.hidden_header_label.resolve(context).await?,
             "wrapHeader": self.wrap_header.resolve(context).await?,
             "alignment": self.alignment.resolve(context).await?,
+            "verticalAlignment": self.vertical_alignment.resolve(context).await?,
             "width": non_empty(self.width.resolve(context).await?),
         });
         if self.required.resolve(context).await? {
@@ -107,6 +208,7 @@ impl Prop<Vec<TableColumn>> {
                     && column.required.value().is_some()
                     && column.wrap_header.value().is_some()
                     && column.alignment.value().is_some()
+                    && column.vertical_alignment.value().is_some()
                     && column.width.value().is_some()
             })
         })

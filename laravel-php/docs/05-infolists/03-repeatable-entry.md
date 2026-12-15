@@ -81,9 +81,9 @@ RepeatableEntry::make('members')
     ]);
 ```
 
-Use `hiddenHeaderLabel()` to hide a heading visually while keeping its accessible name. `wrapHeader()` lets longer headings wrap. `alignment()` accepts `Alignment::Start` (the default), `Alignment::Center` or `Alignment::End`. Pass a CSS width to `width()` or `null` to clear it. The label in `TableColumn::make()` can also come from a server callback. `markAsRequired()` adds a required indicator to the heading, for example to match an [editable table](../forms/repeater#editing-items-in-a-table). It does not validate the value.
+Use `hiddenHeaderLabel()` to hide a heading visually while keeping its accessible name. `wrapHeader()` lets longer headings wrap. `alignment()` accepts an `Alignment` such as `Alignment::Center`, or use a shortcut such as `alignCenter()` or `alignEnd()`. `verticalAlignment()` and `verticallyAlignCenter()` or `verticallyAlignEnd()` move the column's cells. Pass a CSS width or a number of pixels to `width()`, or `null` to clear it. The label in `TableColumn::make()` can also come from a server callback. `markAsRequired()` adds a required indicator to the heading, for example to match an [editable table](../forms/repeater#table-repeaters). It does not validate the value.
 
-<DynamicSetting language="php" methods="table() hiddenHeaderLabel() wrapHeader() alignment() width() markAsRequired()" expressions="none" />
+<DynamicSetting language="php" methods="table() hiddenHeaderLabel() wrapHeader() alignment() alignCenter() verticalAlignment() width() markAsRequired()" expressions="none" />
 
 Hidden components still occupy a cell. A different number of headings and components raises a `LogicException`. Filament checks fixed declarations at startup. If a callback builds the entry or its headings, Filament checks the fixed item schema when rendering, even for an empty collection. If a callback builds each row, Filament checks each rendered row. Pass `null` or `[]` to `table()` to return to the list layout.
 

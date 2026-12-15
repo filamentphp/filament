@@ -342,6 +342,9 @@ export type Color = string
 export type Alignment =
     'start' | 'left' | 'center' | 'end' | 'right' | 'justify' | 'between'
 
+/** Where a table column's cells sit vertically. */
+export type VerticalAlignment = 'start' | 'center' | 'end'
+
 /** A text's font size. */
 export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 
@@ -601,6 +604,7 @@ export interface TableColumn {
     hiddenHeaderLabel: boolean
     wrapHeader: boolean
     alignment: Alignment
+    verticalAlignment: VerticalAlignment
     width: string | null
 }
 

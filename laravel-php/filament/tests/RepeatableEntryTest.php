@@ -71,7 +71,7 @@ it('uses the default for empty iterables and shares the result across isolated p
     $node = Schema::render([$entry], new Context(Request::create('/')))[0];
     expect($calls)->toBe(1)->and($node['props']->contained)->toBeFalse()
         ->and($node['props']->table)->toBe([[
-            'label' => 'Name (1)', 'hiddenHeaderLabel' => true, 'wrapHeader' => true, 'alignment' => 'center', 'width' => '12rem',
+            'label' => 'Name (1)', 'hiddenHeaderLabel' => true, 'wrapHeader' => true, 'alignment' => 'center', 'verticalAlignment' => 'start', 'width' => '12rem',
         ]])->and($node['expressions']->inlineLabel)->toBe(Expression::all()->toArray(''))
         ->and($node['schema'][0]['schema'][0]['hidden'])->toBeTrue();
 
