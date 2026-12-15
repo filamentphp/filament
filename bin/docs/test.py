@@ -112,4 +112,123 @@ class DocumentationCheckTest(unittest.TestCase):
         self.check(1, "missing frontmatter title")
 
 
+class SettingsCheckTest(unittest.TestCase):
+    """One field whose settings each language declares its own way."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory(dir=scratch)
+        self.addCleanup(self.directory.cleanup)
+        self.root = pathlib.Path(self.directory.name)
+        self.write("laravel-php/filament/src/Forms/Concerns/HasHint.php", """<?php
+
+trait HasHint
+{
+    public function hintIcon(string $icon): static
+    {
+        return $this;
+    }
+}
+""")
+        self.write("laravel-php/filament/src/Forms/Components/Field.php", """<?php
+
+abstract class Field
+{
+    use HasHint {
+        hintIcon as protected;
+    }
+
+    public function maxLength(
+        int $length,
+    ): static {
+        return $this;
+    }
+
+    /** @internal */
+    public function plumbing(): static
+    {
+        return $this;
+    }
+
+    public function getMaxLength(): int
+    {
+        return 1;
+    }
+}
+""")
+        self.write("laravel-php/filament/src/Forms/Components/TextInput.php", """<?php
+
+class TextInput extends Field
+{
+    public function ipv4(): static
+    {
+        return $this;
+    }
+}
+""")
+        self.write("laravel-go/filament/field.go", """package filament
+
+type FieldBase[Self any] struct{ fieldSettings }
+
+func (f *FieldBase[Self]) MaxLength[V int | func(ctx *Context) (int, error)](length V) Self {
+\treturn f.self
+}
+
+func (f *FieldBase[Self]) HintIcon(icon string) Self { return f.self }
+
+func (f *FieldBase[Self]) WithoutHintIcon() Self { return f.self }
+
+func (f *FieldBase[Self]) MaxLengthMessage(message string) Self { return f.self }
+""")
+        self.write("laravel-go/filament/forms/text_input.go", """package forms
+
+type TextInput struct {
+\tfilament.FieldBase[*TextInput]
+}
+
+func (t *TextInput) IPv4() *TextInput { return t }
+
+func (t *TextInput) Value() string { return "" }
+""")
+        self.write("laravel-rust/target/doc/filament/forms/struct.TextInput.html", self.rustdoc(
+            ("new", "pub fn new(name: impl Into&lt;String&gt;) -&gt; Self"),
+            ("max_length", "pub fn max_length&lt;F&gt;(self, length: F) -&gt; <a>Self</a>where F: Fn() -&gt; usize"),
+            ("hint_icon", "pub fn hint_icon(mut self, icon: &amp;str) -&gt; Self"),
+            ("ipv4", "pub fn ipv4(self) -&gt; Self"),
+        ))
+
+    def write(self, path, content):
+        destination = self.root / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(content)
+
+    def rustdoc(self, *methods):
+        sections = "".join(
+            f'<section id="method.{name}" class="method"><h4 class="code-header">{signature}</h4></section>'
+            for name, signature in methods
+        )
+        trait_method = '<section id="method.clone"><h4 class="code-header">fn clone(&amp;self) -&gt; Self</h4></section>'
+
+        return f'<h2 id="implementations">Implementations</h2>{sections}<h2 id="trait-implementations">Trait Implementations</h2>{trait_method}'
+
+    def check(self, expected_status):
+        result = subprocess.run(
+            ["python3", str(repository / "bin/docs/settings.py"), str(self.root)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
+
+        return result.stdout
+
+    def test_settings_match_across_naming_styles(self):
+        self.assertIn("0 settings differences", self.check(0))
+
+    def test_setting_missing_from_a_language_is_reported(self):
+        page = self.root / "laravel-go/filament/forms/text_input.go"
+        page.write_text(page.read_text().replace("IPv4", "IPAddress"))
+        output = self.check(1)
+        self.assertIn("TextInput: `ipv4` missing in go", output)
+        self.assertIn("TextInput: `ip_address` missing in php, rust", output)
+
+
 unittest.main()

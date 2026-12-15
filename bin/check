@@ -2,7 +2,7 @@
 
 # Runs the checks CI runs for Neo's Laravel implementations or shared frontend.
 #
-# Usage: bin/check laravel-php|laravel-rust|laravel-go|ui|docs [--db sqlite|mysql|mariadb|pgsql]
+# Usage: bin/check laravel-php|laravel-rust|laravel-go|ui|docs|settings [--db sqlite|mysql|mariadb|pgsql]
 #
 # `--db` (or the `CHECK_DB` environment variable) runs only the Laravel Rust or Laravel Go tests, against
 # that database, as CI's database jobs do. In an orb, start it first with
@@ -16,7 +16,7 @@ stack="${1:-}"
 database="${CHECK_DB:-sqlite}"
 
 usage() {
-    echo 'Usage: bin/check laravel-php|laravel-rust|laravel-go|ui|docs [--db sqlite|mysql|mariadb|pgsql]' >&2
+    echo 'Usage: bin/check laravel-php|laravel-rust|laravel-go|ui|docs|settings [--db sqlite|mysql|mariadb|pgsql]' >&2
     exit 1
 }
 
@@ -143,12 +143,18 @@ check_ui() {
     step . python3 .agents/skills/writing-neo-docs/scripts/check-typescript-examples.py
 }
 
+# Laravel Rust's settings come from its rustdoc, which includes the setters its macros generate.
+check_settings() {
+    step laravel-rust/filament cargo doc --locked --all-features --features laravel/database-sqlite --no-deps
+    step . python3 bin/docs/settings.py
+}
+
 check_docs() {
     step . python3 bin/docs/test.py
     step . python3 bin/docs/check.py
 }
 
-[[ "$stack" == laravel-php || "$stack" == laravel-rust || "$stack" == laravel-go || "$stack" == ui || "$stack" == docs ]] || usage
+[[ "$stack" == laravel-php || "$stack" == laravel-rust || "$stack" == laravel-go || "$stack" == ui || "$stack" == docs || "$stack" == settings ]] || usage
 shift
 
 while (( $# > 0 )); do
@@ -161,7 +167,7 @@ while (( $# > 0 )); do
 done
 
 case "$stack:$database" in
-    laravel-php:sqlite | laravel-rust:sqlite | laravel-rust:mysql | laravel-rust:mariadb | laravel-rust:pgsql | laravel-go:sqlite | laravel-go:mysql | laravel-go:mariadb | laravel-go:pgsql | ui:sqlite | docs:sqlite) ;;
+    laravel-php:sqlite | laravel-rust:sqlite | laravel-rust:mysql | laravel-rust:mariadb | laravel-rust:pgsql | laravel-go:sqlite | laravel-go:mysql | laravel-go:mariadb | laravel-go:pgsql | ui:sqlite | docs:sqlite | settings:sqlite) ;;
     *) usage ;;
 esac
 

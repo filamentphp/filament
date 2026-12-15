@@ -1,0 +1,218 @@
+"""Check that Laravel PHP, Laravel Rust and Laravel Go have the same public settings on each component.
+
+A setting is a public method that returns the object it's called on: `: static` in PHP, `-> Self` in Rust
+and `Self` or the receiver's own type in Go. Names compare in snake case, so `maxLength()`, `max_length()` and
+`MaxLength()` are one setting. PHP and Go are read from source. Rust's settings come from its rustdoc, which
+includes the setters its macros generate, so build it first:
+
+    cd laravel-rust/filament && cargo doc --all-features --features laravel/database-sqlite --no-deps
+
+Usage: python3 bin/docs/settings.py [repository]
+"""
+
+import html
+import pathlib
+import re
+import sys
+
+repository = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parents[2]
+languages = ("php", "rust", "go")
+
+# What callbacks read and build, rather than objects you configure.
+skipped_types = {"Context", "Expression", "Operand"}
+# Components and objects that are mid-redesign, checked once their area pushes.
+skipped_types |= {
+    "Action", "ActionGroup", "ActionTrigger", "Modal", "ModalBase", "ActionBase", "ActionGroupBase", "Dropdown",
+    "Button", "Link", "IconButton", "Badge", "DropdownItem",
+}
+# Rust names a setting differently because its PHP name is a reserved word (V12): Rust name -> PHP name.
+renamed = {
+    "rust": {"one_of": "in", "not_one_of": "not_in"},
+}
+# Settings only some languages have, because of an approved difference: (type or "*", setting) -> (languages, why).
+# Rust and Go's `without_` methods (R8), and their setters named with another setting's name as a prefix for
+# Classic's optional arguments (R1), such as `money_divide_by()`, are allowed without being listed.
+language_only_settings = {
+    ("*", "relationship_persistence"): (("rust", "go"), "R2: PHP passes persistence to `relationship()`"),
+    ("FileUpload", "image_editor_free_aspect_ratio"): (("rust", "go"), "R4: PHP passes `null` in the ratios"),
+    ("*", "active_url"): (("php",), "V11: Laravel Rust and Laravel Go have no `active_url` rule"),
+    ("Select", "enum"): (("php",), "V11: Rust and Go pass an enum's values to `one_of()` and `In()`"),
+    ("NavigationGroup", "label"): (("php",), "D12: Rust and Go name a navigation group when they make it"),
+    ("Schema", "components"): (("php", "go"), "R7: a Rust schema is made from its components"),
+    **{
+        ("TextEntry", name): (("php",), "Carbon's `isoFormat()` is PHP's")
+        for name in ("iso_date", "iso_date_time", "iso_time", "iso_date_tooltip", "iso_date_time_tooltip", "iso_time_tooltip")
+    },
+}
+
+
+def snake(name):
+    name = name.replace("IPv", "Ipv").replace("SVGs", "Svgs")
+    name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
+    name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
+
+    return name.lower()
+
+
+def balanced(text, start, opening, closing):
+    """The index just past the bracket that closes the one at `start`."""
+    depth = 0
+    for index in range(start, len(text)):
+        if text[index] == opening:
+            depth += 1
+        elif text[index] == closing:
+            depth -= 1
+            if depth == 0:
+                return index + 1
+
+    return len(text)
+
+
+def php_settings():
+    declarations = {}
+    for path in sorted((repository / "laravel-php/filament/src").rglob("*.php")):
+        source = path.read_text()
+        declaration = re.search(r"^(abstract )?(?:final )?(class|trait|interface|enum) (\w+)(?: extends ([\w\\]+))?", source, re.M)
+        if not declaration:
+            continue
+        internal = re.search(r"/\*\*((?:(?!\*/).)*)\*/\s*$", source[:declaration.start()], re.S)
+        traits = [
+            name.strip().rsplit("\\", 1)[-1]
+            for group in re.findall(r"^    use ([\w\\, ]+?)\s*[;{]", source, re.M)
+            for name in group.split(",")
+        ]
+        setters = set()
+        for method in re.finditer(r"^    public function (\w+)\(", source, re.M):
+            end = balanced(source, method.end() - 1, "(", ")")
+            # The docblock right before the method marks methods that aren't public API.
+            docblock = re.search(r"/\*\*((?:(?!\*/).)*)\*/\s*$", source[:method.start()], re.S)
+            if docblock and "@internal" in docblock[1]:
+                continue
+            if re.match(r"\s*:\s*(static|self)\b", source[end:]):
+                setters.add(method[1])
+        declarations[declaration[3]] = {
+            "concrete": declaration[2] == "class" and not declaration[1] and not (internal and "@internal" in internal[1]),
+            "parents": ([declaration[4].rsplit("\\", 1)[-1]] if declaration[4] else []) + traits,
+            "setters": setters,
+            "area": path.relative_to(repository / "laravel-php/filament/src").parts[0].removesuffix(".php"),
+        }
+
+    return {
+        name: (inherited(declarations, name), declaration["area"])
+        for name, declaration in declarations.items()
+        if declaration["concrete"]
+    }
+
+
+def inherited(declarations, name, seen=None):
+    seen = seen or set()
+    if name in seen or name not in declarations:
+        return set()
+    seen.add(name)
+    setters = set(declarations[name]["setters"])
+    for parent in declarations[name]["parents"]:
+        setters |= inherited(declarations, parent, seen)
+
+    return setters
+
+
+def go_settings():
+    declarations = {}
+    root = repository / "laravel-go/filament"
+    for path in sorted(root.rglob("*.go")):
+        if path.name.endswith("_test.go") or "internal" in path.parts:
+            continue
+        source = path.read_text()
+        for struct in re.finditer(r"^type (\w+)(\[[^\]]*\])? struct ?\{(?:\n(.*?)^\}| ?(.*?) ?\}$)", source, re.M | re.S):
+            declaration = declarations.setdefault(struct[1], {"parents": [], "setters": set(), "generic": False})
+            declaration["generic"] = bool(struct[2])
+            declaration["area"] = path.parent.name if path.parent != root else ""
+            for line in (struct[3] or "\t" + struct[4]).splitlines():
+                embedded = re.match(r"^\t\*?(?:\w+\.)?(\w+)(?:\[.*\])?\s*(?://.*)?$", line)
+                if embedded:
+                    declaration["parents"].append(embedded[1])
+        for method in re.finditer(r"^func \(\w+ (\*?)(\w+)(?:\[[^\]]*\])?\) ([A-Z]\w*)", source, re.M):
+            index = method.end()
+            if source[index] == "[":
+                index = balanced(source, index, "[", "]")
+            index = balanced(source, index, "(", ")")
+            returned = re.sub(r"\[.*\]$", "", source[index:source.index("\n", index)].split(" {")[0].strip())
+            if returned in ("Self", f"*{method[2]}", method[2]):
+                declarations.setdefault(method[2], {"parents": [], "setters": set(), "generic": False})["setters"].add(method[3])
+
+    return {
+        name: (inherited(declarations, name), declaration.get("area", ""))
+        for name, declaration in declarations.items()
+        if name[0].isupper() and not name.endswith("Base") and "area" in declaration
+    }
+
+
+def rust_settings():
+    root = repository / "laravel-rust/target/doc/filament"
+    if not root.is_dir():
+        sys.exit(f"{root.relative_to(repository)} is missing. Build Laravel Rust's rustdoc first:\n"
+                 "    cd laravel-rust/filament && cargo doc --all-features --features laravel/database-sqlite --no-deps")
+    settings = {}
+    for path in sorted(root.rglob("struct.*.html")):
+        source = path.read_text()
+        start = source.find('id="implementations"')
+        if start < 0:
+            continue
+        end = source.find('id="trait-implementations"', start)
+        inherent = source[start:end if end > 0 else len(source)]
+        setters = set()
+        for name, header in re.findall(r'<section id="method\.(\w+)"[^>]*>.*?<h4 class="code-header">(.*?)</h4>', inherent, re.S):
+            signature = html.unescape(re.sub(r"<[^>]+>", " ", header))
+            if re.search(r"\(\s*(mut\s+)?self\b", signature) and re.search(r"\)\s*->\s*Self\b", signature):
+                setters.add(name)
+        area = path.relative_to(root).parts[0] if len(path.relative_to(root).parts) > 1 else ""
+        settings.setdefault(path.name.removeprefix("struct.").removesuffix(".html"), (setters, area))
+
+    return settings
+
+
+def normalized(language, settings):
+    return {renamed.get(language, {}).get(snake(name), snake(name)) for name in settings}
+
+
+def allowed(type_name, setting, languages_with_it, everywhere):
+    if (rule := language_only_settings.get((type_name, setting)) or language_only_settings.get(("*", setting))):
+        return set(languages_with_it) <= set(rule[0])
+    if "php" in languages_with_it:
+        return False
+    # R8: `without_` methods remove a setting. R1: a prefixed setter carries one of Classic's optional arguments.
+    return setting.startswith("without_") or any(setting.startswith(f"{other}_") for other in everywhere)
+
+
+def main():
+    found = {"php": php_settings(), "rust": rust_settings(), "go": go_settings()}
+    issues = {}
+    types = sorted(set().union(*found.values()) - skipped_types)
+    for type_name in types:
+        present = [language for language in languages if type_name in found[language]]
+        if len(present) < 2 or "php" not in present:
+            continue
+        area = found["php"][type_name][1]
+        settings = {language: normalized(language, found[language][type_name][0]) for language in present}
+        everywhere = set.intersection(*settings.values())
+        for setting in sorted(set.union(*settings.values()) - everywhere):
+            having = [language for language in present if setting in settings[language]]
+            if not allowed(type_name, setting, having, everywhere):
+                missing = [language for language in present if language not in having]
+                issues.setdefault(area, []).append(f"{type_name}: `{setting}` missing in {', '.join(missing)}")
+        for language in languages:
+            if language not in present and found["php"][type_name][0]:
+                issues.setdefault(area, []).append(f"{type_name}: no {language} type with this name")
+
+    for area, lines in sorted(issues.items()):
+        print(f"{area or 'Filament'}:")
+        for line in lines:
+            print(f"  {line}")
+    count = sum(len(lines) for lines in issues.values())
+    print(f"{sum(len(names) for names in found.values())} types; {count} settings differences.")
+
+    return 1 if count else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
