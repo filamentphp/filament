@@ -4,7 +4,8 @@ mod common;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use filament::expression::state;
+use filament::expression::{state, when};
+use filament::forms::{Form, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::schemas::Responsive;
 use filament::{Color, Context, Page, Panel, Schema};
@@ -32,6 +33,32 @@ async fn texts(entries: Vec<TextEntry>) -> Vec<Value> {
         .iter()
         .map(|entry| entry["props"]["items"][0]["text"].clone())
         .collect()
+}
+
+#[laravel::test]
+async fn removing_limits_restores_browser_updates_but_zero_keeps_server_formatting() {
+    let entry =
+        |name| TextEntry::new(name).state(when(state("active").is_filled(), "Two words", "None"));
+    let app = common::form_app(
+        Form::new("settings").schema((
+            TextInput::new("active").default("yes"),
+            entry("full")
+                .limit(1)
+                .words(1)
+                .without_limit()
+                .without_words(),
+            entry("characters").limit(0),
+            entry("words").words(0),
+        )),
+    );
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.schema.1.props.state", "Two words")
+        .has("page.schema.0.schema.1.expressions.state")
+        .missing("page.schema.0.schema.2.expressions.state")
+        .missing("page.schema.0.schema.3.expressions.state");
 }
 
 #[laravel::test]

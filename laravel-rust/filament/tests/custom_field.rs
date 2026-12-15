@@ -311,8 +311,22 @@ impl Field for Echo {
         &mut self.field
     }
 
-    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
-        Box::pin(async { Ok(Props::new()) })
+    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async move {
+            let dynamic = Prop::<bool>::from(expression::state("qty").is_blank());
+            Props::new()
+                .prop("required", &dynamic, context)
+                .await?
+                .prop("highlight", &dynamic, context)
+                .await?
+                .insert("highlight", false)
+                .prop("compact", &dynamic, context)
+                .await?
+                .prop("compact", &Prop::fixed(false), context)
+                .await?
+                .prop("empty", &dynamic, context)
+                .await
+        })
     }
 
     fn browser_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
@@ -324,6 +338,27 @@ impl Field for Echo {
         context.set("qty", "changed during conversion");
         Box::pin(async move { Ok(value) })
     }
+}
+
+#[laravel::test]
+async fn replacing_custom_props_and_merging_shared_props_drop_only_the_overridden_expressions() {
+    let echo = Echo {
+        field: FieldBase::new("echo", "echo"),
+        seen: Arc::default(),
+    };
+    let app = common::form_app(Form::new("settings").schema([echo]));
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.required", false)
+        .equals("page.schema.0.schema.0.props.highlight", false)
+        .equals("page.schema.0.schema.0.props.compact", false)
+        .equals("page.schema.0.schema.0.props.empty", true)
+        .missing("page.schema.0.schema.0.expressions.required")
+        .missing("page.schema.0.schema.0.expressions.highlight")
+        .missing("page.schema.0.schema.0.expressions.compact")
+        .has("page.schema.0.schema.0.expressions.empty");
 }
 
 #[laravel::test]

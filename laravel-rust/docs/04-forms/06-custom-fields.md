@@ -97,7 +97,7 @@ fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<
 }
 ```
 
-A setting sent with `insert()`, or resolved and inserted yourself, follows the form only when the form renders again.
+Calling `insert()` with the same name replaces the value and removes its expression. The value then changes only when the form renders again.
 
 When the React component receives a converted value, add the setting with `Props::prop_map()`. For example, `.prop_map("note", &self.note, context, |note| (!note.is_empty()).then_some(note))` sends an empty text as `null`. The browser receives an expression's result without the conversion, so keep to conversions the React component makes itself.
 

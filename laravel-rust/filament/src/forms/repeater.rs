@@ -15,11 +15,30 @@ use super::{
     ResolvedField, join,
 };
 use crate::actions::Action;
+use crate::expression::Expression;
 use crate::props::{Prop, Props};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, Responsive, TableColumn,
 };
 use crate::{Alignment, Context, Schema};
+
+/// An optional repeater label or an expression with string literal branches. `Kind` is inferred.
+pub trait IntoRepeaterLabel<Kind> {
+    #[doc(hidden)]
+    fn into_repeater_label(self) -> Prop<Option<String>>;
+}
+
+impl<T: Into<Prop<Option<String>>>> IntoRepeaterLabel<Option<String>> for T {
+    fn into_repeater_label(self) -> Prop<Option<String>> {
+        self.into()
+    }
+}
+
+impl IntoRepeaterLabel<String> for Expression<&str> {
+    fn into_repeater_label(self) -> Prop<Option<String>> {
+        Prop::<String>::from(self).some()
+    }
+}
 
 /// The repeater's buttons. The repeater's own come first, then each item's, in the order they
 /// appear on it.
@@ -598,8 +617,8 @@ impl Repeater {
     /// for each item, inside it, so `context.get("name")` reads the item's `name`. Empty text
     /// or a closure that returns `None` shows no label.
     #[must_use]
-    pub fn item_label(mut self, label: impl Into<Prop<Option<String>>>) -> Self {
-        self.item_label = Some(label.into());
+    pub fn item_label<Kind>(mut self, label: impl IntoRepeaterLabel<Kind>) -> Self {
+        self.item_label = Some(label.into_repeater_label());
         self
     }
 
@@ -632,8 +651,8 @@ impl Repeater {
     /// [`Expression`](crate::expression::Expression) that the browser follows. Empty text
     /// or a closure that returns `None` shows none, as until it's set.
     #[must_use]
-    pub fn label_between_items(mut self, label: impl Into<Prop<Option<String>>>) -> Self {
-        self.label_between_items = label.into();
+    pub fn label_between_items<Kind>(mut self, label: impl IntoRepeaterLabel<Kind>) -> Self {
+        self.label_between_items = label.into_repeater_label();
         self
     }
 

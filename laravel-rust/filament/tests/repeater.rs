@@ -38,7 +38,9 @@ async fn a_repeater_fills_from_a_list_and_nests_its_items_keys_and_state_paths()
             .fill_using(|_| async {
                 Ok(json!({ "discount": "10%", "members": [{ "name": "Ada" }, { "name": "Grace", "role": "Admiral" }] }))
             })
-            .schema((TextInput::new("discount"), members())),
+            .schema((TextInput::new("discount"), members()
+                .item_label(when(state("role").is_filled(), "Active", "Inactive"))
+                .label_between_items(when(state("discount").is_filled(), "and", "or")))),
     );
 
     app.get(PAGE)
@@ -57,6 +59,11 @@ async fn a_repeater_fills_from_a_list_and_nests_its_items_keys_and_state_paths()
         )
         .equals("page.schema.0.schema.1.type", "repeater")
         .equals("page.schema.0.schema.1.key", "settings.members")
+        .equals("page.schema.0.schema.1.props.labelBetweenItems", "and")
+        .equals("page.schema.0.schema.1.schema.0.props.label", "Inactive")
+        .equals("page.schema.0.schema.1.schema.1.props.label", "Active")
+        .has("page.schema.0.schema.1.schema.1.expressions.label")
+        .has("page.schema.0.schema.1.expressions.labelBetweenItems")
         .missing("page.schema.0.schema.1.props.table")
         .equals(
             "page.schema.0.schema.1.props.addActionLabel",

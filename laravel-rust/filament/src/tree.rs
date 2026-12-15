@@ -1080,9 +1080,7 @@ impl Tree {
             .at(&[entry.container.as_slice(), std::slice::from_ref(&item)].concat())
             .with_item(&item, entry.item_scope.as_ref().expect("item scope").1)
             .with_state(state.snapshot());
-        let mut props = field.item_props(&inside).await?;
-        props.values.insert("item".to_owned(), json!(item));
-        props.expressions.remove("item");
+        let props = field.item_props(&inside).await?.insert("item", item);
 
         Ok(Node {
             kind: field.item_kind().to_owned(),

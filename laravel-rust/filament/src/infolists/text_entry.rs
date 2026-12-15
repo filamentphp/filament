@@ -243,7 +243,14 @@ impl TextEntry {
     /// HTML and Markdown aren't shortened.
     #[must_use]
     pub fn limit(mut self, length: impl Into<Prop<usize>>) -> Self {
-        self.text().limit = Some(length.into().some());
+        self.text().limit = Some(length.into());
+        self
+    }
+
+    /// Removes the character limit.
+    #[must_use]
+    pub fn without_limit(mut self) -> Self {
+        self.text().limit = None;
         self
     }
 
@@ -258,7 +265,14 @@ impl TextEntry {
     /// HTML and Markdown aren't shortened.
     #[must_use]
     pub fn words(mut self, words: impl Into<Prop<usize>>) -> Self {
-        self.text().words = Some(words.into().some());
+        self.text().words = Some(words.into());
+        self
+    }
+
+    /// Removes the word limit.
+    #[must_use]
+    pub fn without_words(mut self) -> Self {
+        self.text().words = None;
         self
     }
 
@@ -577,9 +591,9 @@ pub(super) struct TextSettings {
     tooltip_date_formats: DateFormats,
     numeric: NumericSettings,
     money: MoneySettings,
-    limit: Option<Prop<Option<usize>>>,
+    limit: Option<Prop<usize>>,
     limit_end: Prop<String>,
-    words: Option<Prop<Option<usize>>>,
+    words: Option<Prop<usize>>,
     words_end: Prop<String>,
     prefix: Option<Prop<String>>,
     suffix: Option<Prop<String>>,
@@ -626,9 +640,6 @@ impl TextSettings {
             |setting: &Option<Prop<String>>| setting.as_ref().is_some_and(Prop::is_expression);
         let set = |setting: Option<&Prop<_>>| setting.is_some_and(Prop::is_expression);
         let count = |setting: Option<&Prop<usize>>| setting.is_some_and(Prop::is_expression);
-        let limit = |setting: &Option<Prop<Option<usize>>>| {
-            setting.as_ref().is_some_and(Prop::is_expression)
-        };
         let numeric = &self.numeric;
 
         [
@@ -657,11 +668,11 @@ impl TextSettings {
                 "a text entry's timezone() takes text or a closure, not an expression",
             ),
             (
-                limit(&self.limit) || self.limit_end.is_expression(),
+                count(self.limit.as_ref()) || self.limit_end.is_expression(),
                 "a text entry's limit() and limit_end() take values or closures, not expressions",
             ),
             (
-                limit(&self.words) || self.words_end.is_expression(),
+                count(self.words.as_ref()) || self.words_end.is_expression(),
                 "a text entry's words() and words_end() take values or closures, not expressions",
             ),
             (
@@ -970,15 +981,13 @@ impl TextSettings {
         let mut text = format::text(&formatted)?;
 
         if !html {
-            if let Some(length) = &self.limit
-                && let Some(length) = length.resolve(context).await?
-                && length > 0
+            if let Some(limit) = &self.limit
+                && let length @ 1.. = limit.resolve(context).await?
             {
                 text = format::limit(&text, length, &self.limit_end.resolve(context).await?);
             }
             if let Some(words) = &self.words
-                && let Some(words) = words.resolve(context).await?
-                && words > 0
+                && let words @ 1.. = words.resolve(context).await?
             {
                 text = format::words(&text, words, &self.words_end.resolve(context).await?);
             }

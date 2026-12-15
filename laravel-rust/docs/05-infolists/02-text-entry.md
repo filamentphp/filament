@@ -404,7 +404,9 @@ TextEntry::new("description")
     .words(10)
 ```
 
-`words_end()` sets its end text in the same way. `None` removes either limit, and neither applies to Markdown or HTML.
+`words_end()` sets its end text in the same way. Neither limit applies to Markdown or HTML.
+
+Use `without_limit()` to remove a character limit or `without_words()` to remove a word limit. Setting a limit to `0` leaves the text intact but still prevents the browser from updating the entry's state without a request.
 
 <DynamicSetting language="rust" methods="limit() limit_end() words() words_end()" expressions="none" />
 

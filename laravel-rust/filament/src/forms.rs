@@ -39,10 +39,17 @@ macro_rules! field_builders {
         $crate::__persistence_field_builders!($field);
         $crate::__rule_shortcut_builders!($field);
         impl $field {
-            /// Replaces or removes a named modal owned by the field.
+            /// Replaces a named modal owned by the field.
             #[must_use]
-            pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<$crate::schemas::Modal>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).surface(name.into(), modal.into());
+            pub fn surface(mut self, name: impl Into<String>, modal: $crate::schemas::Modal) -> Self {
+                $crate::forms::Field::base_mut(&mut self).surface(name.into(), Some(modal));
+                self
+            }
+
+            /// Removes a named modal owned by the field.
+            #[must_use]
+            pub fn without_surface(mut self, name: impl Into<String>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).surface(name.into(), None);
                 self
             }
 
@@ -811,7 +818,7 @@ pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
 #[cfg(feature = "database")]
 pub(crate) use repeater::ItemPermissions;
-pub use repeater::{Repeater, RepeaterActionCustomizer};
+pub use repeater::{IntoRepeaterLabel, Repeater, RepeaterActionCustomizer};
 pub use rule_shortcut::DateComparison;
 #[doc(hidden)]
 pub use rule_shortcut::RuleShortcut;

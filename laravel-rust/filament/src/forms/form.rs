@@ -184,10 +184,17 @@ impl Form {
         self
     }
 
-    /// Replaces or removes a modal owned by this form, in its draft scope.
+    /// Replaces a modal owned by this form, in its draft scope.
     #[must_use]
-    pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<Modal>>) -> Self {
-        self.surfaces.set(name.into(), modal.into());
+    pub fn surface(mut self, name: impl Into<String>, modal: Modal) -> Self {
+        self.surfaces.set(name.into(), Some(modal));
+        self
+    }
+
+    /// Removes a named modal owned by this form.
+    #[must_use]
+    pub fn without_surface(mut self, name: impl Into<String>) -> Self {
+        self.surfaces.set(name.into(), None);
         self
     }
 

@@ -318,7 +318,18 @@ Repeater::new("members")
     .item_label(|context: Context| async move { Ok(context.get_string("name")) })
 ```
 
-<DynamicSetting language="rust" methods="item_label()" expressions="browser" />
+To update the label in the browser as the user types, use an expression:
+
+```rust
+use filament::expression::{state, when};
+use filament::forms::{Repeater, TextInput};
+
+Repeater::new("members")
+    .schema([TextInput::new("name")])
+    .item_label(when(state("name").is_filled(), "Member", "New member"))
+```
+
+<DynamicSetting language="rust" methods="item_label() label_between_items()" expressions="browser" />
 
 Long labels are truncated to one line until you call `truncate_item_label(false)`. To hide each item's header with its label and buttons, use `item_headers(false)`.
 

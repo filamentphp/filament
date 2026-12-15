@@ -91,7 +91,9 @@ CustomComponent::new("history", ())
         .schema([Text::new("Only published revisions appear here.")]))
 ```
 
-Its React renderer opens the surface with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). A name starts with an ASCII letter and contains only ASCII letters, digits, underscores and hyphens. Use `without_surface()` to remove a surface. Its owner can't register methods named `prepareSurface`, `readSurface`, `surface` or `applySurface`.
+Its React renderer opens the surface with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). A name starts with an ASCII letter and contains only ASCII letters, digits, underscores and hyphens. Its owner can't register methods named `prepareSurface`, `readSurface`, `surface` or `applySurface`.
+
+Forms and fields can also own surfaces. Use `without_surface("details")` on the owner to remove that surface.
 
 Open surfaces stay open when the page renders again. To replace open instances when the content changes, change the surface's `key()`, as `key("v2")` does. `lazy(false)` sends the content, including its forms' values, with the page instead of loading it when the surface opens.
 

@@ -189,6 +189,8 @@ async fn an_explicit_trigger_wins_over_a_default_regardless_of_order_then_callba
                 .trigger(Badge::new())
                 .into(),
             ActionGroup::new("more")
+                .color(|_: Context| async { panic!("removed group color ran") })
+                .without_color()
                 .actions([action()
                     .link()
                     .trigger(|trigger: Trigger| trigger.tooltip("Edit it"))])
@@ -222,6 +224,7 @@ async fn an_explicit_trigger_wins_over_a_default_regardless_of_order_then_callba
     assert_eq!(props(4)["trigger"], "badge");
     assert!(props(4).get("tooltip").is_none());
     assert_eq!(props(5)["trigger"], "iconButton");
+    assert!(props(5).get("color").is_none());
     let item = &schema[5]["schema"][0]["props"];
     assert_eq!(item["trigger"], "dropdownItem");
     assert_eq!(item["tooltip"], "Edit it");
@@ -822,6 +825,28 @@ async fn groups_scope_their_actions_and_own_independent_surfaces() {
         json!({}),
     )).await;
     assert_eq!(response.assert_ok().json()["result"]["result"], 18);
+}
+
+#[laravel::test]
+async fn forms_and_fields_remove_only_the_named_surface() {
+    let app = common::form_app(
+        Form::new("settings")
+            .surface("details", Modal::new())
+            .surface("edit", Modal::new())
+            .without_surface("edit")
+            .schema([TextInput::new("owner")
+                .surface("details", Modal::new())
+                .surface("edit", Modal::new())
+                .without_surface("details")]),
+    );
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .has("page.schema.0.surfaces.details")
+        .missing("page.schema.0.surfaces.edit")
+        .has("page.schema.0.schema.0.surfaces.edit")
+        .missing("page.schema.0.schema.0.surfaces.details");
 }
 
 #[laravel::test]

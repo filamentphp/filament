@@ -70,6 +70,13 @@ impl ActionGroup {
         .label(label)
     }
 
+    /// Restores the trigger's default color.
+    #[must_use]
+    pub fn without_color(mut self) -> Self {
+        self.settings.color = None;
+        self
+    }
+
     /// Selects one local form for the whole modal footer group, or `false` to stay independent.
     #[must_use]
     pub fn parent_form(mut self, form: impl Into<ParentForm>) -> Self {
