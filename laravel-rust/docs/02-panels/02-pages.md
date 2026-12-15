@@ -39,7 +39,7 @@ Page::new("settings")
 
 The page has no component key or methods. Its content is the root for its components' [keys](../schemas/overview#setting-component-keys).
 
-## Defining a page function
+## Defining a page in its own file
 
 Define a page in its own module with a function that returns it, such as `src/filament/pages/settings.rs`:
 
@@ -200,7 +200,22 @@ Panel::new("admin")
 
 In this example, we pass in a custom `icon()` for the groups. A page's `navigation_group()` matches a group by its label. Each `navigation_groups()` call adds its groups after those of earlier calls.
 
-Your own enum can describe its groups by converting into `NavigationGroup`:
+#### Ordering navigation groups
+
+By using `navigation_groups()`, you are defining a new order for the navigation groups. If you just want to reorder the groups and not define an entire `NavigationGroup` object, you may just pass the labels of the groups in the new order:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .navigation_groups(["Shop", "Blog", "Settings"])
+```
+
+Groups you don't register come after the registered ones, in the order of their first page.
+
+### Registering navigation groups with an enum
+
+You can use an enum to register navigation groups, which allows you to control their labels, icons and order in a single place. Convert it into `NavigationGroup`, and pass its variants to `navigation_groups()` in order:
 
 ```rust
 use filament::navigation::NavigationGroup;
@@ -223,19 +238,6 @@ impl From<Group> for NavigationGroup {
 Panel::new("admin")
     .navigation_groups([Group::Shop, Group::Settings])
 ```
-
-#### Ordering navigation groups
-
-By using `navigation_groups()`, you are defining a new order for the navigation groups. If you just want to reorder the groups and not define an entire `NavigationGroup` object, you may just pass the labels of the groups in the new order:
-
-```rust
-use filament::Panel;
-
-Panel::new("admin")
-    .navigation_groups(["Shop", "Blog", "Settings"])
-```
-
-Groups you don't register come after the registered ones, in the order of their first page.
 
 ## Disabling page navigation items
 

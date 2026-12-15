@@ -87,7 +87,7 @@ Use `hiddenHeaderLabel()` to hide a heading visually while keeping its accessibl
 
 Hidden components still occupy a cell. A different number of headings and components raises a `LogicException`. Filament checks fixed declarations at startup. If a callback builds the entry or its headings, Filament checks the fixed item schema when rendering, even for an empty collection. If a callback builds each row, Filament checks each rendered row. Pass `null` or `[]` to `table()` to return to the list layout.
 
-## Reading an Eloquent relationship
+## Reading a relationship
 
 Use the relationship name as the entry name. For example, in an authenticated panel where users may read all their own posts, load the signed-in user's `posts` relationship:
 

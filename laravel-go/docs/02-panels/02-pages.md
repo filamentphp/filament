@@ -28,7 +28,7 @@ You do not need to create a React page for each Go page. Filament renders the co
 
 `Content()` accepts a `[]filament.Component`, which uses the default one-column layout, or a `*filament.Schema`, such as `filament.NewSchema([]filament.Component{...}).Columns(2)`. See [configuring the layout](../schemas/overview#setting-columns).
 
-## Defining a page function
+## Defining a page in its own file
 
 Define a page in its own file with a function that returns it, such as `Settings()` in `filament/admin/pages/settings.go`:
 

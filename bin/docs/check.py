@@ -13,7 +13,12 @@ areas = ("laravel-php", "laravel-rust", "laravel-go", "ui")
 implementations = areas[:3]
 # Headings that only some implementations have, because of a real language difference:
 # page -> heading -> implementations that have it.
-language_only_headings = {}
+language_only_headings = {
+    # Go has no enums.
+    "02-panels/02-pages.md": {"Registering navigation groups with an enum": ("laravel-php", "laravel-rust")},
+    # Carbon's macro formats are PHP's.
+    "05-infolists/02-text-entry.md": {"Date formatting using Carbon macro formats": ("laravel-php",)},
+}
 # APIs that Laravel Rust and Laravel Go no longer have, checked in code and prose:
 # pattern -> what to write instead.
 removed_apis = {

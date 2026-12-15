@@ -27,7 +27,7 @@ You do not need to create a React page for each PHP page. Filament renders the c
 
 `content()` accepts an array, which uses the default one-column layout, or a `Schema`, such as `Schema::make()->columns(2)->components([...])`. See [configuring the layout](../03-schemas/01-overview.md#setting-columns).
 
-## Defining a page class
+## Defining a page in its own file
 
 Extend `Page` and override its getters to define a page in its own PHP class. Routing, navigation, validation and rendering use these getters, just as they do for an inline page:
 
