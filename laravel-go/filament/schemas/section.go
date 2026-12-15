@@ -268,13 +268,13 @@ func (s *Section) WithoutBelowContent() *Section {
 }
 
 // Validate reports a section that persists whether it's collapsed without a
-// Key().
+// Key(), and the relationship problems of [filament.ComponentBase.Validate].
 func (s *Section) Validate() error {
 	if persist, isFixed := s.persistCollapsed.Value(); s.GetKey() != "" || (isFixed && !persist) {
-		return nil
+		return s.ComponentBase.Validate()
 	}
 
-	return errors.New("it persists its collapsed state, so it needs Key()")
+	return errors.Join(errors.New("it persists its collapsed state, so it needs Key()"), s.ComponentBase.Validate())
 }
 
 // LocalItemSupport allows sections whose presentation the browser can resolve.

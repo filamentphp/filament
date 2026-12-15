@@ -70,7 +70,7 @@ func TestCustomDisplayItemsRefreshScopedPreviewsOnStructuralChanges(t *testing.T
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewTextInput("heading"),
 		schemas.NewSection("Account").StatePath("account").Schema([]filament.Component{
-			forms.NewRepeater("members").Schema([]filament.Component{
+			forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
 				forms.NewTextInput("name"), forms.NewTextInput("private").Default("secret").Hidden(true),
 			}),
 		}),

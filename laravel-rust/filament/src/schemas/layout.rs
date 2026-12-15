@@ -94,7 +94,7 @@ impl<T> Responsive<T> {
         Self(Some(Arc::new(BTreeMap::from(values))))
     }
 
-    pub(super) fn is_default(&self) -> bool {
+    pub(crate) fn is_default(&self) -> bool {
         self.0.is_none()
     }
 }

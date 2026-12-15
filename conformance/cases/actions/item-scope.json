@@ -29,7 +29,7 @@
                 "path": "/admin/actions",
                 "json": {
                     "component": "settings.members",
-                    "method": "duplicate",
+                    "method": "clone",
                     "arguments": { "item": "first" },
                     "state": {
                         "title": "Draft",

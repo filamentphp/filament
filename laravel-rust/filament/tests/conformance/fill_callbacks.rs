@@ -9,15 +9,18 @@ pub fn page() -> Page {
 }
 
 pub fn error_page() -> Page {
-    Page::new("fill-callback-errors")
-        .content([Form::new("failing").schema([Repeater::new("rows")
-            .fill_using(|_, _| async { Err(laravel::Error::msg("cannot fill items")) })])])
+    Page::new("fill-callback-errors").content([Form::new("failing").schema([Repeater::new(
+        "rows",
+    )
+    .default_items(0)
+    .fill_using(|_, _| async { Err(laravel::Error::msg("cannot fill items")) })])])
 }
 
 fn items() -> Form {
     Form::new("items")
         .fill_using(|context| async move { Ok(json!({"rows": source(&context)})) })
         .schema([Repeater::new("rows")
+            .default_items(0)
             .record_identity(true)
             .fill_using(|_, _| async { Err(laravel::Error::msg("replaced callback ran")) })
             .fill_using(|context, value| async move {
@@ -36,6 +39,7 @@ fn items() -> Form {
                 }),
                 TextInput::new("removed").default("Default"),
                 Repeater::new("parts")
+                    .default_items(0)
                     .record_identity(true)
                     .fill_using(|_, value| async move {
                         assert_eq!(value, json!([{"_record": 9, "name": "Nested"}]));
@@ -61,17 +65,18 @@ fn source(context: &Context) -> Value {
 
 fn defaults() -> Form {
     Form::new("defaults")
-        .schema([Repeater::new("rows").schema([Repeater::new("parts")
-            .disabled(true)
-            .submitted_when_disabled(true)
-            .fill_using(|_, _| async { Ok(json!([{"name": "Server"}])) })
-            .schema([
-                TextInput::new("name")
-                    .default("Unused")
-                    .fill_using(|_, value| async move {
+        .schema([Repeater::new("rows")
+            .default_items(0)
+            .schema([Repeater::new("parts")
+                .default_items(0)
+                .disabled(true)
+                .submitted_when_disabled(true)
+                .fill_using(|_, _| async { Ok(json!([{"name": "Server"}])) })
+                .schema([TextInput::new("name").default("Unused").fill_using(
+                    |_, value| async move {
                         Ok(json!(format!("filled:{}", value.as_str().expect("name"))))
-                    }),
-            ])])])
+                    },
+                )])])])
         .submit_using(reject_rows)
 }
 
@@ -87,6 +92,7 @@ fn restored() -> Form {
         .schema((
             TextInput::new("mode").default("off"),
             Repeater::new("outer")
+                .default_items(0)
                 .disabled(true)
                 .submitted_when_disabled(true)
                 .schema((

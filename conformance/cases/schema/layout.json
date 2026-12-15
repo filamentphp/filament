@@ -201,7 +201,7 @@
                 "path": "/admin/schema-layout",
                 "json": {
                     "component": "layout.contacts",
-                    "method": "duplicate",
+                    "method": "clone",
                     "arguments": { "item": "i1" },
                     "state": {
                         "mode": "wide",

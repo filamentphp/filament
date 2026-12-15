@@ -28,6 +28,9 @@ type localItemComponent interface {
 type localItemField struct {
 	Limit int    `json:"limit"`
 	Mode  string `json:"mode"`
+	// DefaultItems is how many empty items a new surrounding item starts
+	// this collection with.
+	DefaultItems int `json:"defaultItems,omitzero"`
 }
 
 type localItems struct {
@@ -170,7 +173,7 @@ func (t *itemTemplate) project(resolved *tree, indexes []int, rendered []wireNod
 				}
 				for _, path := range branch.collections {
 					field := t.Fields[path]
-					field.Mode = "existing"
+					field.Mode, field.DefaultItems = "existing", 0
 					if branch.protected {
 						field.Mode = "server"
 					}
@@ -269,6 +272,14 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 		branch.existingOnly = true
 	}
 	local := &localItemField{Limit: limit, Mode: "create"}
+	// Only the server can start a new item's collection with items it can't count.
+	if count, ok := field.LocalDefaultItemCount(); !ok || count > limit {
+		if owner != nil {
+			owner.Mode = "copy"
+		}
+	} else if owner != nil {
+		local.DefaultItems = count
+	}
 	t.Fields[path] = local
 	branch.collections = append(branch.collections, path)
 

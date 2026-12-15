@@ -21,7 +21,7 @@ use super::{
     set_path,
 };
 use crate::actions::Modal;
-use crate::context::FilledState;
+use crate::context::{FilledState, ItemStateResolver};
 use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
@@ -421,7 +421,7 @@ impl Form {
         action: &mut Context,
     ) -> laravel::Result<Option<Value>> {
         match self
-            .handle_submit(context, key, context.state(), write.input, None)
+            .handle_submit(context, key, context.state(), write.input, None, None)
             .await?
         {
             Submission::Accepted(data) => {
@@ -440,9 +440,56 @@ impl Form {
         }
     }
 
+    /// Works out an item's submitted data for [`Context::parent_repeater_item_state`] from the
+    /// form's state in `context` as the action changes it.
+    fn item_state_resolver(
+        &self,
+        context: &Context,
+        key: &str,
+        input: &Map<String, Value>,
+    ) -> ItemStateResolver {
+        let (form, context, key, input) =
+            (self.clone(), context.clone(), key.to_owned(), input.clone());
+        ItemStateResolver(Arc::new(move |path: String, validate: bool| {
+            let (form, context, key, input) =
+                (form.clone(), context.clone(), key.clone(), input.clone());
+            Box::pin(async move {
+                let state = context.state().clone();
+                match form
+                    .handle_submit(
+                        &context,
+                        &key,
+                        &state,
+                        &input,
+                        None,
+                        Some((&path, validate)),
+                    )
+                    .await?
+                {
+                    Submission::Accepted(data) => Ok(match &data.result {
+                        Value::Object(values) => match get_path(values, &path) {
+                            Some(Value::Object(item)) => item.clone(),
+                            _ => Map::new(),
+                        },
+                        _ => Map::new(),
+                    }),
+                    Submission::AfterCommitFailed(error) => Err(error),
+                    Submission::Invalid(errors) => {
+                        let mut invalid = InvalidInput::new();
+                        for (path, message) in errors.fields {
+                            invalid = invalid.with(path, message.as_str().unwrap_or_default());
+                        }
+                        Err(invalid.into())
+                    }
+                }
+            })
+        }))
+    }
+
     /// Validates `state` and passes the values of the enabled, visible fields that are submitted,
     /// and of the hidden or disabled ones that opt in, to the submit handler, each after its
-    /// `submit_using()` callback, and each repeater's as a list of its items.
+    /// `submit_using()` callback, and each repeater's as a list of its items. `only` limits the
+    /// fields to those inside the item at a state path, and whether they're validated.
     #[expect(
         clippy::too_many_lines,
         reason = "one pass over the fields decides, in order, what each validates and submits"
@@ -454,8 +501,10 @@ impl Form {
         state: &FormState,
         input: &Map<String, Value>,
         submit: Option<(Dispatch<'_>, Map<String, Value>)>,
+        only: Option<(&str, bool)>,
     ) -> laravel::Result<Submission> {
         let tree = self.tree(context, key, state).await?;
+        let should_validate = only.is_none_or(|(_, validate)| validate);
         let mut invalid = SubmissionErrors::default();
         let mut values = Map::new();
         let mut left_out = Vec::new();
@@ -470,6 +519,14 @@ impl Form {
         let mut converted = Vec::new();
 
         for (index, field, path) in tree.fields() {
+            if let Some((item, _)) = only
+                && !path
+                    .strip_prefix(item)
+                    .is_some_and(|rest| rest.starts_with('.'))
+            {
+                continue;
+            }
+
             // The fields inside a hidden or disabled repeater that isn't submitted aren't
             // either, even when they opt in, since it doesn't submit their items.
             let ancestors = tree.ancestors(index);
@@ -509,7 +566,8 @@ impl Form {
 
             // A field left out of the submission may skip validation, with the fields inside
             // its items.
-            let validated = !unvalidated.iter().any(|outer| ancestors.contains(outer))
+            let validated = should_validate
+                && !unvalidated.iter().any(|outer| ancestors.contains(outer))
                 && (is_submitted || field.is_validated(&at, state).await?);
 
             if !validated && field.item_schema().is_some() {
@@ -1157,6 +1215,7 @@ impl Form {
             let mut writing = index
                 .map_or_else(|| tree.root(called), |index| tree.at(called, index))
                 .writing();
+            writing.item_state = Some(self.item_state_resolver(called, key, write.input));
             if method.validate_parent {
                 if let Some(invalid) = self
                     .validate_parent(called, key, &write, &mut writing)
@@ -1376,7 +1435,7 @@ impl Form {
     ) -> laravel::Result<bool> {
         let dispatch = submit.0;
         match self
-            .handle_submit(context, key, after, input, Some(submit))
+            .handle_submit(context, key, after, input, Some(submit), None)
             .await?
         {
             Submission::Invalid(errors) => {
@@ -1488,7 +1547,7 @@ impl Form {
         for (index, field, path) in &fields {
             let entry = &tree.entries[*index];
 
-            for problem in field.validate().err().unwrap_or_default() {
+            for problem in super::validate_field(&**field).err().unwrap_or_default() {
                 problems.push(format!("field \"{path}\": {problem}"));
             }
 
@@ -1505,12 +1564,6 @@ impl Form {
                         "field \"{path}\": partially_render_components_after_state_updated() names \"{name}\", which isn't a component in the form"
                     ));
                 }
-            }
-
-            if field.item_schema().is_some() && field.base().default.is_some() {
-                problems.push(format!(
-                    "field \"{path}\": it has default(), which a field with items doesn't support yet"
-                ));
             }
 
             if field.base().has_live_expression() {

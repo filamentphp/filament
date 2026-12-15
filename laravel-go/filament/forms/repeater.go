@@ -1,8 +1,13 @@
 package forms
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"maps"
 	"slices"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
@@ -12,9 +17,9 @@ import (
 )
 
 // Repeater is a list of items that each hold the same fields, which the user
-// adds, deletes, duplicates and reorders, unless [Repeater.Addable],
-// [Repeater.Deletable], [Repeater.Duplicable] or [Repeater.Reorderable]
-// prevent it. Their fields stay editable either way.
+// adds, deletes and reorders, unless [Repeater.Addable], [Repeater.Deletable]
+// or [Repeater.Reorderable] prevent it, and clones once [Repeater.Cloneable]
+// allows it. Their fields stay editable either way.
 //
 // Each item gets a key when the form fills or the user adds it. The key follows
 // the repeater's key and state path: a `name` field in the item `k3f9` of a
@@ -27,24 +32,45 @@ import (
 type Repeater struct {
 	filament.CollectionBase[*Repeater]
 
-	addActionLabel        filament.Prop[string]
-	addBetweenActionLabel filament.Prop[string]
-	addActionAlignment    filament.Prop[filament.Alignment]
-	addable               filament.Prop[bool]
-	addBetween            filament.Prop[bool]
-	deletable             filament.Prop[bool]
-	duplicable            filament.Prop[bool]
-	reorderable           filament.Prop[bool]
-	recordIdentity        bool
-	table                 schemas.TableColumns
+	addActionLabel             filament.Prop[string]
+	addBetweenActionLabel      filament.Prop[string]
+	addActionAlignment         filament.Prop[filament.Alignment]
+	addable                    filament.Prop[bool]
+	addBetween                 filament.Prop[bool]
+	deletable                  filament.Prop[bool]
+	cloneable                  filament.Prop[bool]
+	reorderable                filament.Prop[bool]
+	hasReorderable             bool
+	reorderableWithDragAndDrop filament.Prop[bool]
+	reorderableWithButtons     filament.Prop[bool]
+	collapsible                filament.Prop[bool]
+	hasCollapsible             bool
+	collapsed                  filament.Prop[bool]
+	itemLabel                  filament.Prop[string]
+	hasItemLabel               bool
+	itemNumbers                filament.Prop[bool]
+	itemHeaders                filament.Prop[bool]
+	truncateItemLabel          filament.Prop[bool]
+	labelBetweenItems          filament.Prop[string]
+	compact                    filament.Prop[bool]
+	grid                       filament.Prop[filament.Columns]
+	itemCount                  itemCount
+	defaultItems               filament.Prop[int]
+	defaultValue               any
+	defaultUsing               func(ctx *filament.Context) (any, error)
+	hasDefault                 bool
+	orderColumn                string
+	recordIdentity             bool
+	table                      schemas.TableColumns
+	invalidActions             map[string]string
 }
 
 // The method names of a repeater, which change its items.
 const (
-	repeaterAdd       = "add"
-	repeaterDelete    = "delete"
-	repeaterDuplicate = "duplicate"
-	repeaterReorder   = "reorder"
+	repeaterAdd     = "add"
+	repeaterDelete  = "delete"
+	repeaterClone   = "clone"
+	repeaterReorder = "reorder"
 )
 
 var (
@@ -52,53 +78,158 @@ var (
 	_ filament.ItemSchemaValidator = (*Repeater)(nil)
 )
 
-// NewRepeater returns a repeater for the form value name. Until
-// [Repeater.Label] sets one, its label comes from the name.
+// NewRepeater returns a repeater for the form value name, which starts with
+// one empty item until [Repeater.DefaultItems] or [Repeater.Default] says
+// otherwise. Until [Repeater.Label] sets one, its label comes from the name.
 func NewRepeater(name string) *Repeater {
 	repeater := &Repeater{
-		addActionAlignment: filament.NewProp[filament.Alignment](filament.AlignmentStart),
-		addable:            filament.NewProp[bool](true),
-		deletable:          filament.NewProp[bool](true),
-		duplicable:         filament.NewProp[bool](true),
-		reorderable:        filament.NewProp[bool](true),
+		addActionAlignment:         filament.NewProp[filament.Alignment](filament.AlignmentCenter),
+		addable:                    filament.NewProp[bool](true),
+		deletable:                  filament.NewProp[bool](true),
+		reorderableWithDragAndDrop: filament.NewProp[bool](true),
+		itemHeaders:                filament.NewProp[bool](true),
+		truncateItemLabel:          filament.NewProp[bool](true),
+		defaultItems:               filament.NewProp[int](1),
 	}
 	repeater.CollectionBase = filament.NewCollectionBase(repeater, "repeater", name)
 
 	return repeater
 }
 
+// actionCustomizer customizes a default button with a callback, or restores
+// the default with true.
 type actionCustomizer interface {
-	func(*actions.Action) *actions.Action | func(ctx *filament.Context, action *actions.Action) (filament.Component, error)
+	bool | func(*actions.Action) *actions.Action | func(ctx *filament.Context, action *actions.Action) (filament.Component, error)
 }
 
-// ModifyAddActionUsing customizes the button beneath the collection.
-func (r *Repeater) ModifyAddActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.ModifyCollectionActionUsing(repeaterAdd, &r.addActionLabel, actions.NewAction, configure)
+// customizeAction binds configure to the button of operation, which method
+// names. true restores the default button. false and a nil callback are
+// startup problems, since settings such as Deletable(false) hide buttons.
+func (r *Repeater) customizeAction[V actionCustomizer](method, operation string, label *filament.Prop[string], configure V) *Repeater {
+	delete(r.invalidActions, method)
+	invalid := func(problem string) {
+		if r.invalidActions == nil {
+			r.invalidActions = map[string]string{}
+		}
+		r.invalidActions[method] = "its " + method + " " + problem
+	}
+
+	var restore func(*actions.Action) *actions.Action
+	switch configure := any(configure).(type) {
+	case bool:
+		if !configure {
+			invalid("is false: pass true to restore the default button, or hide it with a setting such as Deletable(false)")
+		}
+	case func(*actions.Action) *actions.Action:
+		if configure == nil {
+			invalid("callback is nil: pass true to restore the default button")
+		}
+
+		return r.CollectionActionUsing(operation, label, actions.NewAction, configure)
+	case func(ctx *filament.Context, action *actions.Action) (filament.Component, error):
+		if configure == nil {
+			invalid("callback is nil: pass true to restore the default button")
+		}
+
+		return r.CollectionActionUsing(operation, label, actions.NewAction, configure)
+	}
+
+	return r.CollectionActionUsing(operation, label, actions.NewAction, restore)
 }
 
-// ModifyAddBetweenActionUsing customizes insertion after the current item.
-func (r *Repeater) ModifyAddBetweenActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.ModifyCollectionActionUsing("addBetween", &r.addBetweenActionLabel, actions.NewAction, configure)
+// AddAction customizes the button beneath the items with a callback, or
+// restores the default with true. The other button customizers take the same.
+func (r *Repeater) AddAction[V actionCustomizer](configure V) *Repeater {
+	return r.customizeAction("AddAction", repeaterAdd, &r.addActionLabel, configure)
 }
 
-// ModifyMoveUpActionUsing customizes the move button disabled on the first item.
-func (r *Repeater) ModifyMoveUpActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.ModifyCollectionActionUsing("moveUp", nil, actions.NewAction, configure)
+// AddBetweenAction customizes the button that adds an item after the current one.
+func (r *Repeater) AddBetweenAction[V actionCustomizer](configure V) *Repeater {
+	return r.customizeAction("AddBetweenAction", "addBetween", &r.addBetweenActionLabel, configure)
 }
 
-// ModifyMoveDownActionUsing customizes the move button disabled on the last item.
-func (r *Repeater) ModifyMoveDownActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.ModifyCollectionActionUsing("moveDown", nil, actions.NewAction, configure)
+// CloneAction customizes the button that copies the current item.
+func (r *Repeater) CloneAction[V actionCustomizer](configure V) *Repeater {
+	return r.customizeAction("CloneAction", repeaterClone, nil, configure)
 }
 
-// ModifyDuplicateActionUsing customizes the copy button on duplicable items.
-func (r *Repeater) ModifyDuplicateActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.ModifyCollectionActionUsing(repeaterDuplicate, nil, actions.NewAction, configure)
+// DeleteAction customizes removal in each item's own state scope.
+func (r *Repeater) DeleteAction[V actionCustomizer](configure V) *Repeater {
+	return r.customizeAction("DeleteAction", repeaterDelete, nil, configure)
 }
 
-// ModifyDeleteActionUsing customizes removal in each item's own state scope.
-func (r *Repeater) ModifyDeleteActionUsing[V actionCustomizer](configure V) *Repeater {
-	return r.ModifyCollectionActionUsing(repeaterDelete, nil, actions.NewAction, configure)
+// MoveUpAction customizes the move button disabled on the first item.
+func (r *Repeater) MoveUpAction[V actionCustomizer](configure V) *Repeater {
+	return r.customizeAction("MoveUpAction", "moveUp", nil, configure)
+}
+
+// MoveDownAction customizes the move button disabled on the last item.
+func (r *Repeater) MoveDownAction[V actionCustomizer](configure V) *Repeater {
+	return r.customizeAction("MoveDownAction", "moveDown", nil, configure)
+}
+
+// ReorderAction customizes the drag handle, which sends the new order as
+// `{ "items": [keys] }`.
+func (r *Repeater) ReorderAction[V actionCustomizer](configure V) *Repeater {
+	return r.customizeAction("ReorderAction", repeaterReorder, nil, configure)
+}
+
+// CollapseAction customizes the button that collapses an item. Collapsing
+// happens in the browser, so the action can't open a modal.
+func (r *Repeater) CollapseAction[V actionCustomizer](configure V) *Repeater {
+	return r.customizeAction("CollapseAction", "collapse", nil, configure)
+}
+
+// ExpandAction customizes the button that expands an item, as
+// [Repeater.CollapseAction] does.
+func (r *Repeater) ExpandAction[V actionCustomizer](configure V) *Repeater {
+	return r.customizeAction("ExpandAction", "expand", nil, configure)
+}
+
+// CollapseAllAction customizes the button that collapses every item, as
+// [Repeater.CollapseAction] does.
+func (r *Repeater) CollapseAllAction[V actionCustomizer](configure V) *Repeater {
+	return r.customizeAction("CollapseAllAction", "collapseAll", nil, configure)
+}
+
+// ExpandAllAction customizes the button that expands every item, as
+// [Repeater.CollapseAction] does.
+func (r *Repeater) ExpandAllAction[V actionCustomizer](configure V) *Repeater {
+	return r.customizeAction("ExpandAllAction", "expandAll", nil, configure)
+}
+
+// ExtraItemActions adds actions to each item's header, shown as links: a
+// list, or a callback that runs in each item. An empty list or a nil
+// callback removes them.
+func (r *Repeater) ExtraItemActions[V []*actions.Action | func(ctx *filament.Context) ([]*actions.Action, error)](extra V) *Repeater {
+	switch extra := any(extra).(type) {
+	case []*actions.Action:
+		if len(extra) == 0 {
+			return r.ExtraItemActionsUsing(nil)
+		}
+		components := make([]filament.Component, len(extra))
+		for index, action := range extra {
+			components[index] = action.Link()
+		}
+
+		return r.ExtraItemActionsUsing(func(*filament.Context) ([]filament.Component, error) { return components, nil })
+	case func(ctx *filament.Context) ([]*actions.Action, error):
+		if extra == nil {
+			return r.ExtraItemActionsUsing(nil)
+		}
+
+		return r.ExtraItemActionsUsing(func(ctx *filament.Context) ([]filament.Component, error) {
+			resolved, err := extra(ctx)
+			components := make([]filament.Component, len(resolved))
+			for index, action := range resolved {
+				components[index] = action.Link()
+			}
+
+			return components, err
+		})
+	}
+
+	return r
 }
 
 // Table displays one column per immediate item component, including hidden ones.
@@ -125,10 +256,84 @@ func (r *Repeater) ValidateItemSchema(componentCount int) error {
 	return r.table.ValidateItemSchema(componentCount)
 }
 
+// Default sets the items the repeater starts with when the form has none,
+// such as []any{map[string]any{"name": "Dan"}}: a fixed list, or a
+// func(ctx *filament.Context) (any, error). It replaces [Repeater.DefaultItems].
+func (r *Repeater) Default[V []any | []map[string]any | func(ctx *filament.Context) (any, error)](items V) *Repeater {
+	r.defaultValue, r.defaultUsing = any(items), nil
+	if using, ok := any(items).(func(*filament.Context) (any, error)); ok {
+		r.defaultValue, r.defaultUsing = nil, using
+	}
+	r.hasDefault = true
+
+	return r
+}
+
+// DefaultItems sets how many empty items the repeater starts with when the
+// form has none, 1 until it's set: an int, or a callback. It replaces
+// [Repeater.Default].
+func (r *Repeater) DefaultItems[V int | func(ctx *filament.Context) (int, error)](count V) *Repeater {
+	r.defaultItems = filament.NewProp[int](count)
+	r.defaultValue, r.defaultUsing, r.hasDefault = nil, nil, false
+
+	return r
+}
+
+// DefaultState returns the items of [Repeater.Default], or as many empty
+// items as [Repeater.DefaultItems] says.
+func (r *Repeater) DefaultState(ctx *filament.Context) (any, error) {
+	if r.hasDefault {
+		if r.defaultUsing != nil {
+			return r.defaultUsing(ctx)
+		}
+
+		// Each form gets its own copy of the fixed items.
+		encoded, err := json.Marshal(r.defaultValue)
+		if err != nil {
+			return nil, err
+		}
+		decoder := json.NewDecoder(bytes.NewReader(encoded))
+		decoder.UseNumber()
+
+		var items any
+
+		return items, decoder.Decode(&items)
+	}
+
+	count, err := r.defaultItems.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if count < 0 {
+		return nil, errors.New("filament: a repeater needs a DefaultItems count that isn't negative")
+	}
+
+	items := make([]any, count)
+	if r.SimpleItem() == "" {
+		for index := range items {
+			items[index] = map[string]any{}
+		}
+	}
+
+	return items, nil
+}
+
+// LocalDefaultItemCount lets the browser start a new surrounding item with a
+// fixed number of empty items.
+func (r *Repeater) LocalDefaultItemCount() (int, bool) {
+	count, fixed := r.defaultItems.Value()
+	if r.hasDefault || !fixed || r.HasFillUsing() || (r.SimpleItem() != "" && count != 0) {
+		return 0, false
+	}
+
+	return count, true
+}
+
 // AddActionLabel sets the label of the button that adds an item, which is
-// "Add to" and the repeater's label until it's set: a string, a callback that
-// works it out from ctx each time the form renders, such as from how many
-// items there are, or an [filament.Expression] the browser follows.
+// "Add to" and the repeater's label until it's set, or while it's blank: a
+// string, a callback that works it out from ctx each time the form renders,
+// such as from how many items there are, or an [filament.Expression] the
+// browser follows. [Repeater.AddAction]'s own label wins over it.
 func (r *Repeater) AddActionLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *Repeater {
 	r.addActionLabel = filament.NewProp[string](label)
 
@@ -136,7 +341,7 @@ func (r *Repeater) AddActionLabel[V string | func(ctx *filament.Context) (string
 }
 
 // AddActionAlignment sets where the add button sits under the items,
-// [filament.AlignmentStart] until it's set: an Alignment, a callback, or an
+// [filament.AlignmentCenter] until it's set: an Alignment, a callback, or an
 // [filament.Expression] the browser follows.
 func (r *Repeater) AddActionAlignment[V filament.Alignment | func(ctx *filament.Context) (filament.Alignment, error) | filament.Expression[filament.Alignment]](alignment V) *Repeater {
 	r.addActionAlignment = filament.NewProp[filament.Alignment](alignment)
@@ -163,9 +368,9 @@ func (r *Repeater) AddBetween[V bool | func(ctx *filament.Context) (bool, error)
 	return r
 }
 
-// AddBetweenActionLabel sets the label of the buttons that add an item between two
-// others, which is "Insert between" until it's set to text that isn't
-// empty: a string, a callback, or an [filament.Expression] the browser follows.
+// AddBetweenActionLabel sets the label of the buttons that add an item
+// between two others, which is "Insert between" until it's set, or while it's
+// blank: a string, a callback, or an [filament.Expression] the browser follows.
 func (r *Repeater) AddBetweenActionLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *Repeater {
 	r.addBetweenActionLabel = filament.NewProp[string](label)
 
@@ -182,30 +387,163 @@ func (r *Repeater) Deletable[V bool | func(ctx *filament.Context) (bool, error) 
 	return r
 }
 
-// Duplicable sets whether the user can duplicate an item, true until it's
-// set, for each item as [Repeater.Deletable] is. A repeater with
-// [Repeater.RecordIdentity] never duplicates.
-func (r *Repeater) Duplicable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](duplicable V) *Repeater {
-	r.duplicable = filament.NewProp[bool](duplicable)
+// Cloneable sets whether the user can clone an item, false until it's set,
+// for each item as [Repeater.Deletable] is. A repeater with record identity
+// never clones.
+func (r *Repeater) Cloneable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](cloneable V) *Repeater {
+	r.cloneable = filament.NewProp[bool](cloneable)
 
 	return r
 }
 
 // OrderColumn stores each item's position, starting at 1, in an integer
 // column of the related model, such as "position", when Relationship saves,
-// and loads the items in that order. It makes the items reorderable, or not
-// when the column is empty. No field is needed for the column.
+// and loads the items in that order. It lets a relationship repeater be
+// reordered. No field is needed for the column.
 func (r *Repeater) OrderColumn(column string) *Repeater {
-	r.CollectionBase.OrderColumn(column)
+	r.orderColumn = column
 
-	return r.Reorderable(column != "")
+	return r.CollectionBase.OrderColumn(column)
 }
 
-// Reorderable sets whether the user can reorder the items, true until it's
-// set: a bool, a callback, or an [filament.Expression] the browser follows. The
-// server checks it again before reordering.
+// Reorderable sets whether the user can reorder the items: a bool, a
+// callback, or an [filament.Expression] the browser follows. Until it's set,
+// the items are reorderable unless the repeater has a Relationship without an
+// [Repeater.OrderColumn]. The server checks it again before reordering.
 func (r *Repeater) Reorderable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](reorderable V) *Repeater {
-	r.reorderable = filament.NewProp[bool](reorderable)
+	r.reorderable, r.hasReorderable = filament.NewProp[bool](reorderable), true
+
+	return r
+}
+
+// ReorderableWithDragAndDrop sets whether the user can drag items to reorder
+// them, true until it's set: a bool, a callback, or an [filament.Expression]
+// the browser follows.
+func (r *Repeater) ReorderableWithDragAndDrop[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](reorderable V) *Repeater {
+	r.reorderableWithDragAndDrop = filament.NewProp[bool](reorderable)
+
+	return r
+}
+
+// ReorderableWithButtons sets whether each item shows move up and move down
+// buttons, false until it's set: a bool, a callback, or an
+// [filament.Expression] the browser follows.
+func (r *Repeater) ReorderableWithButtons[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](reorderable V) *Repeater {
+	r.reorderableWithButtons = filament.NewProp[bool](reorderable)
+
+	return r
+}
+
+// Collapsible sets whether the user can collapse and expand items in the
+// browser, false until it's set or [Repeater.Collapsed] is called: a bool, a
+// callback, or an [filament.Expression] the browser follows.
+func (r *Repeater) Collapsible[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](collapsible V) *Repeater {
+	r.collapsible, r.hasCollapsible = filament.NewProp[bool](collapsible), true
+
+	return r
+}
+
+// Collapsed collapses every item when the page loads, and makes the items
+// collapsible unless [Repeater.Collapsible] is set.
+func (r *Repeater) Collapsed[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](collapsed V) *Repeater {
+	r.collapsed = filament.NewProp[bool](collapsed)
+	if !r.hasCollapsible {
+		r.collapsible = filament.NewProp[bool](true)
+	}
+
+	return r
+}
+
+// ItemLabel sets each item's label in its header: a string, a callback, or an
+// [filament.Expression] the browser follows. It's worked out for each item,
+// inside it, so ctx.Get("name") reads the item's name. A blank label shows none.
+func (r *Repeater) ItemLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *Repeater {
+	r.itemLabel, r.hasItemLabel = filament.NewProp[string](label), true
+
+	return r
+}
+
+// ItemNumbers sets whether each item's header shows its position, false
+// until it's set.
+func (r *Repeater) ItemNumbers[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](itemNumbers V) *Repeater {
+	r.itemNumbers = filament.NewProp[bool](itemNumbers)
+
+	return r
+}
+
+// ItemHeaders sets whether items have a header for their label and actions,
+// true until it's set.
+func (r *Repeater) ItemHeaders[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](itemHeaders V) *Repeater {
+	r.itemHeaders = filament.NewProp[bool](itemHeaders)
+
+	return r
+}
+
+// TruncateItemLabel sets whether a long item label is cut short on one line,
+// true until it's set.
+func (r *Repeater) TruncateItemLabel[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](truncate V) *Repeater {
+	r.truncateItemLabel = filament.NewProp[bool](truncate)
+
+	return r
+}
+
+// LabelBetweenItems sets text shown between items, none until it's set or
+// while it's empty: a string, a callback, or an [filament.Expression] the
+// browser follows.
+func (r *Repeater) LabelBetweenItems[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *Repeater {
+	r.labelBetweenItems = filament.NewProp[string](label)
+
+	return r
+}
+
+// Grid places the items in columns, such as 2 from the `lg` breakpoint or
+// [filament.Columns] for each breakpoint, or a callback that works them out.
+// 1 places them in one column, as until it's set.
+func (r *Repeater) Grid[V int | filament.Columns | func(ctx *filament.Context) (filament.Columns, error)](columns V) *Repeater {
+	switch columns := any(columns).(type) {
+	case int:
+		r.grid = filament.NewProp[filament.Columns](filament.NewColumns(columns))
+	case filament.Columns:
+		r.grid = filament.NewProp[filament.Columns](filament.NewColumns(columns))
+	case func(ctx *filament.Context) (filament.Columns, error):
+		r.grid = filament.NewProp[filament.Columns](func(ctx *filament.Context) (filament.Columns, error) {
+			resolved, err := columns(ctx)
+			if err != nil || len(resolved) == 0 {
+				return nil, err
+			}
+
+			return filament.NewColumns(resolved), nil
+		})
+	}
+
+	return r
+}
+
+// Compact sets whether a table repeater uses less padding, false until it's set.
+func (r *Repeater) Compact[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](compact V) *Repeater {
+	r.compact = filament.NewProp[bool](compact)
+
+	return r
+}
+
+// MinItems sets the fewest items the form accepts, none until it's set: an
+// int, a callback, or an [filament.Expression] the browser follows. Its
+// message is "min" in [filament.FieldBase.ValidationMessages], in which
+// `:min` is the minimum.
+func (r *Repeater) MinItems[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](count V) *Repeater {
+	r.itemCount.min = filament.NewProp[int](count)
+
+	return r
+}
+
+// MaxItems sets the most items the form accepts, none until it's set: an
+// int, a callback, or an [filament.Expression] the browser follows. At the
+// maximum, the user can't add or clone items, and the server refuses to.
+// Its message is "max" in [filament.FieldBase.ValidationMessages], in
+// which `:max` is the maximum. It doesn't raise
+// [filament.FieldBase.MaxItemsForProcessing].
+func (r *Repeater) MaxItems[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](count V) *Repeater {
+	r.itemCount.max = filament.NewProp[int](count)
 
 	return r
 }
@@ -226,26 +564,57 @@ func (r *Repeater) ItemIdentity() string {
 	return r.FieldBase.ItemIdentity()
 }
 
+// Validate reports item limits no count can satisfy, a negative DefaultItems
+// and a button customizer given false or a nil callback, besides the
+// collection's own problems.
+func (r *Repeater) Validate() error {
+	problems := r.itemCount.problems()
+	if count, fixed := r.defaultItems.Value(); fixed && !r.hasDefault && count < 0 {
+		problems = append(problems, "its DefaultItems is negative")
+	}
+	for _, method := range slices.Sorted(maps.Keys(r.invalidActions)) {
+		problems = append(problems, r.invalidActions[method])
+	}
+
+	return errors.Join(r.CollectionBase.Validate(), joinProblems(problems))
+}
+
+// ValidateState requires an item when the repeater is required, and a count
+// within [Repeater.MinItems] and [Repeater.MaxItems].
+func (r *Repeater) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
+	if message := field.RequiredError(value); message != "" {
+		return message, nil
+	}
+	items, _ := value.(filament.Items)
+
+	return r.itemCount.error(ctx, field, len(items))
+}
+
 // LocalItemSupport requires the browser to follow every permission. Even a
 // deletion can change whether another item may be added or moved.
 func (r *Repeater) LocalItemSupport() filament.LocalItemSupport {
-	if filament.HasCallbacks(r.addable, r.addBetween, r.deletable, r.duplicable, r.reorderable) {
+	if filament.HasCallbacks(r.addable, r.addBetween, r.deletable, r.cloneable, r.reorderable, r.itemLabel, r.itemCount.max) {
 		return filament.LocalItemSupport{}
 	}
 
+	_, fixedDefaultItems := r.defaultItems.Value()
+
 	return filament.LocalItemSupport{
-		Component:    r,
-		ExistingOnly: filament.HasCallbacks(r.addActionLabel, r.addBetweenActionLabel, r.addActionAlignment),
+		Component: r,
+		ExistingOnly: r.hasDefault || !fixedDefaultItems || filament.HasCallbacks(
+			r.addActionLabel, r.addBetweenActionLabel, r.addActionAlignment, r.reorderableWithDragAndDrop, r.reorderableWithButtons,
+			r.collapsible, r.collapsed, r.itemNumbers, r.itemHeaders, r.truncateItemLabel, r.labelBetweenItems, r.compact, r.grid, r.itemCount.min,
+		),
 	}
 }
 
 // Methods returns the methods that change the repeater's items, which the
 // browser sends in turn with the form's other changes: add with `{}`, or
-// `{ "after": key }` to add the item after that one, delete and duplicate
+// `{ "after": key }` to add the item after that one, delete and clone
 // with `{ "item": key }`, and reorder with `{ "items": [keys] }`. An item
 // that's gone, such as one deleted in another request, changes nothing,
 // reorder puts the items it names first, in that order, and the others after
-// them, as they were, and add and duplicate change nothing once the repeater
+// them, as they were, and add and clone change nothing once the repeater
 // holds its most items. Each checks the setting that allows it again, for
 // the state the request holds, and changes nothing when it doesn't.
 func (r *Repeater) Methods() map[string]filament.Method {
@@ -270,7 +639,7 @@ func (r *Repeater) Methods() map[string]filament.Method {
 				}
 			}
 
-			if full, err := r.ItemsFull(ctx, items); full || err != nil {
+			if full, err := r.full(ctx, items); full || err != nil {
 				return nil, err
 			}
 
@@ -317,7 +686,7 @@ func (r *Repeater) Methods() map[string]filament.Method {
 
 			return nil, nil
 		}),
-		repeaterDuplicate: filament.NewWriteMethod(func(ctx *filament.Context, arguments item) (any, error) {
+		repeaterClone: filament.NewWriteMethod(func(ctx *filament.Context, arguments item) (any, error) {
 			if r.ItemIdentity() != "" {
 				return nil, web.Errorf(403, "Forbidden")
 			}
@@ -328,11 +697,11 @@ func (r *Repeater) Methods() map[string]filament.Method {
 				return nil, nil
 			}
 
-			if full, err := r.ItemsFull(ctx, items); full || err != nil {
+			if full, err := r.full(ctx, items); full || err != nil {
 				return nil, err
 			}
 
-			if allowed, err := r.duplicable.Resolve(r.ItemContext(ctx, arguments.Item)); !allowed || err != nil {
+			if allowed, err := r.cloneable.Resolve(r.ItemContext(ctx, arguments.Item)); !allowed || err != nil {
 				return nil, err
 			}
 
@@ -345,7 +714,7 @@ func (r *Repeater) Methods() map[string]filament.Method {
 			Items []string `json:"items"`
 		},
 		) (any, error) {
-			if allowed, err := r.reorderable.Resolve(ctx); !allowed || err != nil {
+			if allowed, err := r.reorderableSetting().Resolve(ctx); !allowed || err != nil {
 				return nil, err
 			}
 
@@ -379,8 +748,9 @@ func (r *Repeater) Methods() map[string]filament.Method {
 	}
 }
 
-// Props returns the label of the button that adds an item and which changes
-// to the items the user can make.
+// Props returns the repeater's settings. The add label falls back to "Add
+// to" and the repeater's label, which the browser works out itself when an
+// expression sets the repeater's label.
 func (r *Repeater) Props(ctx *filament.Context, field filament.ResolvedField) (any, error) {
 	alignment, err := filament.AlignmentProp(ctx, r.addActionAlignment)
 	if err != nil {
@@ -389,17 +759,40 @@ func (r *Repeater) Props(ctx *filament.Context, field filament.ResolvedField) (a
 
 	fallback := ""
 	if !r.HasLabelExpression() {
-		fallback = "Add to " + field.ValidationLabel()
+		fallback = "Add to " + lcfirstPreservingAcronyms(field.Label())
 	}
+	cloneable, fixed := r.cloneable.Value()
 	props := map[string]any{
-		"addActionLabel":        filament.OrIfBlank(r.addActionLabel, fallback),
-		"addable":               r.addable,
-		"reorderable":           r.reorderable,
-		"addBetween":            r.addBetween,
-		"addBetweenActionLabel": filament.OrIfBlank(r.addBetweenActionLabel, "Insert between"),
-		"addActionAlignment":    alignment,
-		"simple":                r.SimpleItem() != "",
+		"addActionLabel":             filament.OrIfBlank(r.addActionLabel, fallback),
+		"addBetweenActionLabel":      filament.OrIfBlank(r.addBetweenActionLabel, "Insert between"),
+		"addable":                    r.addable,
+		"cloneable":                  cloneable || !fixed,
+		"reorderable":                r.reorderableSetting(),
+		"reorderableWithDragAndDrop": r.reorderableWithDragAndDrop,
+		"reorderableWithButtons":     r.reorderableWithButtons,
+		"addBetween":                 r.addBetween,
+		"addActionAlignment":         alignment,
+		"collapsible":                r.collapsible,
+		"collapsed":                  r.collapsed,
+		"itemNumbers":                r.itemNumbers,
+		"itemHeaders":                r.itemHeaders,
+		"truncateItemLabel":          r.truncateItemLabel,
+		"labelBetweenItems":          filament.MapProp(r.labelBetweenItems, wire.TextOrNull),
+		"compact":                    r.compact,
+		"simple":                     r.SimpleItem() != "",
 	}
+	for name, count := range r.itemCount.props() {
+		props[name] = count
+	}
+
+	grid, err := r.grid.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(grid) > 0 {
+		props["grid"] = grid
+	}
+
 	if len(r.table) > 0 {
 		props["table"] = r.table
 	}
@@ -413,9 +806,9 @@ func (r *Repeater) ItemType() string { return "repeater-item" }
 // ShouldRenderWithItem keeps table headings and cells together on partial renders.
 func (r *Repeater) ShouldRenderWithItem() bool { return len(r.table) > 0 }
 
-// ItemProps returns whether the item can be deleted and duplicated, each
-// only when it's not always allowed. Record-backed items are never
-// duplicated, whatever Duplicable says.
+// ItemProps returns the item's label, whether it can be deleted unless it
+// always can, and whether it can be cloned when the repeater's own
+// `cloneable` doesn't cover it. Record-backed items are never cloned.
 func (r *Repeater) ItemProps(*filament.Context) (map[string]any, error) {
 	props := map[string]any{}
 
@@ -423,13 +816,52 @@ func (r *Repeater) ItemProps(*filament.Context) (map[string]any, error) {
 		props["deletable"] = r.deletable
 	}
 
-	if r.ItemIdentity() != "" {
-		props["duplicable"] = false
-	} else if allowed, always := r.duplicable.Value(); !always || !allowed {
-		props["duplicable"] = r.duplicable
+	if cloneable, fixed := r.cloneable.Value(); !fixed || cloneable {
+		if r.ItemIdentity() != "" {
+			props["cloneable"] = false
+		} else if !fixed {
+			props["cloneable"] = r.cloneable
+		}
+	}
+
+	if r.hasItemLabel {
+		props["label"] = filament.MapProp(r.itemLabel, wire.TextOrNull)
 	}
 
 	return props, nil
+}
+
+// reorderableSetting allows reordering until Reorderable prevents it, except
+// for a relationship without an OrderColumn.
+func (r *Repeater) reorderableSetting() filament.Prop[bool] {
+	if r.hasReorderable {
+		return r.reorderable
+	}
+
+	// The base's identity is "_record" exactly when the repeater has a relationship.
+	return filament.NewProp[bool](r.FieldBase.ItemIdentity() == "" || r.orderColumn != "")
+}
+
+// full reports whether the repeater can't hold another item, at its
+// [Repeater.MaxItems] or its processing limit.
+func (r *Repeater) full(ctx *filament.Context, items filament.Items) (bool, error) {
+	maximum, err := r.itemCount.max.Resolve(ctx)
+	if err != nil || (maximum > 0 && len(items) >= maximum) {
+		return true, err
+	}
+
+	return r.ItemsFull(ctx, items)
+}
+
+// lcfirstPreservingAcronyms lowercases the label's first letter for use in a
+// sentence, keeping a leading acronym such as "URL" or "VAT number" intact.
+func lcfirstPreservingAcronyms(label string) string {
+	first, size := utf8.DecodeRuneInString(label)
+	if second, _ := utf8.DecodeRuneInString(label[size:]); size == 0 || unicode.IsUpper(second) || unicode.Is(unicode.Other_Uppercase, second) {
+		return label
+	}
+
+	return string(unicode.ToLower(first)) + label[size:]
 }
 
 // itemIndex returns the index of the item key in items, or -1.

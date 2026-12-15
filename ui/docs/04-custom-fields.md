@@ -159,7 +159,7 @@ The function may run more than once as expressions settle, so it must not call `
 
 ## Controlling repeater duplication
 
-If a field's value belongs to one repeater item, attach a pure `canDuplicateValue(value)` function to its renderer. Returning `false` disables Duplicate for that item. For example, `FileUpload` uses [`canDuplicateFiles`](uploads#reusing-the-file-picker) while its value holds temporary uploads. Validate duplicated values on the server too.
+If a field's value belongs to one repeater item, attach a pure `canDuplicateValue(value)` function to its renderer. Returning `false` disables Clone for that item. For example, `FileUpload` uses [`canDuplicateFiles`](uploads#reusing-the-file-picker) while its value holds temporary uploads. Validate duplicated values on the server too.
 
 ## Editing items without a request
 

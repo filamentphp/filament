@@ -80,7 +80,7 @@ func TestProtectedItemDefaultsReadTheSettledProtectedValuesBeforeHooks(t *testin
 				forms.NewTextInput("helper").Default(func(ctx *filament.Context) (string, error) {
 					return ctx.String("plan"), nil
 				}),
-				forms.NewRepeater("items").Schema([]filament.Component{
+				forms.NewRepeater("items").DefaultItems(0).Schema([]filament.Component{
 					forms.NewTextInput("code").Disabled(true).SubmittedWhenDisabled(true).
 						Default(func(ctx *filament.Context) (string, error) {
 							return "from-" + ctx.String("../../helper"), nil

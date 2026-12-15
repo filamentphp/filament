@@ -205,7 +205,7 @@ func planDetails() *filament.Schema {
 
 This works in visibility, body, slot and sibling callbacks without rendering the entry or creating a field. Each explicit call repeats the calculation in the caller's scope. It does not resolve another component's subject, check its visibility or authorize access. Keep calculations read-only. In presentation callbacks use `ctx.EntryState()` instead to reuse the value already calculated for rendering.
 
-In a repeater's `Deletable()` and `Duplicable()` callbacks, `ResolveState(ctx)` uses the individual item's schema settings both when displaying the controls and when checking a requested operation.
+In a repeater's `Deletable()` and `Cloneable()` callbacks, `ResolveState(ctx)` uses the individual item's schema settings both when displaying the controls and when checking a requested operation.
 
 ## Presenting the value
 

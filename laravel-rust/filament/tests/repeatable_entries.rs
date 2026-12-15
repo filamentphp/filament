@@ -203,10 +203,14 @@ async fn empty_nested_previews_bind_only_the_template_to_the_example_rows() {
                 [case("member", "Member")],
             )),
         ])]);
-    let app = common::form_app(Form::new("settings").max_items_for_processing(25).schema((
-        Repeater::new("teams").default_items(0_usize).schema([members]),
-        Section::new("Directory").schema(Schema::new([preview]).from_state(true)),
-    )));
+    let app = common::form_app(
+        Form::new("settings").max_items_for_processing(25).schema((
+            Repeater::new("teams")
+                .default_items(0_usize)
+                .schema([members]),
+            Section::new("Directory").schema(Schema::new([preview]).from_state(true)),
+        )),
+    );
     let response = app
         .get(PAGE)
         .header("X-Inertia", "true")
@@ -307,7 +311,9 @@ async fn unsupported_previews_keep_structural_edits_on_the_server() {
             Form::new("settings").schema(
                 Schema::new((
                     TextInput::new("title"),
-                    Repeater::new("teams").default_items(0_usize).schema([TextInput::new("name")]),
+                    Repeater::new("teams")
+                        .default_items(0_usize)
+                        .schema([TextInput::new("name")]),
                     preview,
                 ))
                 .from_state(true),

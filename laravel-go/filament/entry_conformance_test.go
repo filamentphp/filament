@@ -65,14 +65,14 @@ func repeatableEntriesConformancePage() *filament.Page {
 		forms.NewForm("edit").FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"teams": []map[string]any{{"name": "Marketing"}}}, nil
 		}).Schema(filament.NewSchema([]filament.Component{
-			forms.NewRepeater("teams").Label(filament.When(filament.State("teams").IsFilled(), "Teams", "Groups")).
+			forms.NewRepeater("teams").DefaultItems(0).Label(filament.When(filament.State("teams").IsFilled(), "Teams", "Groups")).
 				PartiallyRenderAfterStateUpdated(true).Table([]schemas.TableColumn{schemas.NewTableColumn("Team").MarkAsRequired(true)}).
 				Schema([]filament.Component{forms.NewTextInput("name").Required(true)}),
 			infolists.NewRepeatableEntry("teams").Table([]schemas.TableColumn{schemas.NewTableColumn("Team")}).
 				Placeholder("Empty").Schema([]filament.Component{infolists.NewTextEntry("name")}),
 		}).FromState(true)),
 		forms.NewForm("conditional").Schema(filament.NewSchema([]filament.Component{
-			forms.NewRepeater("teams").Schema([]filament.Component{forms.NewTextInput("name")}),
+			forms.NewRepeater("teams").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
 			schemas.NewSection("Directory").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 				items, _ := ctx.Get("teams").(filament.Items)
 				if len(items) == 0 {
@@ -84,17 +84,17 @@ func repeatableEntriesConformancePage() *filament.Page {
 		}).FromState(true)),
 		forms.NewForm("mixed").Schema([]filament.Component{
 			forms.NewTextInput("owner").Disabled(true).Label(func(*filament.Context) (string, error) { return "Owner", nil }),
-			forms.NewRepeater("contacts").Schema([]filament.Component{forms.NewTextInput("name").Default("New")}),
-			forms.NewRepeater("codes").Schema([]filament.Component{forms.NewTextInput("code").Default(func(*filament.Context) (string, error) { return "Generated", nil })}),
-			forms.NewRepeater("records").RecordIdentity(true),
-			forms.NewRepeater("approvals").Deletable(func(*filament.Context) (bool, error) { return true, nil }),
-			forms.NewRepeater("steps").Reorderable(func(*filament.Context) (bool, error) { return true, nil }),
+			forms.NewRepeater("contacts").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name").Default("New")}),
+			forms.NewRepeater("codes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("code").Default(func(*filament.Context) (string, error) { return "Generated", nil })}),
+			forms.NewRepeater("records").DefaultItems(0).RecordIdentity(true),
+			forms.NewRepeater("approvals").DefaultItems(0).Deletable(func(*filament.Context) (bool, error) { return true, nil }),
+			forms.NewRepeater("steps").DefaultItems(0).Reorderable(func(*filament.Context) (bool, error) { return true, nil }),
 		}),
 		forms.NewForm("pinned").FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"contacts": []map[string]any{{"name": "Ada"}}}, nil
 		}).Schema(filament.NewSchema([]filament.Component{
-			forms.NewRepeater("contacts").Schema([]filament.Component{forms.NewTextInput("name")}),
-			forms.NewRepeater("teams").Schema([]filament.Component{forms.NewTextInput("title")}),
+			forms.NewRepeater("contacts").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
+			forms.NewRepeater("teams").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("title")}),
 			infolists.NewRepeatableEntry("teams").Schema([]filament.Component{infolists.NewTextEntry("/contacts.0.name")}),
 		}).FromState(true)),
 	}).Subject(filament.NewMapSubject(map[string]any{

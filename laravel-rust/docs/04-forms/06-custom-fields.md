@@ -155,7 +155,7 @@ Make `browser_state()` idempotent: a value already in browser representation mus
 
 ### Supporting local repeater edits
 
-By default, a custom field needs the server to [create or duplicate a repeater item](repeater#editing-items-without-a-request). Return `true` from `supports_local_items()` only when the browser can reuse your field's rendering for any item without application callbacks or server-only data. For a scalar field, also return `true` from `has_fixed_default()` only when `default_state()` returns a constant browser value without running application code. Filament can then send that value to the browser even when no items exist.
+By default, a custom field needs the server to [create or clone a repeater item](repeater#editing-items-without-a-request). Return `true` from `supports_local_items()` only when the browser can reuse your field's rendering for any item without application callbacks or server-only data. For a scalar field, also return `true` from `has_fixed_default()` only when `default_state()` returns a constant browser value without running application code. Filament can then send that value to the browser even when no items exist.
 
 ### Adding server methods
 
@@ -184,13 +184,13 @@ The schema configures the components and [columns](../schemas/overview#setting-c
 
 Each item renders as a `collection-item` node. To use your own [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component), override `fn item_kind(&self) -> &'static str` with its registered type. Filament supplies the `item` prop with the item's key. Return additional props from `item_props()`, where `context.get()` reads the item's fields. Settings among them follow their expressions in the browser, as a field's own props do.
 
-The built-in repeater uses `repeater-item` and supplies its own `deletable` and `duplicable` settings. A custom field with `item_identity()` must enforce its own copying rules in its methods. Neither a browser item key nor a record selector grants access to a record.
+The built-in repeater uses `repeater-item` and supplies its own `deletable` and `cloneable` settings. A custom field with `item_identity()` must enforce its own copying rules in its methods. Neither a browser item key nor a record selector grants access to a record.
 
 Override `validate_item_schema()` if your renderer needs a particular number of immediate children. Filament passes the count, including hidden components, and `None` for the props when checking a fixed schema at startup. At render time it supplies the field's resolved props, once for a fixed schema even when the collection is empty, or for each dynamically resolved item schema. Return an error for an invalid configuration.
 
 By default, [targeting an item](live-updates#rendering-only-some-components-again) refreshes only that item unless a `schema()` callback builds the collection field. Return `true` from `should_render_with_item()` to always refresh the whole collection field instead, for example when you need to check the item schema against the field's current props.
 
-When each item holds one field and the field's value should be a flat list of that field's values, as a [simple repeater](repeater#repeating-one-field)'s is, return the field's name from `simple_item()` too. The form then fills each item from one value, held under that name, and submits each item as its value.
+When each item holds one field and the field's value should be a flat list of that field's values, as a [simple repeater](repeater#simple-repeaters-with-one-field)'s is, return the field's name from `simple_item()` too. The form then fills each item from one value, held under that name, and submits each item as its value.
 
 ## Shipping a custom field in a package
 

@@ -4,7 +4,7 @@ mod common;
 
 use filament::actions::{Action, ActionGroup, ActionGroupItem, Modal, ModalWidth};
 use filament::expression::{state, when};
-use filament::forms::{Form, Repeater, RepeaterAction, Select, TextInput};
+use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::schemas::{Breakpoint, Component, CustomComponent, Method, Section, Text};
 use filament::{Color, Context, Heroicon, Page, Panel, Schema, Size, Subject};
 use filament::{IconPosition, IconSize};
@@ -1481,7 +1481,7 @@ async fn a_field_owned_handoff_renders_siblings_with_the_changed_draft() {
 #[laravel::test]
 async fn a_repeater_add_button_reads_its_parent_through_the_collection_scope() {
     let members = Repeater::new("members")
-        .modify_add_action_using(|context, action| async move {
+        .add_action(|context: Context, action: Action| async move {
             Ok(action.label(context.get_string("../title").unwrap_or_default()))
         })
         .schema([TextInput::new("name")]);
@@ -1502,21 +1502,18 @@ async fn a_repeater_add_button_reads_its_parent_through_the_collection_scope() {
 async fn repeater_callbacks_replace_each_other_and_run_in_the_bound_item_scope() {
     let members = Repeater::new("members")
         .add_between(true)
-        .modify_add_action_using(|_, action| async move { Ok(action.label("unused")) })
-        .reset_action(RepeaterAction::Add)
-        .modify_add_action_using(|_, action| async move { Ok(action.icon("heroicon-plus")) })
-        .modify_move_up_action_using(|_, action| async move {
-            Ok(action.icon_button().icon("heroicon-arrow-up"))
-        })
-        .modify_move_down_action_using(|_, action| async move { Ok(action.link()) })
-        .modify_add_between_action_using(|_, action| async move { Ok(action.button()) })
-        .modify_duplicate_action_using(
-            |_, action| async move { Ok(action.requires_confirmation(true)) },
-        )
-        .modify_delete_action_using(|_, _| async {
+        .cloneable(true)
+        .add_action(|action: Action| action.label("unused"))
+        .add_action(true)
+        .add_action(|action: Action| action.icon("heroicon-plus"))
+        .move_up_action(|action: Action| action.icon_button().icon("heroicon-arrow-up"))
+        .move_down_action(|action: Action| action.link())
+        .add_between_action(|action: Action| action.button())
+        .clone_action(|action: Action| action.requires_confirmation(true))
+        .delete_action(|_: Context, _: Action| async {
             Err::<Action, _>(laravel::Error::msg("replaced"))
         })
-        .modify_delete_action_using(|context, action| async move {
+        .delete_action(|context: Context, action: Action| async move {
             Ok(action.label(format!(
                 "Remove {}",
                 context.get_string("name").unwrap_or_default()
@@ -1536,7 +1533,7 @@ async fn repeater_callbacks_replace_each_other_and_run_in_the_bound_item_scope()
         slots[0]["schema"][0]["props"]["action"]["repeaterOperation"],
         "add"
     );
-    for (index, operation) in ["moveUp", "moveDown", "duplicate", "delete", "addBetween"]
+    for (index, operation) in ["moveUp", "moveDown", "clone", "delete", "addBetween"]
         .into_iter()
         .enumerate()
     {
@@ -1554,7 +1551,7 @@ async fn repeater_callbacks_replace_each_other_and_run_in_the_bound_item_scope()
         ("first.@addBetweenButton", vec!["first", "new", "second"]),
         ("first.@moveDownButton", vec!["second", "first"]),
         ("second.@moveUpButton", vec!["second", "first"]),
-        ("first.@duplicateButton", vec!["first", "new", "second"]),
+        ("first.@cloneButton", vec!["first", "new", "second"]),
         ("second.@deleteButton", vec!["first"]),
     ] {
         let response = app
@@ -1584,12 +1581,10 @@ async fn repeater_callbacks_replace_each_other_and_run_in_the_bound_item_scope()
 #[laravel::test]
 async fn replacing_a_repeater_handler_or_mounting_a_form_removes_the_direct_operation() {
     let members = Repeater::new("members")
-        .modify_add_action_using(|_, action| async move {
-            Ok(action.action(Method::write(|_, _: IgnoredAny| async { Ok(false) })))
+        .add_action(|action: Action| {
+            action.action(Method::write(|_, _: IgnoredAny| async { Ok(false) }))
         })
-        .modify_delete_action_using(|_, action| async move {
-            Ok(action.schema([TextInput::new("reason")]))
-        })
+        .delete_action(|action: Action| action.schema([TextInput::new("reason")]))
         .schema([TextInput::new("name")]);
     let app = common::form_app(
         Form::new("settings")
@@ -1616,17 +1611,13 @@ async fn both_routes_check_the_current_item_key_and_index_even_for_a_slot_named_
     };
     let members = Repeater::new("members")
         .deletable(allowed)
-        .duplicable(allowed)
-        .modify_add_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
-        .modify_delete_action_using(
-            |_, action| async move { Ok(action.requires_confirmation(true)) },
-        )
-        .modify_duplicate_action_using(
-            |_, action| async move { Ok(action.requires_confirmation(true)) },
-        )
+        .cloneable(allowed)
+        .add_action(|action: Action| action.requires_confirmation(true))
+        .delete_action(|action: Action| action.requires_confirmation(true))
+        .clone_action(|action: Action| action.requires_confirmation(true))
         .schema([TextInput::new("name")]);
     let app = common::form_app(Form::new("settings").schema([members]));
-    for (operation, count) in [("delete", 1), ("duplicate", 3)] {
+    for (operation, count) in [("delete", 1), ("clone", 3)] {
         for (component, method) in [
             ("settings.members".to_owned(), operation),
             (
@@ -1653,9 +1644,7 @@ async fn both_routes_check_the_current_item_key_and_index_even_for_a_slot_named_
 async fn a_delete_form_cannot_override_the_opening_record_identity() {
     let members = Repeater::new("members")
         .record_identity(true)
-        .modify_delete_action_using(|_, action| async move {
-            Ok(action.schema([TextInput::new("identity")]))
-        })
+        .delete_action(|action: Action| action.schema([TextInput::new("identity")]))
         .schema([TextInput::new("name")]);
     let app = common::form_app(Form::new("settings").schema([members]));
     for (opened, submitted) in [("previous", "current"), ("current", "unrelated")] {

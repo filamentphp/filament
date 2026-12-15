@@ -51,6 +51,8 @@ interface ButtonScope {
     toolbar?: boolean
     color?: string
     labelSuffix?: string
+    /** The built-in icon alias for a button without its own icon. */
+    defaultIcon?: string
     className?: string
     attributes?: HTMLAttributes<HTMLElement> & {
         ref?: (element: HTMLElement | null) => void
@@ -131,7 +133,7 @@ export function Action({
     cancelParentActionsOnClose,
     color,
     presentation = 'button',
-    icon,
+    icon: ownIcon,
     url,
     disabled = false,
     action,
@@ -147,6 +149,7 @@ export function Action({
     const notify = useContext(NotificationsContext)
     const element = useRef<HTMLElement | null>(null)
     const scope = useContext(ButtonScopeContext)
+    const icon = ownIcon || scope.defaultIcon
     const address = scope.footerForm
         ? `footer.${componentKey.slice(scope.footerForm.length + '.modalFooter.'.length)}`
         : componentKey

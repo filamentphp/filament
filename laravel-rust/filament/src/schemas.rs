@@ -36,7 +36,7 @@ pub(crate) use layout::Spacing;
 pub use layout::{Breakpoint, Responsive, Span};
 pub use section::{HeadingLevel, Section};
 pub(crate) use surface::{Dispatch, Surface, Surfaces};
-pub use table_column::TableColumn;
+pub use table_column::{TableColumn, TableColumnWidth};
 pub use text::Text;
 pub use unordered_list::UnorderedList;
 
@@ -547,7 +547,7 @@ impl Component {
     pub(crate) fn validate(&self) -> Result<(), Vec<String>> {
         match &*self.0 {
             Inner::Node(node) => node.validate(),
-            Inner::Field(field) => field.validate(),
+            Inner::Field(field) => crate::forms::validate_field(&**field),
             Inner::Form(_) => Ok(()),
         }
     }
@@ -578,6 +578,8 @@ pub(crate) enum Inner {
 pub struct CustomComponent {
     #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
+    #[cfg(feature = "database")]
+    pub(crate) relationship_binding: crate::persistence::model::RelationshipBinding,
     #[cfg(feature = "database")]
     pub(crate) relationship_condition: Option<Arc<Prop<bool>>>,
     pub(crate) subject: Option<Subject>,
@@ -655,6 +657,8 @@ impl CustomComponent {
             #[cfg(feature = "database")]
             relationship: None,
             #[cfg(feature = "database")]
+            relationship_binding: crate::persistence::model::RelationshipBinding::default(),
+            #[cfg(feature = "database")]
             relationship_condition: None,
             subject: None,
             kind: kind.into(),
@@ -699,13 +703,16 @@ impl CustomComponent {
 
     /// Runs every check that `validate_using()` added.
     pub(crate) fn validate(&self) -> Result<(), Vec<String>> {
-        let problems: Vec<String> = self
+        #[cfg_attr(not(feature = "database"), expect(unused_mut))]
+        let mut problems: Vec<String> = self
             .validators
             .0
             .iter()
             .filter_map(|validate| validate(self).err())
             .flatten()
             .collect();
+        #[cfg(feature = "database")]
+        problems.extend(self.relationship_binding.problems());
         if problems.is_empty() {
             Ok(())
         } else {
@@ -801,11 +808,27 @@ impl CustomComponent {
     /// Connects this component's state path and descendants to an owned singular relationship.
     #[cfg(feature = "database")]
     #[must_use]
-    pub fn relationship<M: laravel::model::Model, N: laravel::model::Model>(
+    pub fn relationship<M, N, R>(mut self, relation: R) -> Self
+    where
+        M: laravel::model::Model,
+        N: laravel::model::Model,
+        R: laravel::model::Relation<M, Related = N> + Fn(&M) -> laravel::db::Builder<N>,
+    {
+        self.relationship_binding.relation(relation, false);
+        self.relationship = self.relationship_binding.subject(None);
+        self
+    }
+
+    /// Adds child checks, server values, hooks or a custom save to the component's
+    /// relationship. It may come before or after [`CustomComponent::relationship`].
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn relationship_persistence<N: laravel::model::Model>(
         mut self,
-        relationship: impl Into<crate::persistence::Relationship<M, N>>,
+        persistence: crate::persistence::ModelPersistence<N>,
     ) -> Self {
-        self.relationship = Some(relationship.into().into_subject(false));
+        self.relationship_binding.persistence(persistence);
+        self.relationship = self.relationship_binding.subject(None);
         self
     }
 

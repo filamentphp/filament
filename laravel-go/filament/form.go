@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
+	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
 
@@ -320,7 +321,10 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 // nested by state path, to the submit handler, each after its
 // SubmitUsing callback, and each repeater's as a list of its
 // items. It returns the validation messages, or nil once the handler succeeded.
-func (f *formSettings) handleSubmit(ctx context.Context, key string, state, values *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse) (*submissionErrors, error) {
+//
+// With only, it collects just the fields under one item's path, and skips
+// their rules unless only.validate is set.
+func (f *formSettings) handleSubmit(ctx context.Context, key string, state, values *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse, only *itemScope) (*submissionErrors, error) {
 	resolved, err := f.tree(ctx, key, state)
 	if err != nil {
 		return nil, err
@@ -387,6 +391,9 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
 		field := entry.field
+		if only != nil && !strings.HasPrefix(entry.path, only.path+".") {
+			continue
+		}
 		if entry.itemSchema() != nil {
 			// Even a numeric item key isn't a position in an omitted list.
 			paths[entry.path] = nil
@@ -466,7 +473,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			optedOut = !validated
 		}
 
-		validate := !optedOut && (!fromServer || submitted && field.ValidatesProtectedState())
+		validate := !optedOut && (!fromServer || submitted && field.ValidatesProtectedState()) && (only == nil || only.validate)
 
 		if validate {
 			if err := field.resolveValidation(here, state, &fieldResolved); err != nil {
@@ -688,6 +695,13 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	return nil, err
 }
 
+// itemScope limits a submission to the fields of one repeater item, for
+// [Context.ParentRepeaterItemState].
+type itemScope struct {
+	path     string
+	validate bool
+}
+
 // Each submitted list maps positions to item keys, including the field name
 // a simple repeater drops. Nested lists are keyed by their browser paths.
 type submittedLists map[string][]string
@@ -799,7 +813,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	}
 
 	if submitting {
-		response.submissionErrors, err = f.handleSubmit(ctx, key, applied.state, NewFormState(nil), request, surface, &response)
+		response.submissionErrors, err = f.handleSubmit(ctx, key, applied.state, NewFormState(nil), request, surface, &response, nil)
 		if err != nil || response.Outcome != "" {
 			return response, true, err
 		}
@@ -1184,7 +1198,7 @@ func (f *formSettings) lookup(ctx *Context, key string, request *methodRequest, 
 		call := method.call
 		method.call = func(here *Context, arguments map[string]any) (any, error) {
 			here.parentData = NewFormState(nil)
-			failure, err := f.handleSubmit(ctx, key, here.State, here.parentData, request, nil, nil)
+			failure, err := f.handleSubmit(ctx, key, here.State, here.parentData, request, nil, nil, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -1229,6 +1243,34 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	before.written = maps.Clone(ctx.State.written)
 
 	writing := here.writing()
+	writing.itemState = func(path string, validate bool) (map[string]any, error) {
+		values := NewFormState(nil)
+		failure, err := f.handleSubmit(ctx, key, copyState(ctx.State), values, request, nil, nil, &itemScope{path: path, validate: validate})
+		if err != nil {
+			return nil, err
+		}
+		if failure != nil {
+			var invalid validation.Errors
+			for path, messages := range failure.Errors {
+				switch messages := messages.(type) {
+				case string:
+					invalid.Add(path, messages)
+				case []string:
+					for _, message := range messages {
+						invalid.Add(path, message)
+					}
+				}
+			}
+
+			return nil, &web.InputError{Fields: invalid}
+		}
+		item, _ := values.Get(path).(map[string]any)
+		if item == nil {
+			item = map[string]any{}
+		}
+
+		return item, nil
+	}
 	if result, err = method.call(writing, request.Arguments); err != nil {
 		return nil, nil, true, err
 	}

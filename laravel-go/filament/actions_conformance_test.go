@@ -100,16 +100,16 @@ func actionsConformancePage() *filament.Page {
 				return true, nil
 			})),
 		editor,
-		forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}).
+		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}).
 			AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.Set("other", "Changed")
 
 				return nil
 			}).
 			Deletable(func(ctx *filament.Context) (bool, error) { return ctx.ItemIndex() != 0, nil }).
-			Duplicable(func(ctx *filament.Context) (bool, error) { return ctx.ItemKey() != "first", nil }).
-			ModifyAddActionUsing(func(action *actions.Action) *actions.Action { return action.RequiresConfirmation(true) }).
-			ModifyDeleteActionUsing(func(action *actions.Action) *actions.Action {
+			Cloneable(func(ctx *filament.Context) (bool, error) { return ctx.ItemKey() != "first", nil }).
+			AddAction(func(action *actions.Action) *actions.Action { return action.RequiresConfirmation(true) }).
+			DeleteAction(func(action *actions.Action) *actions.Action {
 				return action.Label("Remove").RequiresConfirmation(true)
 			}),
 		schemas.NewSection("Locked").Disabled(true).Schema([]filament.Component{

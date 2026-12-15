@@ -7,7 +7,7 @@
                 "path": "/admin/conformance",
                 "json": {
                     "component": "teams.teams",
-                    "method": "duplicate",
+                    "method": "clone",
                     "arguments": {
                         "item": "0"
                     },

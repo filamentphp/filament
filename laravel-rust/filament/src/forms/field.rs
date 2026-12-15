@@ -145,9 +145,17 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         false
     }
 
+    /// How many empty items a new surrounding item starts this field's items with in the
+    /// browser, or `None` when only the server can build them, for a field with
+    /// [`Field::item_schema`]. `Some(0)` by default.
+    fn local_default_item_count(&self) -> Option<usize> {
+        Some(0)
+    }
+
     /// The value the field starts with when the form fills none, in its browser representation.
     /// `null` by default. An app's `fill_using()` may transform it, after which
-    /// [`Field::browser_state`] normalizes the result.
+    /// [`Field::browser_state`] normalizes the result. A field with [`Field::item_schema`]
+    /// returns its starting items instead, as a list or keyed like a filled value.
     fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
         let _ = context;
         Box::pin(async { Ok(Value::Null) })
@@ -219,8 +227,9 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// by default. The form then holds the value as items keyed in order, fills them from a
     /// list or an object, sends the browser the item keys in order at the field's state path
     /// and each item's values under `<state path>.<item key>`, renders a [`Field::item_kind`] node
-    /// for each item, and submits them as a list. [`Field::browser_state`],
-    /// [`Field::default_state`] and [`Field::submitted_state`] aren't called.
+    /// for each item, and submits them as a list. [`Field::browser_state`] and
+    /// [`Field::submitted_state`] aren't called, and [`Field::default_state`] returns the items
+    /// the field starts with, none by default.
     /// Return `Some` even for an empty schema to keep collection semantics. Its columns and gap
     /// configure each item's children, not the list of items. A callback resolves inside each
     /// item, with its subject and current values, and is skipped during startup checks.
@@ -285,24 +294,15 @@ impl<F: Field> From<F> for Component {
     }
 }
 
-/// Binds a field's relationship with its order column, again whenever either changes.
-#[cfg(feature = "database")]
-#[derive(Clone)]
-struct BindRelationship(Arc<BindRelationshipFn>);
-
-#[cfg(feature = "database")]
-type BindRelationshipFn = dyn Fn(
-        Option<&crate::persistence::OrderColumn>,
-    ) -> Arc<crate::persistence::model::RelationshipSubject>
-    + Send
-    + Sync;
-
-#[cfg(feature = "database")]
-impl fmt::Debug for BindRelationship {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("BindRelationship")
-            .finish_non_exhaustive()
+/// Checks a field's setup: its [`Field::validate`] and the relationship settings every field
+/// with items shares.
+pub(crate) fn validate_field(field: &dyn Field) -> Result<(), Vec<String>> {
+    let mut problems = field.validate().err().unwrap_or_default();
+    problems.extend(field.base().relationship_problems());
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems)
     }
 }
 
@@ -318,7 +318,7 @@ pub struct FieldBase {
     #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
     #[cfg(feature = "database")]
-    bind_relationship: Option<BindRelationship>,
+    relationship_binding: crate::persistence::model::RelationshipBinding,
     #[cfg(feature = "database")]
     order_column: Option<crate::persistence::OrderColumn>,
     #[doc(hidden)]
@@ -603,7 +603,7 @@ impl FieldBase {
             #[cfg(feature = "database")]
             relationship: None,
             #[cfg(feature = "database")]
-            bind_relationship: None,
+            relationship_binding: crate::persistence::model::RelationshipBinding::default(),
             #[cfg(feature = "database")]
             order_column: None,
             subject: None,
@@ -658,18 +658,33 @@ impl FieldBase {
 
     /// Connects the field's items to an owned collection relationship.
     #[cfg(feature = "database")]
-    pub fn relationship<M: laravel::model::Model, N: laravel::model::Model>(
-        &mut self,
-        relationship: impl Into<crate::persistence::Relationship<M, N>>,
-    ) {
-        let relationship = relationship.into();
-        self.bind_relationship = Some(BindRelationship(Arc::new(move |order| {
-            relationship
-                .clone()
-                .with_order_column(order)
-                .into_subject(true)
-        })));
+    pub fn relationship<M, N, R>(&mut self, relation: R)
+    where
+        M: laravel::model::Model,
+        N: laravel::model::Model,
+        R: laravel::model::Relation<M, Related = N> + Fn(&M) -> laravel::db::Builder<N>,
+    {
+        self.relationship_binding.relation(relation, true);
         self.bind();
+    }
+
+    /// Adds child checks, server values, hooks or a custom save to the field's relationship.
+    /// It may come before or after [`FieldBase::relationship`].
+    #[cfg(feature = "database")]
+    pub fn relationship_persistence<N: laravel::model::Model>(
+        &mut self,
+        persistence: crate::persistence::ModelPersistence<N>,
+    ) {
+        self.relationship_binding.persistence(persistence);
+        self.bind();
+    }
+
+    /// Problems with the relationship's persistence, which startup reports.
+    pub(crate) fn relationship_problems(&self) -> Vec<String> {
+        #[cfg(feature = "database")]
+        return self.relationship_binding.problems();
+        #[cfg(not(feature = "database"))]
+        Vec::new()
     }
 
     /// Stores each item's position in `column` of the related model when the relationship
@@ -682,9 +697,9 @@ impl FieldBase {
 
     #[cfg(feature = "database")]
     fn bind(&mut self) {
-        if let Some(bind) = &self.bind_relationship {
-            self.relationship = Some((bind.0)(self.order_column.as_ref()));
-        }
+        self.relationship = self
+            .relationship_binding
+            .subject(self.order_column.as_ref());
     }
 
     /// Adds rules from `rules()`.
@@ -1088,6 +1103,20 @@ impl dyn Field {
                 }
                 self.browser_state(&context, value).await
             }
+            None => self.default_state(&context).await,
+        }
+    }
+
+    /// The items a field with items starts with when the form fills none: the value given to
+    /// `default()`, or [`Field::default_state`], before the form keys them.
+    pub(crate) async fn default_items(
+        &self,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Value> {
+        let context = context.with_state(state.snapshot());
+        match &self.base().default {
+            Some(default) => default.resolve(&context).await,
             None => self.default_state(&context).await,
         }
     }

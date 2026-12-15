@@ -215,16 +215,16 @@ use Filament\Actions\Action;
 use Filament\Actions\Modal;
 
 Repeater::make('members')
-    ->modifyAddActionUsing(static fn (Action $action): Action => $action
+    ->addAction(static fn (Action $action): Action => $action
         ->label('Invite member')
         ->icon(Heroicon::Plus)
         ->modal(Modal::make()->heading('Add a member to this draft?')))
-    ->modifyMoveUpActionUsing(static fn (Action $action): Action => $action
+    ->moveUpAction(static fn (Action $action): Action => $action
         ->iconButton()
         ->icon(Heroicon::ArrowUp))
     ->schema([TextInput::make('name')]);
 ```
 
-The available callbacks are `modifyAddActionUsing()`, `modifyAddBetweenActionUsing()`, `modifyMoveUpActionUsing()`, `modifyMoveDownActionUsing()`, `modifyDuplicateActionUsing()` and `modifyDeleteActionUsing()`. All defaults use `Action`; item toolbar buttons use its `link()` presentation. You may mutate the supplied button and return nothing, return it fluently, or return another schema component. Replacing the component or its `action()` also replaces its default operation.
+The available callbacks are `addAction()`, `addBetweenAction()`, `moveUpAction()`, `moveDownAction()`, `cloneAction()` and `deleteAction()`. All defaults use `Action`; item toolbar buttons use its `link()` presentation. You may mutate the supplied button and return nothing, return it fluently, or return another schema component. Replacing the component or its `action()` also replaces its default operation.
 
 Calling a customization method again replaces its callback; passing `null` restores its default. Item callbacks run inside the item's state scope, while the add callback runs inside the repeater's scope. They support utility injection and item context. The repeater's capability settings still control which buttons appear, and its default operations recheck those settings and processing limits on the server.

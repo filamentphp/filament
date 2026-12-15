@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
-use filament::persistence::{ModelPersistence, Operation, Relationship};
+use filament::persistence::{ModelPersistence, Operation};
 use filament::props::Prop;
 use filament::schemas::{Component, CustomComponent, Section};
 use filament::{Context, Page, Panel, Subject};
@@ -126,11 +126,10 @@ async fn singular_conditions_accept_fixed_values_and_expressions_on_public_compo
                 .state_path("details")
                 .relationship_condition(|_: Context| async { Err(laravel::abort(500)) })
                 .relationship_condition(false)
-                .relationship(
-                    Relationship::new(Article::details).persistence(
-                        ModelPersistence::<Details>::new()
-                            .authorize_using(|_, _| async { Err(laravel::abort(403)) }),
-                    ),
+                .relationship(Article::details)
+                .relationship_persistence(
+                    ModelPersistence::<Details>::new()
+                        .authorize_using(|_, _| async { Err(laravel::abort(403)) }),
                 )
                 .schema([TextInput::new(Details::summary)]),
         )),
@@ -202,19 +201,18 @@ async fn condition_callbacks_read_server_only_helpers_before_new_owners_exist_bu
                 .submitted(false),
             Section::new("Details")
                 .state_path("details")
-                .relationship(Relationship::new(Article::details).persistence(
-                    ModelPersistence::<Details>::new().authorize_using(
-                        |context: Context, operation| async move {
-                            if operation == Operation::Create {
-                                let parent = context
-                                    .parent_subject::<Article>()?
-                                    .expect("saved owner in write authorization");
-                                assert_ne!(parent.id, 0);
-                                assert!(context.subject::<Details>()?.is_none());
-                            }
-                            Ok(())
-                        },
-                    ),
+                .relationship(Article::details)
+                .relationship_persistence(ModelPersistence::<Details>::new().authorize_using(
+                    |context: Context, operation| async move {
+                        if operation == Operation::Create {
+                            let parent = context
+                                .parent_subject::<Article>()?
+                                .expect("saved owner in write authorization");
+                            assert_ne!(parent.id, 0);
+                            assert!(context.subject::<Details>()?.is_none());
+                        }
+                        Ok(())
+                    },
                 ))
                 .relationship_condition(condition)
                 .schema([TextInput::new(Details::summary)]),
@@ -441,28 +439,28 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
                 TextInput::new(Article::title),
                 Section::new("Featured note")
                     .state_path("featured")
-                    .relationship(Relationship::new(Article::featured_note).persistence(
-                        ModelPersistence::<Note>::new().authorize_using(
-                            move |context: Context, operation| {
-                                let denied = deny_note.load(Ordering::SeqCst);
-                                async move {
-                                    context
-                                        .parent_subject::<Article>()?
-                                        .expect("owning article");
-                                    if operation == Operation::Delete && denied {
-                                        return Err(laravel::abort(403));
-                                    }
-                                    Ok(())
+                    .relationship(Article::featured_note)
+                    .relationship_persistence(ModelPersistence::<Note>::new().authorize_using(
+                        move |context: Context, operation| {
+                            let denied = deny_note.load(Ordering::SeqCst);
+                            async move {
+                                context
+                                    .parent_subject::<Article>()?
+                                    .expect("owning article");
+                                if operation == Operation::Delete && denied {
+                                    return Err(laravel::abort(403));
                                 }
-                            },
-                        ),
+                                Ok(())
+                            }
+                        },
                     ))
                     .relationship_condition(false)
                     .schema((
                         TextInput::new(Note::body),
                         Section::new("Annotation")
                             .state_path("annotation")
-                            .relationship(Relationship::new(Note::annotation).persistence(
+                            .relationship(Note::annotation)
+                            .relationship_persistence(
                                 ModelPersistence::<Annotation>::new().authorize_using(
                                     move |context: Context, operation| {
                                         let denied = deny_annotation.load(Ordering::SeqCst);
@@ -475,7 +473,7 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
                                         }
                                     },
                                 ),
-                            ))
+                            )
                             .relationship_condition(|_: Context| async { Err(laravel::abort(500)) })
                             .schema([TextInput::new(Annotation::content)]),
                     )),
@@ -598,10 +596,6 @@ async fn deleting_a_nested_singular_record_resolves_its_schema_beside_its_own_si
 }
 
 #[laravel::test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one transformed collection keeps the original item identities while checking fallback defaults and exclusions"
-)]
 async fn singular_conditions_keep_item_scopes_and_identity_across_collection_transforms() {
     let selected = Arc::new(AtomicU64::new(0));
     let editing = Arc::clone(&selected);
@@ -622,14 +616,13 @@ async fn singular_conditions_keep_item_scopes_and_identity_across_collection_tra
                         TextInput::new(Note::article_id).submitted(false),
                         TextInput::new("keep").default("no").submitted(false),
                         Repeater::new("excluded_annotations")
-                            .relationship(Relationship::new(Note::annotations).persistence(
-                                ModelPersistence::<Annotation>::new().authorize_using(|_, operation| async move {
+                            .relationship(Note::annotations)
+                            .relationship_persistence(ModelPersistence::<Annotation>::new().authorize_using(|_, operation| async move {
                                     if operation != Operation::Read {
                                         return Err(laravel::abort(403));
                                     }
                                     Ok(())
-                                }),
-                            ))
+                                }))
                             .submitted(false)
                             .schema([TextInput::new(Annotation::content)]),
                         Section::new("Annotation")

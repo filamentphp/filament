@@ -316,7 +316,7 @@ forms.NewTextInput("site_name").
 	Default("Acme Inc.")
 ```
 
-Text inputs and selects take a typed value, such as a `string`. Other fields take any value their state holds. Fields with items, such as repeaters, don't accept a default yet.
+Text inputs and selects take a typed value, such as a `string`. Other fields take any value their state holds. A [repeater](repeater) takes its starting items, or the number of empty items to start with using its `DefaultItems()` method. Custom fields with items don't accept a default yet.
 
 To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 

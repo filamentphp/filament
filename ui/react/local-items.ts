@@ -207,6 +207,39 @@ export function isCollection(plan: LocalItems, path: string) {
     return Object.hasOwn(plan.fields, templatePath(plan, path))
 }
 
+function itemKey() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) =>
+        byte.toString(16).padStart(2, '0'),
+    ).join('')
+}
+
+/** Fill a new item from the template, with each nested collection's default items. */
+function createItem(
+    plan: LocalItems,
+    values: Values,
+    source: string,
+    target: string,
+) {
+    const prefix = `${source}.__fi__.`
+    for (const [path, value] of Object.entries(plan.state!)) {
+        if (!path.startsWith(prefix)) continue
+        const suffix = path.slice(prefix.length)
+        // A nested template describes the nested collection's items, not this one's fields.
+        if (suffix.split('.').includes('__fi__')) continue
+        if (!Object.hasOwn(plan.fields, path)) {
+            values[`${target}.${suffix}`] = value
+            continue
+        }
+        const items = Array.from(
+            { length: plan.fields[path].defaultItems ?? 0 },
+            itemKey,
+        )
+        values[`${target}.${suffix}`] = items
+        for (const item of items)
+            createItem(plan, values, path, `${target}.${suffix}.${item}`)
+    }
+}
+
 /** Return `undefined` to defer to the server or `null` for a no-op at the limit. */
 export function editItems(
     plan: LocalItems,
@@ -251,26 +284,22 @@ export function editItems(
         )
             return
         if (items.length >= field.limit) return null
-        const key = Array.from(
-            crypto.getRandomValues(new Uint8Array(8)),
-            (byte) => byte.toString(16).padStart(2, '0'),
-        ).join('')
+        const key = itemKey()
         const after = edit.copy ?? edit.after
         const index =
             after === undefined ? items.length : items.indexOf(after) + 1
         if (after !== undefined && index === 0) return
         values[name] = [...items.slice(0, index), key, ...items.slice(index)]
 
-        const prefix = edit.copy ? `${name}.${edit.copy}.` : `${source}.__fi__.`
-        for (const [path, value] of Object.entries(
-            edit.copy ? previous : plan.state!,
-        )) {
-            if (!path.startsWith(prefix)) continue
-            const suffix = path.slice(prefix.length)
-            // A nested template describes a future add, not an initial child.
-            if (!edit.copy && suffix.split('.').includes('__fi__')) continue
-            values[`${name}.${key}.${suffix}`] =
-                !edit.copy && Object.hasOwn(plan.fields, path) ? [] : value
+        if (edit.copy) {
+            const prefix = `${name}.${edit.copy}.`
+            for (const [path, value] of Object.entries(previous)) {
+                if (path.startsWith(prefix))
+                    values[`${name}.${key}.${path.slice(prefix.length)}`] =
+                        value
+            }
+        } else {
+            createItem(plan, values, source, `${name}.${key}`)
         }
         let count = 0
         for (const [path, value] of Object.entries(values)) {

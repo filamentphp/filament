@@ -81,6 +81,9 @@ class Context
     /** @var array<array-key, mixed> | null */
     protected ?array $parentData = null;
 
+    /** @var Closure(string, bool): array<array-key, mixed> | null */
+    protected ?Closure $itemStateResolver = null;
+
     /** @var list<array<array-key, mixed>> */
     protected array $ancestorDrafts = [];
 
@@ -349,6 +352,53 @@ class Context
         $item = ($this->getParentRepeaterEntries()[1] ?? null)?->component;
 
         return $item instanceof Item ? (string) $item->getKey() : null;
+    }
+
+    /**
+     * Validates the parent repeater's item that holds the current component, and returns its submitted data. While an action
+     * runs, validation errors stop it and show on the item's fields.
+     *
+     * @return array<array-key, mixed>
+     */
+    public function getParentRepeaterItemState(): array
+    {
+        return $this->resolveParentRepeaterItemState(validate: true);
+    }
+
+    /**
+     * Returns the submitted data of the parent repeater's item that holds the current component, without validating it.
+     *
+     * @return array<array-key, mixed>
+     */
+    public function getParentRepeaterItemStateSnapshot(): array
+    {
+        return $this->resolveParentRepeaterItemState(validate: false);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  Closure(string, bool): array<array-key, mixed>  $resolver
+     */
+    public function withItemStateResolver(Closure $resolver): static
+    {
+        $context = clone $this;
+        $context->itemStateResolver = $resolver;
+
+        return $context;
+    }
+
+    /** @return array<array-key, mixed> */
+    protected function resolveParentRepeaterItemState(bool $validate): array
+    {
+        $path = $this->getParentRepeaterStatePath();
+        $item = $this->getParentRepeaterItemKey();
+
+        if ($path === null || $item === null || $this->itemStateResolver === null) {
+            throw new LogicException('A repeater item\'s state is only available while an action inside the item runs.');
+        }
+
+        return ($this->itemStateResolver)($path . '.' . $item, $validate);
     }
 
     /** The zero-based position of the parent repeater's item that holds the current component. */

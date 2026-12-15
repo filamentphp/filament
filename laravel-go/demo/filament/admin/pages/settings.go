@@ -197,6 +197,7 @@ func Settings() *filament.Page {
 					forms.NewRepeater("members").
 						Label("Members").
 						AddActionLabel("Add member").
+						DefaultItems(0).
 						Schema([]filament.Component{
 							forms.NewTextInput("name").Label("Name").Required(true),
 							forms.NewSelect("role").

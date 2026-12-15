@@ -180,7 +180,7 @@ func TestRulesInARepeaterItemReadTheItemsSiblings(t *testing.T) {
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
 		forms.NewTextInput("email"),
-		forms.NewRepeater("members").Schema([]filament.Component{
+		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
 			forms.NewTextInput("email"),
 			forms.NewTextInput("confirm_email").Rules([]validation.Rule{matching}),
 		}),
@@ -210,7 +210,7 @@ func TestRulesReadARepeaterItemByItsKey(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		forms.NewRepeater("members").Schema([]filament.Component{
+		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
 			forms.NewTextInput("email"),
 		}),
 		forms.NewTextInput("lead").Rules([]validation.Rule{
@@ -315,7 +315,7 @@ func TestValidatedFalseSkipsAFieldLeftOutOfTheSubmission(t *testing.T) {
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
 		forms.NewTextInput("token").Submitted(false).Validated(false).Required(true).Rules([]validation.Rule{rule.Min(10)}),
 		forms.NewTextInput("pin").Submitted(false).Rules([]validation.Rule{rule.Min(4)}),
-		forms.NewRepeater("drafts").Submitted(false).Validated(false).Schema([]filament.Component{
+		forms.NewRepeater("drafts").DefaultItems(0).Submitted(false).Validated(false).Schema([]filament.Component{
 			forms.NewTextInput("body").Required(true),
 		}),
 		// Validated(false) doesn't affect a field that's submitted.

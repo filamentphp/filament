@@ -260,7 +260,7 @@ You can request a replacement from an action handler or its `Before()` or `After
 
 ## Customizing repeater buttons
 
-Use `ModifyDeleteActionUsing()` to customize the existing delete button. For example, ask for [confirmation](#asking-for-confirmation) before removing an item from the draft:
+Use `DeleteAction()` to customize the existing delete button. For example, ask for [confirmation](#asking-for-confirmation) before removing an item from the draft:
 
 ```go
 import (
@@ -270,7 +270,7 @@ import (
 )
 
 forms.NewRepeater("members").
-	ModifyDeleteActionUsing(func(action *actions.Action) *actions.Action {
+	DeleteAction(func(action *actions.Action) *actions.Action {
 		return action.RequiresConfirmation(true)
 	}).
 	Schema([]filament.Component{forms.NewTextInput("name")})
@@ -278,7 +278,7 @@ forms.NewRepeater("members").
 
 Confirming removes the item from the draft. It doesn't submit the form or immediately delete a related record.
 
-You can also customize the other buttons with `ModifyAddActionUsing()`, `ModifyAddBetweenActionUsing()`, `ModifyMoveUpActionUsing()`, `ModifyMoveDownActionUsing()` and `ModifyDuplicateActionUsing()`. Each callback receives a fresh [action](#adding-actions-to-a-schema) with its operation configured. Here the add button gets a new label and icon, and the delete button opens a custom confirmation naming the member:
+You can also customize the other buttons with `AddAction()`, `AddBetweenAction()`, `CloneAction()`, `MoveUpAction()`, `MoveDownAction()`, `ReorderAction()`, `CollapseAction()`, `ExpandAction()`, `CollapseAllAction()` and `ExpandAllAction()`. Collapsing and expanding happen in the browser, so those actions can't ask for confirmation or open a modal. Each callback receives a fresh [action](#adding-actions-to-a-schema) with its operation configured. Here the add button gets a new label and icon, and the delete button opens a custom confirmation naming the member:
 
 ```go
 import (
@@ -288,12 +288,12 @@ import (
 )
 
 forms.NewRepeater("members").
-	ModifyAddActionUsing(func(action *actions.Action) *actions.Action {
+	AddAction(func(action *actions.Action) *actions.Action {
 		return action.
 			Label("Invite member").
 			Icon(filament.HeroiconPlus)
 	}).
-	ModifyDeleteActionUsing(func(ctx *filament.Context, action *actions.Action) (filament.Component, error) {
+	DeleteAction(func(ctx *filament.Context, action *actions.Action) (filament.Component, error) {
 		return action.
 			Label("Remove").
 			Modal(actions.NewModal().
@@ -302,6 +302,6 @@ forms.NewRepeater("members").
 	Schema([]filament.Component{forms.NewTextInput("name")})
 ```
 
-The contextual callback reads the current item's fields, its schema's subject, `ctx.ItemKey()` and `ctx.ItemIndex()`. The add action runs in the repeater's scope instead. Keep customization callbacks read-only: they run while resolving the schema, not just on click. Return `nil` to keep the supplied action or return another component to replace it. Replacing the component or its `Action()` also replaces the default operation. Calling a customization method again replaces its callback; pass a typed nil function to restore the default.
+The contextual callback reads the current item's fields, its schema's subject, `ctx.ItemKey()` and `ctx.ItemIndex()`. The add action runs in the repeater's scope instead. Keep customization callbacks read-only: they run while resolving the schema, not just on click. Return `nil` to keep the supplied action or return another component to replace it. Replacing the component or its `Action()` also replaces the default operation. Calling a customization method again replaces its callback; pass `true` to restore the default.
 
 The repeater's capability settings still control which buttons appear. Default operations check those settings and limits again on the server. Adding a confirmation or a required action form only controls that interaction. Validate the final collection when submitting or persisting the surrounding form.

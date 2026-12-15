@@ -35,7 +35,7 @@ func sectionSlotsConformancePage() *filament.Page {
 			Footer([]filament.Component{forms.NewTextInput("note").Default("Footer").Required(true), tool()}).
 			Schema([]filament.Component{forms.NewTextInput("mode").Default("monthly").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"afterHeader"})}),
 		forms.NewTextInput("event"),
-		forms.NewRepeater("rows").Schema([]filament.Component{
+		forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
 			schemas.NewSection("Row").Key("card").AfterHeader([]filament.Component{forms.NewTextInput("note").Default("Row"), tool()}).
 				Footer([]filament.Component{schemas.NewText(func(ctx *filament.Context) (string, error) { return ctx.String("../label"), nil })}).
 				Schema([]filament.Component{forms.NewTextInput("label")}),

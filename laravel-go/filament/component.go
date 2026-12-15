@@ -26,6 +26,7 @@ type componentSettings struct {
 	disabled              Prop[bool]
 	subject               subjectSetting
 	relationship          *relationshipSetting
+	relationshipBinding   relationshipBinding
 	relationshipCondition Prop[bool]
 }
 
@@ -79,13 +80,22 @@ func (c *ComponentBase[Self]) WithoutSubject() Self {
 // Relationship loads and saves an owned singular relationship at StatePath,
 // which defaults to the relationship's column name, such as `metadata` for
 // "Metadata". Parent is explicit because the native model APIs require its
-// static type. An optional policy adds checks or custom persistence within
-// the form's authorization.
-func (c *ComponentBase[Self]) Relationship[Parent, Related any](name string, policies ...*ModelPersistence[Related]) Self {
-	c.relationship = newRelationship[Parent, Related](name, policies, false)
+// static type. [ComponentBase.RelationshipPersistence] customizes it.
+func (c *ComponentBase[Self]) Relationship[Parent, Related any](name string) Self {
+	c.relationship = bindRelationship[Parent, Related](&c.relationshipBinding, name, false)
 	if !c.statePathSet {
 		c.statePath = db.ColumnName(name)
 	}
+
+	return c.self
+}
+
+// RelationshipPersistence adds checks or custom persistence to the
+// [ComponentBase.Relationship], within the form's authorization, before or
+// after it's set. Its model must be the relationship's related model.
+func (c *ComponentBase[Self]) RelationshipPersistence[Related any](persistence *ModelPersistence[Related]) Self {
+	c.relationshipBinding.persistence, c.relationshipBinding.hasPersistence = persistence, true
+	c.relationship = c.relationshipBinding.setting()
 
 	return c.self
 }
@@ -98,6 +108,11 @@ func (c *ComponentBase[Self]) RelationshipCondition[V bool | func(ctx *Context) 
 
 	return c.self
 }
+
+// Validate reports a [ComponentBase.RelationshipPersistence] that doesn't fit
+// its [ComponentBase.Relationship]. A component that adds its own checks
+// joins these.
+func (c *ComponentBase[Self]) Validate() error { return c.relationshipBinding.validate() }
 
 // Key sets the key that addresses the component on its page, for its
 // methods and for partial renders. Keys nest: a component's absolute key is

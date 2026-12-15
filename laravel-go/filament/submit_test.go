@@ -26,7 +26,7 @@ func TestFieldsCanHideWhatUsersTypeTransformTheirValueAndStayOutOfTheSubmission(
 				return strings.TrimSpace(ctx.String("password")) != "", nil
 			}),
 		forms.NewTextInput("confirmation").Password().Required(true).Submitted(false),
-		forms.NewRepeater("drafts").Submitted(false).Schema([]filament.Component{forms.NewTextInput("text")}),
+		forms.NewRepeater("drafts").DefaultItems(0).Submitted(false).Schema([]filament.Component{forms.NewTextInput("text")}),
 	}))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.type", "password")
@@ -51,11 +51,11 @@ func TestDisabledFieldsStartWithTheirDefaultAndADisabledRepeaterKeepsItsItems(t 
 			return map[string]any{"locked": []any{map[string]any{"name": "Ada"}}}, nil
 		}).
 		Schema([]filament.Component{
-			forms.NewRepeater("members").Schema([]filament.Component{
+			forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
 				forms.NewTextInput("name"),
 				forms.NewTextInput("role").Default("member").Disabled(true),
 			}),
-			forms.NewRepeater("locked").Disabled(true).Schema([]filament.Component{forms.NewTextInput("name")}),
+			forms.NewRepeater("locked").DefaultItems(0).Disabled(true).Schema([]filament.Component{forms.NewTextInput("name")}),
 		}))
 
 	// A new item's disabled field reaches the browser with its default.
@@ -129,7 +129,7 @@ func TestASubmissionLeavesOutWhatIsntSubmittedWhereverItIs(t *testing.T) {
 			name: "the fields of a repeater's items",
 			schema: []filament.Component{
 				forms.NewTextInput("title"),
-				forms.NewRepeater("members").Schema([]filament.Component{
+				forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
 					forms.NewTextInput("name").SubmitUsing(func(ctx *filament.Context, value any) (any, error) {
 						return ctx.String("name") + " at " + ctx.String("../../title"), nil
 					}),
@@ -245,7 +245,7 @@ func TestTheBrowserGetsNoValueForAFieldHiddenByAFixedValueOrACallback(t *testing
 			// shows a disabled one, so it gets their values.
 			forms.NewTextInput("shown").Hidden(filament.State("name").Is("Grace")),
 			forms.NewTextInput("locked").Disabled(true),
-			forms.NewRepeater("internal").Hidden(true).Schema([]filament.Component{forms.NewTextInput("text")}),
+			forms.NewRepeater("internal").DefaultItems(0).Hidden(true).Schema([]filament.Component{forms.NewTextInput("text")}),
 			schemas.NewSection("Audit").StatePath("audit").Hidden(true).Schema([]filament.Component{forms.NewTextInput("by")}),
 		}))
 
@@ -335,8 +335,8 @@ func TestHiddenOrDisabledFieldsThatOptInAreSubmitted(t *testing.T) {
 			// One that's both needs both.
 			forms.NewTextInput("both").Hidden(true).Disabled(true).SubmittedWhenHidden(true),
 			// A field with items that opts in covers the fields inside it.
-			forms.NewRepeater("items").Disabled(true).SubmittedWhenDisabled(true).Schema([]filament.Component{forms.NewTextInput("name")}),
-			forms.NewRepeater("notes").
+			forms.NewRepeater("items").DefaultItems(0).Disabled(true).SubmittedWhenDisabled(true).Schema([]filament.Component{forms.NewTextInput("name")}),
+			forms.NewRepeater("notes").DefaultItems(0).
 				Hidden(filament.Value(true).IsTrue()).
 				SubmittedWhenHidden(func(ctx *filament.Context) (bool, error) { return ctx.String("secret") != "skip", nil }).
 				Schema([]filament.Component{forms.NewTextInput("text")}),
@@ -382,7 +382,7 @@ func TestAnOptedInFieldFollowsItsRepeaterAndValidatesAValueAShownFieldShares(t *
 		Schema([]filament.Component{
 			// A repeater that isn't submitted doesn't submit its items' fields,
 			// even ones that opt in, nor validate them.
-			forms.NewRepeater("items").Hidden(true).Schema([]filament.Component{forms.NewTextInput("name").Required(true).SubmittedWhenHidden(true)}),
+			forms.NewRepeater("items").DefaultItems(0).Hidden(true).Schema([]filament.Component{forms.NewTextInput("name").Required(true).SubmittedWhenHidden(true)}),
 			// The browser holds the value of a path a field that isn't disabled
 			// shares, so a disabled field that opts in validates it.
 			forms.NewTextInput("code").Key("a").Hidden(filament.Value(true).IsTrue()).MaxLength(3),

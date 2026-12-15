@@ -43,9 +43,12 @@ export const iconAliases = {
     'forms::components.file-upload.placeholder': 'heroicon-o-arrow-up-tray',
     'forms::components.file-upload.placeholder.avatar': 'heroicon-o-user',
     'forms::components.repeater.actions.clone': 'heroicon-m-document-duplicate',
+    'forms::components.repeater.actions.collapse': 'heroicon-m-chevron-up',
     'forms::components.repeater.actions.delete': 'heroicon-m-trash',
+    'forms::components.repeater.actions.expand': 'heroicon-m-chevron-down',
     'forms::components.repeater.actions.move-down': 'heroicon-m-arrow-down',
     'forms::components.repeater.actions.move-up': 'heroicon-m-arrow-up',
+    'forms::components.repeater.actions.reorder': 'heroicon-m-arrows-up-down',
     'forms::components.select.actions.clear': 'heroicon-c-x-mark',
     'forms::components.text-input.actions.copy':
         'heroicon-m-clipboard-document-list',

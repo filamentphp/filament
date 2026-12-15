@@ -205,14 +205,14 @@ it('rejects non-boolean expression results instead of coercing protected-state f
         expect(fn () => TextInput::make('contact')->{$shortcut}($expression))->toThrow(LogicException::class);
     }
 
-    foreach (['addable' => 'add', 'addBetween' => 'add', 'reorderable' => 'reorder', 'deletable' => 'delete', 'duplicable' => 'duplicate'] as $setting => $method) {
+    foreach (['addable' => 'add', 'addBetween' => 'add', 'reorderable' => 'reorder', 'deletable' => 'delete', 'cloneable' => 'clone'] as $setting => $method) {
         $field = Repeater::make('members')->{$setting}($expression);
         $context->set('members', ['kept' => ['name' => 'Ada']]);
         $arguments = ['item' => 'kept', 'items' => ['kept'], ...($setting === 'addBetween' ? ['after' => 'kept'] : [])];
 
         expect(fn () => $field->getMethods()[$method]->call($context, $arguments, $field))
             ->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
-        expect(fn () => in_array($setting, ['deletable', 'duplicable'], true)
+        expect(fn () => in_array($setting, ['deletable', 'cloneable'], true)
             ? $field->getItemProps($context->inside('members.kept'))
             : $field->getProps($context))
             ->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');

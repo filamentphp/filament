@@ -7,6 +7,7 @@ use laravel::validation::Rule;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use crate::actions::Action;
 use crate::expression::{Expression, Node};
 use crate::forms::{CallbackFuture, FormState, relative};
 use crate::schemas::Component;
@@ -365,6 +366,18 @@ impl<C: Into<Component>> From<Vec<C>> for Prop<Vec<Component>> {
 impl<C: Into<Component>, const N: usize> From<[C; N]> for Prop<Vec<Component>> {
     fn from(components: [C; N]) -> Self {
         Self::fixed(components.into_iter().map(Into::into).collect())
+    }
+}
+
+impl From<Vec<Action>> for Prop<Vec<Action>> {
+    fn from(actions: Vec<Action>) -> Self {
+        Self::fixed(actions)
+    }
+}
+
+impl<const N: usize> From<[Action; N]> for Prop<Vec<Action>> {
+    fn from(actions: [Action; N]) -> Self {
+        Self::fixed(actions.into())
     }
 }
 

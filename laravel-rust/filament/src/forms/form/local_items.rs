@@ -197,7 +197,8 @@ impl LocalItems {
         if !reusable && branch.preview {
             return None;
         }
-        for (path, limit) in branch.collections {
+        let mut copies = Vec::new();
+        for (path, limit, default_items) in branch.collections {
             let mode = if reusable {
                 self.templates.insert(path.clone(), limit);
                 "create"
@@ -207,8 +208,22 @@ impl LocalItems {
                 "existing"
             };
             self.has_edits |= !branch.server;
-            self.fields
-                .insert(path, json!({"limit": limit, "mode": mode}));
+            let mut field = json!({"limit": limit, "mode": mode});
+            // A new surrounding item starts a nested collection with its default items, which
+            // only the server can build when their count isn't fixed.
+            if reusable && let Some((owner, _)) = path.rsplit_once(".__fi__.") {
+                match default_items {
+                    Some(0) => {}
+                    Some(count) => field["defaultItems"] = json!(count),
+                    None => copies.push(owner.to_owned()),
+                }
+            }
+            self.fields.insert(path, field);
+        }
+        for owner in copies {
+            if let Some(field) = self.fields.get_mut(&owner) {
+                field["mode"] = json!("copy");
+            }
         }
         Some(reusable)
     }
@@ -282,7 +297,10 @@ impl LocalItems {
                 let nested = join(&path, ITEM);
                 // Any edit can change row counts and positions used by another control.
                 branch.server |= !field.supports_local_item_controls();
-                branch.collections.push((path, limit));
+                let default_items = field
+                    .local_default_item_count()
+                    .filter(|count| *count <= limit);
+                branch.collections.push((path, limit, default_items));
                 (schema.value()?, nested)
             }
         };
@@ -302,7 +320,8 @@ impl LocalItems {
 
 #[derive(Default)]
 struct Branch {
-    collections: Vec<(String, usize)>,
+    /// Each collection's path, limit and fixed default item count.
+    collections: Vec<(String, usize, Option<usize>)>,
     preview: bool,
     existing_only: bool,
     server: bool,

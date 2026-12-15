@@ -2195,8 +2195,13 @@
                                         "addBetween",
                                         "moveUp",
                                         "moveDown",
+                                        "reorder",
                                         "delete",
-                                        "duplicate"
+                                        "clone",
+                                        "collapse",
+                                        "expand",
+                                        "collapseAll",
+                                        "expandAll"
                                     ],
                                     "description": "Only present while the configured control retains its default operation."
                                 }
@@ -2767,6 +2772,10 @@
                                     "server"
                                 ],
                                 "description": "Most the browser can do: create from defaults, copy a row, move/remove existing rows, or just count them toward the limit."
+                            },
+                            "defaultItems": {
+                                "type": "number",
+                                "description": "How many empty items a new surrounding item starts this collection with."
                             }
                         },
                         "required": [
@@ -3985,9 +3994,21 @@
                     "type": "boolean",
                     "description": "Whether the user can add items."
                 },
+                "cloneable": {
+                    "type": "boolean",
+                    "description": "Whether items can be cloned, unless an item's own `cloneable` says otherwise."
+                },
                 "reorderable": {
                     "type": "boolean",
                     "description": "Whether the user can reorder the items."
+                },
+                "reorderableWithDragAndDrop": {
+                    "type": "boolean",
+                    "description": "Whether the user can drag items to reorder them, with hidden move buttons for keyboard users."
+                },
+                "reorderableWithButtons": {
+                    "type": "boolean",
+                    "description": "Whether each item shows move up and move down buttons."
                 },
                 "addBetween": {
                     "type": "boolean",
@@ -4000,6 +4021,57 @@
                 "addActionAlignment": {
                     "$ref": "#/definitions/Alignment",
                     "description": "Where the add button sits under the items."
+                },
+                "minItems": {
+                    "type": [
+                        "number",
+                        "null"
+                    ],
+                    "description": "The fewest and most items the form accepts. The add and clone buttons hide at the maximum."
+                },
+                "maxItems": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "collapsible": {
+                    "type": "boolean",
+                    "description": "Whether the user can collapse and expand items, which stays in the browser."
+                },
+                "collapsed": {
+                    "type": "boolean",
+                    "description": "Whether items start collapsed."
+                },
+                "itemNumbers": {
+                    "type": "boolean",
+                    "description": "Whether each item's header shows its position."
+                },
+                "itemHeaders": {
+                    "type": "boolean",
+                    "description": "Whether items have a header for their label and actions."
+                },
+                "truncateItemLabel": {
+                    "type": "boolean",
+                    "description": "Whether a long item label is cut short on one line."
+                },
+                "labelBetweenItems": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text shown between items, or null for none."
+                },
+                "compact": {
+                    "type": "boolean",
+                    "description": "Whether a table repeater uses less padding."
+                },
+                "grid": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "number"
+                    },
+                    "description": "Columns of items at each breakpoint, when the items sit in a grid."
                 },
                 "simple": {
                     "type": "boolean",
@@ -4019,17 +4091,29 @@
                 "addBetween",
                 "addBetweenActionLabel",
                 "addable",
+                "cloneable",
+                "collapsed",
+                "collapsible",
+                "compact",
                 "disabled",
                 "helperText",
+                "itemHeaders",
+                "itemNumbers",
                 "label",
+                "labelBetweenItems",
                 "live",
+                "maxItems",
+                "minItems",
                 "name",
                 "reorderable",
+                "reorderableWithButtons",
+                "reorderableWithDragAndDrop",
                 "required",
-                "simple"
+                "simple",
+                "truncateItemLabel"
             ],
             "additionalProperties": false,
-            "description": "The `props` of a `repeater` component. Its value is its item keys in order, and its `schema` holds a `repeater-item` for each, whose fields' state paths follow the repeater's and the item's key, such as `members.k3f9.name`. Its writing methods change the items: `add` with `{}`, or `{ after }` to add an item right after another, `delete` and `duplicate` with `{ item }`, and `reorder` with `{ items }`, which holds every key once. The server checks button permissions when handling these methods. Non-live repeaters can apply equivalent edits locally when the form supplies `localItems`."
+            "description": "The `props` of a `repeater` component. Its value is its item keys in order, and its `schema` holds a `repeater-item` for each, whose fields' state paths follow the repeater's and the item's key, such as `members.k3f9.name`. Its writing methods change the items: `add` with `{}`, or `{ after }` to add an item right after another, `delete` and `clone` with `{ item }`, and `reorder` with `{ items }`, which holds every key once. The server checks button permissions when handling these methods. Non-live repeaters can apply equivalent edits locally when the form supplies `localItems`."
         },
         "RepeaterItemProps": {
             "type": "object",
@@ -4041,14 +4125,21 @@
                 "deletable": {
                     "type": "boolean"
                 },
-                "duplicable": {
+                "cloneable": {
                     "type": "boolean"
+                },
+                "label": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The item's label from `itemLabel()`, or null when it has none."
                 }
             },
             "required": [
                 "item"
             ],
-            "description": "The `props` of a `repeater-item` component: its key in its repeater, and whether the user can delete or duplicate it, which are allowed when left out. Record-backed items send `duplicable: false`."
+            "description": "The `props` of a `repeater-item` component: its key in its repeater, and whether the user can delete it, allowed when left out, whether the user can clone it, which follows the repeater's `cloneable` when left out, and its label. Record-backed items send `cloneable: false`."
         },
         "CustomSchemaComponent": {
             "type": "object",

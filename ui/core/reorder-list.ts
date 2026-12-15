@@ -5,15 +5,16 @@ import {
     type ReorderDraft,
 } from '@ui-sdk/core'
 
-interface UploadListOptions {
+interface ReorderListOptions {
     value: string[]
     grid: boolean
     labelFor: (key: string) => string | undefined
     onValueChange: (order: string[]) => void
 }
 
-export const uploadList = definePrimitive({
-    name: 'upload-list',
+/** A list or grid of keyed items that the pointer or keyboard can reorder. */
+export const reorderList = definePrimitive({
+    name: 'reorder-list',
     options: {
         value: 'list',
         grid: 'boolean',
@@ -21,7 +22,7 @@ export const uploadList = definePrimitive({
         onValueChange: 'callback',
     },
     controlled: ['value'],
-    state: ({ value }: UploadListOptions) => ({
+    state: ({ value }: ReorderListOptions) => ({
         value,
         moving: null as ReorderDraft | null,
     }),

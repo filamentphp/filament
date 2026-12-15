@@ -90,6 +90,7 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 
 	// Empty optional fields save as nothing.
 	submit(client, map[string]any{
+		"members":       []string{},
 		"site_name":     "Acme",
 		"support_email": "",
 		"contact_by":    nil,
@@ -109,6 +110,7 @@ func TestEachAppHasItsOwnSettings(t *testing.T) {
 	first := tests.New(t)
 
 	submit(first, map[string]any{
+		"members":    []string{},
 		"site_name":  "Changed",
 		"contact_by": nil,
 		"country":    "fr",
@@ -122,6 +124,7 @@ func TestTheSettingsReportEachInvalidField(t *testing.T) {
 	client := tests.New(t)
 
 	errors := submit(client, map[string]any{
+		"members":       []string{},
 		"site_name":     "",
 		"support_email": "not-an-email",
 		"satisfaction":  9,
@@ -142,7 +145,7 @@ func TestTheSettingsReportEachInvalidField(t *testing.T) {
 		t.Errorf("got the errors %v", errors)
 	}
 
-	submit(client, map[string]any{"site_name": "Acme", "contact_by": nil}).
+	submit(client, map[string]any{"site_name": "Acme", "contact_by": nil, "members": []string{}}).
 		AssertJSONPath("errors", map[string]any{"country": "The country field is required."})
 }
 

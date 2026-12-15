@@ -92,7 +92,7 @@ func projectBrief() *schemas.Section {
 
 	return schemas.NewSection("Project brief").
 		Description("Optional. Clear the summary and save to remove the brief.").
-		StatePath("brief").Relationship[models.Project]("Brief", persistence).
+		StatePath("brief").Relationship[models.Project, models.ProjectBrief]("Brief").RelationshipPersistence(persistence).
 		RelationshipCondition(filament.State("brief.summary").IsFilled()).
 		Schema([]filament.Component{
 			forms.NewTextInput("summary").Label("Brief summary").MaxLength(255),

@@ -614,7 +614,7 @@ func TestFileUploadsStoreTheCurrentRepeaterItemAfterValidationBeforeTheFormHandl
 	var paths []string
 	var submitted []map[string]string
 	form := forms.NewForm("form").Schema([]filament.Component{
-		forms.NewRepeater("rows").Schema([]filament.Component{
+		forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
 			forms.NewFileUpload("photo").Upload(documents()).Required(true).StoreFiles(false).
 				SubmitUsing(func(ctx *filament.Context, value any) (any, error) {
 					path, err := ctx.CurrentUpload().Store(value.(string))

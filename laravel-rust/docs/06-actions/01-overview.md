@@ -267,25 +267,20 @@ Each customization callback receives a fresh `Action` with the repeater operatio
 
 ```rust
 use filament::Heroicon;
+use filament::actions::{Action, Modal};
 use filament::forms::{Repeater, TextInput};
-use filament::actions::Modal;
 
 Repeater::new("members")
-    .modify_add_action_using(|_, action| async move {
-        Ok(action
+    .add_action(|action: Action| {
+        action
             .label("Invite member")
             .icon(Heroicon::Plus)
-            .modal(Modal::new()
-                .heading("Add a member to this draft?")))
+            .modal(Modal::new().heading("Add a member to this draft?"))
     })
-    .modify_move_up_action_using(|_, action| async move {
-        Ok(action
-            .icon_button()
-            .icon(Heroicon::ArrowUp))
-    })
+    .move_up_action(|action: Action| action.icon_button().icon(Heroicon::ArrowUp))
     .schema([TextInput::new("name")])
 ```
 
-The available callbacks are `modify_add_action_using()`, `modify_add_between_action_using()`, `modify_move_up_action_using()`, `modify_move_down_action_using()`, `modify_duplicate_action_using()` and `modify_delete_action_using()`. All defaults use `Action`; item toolbar buttons use its `link()` presentation. Return the supplied action or another schema component. Replacing the component or its operation also replaces its default operation.
+The available callbacks are `add_action()`, `add_between_action()`, `move_up_action()`, `move_down_action()`, `clone_action()` and `delete_action()`. All defaults use `Action`; item toolbar buttons use its `link()` presentation. Return the supplied action, or pass an async closure that also receives the `Context` to read item context or return another schema component. Replacing the component or its operation also replaces its default operation.
 
-Calling a customization method again replaces its callback. `reset_action()` restores a default, for example `reset_action(RepeaterAction::Delete)` with `filament::forms::RepeaterAction`. The Add callback runs inside the repeater's scope, while the item callbacks run inside the item's scope. The repeater's capability settings still control which buttons appear, and its default operations recheck those settings and processing limits on the server. See [customizing repeater buttons](../forms/repeater#customizing-repeater-buttons) for reading item context in the callbacks.
+Calling a customization method again replaces its callback; passing `true` restores its default. Item callbacks run inside the item's state scope, while the add callback runs inside the repeater's scope. The repeater's capability settings still control which buttons appear, and its default operations recheck those settings and processing limits on the server. See [customizing the repeater item actions](../forms/repeater#customizing-the-repeater-item-actions) for reading item context in the callbacks.

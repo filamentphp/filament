@@ -598,7 +598,7 @@ func TestEntriesReadOnlyScalarFieldsAvailableToBrowserExpressions(t *testing.T) 
 		return map[string]any{"secret": "Private", "notes": []any{map[string]any{"body": "First"}}, "other": "Undeclared"}, nil
 	}).Schema(filament.NewSchema([]filament.Component{
 		forms.NewTextInput("secret").Hidden(func(*filament.Context) (bool, error) { return true, nil }),
-		forms.NewRepeater("notes").Schema([]filament.Component{forms.NewTextInput("body")}),
+		forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}),
 		forms.NewTextInput("city").Default("York").Hidden(filament.State("other").IsBlank()),
 		infolists.NewTextEntry("secret").Default(false),
 		infolists.NewTextEntry("notes").Default(0),
@@ -624,14 +624,14 @@ func TestEntryExpressionsReadOnlyRenderedItemSelectorsAndDirectStateReadsStillRe
 			"hidden": []any{map[string]any{"_record": 8}},
 		}, nil
 	}).Schema(filament.NewSchema([]filament.Component{
-		forms.NewRepeater("notes").RecordIdentity(true).Schema([]filament.Component{
+		forms.NewRepeater("notes").DefaultItems(0).RecordIdentity(true).Schema([]filament.Component{
 			infolists.NewTextEntry("status").State(filament.State("_record").IsFilled()),
 			infolists.NewTextEntry("_record").Default("Missing"),
 			infolists.NewTextEntry("private").State(filament.State("private").IsFilled()),
 		}),
-		forms.NewRepeater("hidden").RecordIdentity(true).Hidden(true),
+		forms.NewRepeater("hidden").DefaultItems(0).RecordIdentity(true).Hidden(true),
 		infolists.NewTextEntry("hidden").State(filament.State("hidden.0._record").IsFilled()),
-		forms.NewRepeater("hidden").Key("plain"),
+		forms.NewRepeater("hidden").DefaultItems(0).Key("plain"),
 		forms.NewTextInput("trigger").Live(true),
 	}).FromState(true)))
 	state := map[string]any{
@@ -768,7 +768,7 @@ func TestEntriesSendFixedAndExpressionDefaultsButResolveCallbackDefaultsLazilyOn
 func TestEntriesResolveStatePathsWithinRepeaterItemsAndSlots(t *testing.T) {
 	name := infolists.NewTextEntry("profile.office.name")
 	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{
-		forms.NewRepeater("people").Schema(func(*filament.Context) (*filament.Schema, error) {
+		forms.NewRepeater("people").DefaultItems(0).Schema(func(*filament.Context) (*filament.Schema, error) {
 			return filament.NewSchema([]filament.Component{
 				schemas.NewSection("Contact").StatePath("contact").
 					AfterHeader([]filament.Component{forms.NewTextInput("profile.name"), infolists.NewTextEntry("profile.name")}).
@@ -854,7 +854,7 @@ func TestEntriesInOrdinaryRepeaterItemsNeverUseItemKeysToSelectSubjectValues(t *
 		},
 	})).Schema([]filament.Component{
 		schemas.NewSection("Account").StatePath("account").Schema([]filament.Component{
-			forms.NewRepeater("contacts").Schema([]filament.Component{
+			forms.NewRepeater("contacts").DefaultItems(0).Schema([]filament.Component{
 				forms.NewTextInput("name").Live(true), name,
 				schemas.NewSection("Preview").Schema(filament.NewSchema([]filament.Component{name}).FromState(true)),
 			}),
@@ -873,7 +873,7 @@ func TestEntriesKeepDynamicItemScopesForMethodsAndPartialRenders(t *testing.T) {
 		"peek": filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) { return name.ResolveState(ctx) }),
 	})
 	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{
-		forms.NewRepeater("contacts").Schema(func(ctx *filament.Context) (*filament.Schema, error) {
+		forms.NewRepeater("contacts").DefaultItems(0).Schema(func(ctx *filament.Context) (*filament.Schema, error) {
 			value, err := name.ResolveState(ctx)
 			if err != nil {
 				return nil, err
@@ -911,7 +911,7 @@ func TestItemSchemaSubjectResolversTrackKeysAndPositionsAcrossReordering(t *test
 					"locked":   ctx.ItemIndex() == 0,
 				}, nil
 			}))
-			members := forms.NewRepeater("members").Schema(item).Deletable(func(ctx *filament.Context) (bool, error) {
+			members := forms.NewRepeater("members").DefaultItems(0).Schema(item).Deletable(func(ctx *filament.Context) (bool, error) {
 				values, err := ctx.Subject[map[string]any]()
 				return values != nil && (*values)["locked"] == false, err
 			})
@@ -946,7 +946,7 @@ func TestEntriesSupplyTheSameItemDefaultsWhenRenderingAndCallingRepeaterMethods(
 	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"members": []any{map[string]any{"name": "Ada"}}}, nil
 	}).Schema(filament.NewSchema([]filament.Component{
-		forms.NewRepeater("members").Deletable(allowed).Duplicable(allowed).
+		forms.NewRepeater("members").DefaultItems(0).Deletable(allowed).Cloneable(allowed).
 			Schema(func(*filament.Context) (*filament.Schema, error) {
 				return filament.NewSchema([]filament.Component{forms.NewTextInput("name")}).
 					Subject(filament.NewMapSubject(map[string]any{"locked": true})), nil
@@ -954,9 +954,9 @@ func TestEntriesSupplyTheSameItemDefaultsWhenRenderingAndCallingRepeaterMethods(
 	}).Subject(filament.NewMapSubject(map[string]any{"locked": false}))))
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.schema.0.schema.0.props.deletable", false).
-		AssertProp("page.schema.0.schema.0.schema.0.props.duplicable", false)
+		AssertProp("page.schema.0.schema.0.schema.0.props.cloneable", false)
 	state := map[string]any{"members": []string{"0"}, "members.0.name": "Ada"}
-	for _, method := range []string{"delete", "duplicate"} {
+	for _, method := range []string{"delete", "clone"} {
 		client.PostJSON(methodsURL, call("form.members", method, map[string]any{"item": "0"}, state)).AssertOK().AssertJSONMissingPath("state")
 	}
 }
@@ -1028,7 +1028,7 @@ func TestEntriesKeepTheirScopeWhenPersistenceLoadsAndReconstructsRelatedItems(t 
 
 				return err
 			})
-			notes := forms.NewRepeater("notes").Relationship[persistedArticle]("Notes", policy).Visible(visible("Root")).Schema(item).
+			notes := forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").RelationshipPersistence(policy).Visible(visible("Root")).Schema(item).
 				SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 					return append(value.([]any), map[string]any{"body": "Added"}), nil
 				})
@@ -1086,7 +1086,7 @@ func TestEntriesReadEachRelatedItemAndItsImmediateOwnerInsteadOfFormValues(t *te
 		})).Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
 		Schema([]filament.Component{
 			forms.NewTextInput("title").Live(true),
-			forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").
+			forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").
 				Schema([]filament.Component{
 					forms.NewTextInput("body"), entry, infolists.NewTextEntry("body"),
 					infolists.NewTextEntry("summary").State(entry.ResolveState),

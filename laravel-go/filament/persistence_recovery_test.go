@@ -57,11 +57,11 @@ func assertRecoveryTree(t *testing.T, client *laraveltest.Client, tree recoveryT
 func recoveryFields(details *filament.ModelPersistence[persistedDetails]) []filament.Component {
 	return []filament.Component{
 		forms.NewTextInput("title"),
-		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
+		forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
 			forms.NewTextInput("body"),
 			schemas.NewSection("").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").Schema([]filament.Component{forms.NewTextInput("content")}),
 		}),
-		schemas.NewSection("").StatePath("details").Relationship[persistedArticle]("Details", details).Schema([]filament.Component{forms.NewTextInput("summary")}),
+		schemas.NewSection("").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").RelationshipPersistence(details).Schema([]filament.Component{forms.NewTextInput("summary")}),
 	}
 }
 

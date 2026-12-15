@@ -140,21 +140,18 @@ fn settings() -> Form {
             reset_action(),
             title_editor(),
             Repeater::new("members")
+                .default_items(0)
                 .schema([TextInput::new("name")])
                 .after_state_updated(|context: Context| async move {
                     context.set("other", "Changed");
                     Ok(())
                 })
                 .deletable(|context: Context| async move { Ok(context.item_index() != Some(0)) })
-                .duplicable(
+                .cloneable(
                     |context: Context| async move { Ok(context.item_key() != Some("first")) },
                 )
-                .modify_add_action_using(|_, action| async move {
-                    Ok(action.requires_confirmation(true))
-                })
-                .modify_delete_action_using(|_, action| async move {
-                    Ok(action.label("Remove").requires_confirmation(true))
-                }),
+                .add_action(|action: Action| action.requires_confirmation(true))
+                .delete_action(|action: Action| action.label("Remove").requires_confirmation(true)),
             Section::new("Locked")
                 .disabled(true)
                 .schema([Action::new("visit")

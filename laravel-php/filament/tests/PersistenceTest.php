@@ -22,6 +22,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Method;
 use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -1577,7 +1578,7 @@ it('provides authorized related scopes to callbacks and rejects foreign selector
         'title' => 'Post', 'comments' => ['a'], 'comments.a._record' => $foreign->id, 'comments.a.body' => 'Forged',
     ]])->assertNotFound();
     expect($seen)->not->toContain('Secret');
-    $this->postJson('/admin/persistence', ['component' => 'form.comments', 'method' => 'duplicate', 'arguments' => ['item' => 'a'], 'state' => [
+    $this->postJson('/admin/persistence', ['component' => 'form.comments', 'method' => 'clone', 'arguments' => ['item' => 'a'], 'state' => [
         'title' => 'Post', 'comments' => ['a'], 'comments.a._record' => $comment->id, 'comments.a.body' => 'Owned',
     ]])->assertForbidden();
 });
@@ -2096,7 +2097,7 @@ it('keeps customized default repeater operations in the owner subject while cust
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         Repeater::make('comments')->relationship('comments')
             ->reorderable(static fn (PersistedPost $subject, Context $context): bool => $subject->id === $post->id && $context->getItemKey() === null)
-            ->modifyMoveDownActionUsing(static fn (Action $action, PersistedComment $subject): Action => $action->label('Move ' . $subject->body))
+            ->moveDownAction(static fn (Action $action, PersistedComment $subject): Action => $action->label('Move ' . $subject->body))
             ->schema([TextInput::make('body')]),
     ]));
     $second = $post->comments()->create(['body' => 'Second']);
@@ -2107,4 +2108,84 @@ it('keeps customized default repeater operations in the owner subject while cust
         'component' => 'form.comments.' . $item . '.@moveDownButton.button', 'method' => 'action', 'state' => $state,
     ])->assertOk()->assertJsonPath('result', true)->assertJsonPath('state.comments', array_reverse($state['comments']));
     expect($comment->fresh()->body)->toBe('Comment')->and($second->fresh()->body)->toBe('Second');
+});
+
+it('runs relationship data, query and record hooks while loading and saving a repeater and a section', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $first = $post->comments()->create(['body' => 'first']);
+    $hidden = $post->comments()->create(['body' => 'hidden']);
+    $removed = $post->comments()->create(['body' => 'removed']);
+    $skipped = $post->comments()->create(['body' => 'skipped']);
+    $events = [];
+    $log = static function (string $event) use (&$events): Closure {
+        return static function (Model $subject) use ($event, &$events): void {
+            $events[] = $event . ' ' . ($subject->body ?? $subject->summary) . (DB::transactionLevel() > 0 ? ' in transaction' : '');
+        };
+    };
+    $comments = postMapping()
+        ->modifyQueryUsing(static fn (HasMany $query) => $query->where('body', '!=', 'hidden'))
+        ->modifyRecordsUsing(static fn (Collection $records): Collection => $records->reverse()->reject(static fn (Model $record): bool => $record->body === 'skipped'))
+        ->mutateDataBeforeFillUsing(static fn (array $data): array => [...$data, 'body' => strtoupper($data['body'])])
+        ->mutateDataBeforeCreateUsing(static fn (array $data): array => [...$data, 'body' => $data['body'] . ' (new)'])
+        ->mutateDataBeforeSaveUsing(static fn (array $data): array => [...$data, 'body' => $data['body'] . ' (edited)'])
+        ->afterCreate($log('created'))->afterUpdate($log('updated'))->afterDelete($log('deleted'));
+    $metadata = postMapping()
+        ->mutateDataBeforeCreateUsing(static fn (array $data): array => [...$data, 'summary' => trim($data['summary'])])
+        ->afterCreate($log('created'));
+    registerPersistenceForm(persistenceForm(postMapping(), comments: $comments, metadata: $metadata, subject: static fn (): PersistedPost => $post->fresh()));
+
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state', static fn (array $state): bool => $state['comments'] === ['0', '1']
+            && $state['comments.0._record'] === $removed->id && $state['comments.0.body'] === 'REMOVED'
+            && $state['comments.1._record'] === $first->id && $state['comments.1.body'] === 'FIRST');
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'headline' => 'Saved', 'metadata' => true, 'metadata.summary' => ' Summary ', 'comments' => ['first', 'new'],
+        'comments.first._record' => $first->id, 'comments.first.body' => 'First', 'comments.first.replies' => [],
+        'comments.new.body' => 'Second', 'comments.new.replies' => [],
+    ]])->assertOk()->assertJsonMissingPath('errors');
+
+    expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['First (edited)', 'hidden', 'skipped', 'Second (new)'])
+        ->and($removed->fresh())->toBeNull()
+        ->and($post->metadata()->value('summary'))->toBe('Summary')
+        ->and($events)->toEqualCanonicalizing(['created Summary', 'updated First (edited)', 'created Second (new)', 'deleted removed']);
+});
+
+it('rejects query and record modifiers on a singular relationship, which would hide its record and save a second one', function (string $modifier): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $post->metadata()->create(['summary' => 'Hidden']);
+    registerPersistenceForm(persistenceForm(postMapping(), metadata: postMapping()->{$modifier}(static fn (mixed $value): mixed => $value), subject: static fn (): PersistedPost => $post->fresh()));
+
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->get('/admin/persistence', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, 'A singular relationship does not support `modifyQueryUsing()` or `modifyRecordsUsing()`.');
+})->with(['modifyQueryUsing', 'modifyRecordsUsing']);
+
+it('only updates related records the repeater loaded, and deletes every child of a removed item', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'comment']);
+    $skipped = $post->comments()->create(['body' => 'skipped']);
+    $shownReply = $comment->replies()->create(['body' => 'shown']);
+    $hiddenReply = $comment->replies()->create(['body' => 'hidden']);
+    registerPersistenceForm(persistenceForm(
+        postMapping(),
+        comments: postMapping()->modifyRecordsUsing(static fn (Collection $records): Collection => $records->reject(static fn (Model $record): bool => $record->body === 'skipped')),
+        replies: postMapping()->modifyQueryUsing(static fn (HasMany $query) => $query->where('body', '!=', 'hidden')),
+        subject: static fn (): PersistedPost => $post->fresh(),
+    ));
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'headline' => 'Post', 'comments' => ['forged'],
+        'comments.forged._record' => $skipped->id, 'comments.forged.body' => 'Overwritten', 'comments.forged.replies' => [],
+    ]])->assertNotFound();
+    expect($skipped->fresh()->body)->toBe('skipped')->and($comment->fresh())->not->toBeNull();
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'headline' => 'Post', 'comments' => [],
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect($comment->fresh())->toBeNull()
+        ->and($shownReply->fresh())->toBeNull()
+        ->and($hiddenReply->fresh())->toBeNull()
+        ->and($skipped->fresh())->not->toBeNull();
 });

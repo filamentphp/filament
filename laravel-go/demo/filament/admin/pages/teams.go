@@ -144,23 +144,23 @@ func teamMembers() *forms.Repeater {
 			return nil, nil
 		}))
 
-	return forms.NewRepeater("members").AddActionLabel("Add member").AddBetween(true).MaxItemsForProcessing(20).
-		ModifyAddActionUsing(func(action *actions.Action) *actions.Action {
+	return forms.NewRepeater("members").AddActionLabel("Add member").AddBetween(true).Cloneable(true).MaxItemsForProcessing(20).
+		AddAction(func(action *actions.Action) *actions.Action {
 			return action.Icon(filament.HeroiconPlus)
 		}).
-		ModifyAddBetweenActionUsing(func(action *actions.Action) *actions.Action {
+		AddBetweenAction(func(action *actions.Action) *actions.Action {
 			return action.Label("Insert member").Icon(filament.HeroiconPlus)
 		}).
-		ModifyMoveUpActionUsing(func(action *actions.Action) *actions.Action {
+		MoveUpAction(func(action *actions.Action) *actions.Action {
 			return action.IconButton().Icon(filament.HeroiconArrowUp)
 		}).
-		ModifyMoveDownActionUsing(func(action *actions.Action) *actions.Action {
+		MoveDownAction(func(action *actions.Action) *actions.Action {
 			return action.IconButton().Icon(filament.HeroiconArrowDown)
 		}).
-		ModifyDuplicateActionUsing(func(action *actions.Action) *actions.Action {
+		CloneAction(func(action *actions.Action) *actions.Action {
 			return action.Icon(filament.HeroiconDocumentDuplicate)
 		}).
-		ModifyDeleteActionUsing(func(action *actions.Action) *actions.Action {
+		DeleteAction(func(action *actions.Action) *actions.Action {
 			return action.Label("Remove").Color(filament.ColorDanger).
 				Modal(actions.NewModal().Heading("Remove this member?").Lazy(false).
 					Description(filament.When(filament.State("role").Is("lead"), "This removes a team lead. Save the form to apply the change.", "Save the form to apply the change.")).

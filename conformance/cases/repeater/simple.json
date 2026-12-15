@@ -40,13 +40,25 @@
                                                 "required": false,
                                                 "disabled": false,
                                                 "live": null,
-                                                "addActionLabel": "Add to emails",
                                                 "addable": true,
                                                 "reorderable": true,
                                                 "addBetween": false,
-                                                "addBetweenActionLabel": "Insert between",
-                                                "addActionAlignment": "start",
-                                                "simple": true
+                                                "addActionAlignment": "center",
+                                                "simple": true,
+                                                "cloneable": true,
+                                                "reorderableWithDragAndDrop": true,
+                                                "reorderableWithButtons": false,
+                                                "minItems": null,
+                                                "maxItems": null,
+                                                "collapsible": false,
+                                                "collapsed": false,
+                                                "itemNumbers": false,
+                                                "itemHeaders": true,
+                                                "truncateItemLabel": true,
+                                                "labelBetweenItems": null,
+                                                "compact": false,
+                                                "addActionLabel": "Add to emails",
+                                                "addBetweenActionLabel": "Insert between"
                                             },
                                             "schema": [
                                                 {
@@ -335,7 +347,7 @@
                 "path": "/admin/repeater-simple",
                 "json": {
                     "component": "emails.emails",
-                    "method": "duplicate",
+                    "method": "clone",
                     "state": {
                         "emails": ["0", "1"],
                         "emails.0.email": "dan@example.com",

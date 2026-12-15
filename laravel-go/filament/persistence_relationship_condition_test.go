@@ -56,15 +56,16 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 				}
 
 				return []filament.Component{
-					schemas.NewSection("Annotation").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().
-						AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
-							if operation == filament.PersistenceOperationDelete {
-								deleteChecks++
-								return web.Errorf(http.StatusForbidden, "Annotation deletion denied.")
-							}
+					schemas.NewSection("Annotation").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").
+						RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]().
+							AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
+								if operation == filament.PersistenceOperationDelete {
+									deleteChecks++
+									return web.Errorf(http.StatusForbidden, "Annotation deletion denied.")
+								}
 
-							return nil
-						})).Schema([]filament.Component{forms.NewTextInput("content")}),
+								return nil
+							})).Schema([]filament.Component{forms.NewTextInput("content")}),
 				}, nil
 			})
 			client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
@@ -73,7 +74,7 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 			})).Persistence(filament.NewModelPersistence[persistedArticle]().
 				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
 				forms.NewTextInput("title"),
-				forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{forms.NewTextInput("body"), section}),
+				forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{forms.NewTextInput("body"), section}),
 			}))
 			record := persistedArticle{Title: "Original", Owner: "server"}
 			if err := model.Create(client.Context(), &record); err != nil {
@@ -147,7 +148,7 @@ func TestALayoutSubjectCannotRedirectOwnedRelationshipLookups(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Persistence(filament.NewModelPersistence[persistedArticle]().
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
 		schemas.NewSection("Outer").Subject(filament.NewSubject[subjectPost]()).Schema([]filament.Component{
-			forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
+			forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
 				forms.NewTextInput("body"),
 				schemas.NewSection("Inner").WithoutSubject().Schema([]filament.Component{
 					schemas.NewSection("Annotation").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").Schema([]filament.Component{
@@ -227,7 +228,7 @@ func TestPersistenceCallbacksKeepExplicitInheritedAndClearedSubjects(t *testing.
 		return &record, err
 	})).Persistence(filament.NewModelPersistence[persistedArticle]().
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
-		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Hidden(func(ctx *filament.Context) (bool, error) {
+		forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").Hidden(func(ctx *filament.Context) (bool, error) {
 			if ctx.SubjectType() != reflect.TypeFor[persistedArticle]() {
 				return false, errors.New("the collection visibility callback lost its owning subject")
 			}
@@ -307,7 +308,7 @@ func TestIndependentPersistenceFormsDoNotShareTypeOnlySubjectParents(t *testing.
 			return &record, err
 		})).Persistence(filament.NewModelPersistence[persistedArticle]().
 			AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
-			forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
+			forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
 				forms.NewTextInput("body"),
 				schemas.NewSection("Type only").Subject(filament.NewSubject[subjectPost]()).Schema([]filament.Component{
 					forms.NewTextInput("helper").Submitted(false).Default(func(ctx *filament.Context) (string, error) {
@@ -392,10 +393,10 @@ func TestPersistenceRejectsExcludedRelationshipPathCollisionsBeforeWriting(t *te
 	for _, reconstructed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reconstructed=%t", reconstructed), func(t *testing.T) {
 			annotations := func(key string) *forms.Repeater {
-				return forms.NewRepeater("annotations").Key(key).Relationship[conditionalNote, persistedAnnotation]("Annotations").
+				return forms.NewRepeater("annotations").DefaultItems(0).Key(key).Relationship[conditionalNote, persistedAnnotation]("Annotations").
 					Schema([]filament.Component{forms.NewTextInput("content")})
 			}
-			notes := forms.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{
+			notes := forms.NewRepeater("notes").DefaultItems(0).Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{
 				forms.NewTextInput("body"),
 				annotations("first").Submitted(false),
 				schemas.NewSection("Other").Schema([]filament.Component{annotations("second")}),
@@ -433,14 +434,15 @@ func TestRelationshipConditionsFreezeValidatedStateAndAuthorizeRecursiveDeletion
 			transformed = true
 			return value, nil
 		}),
-		newPersistenceLayout().StatePath("note").Relationship[conditionalArticle]("Note", filament.NewModelPersistence[persistedNote]().
-			AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
-				if operation == filament.PersistenceOperationCreate {
-					creates++
-				}
+		newPersistenceLayout().StatePath("note").Relationship[conditionalArticle, persistedNote]("Note").
+			RelationshipPersistence(filament.NewModelPersistence[persistedNote]().
+				AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
+					if operation == filament.PersistenceOperationCreate {
+						creates++
+					}
 
-				return nil
-			})).RelationshipCondition(func(ctx *filament.Context) (bool, error) {
+					return nil
+				})).RelationshipCondition(func(ctx *filament.Context) (bool, error) {
 			checks++
 			if transformed {
 				t.Error("condition ran after a field submit transformation")
@@ -459,17 +461,18 @@ func TestRelationshipConditionsFreezeValidatedStateAndAuthorizeRecursiveDeletion
 			return ctx.Get("mode") == "on", nil
 		}).Schema([]filament.Component{
 			forms.NewTextInput("body").Required(true),
-			schemas.NewSection("Annotation").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().
-				AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
-					if operation == filament.PersistenceOperationDelete {
-						deleteChecks++
-						if denyDeletion {
-							return web.Errorf(http.StatusForbidden, "Cannot delete this annotation.")
+			schemas.NewSection("Annotation").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").
+				RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]().
+					AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
+						if operation == filament.PersistenceOperationDelete {
+							deleteChecks++
+							if denyDeletion {
+								return web.Errorf(http.StatusForbidden, "Cannot delete this annotation.")
+							}
 						}
-					}
 
-					return nil
-				})).RelationshipCondition(func(ctx *filament.Context) (bool, error) {
+						return nil
+					})).RelationshipCondition(func(ctx *filament.Context) (bool, error) {
 				if ctx.Get("../mode") != "on" {
 					return false, errors.New("descendant condition ran below a false parent condition")
 				}
@@ -582,7 +585,7 @@ func TestRelationshipConditionsUseGenericPropsAndLeaveExcludedPathsUnchanged(t *
 			var selected int64
 			allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
 			section := test.configure(schemas.NewSection("Details").StatePath("details").Schema([]filament.Component{forms.NewTextInput("summary")})).
-				Relationship[persistedArticle]("Details", filament.NewModelPersistence[persistedDetails]().AuthorizeUsing(allow))
+				Relationship[persistedArticle, persistedDetails]("Details").RelationshipPersistence(filament.NewModelPersistence[persistedDetails]().AuthorizeUsing(allow))
 			client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 				record, err := model.Find[persistedArticle](ctx, selected)
 				return &record, err
@@ -623,7 +626,7 @@ func TestRelationshipConditionsKeepRelatedScopesAndOriginalItemContainersAcrossT
 		return &record, err
 	})).Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(allow)).Schema([]filament.Component{
 		forms.NewTextInput("mode").Submitted(false),
-		forms.NewRepeater("notes").Relationship[persistedArticle]("Notes", filament.NewModelPersistence[persistedNote]().AuthorizeUsing(allow)).
+		forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").RelationshipPersistence(filament.NewModelPersistence[persistedNote]().AuthorizeUsing(allow)).
 			SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 				transformed = true
 				items := value.([]any)
@@ -633,7 +636,7 @@ func TestRelationshipConditionsKeepRelatedScopesAndOriginalItemContainersAcrossT
 			}).Schema([]filament.Component{
 			forms.NewTextInput("driver").Default("drop").Submitted(false),
 			forms.NewTextInput("body"),
-			newPersistenceLayout().StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(allow)).
+			newPersistenceLayout().StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(allow)).
 				RelationshipCondition(func(ctx *filament.Context) (bool, error) {
 					checks++
 					record, err := ctx.Subject[persistedAnnotation]()
@@ -689,18 +692,19 @@ func TestRelationshipConditionsReadServerOnlyHelpersBeforeCreatingTheirOwner(t *
 			creates := 0
 			section := schemas.NewSection("Details").StatePath("details").
 				RelationshipCondition(filament.State("mode").Is("on")).
-				Relationship[persistedArticle]("Details", filament.NewModelPersistence[persistedDetails]().
-				AuthorizeUsing(func(ctx *filament.Context, operation filament.PersistenceOperation) error {
-					if operation == filament.PersistenceOperationCreate {
-						creates++
-						parent, err := ctx.ParentSubject[persistedArticle]()
-						if err != nil || parent == nil || parent.ID == 0 {
-							return fmt.Errorf("write authorization lost its saved parent: %w", err)
+				Relationship[persistedArticle, persistedDetails]("Details").
+				RelationshipPersistence(filament.NewModelPersistence[persistedDetails]().
+					AuthorizeUsing(func(ctx *filament.Context, operation filament.PersistenceOperation) error {
+						if operation == filament.PersistenceOperationCreate {
+							creates++
+							parent, err := ctx.ParentSubject[persistedArticle]()
+							if err != nil || parent == nil || parent.ID == 0 {
+								return fmt.Errorf("write authorization lost its saved parent: %w", err)
+							}
 						}
-					}
 
-					return nil
-				})).Schema([]filament.Component{forms.NewTextInput("summary")})
+						return nil
+					})).Schema([]filament.Component{forms.NewTextInput("summary")})
 			if callback {
 				section.RelationshipCondition(func(ctx *filament.Context) (bool, error) {
 					checks++
@@ -758,8 +762,8 @@ func TestNestedCollectionVisibilityKeepsItsOwningSubject(t *testing.T) {
 		return &record, err
 	})).Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
-		forms.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{
-			forms.NewRepeater("annotations").Relationship[conditionalNote, persistedAnnotation]("Annotations").Hidden(func(ctx *filament.Context) (bool, error) {
+		forms.NewRepeater("notes").DefaultItems(0).Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{
+			forms.NewRepeater("annotations").DefaultItems(0).Relationship[conditionalNote, persistedAnnotation]("Annotations").Hidden(func(ctx *filament.Context) (bool, error) {
 				_, err := ctx.Subject[conditionalNote]()
 				return false, err
 			}).Schema([]filament.Component{forms.NewTextInput("content")}),
@@ -818,7 +822,7 @@ func TestRelationshipItemsPreviewFieldsOnlyAfterResolvingSubjectsVisibilityAndSc
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
 		Schema(filament.NewSchema([]filament.Component{
 			forms.NewTextInput("title"),
-			forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{details}),
+			forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{details}),
 		}).FromState(true)))
 	if err := model.Create(client.Context(), &article); err != nil {
 		t.Fatal(err)
@@ -847,7 +851,7 @@ func TestRelationshipItemSelectorsAreOnlyAvailableToTheItemSchemaAndItsSubject(t
 			item := filament.NewSchema([]filament.Component{
 				forms.NewTextInput("body"),
 				schemas.NewSection("Details").Schema(details),
-				forms.NewRepeater("annotations").Relationship[conditionalNote, persistedAnnotation]("Annotations").
+				forms.NewRepeater("annotations").DefaultItems(0).Relationship[conditionalNote, persistedAnnotation]("Annotations").
 					Hidden(func(ctx *filament.Context) (bool, error) {
 						return ctx.ItemKey() == "" && ctx.ItemIndex() == -1, nil
 					}).
@@ -865,7 +869,7 @@ func TestRelationshipItemSelectorsAreOnlyAvailableToTheItemSchemaAndItsSubject(t
 
 				return &map[string]any{"name": note.Body}, nil
 			}))
-			notes := forms.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema(item)
+			notes := forms.NewRepeater("notes").DefaultItems(0).Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema(item)
 			if dynamic {
 				notes.Schema(func(ctx *filament.Context) (*filament.Schema, error) {
 					if ctx.ItemKey() != "0" || ctx.ItemIndex() != 0 {
@@ -897,7 +901,7 @@ func TestHiddenRelationshipsKeepRowsButSkipDynamicItemSchemasOnlyWhenHiddenOnThe
 	for _, expression := range []bool{false, true} {
 		t.Run(fmt.Sprintf("expression=%t", expression), func(t *testing.T) {
 			article := persistedArticle{Title: "Draft", Owner: "Editor"}
-			notes := forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").
+			notes := forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").
 				Schema(func(*filament.Context) ([]filament.Component, error) {
 					if !expression {
 						return nil, errors.New("the hidden note schema was evaluated")
@@ -939,7 +943,7 @@ func TestHiddenRelationshipsFillWithStoredValuesForPossibleSubmission(t *testing
 	for _, inherited := range []bool{false, true} {
 		t.Run(fmt.Sprintf("inherited=%t", inherited), func(t *testing.T) {
 			article := conditionalCollectionArticle{Title: "Draft", Owner: "Editor"}
-			annotations := forms.NewRepeater("annotations").Relationship[conditionalNote, persistedAnnotation]("Annotations").
+			annotations := forms.NewRepeater("annotations").DefaultItems(0).Relationship[conditionalNote, persistedAnnotation]("Annotations").
 				Schema(func(*filament.Context) ([]filament.Component, error) {
 					return []filament.Component{forms.NewTextInput("content")}, nil
 				})
@@ -951,7 +955,7 @@ func TestHiddenRelationshipsFillWithStoredValuesForPossibleSubmission(t *testing
 				}),
 			}
 			var loaded any
-			notes := forms.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Hidden(true).
+			notes := forms.NewRepeater("notes").DefaultItems(0).Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Hidden(true).
 				FillUsing(func(_ *filament.Context, value any) (any, error) {
 					loaded = value
 
@@ -991,7 +995,7 @@ func TestHiddenRelationshipsFillWithStoredValuesForPossibleSubmission(t *testing
 
 func TestAProtectedFieldRevealedInsideAnItemRestoresTheSelectedRecord(t *testing.T) {
 	article := persistedArticle{Title: "Article", Owner: "Trusted"}
-	notes := forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
+	notes := forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
 		forms.NewTextInput("showBody").Live(true).Submitted(false),
 		schemas.NewSection("Body").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			if ctx.String("showBody") != "yes" {
@@ -1041,9 +1045,9 @@ func TestRepeatersSharingACollectionPathPreserveMappedRowsInEitherOrder(t *testi
 	} {
 		t.Run(fmt.Sprintf("mappedFirst=%t/submitBoth=%t", test.mappedFirst, test.submitBoth), func(t *testing.T) {
 			article := persistedArticle{Title: "Article", Owner: "Trusted"}
-			mapped := forms.NewRepeater("notes").Key("mapped").Relationship[persistedArticle, persistedNote]("Notes").
+			mapped := forms.NewRepeater("notes").DefaultItems(0).Key("mapped").Relationship[persistedArticle, persistedNote]("Notes").
 				Schema([]filament.Component{forms.NewTextInput("body")})
-			plain := forms.NewRepeater("notes").Key("plain").Submitted(test.submitBoth).
+			plain := forms.NewRepeater("notes").DefaultItems(0).Key("plain").Submitted(test.submitBoth).
 				Schema([]filament.Component{forms.NewTextInput("body")})
 			fields := []filament.Component{mapped, plain}
 			if !test.mappedFirst {
@@ -1099,7 +1103,7 @@ func TestRepeatersSharingACollectionPathPreserveMappedRowsInEitherOrder(t *testi
 }
 
 func hiddenNotesHelper() *forms.Repeater {
-	return forms.NewRepeater("notes").Key("helper").Hidden(true).Submitted(false).
+	return forms.NewRepeater("notes").DefaultItems(0).Key("helper").Hidden(true).Submitted(false).
 		Schema([]filament.Component{forms.NewTextInput("body")})
 }
 
@@ -1142,7 +1146,7 @@ func TestRevealingACollectionSharingAPathWithAHiddenRepeaterKeepsExistingRows(t 
 		{name: "disabled body", lockBody: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			mapped := forms.NewRepeater("notes").Disabled(test.lockList).SubmittedWhenDisabled(true).
+			mapped := forms.NewRepeater("notes").DefaultItems(0).Disabled(test.lockList).SubmittedWhenDisabled(true).
 				Schema([]filament.Component{forms.NewTextInput("body").Disabled(test.lockBody).SubmittedWhenDisabled(true)})
 			client, article := newNotesPage(t, 1, test.mappedFirst, mapped, hiddenNotesHelper())
 			note := persistedNote{Body: "Saved"}
@@ -1200,7 +1204,7 @@ func TestAnActionRevealingRelatedRowsDoesNotCopyValuesFromAHiddenRepeaterWithThe
 
 				return ctx.String("notes.1.body"), nil
 			}))
-			mapped := forms.NewRepeater("notes").Schema([]filament.Component{forms.NewTextInput("body")})
+			mapped := forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")})
 			client, article := newNotesPage(t, 2, false, mapped, helper, reveal)
 			note := persistedNote{Body: "Saved"}
 			if err := model.CreateRelated(client.Context(), article, "notes", &note); err != nil {
@@ -1233,7 +1237,7 @@ func TestAHookRevealingACollectionKeepsSubmittedAndHookSuppliedRows(t *testing.T
 			if withHelper {
 				fields = append(fields, hiddenNotesHelper())
 			}
-			client, article := newNotesPage(t, 1, true, forms.NewRepeater("notes").Schema([]filament.Component{forms.NewTextInput("body")}), fields...)
+			client, article := newNotesPage(t, 1, true, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), fields...)
 			if err := model.CreateRelated(client.Context(), article, "notes", &note); err != nil {
 				t.Fatal(err)
 			}
@@ -1286,7 +1290,7 @@ func TestAHookCanEditOrReplaceOneLoadedItemOnFirstReveal(t *testing.T) {
 
 		return nil
 	})
-	client, article := newNotesPage(t, 2, true, forms.NewRepeater("notes").Schema([]filament.Component{forms.NewTextInput("body")}), trigger)
+	client, article := newNotesPage(t, 2, true, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), trigger)
 	first, second := persistedNote{Body: "First"}, persistedNote{Body: "Second"}
 	for _, note := range []*persistedNote{&first, &second} {
 		if err := model.CreateRelated(client.Context(), article, "notes", note); err != nil {
@@ -1351,7 +1355,7 @@ func TestOnlyWritingTheWholeReopenedCollectionCanRemoveItsOtherRows(t *testing.T
 
 				return nil
 			})
-			client, article := newNotesPage(t, 2, true, forms.NewRepeater("notes").Schema([]filament.Component{forms.NewTextInput("body")}), trigger)
+			client, article := newNotesPage(t, 2, true, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), trigger)
 			for _, note := range []*persistedNote{&first, &second} {
 				if err := model.CreateRelated(client.Context(), article, "notes", note); err != nil {
 					t.Fatal(err)
@@ -1391,9 +1395,9 @@ func newNestedNotesPage(t *testing.T, first, second *conditionalNote, trigger fi
 				return nil, nil
 			}
 
-			return []filament.Component{forms.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{
+			return []filament.Component{forms.NewRepeater("notes").DefaultItems(0).Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{
 				forms.NewTextInput("body").Default("Default"),
-				forms.NewRepeater("annotations").Relationship[conditionalNote, persistedAnnotation]("Annotations").Schema([]filament.Component{forms.NewTextInput("content")}),
+				forms.NewRepeater("annotations").DefaultItems(0).Relationship[conditionalNote, persistedAnnotation]("Annotations").Schema([]filament.Component{forms.NewTextInput("content")}),
 			})}, nil
 		}),
 	}))
@@ -1505,7 +1509,7 @@ func TestAHookEditingANestedFieldAfterChangingOwnersKeepsTheNewOwnersRows(t *tes
 }
 
 func TestAddingToACollectionCountsItsSharedPathOnceTowardsTheFormLimit(t *testing.T) {
-	client, _ := newNotesPage(t, 1, false, forms.NewRepeater("notes").Schema([]filament.Component{forms.NewTextInput("body")}), hiddenNotesHelper())
+	client, _ := newNotesPage(t, 1, false, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), hiddenNotesHelper())
 	state := map[string]any{"show": "yes", "notes": []string{}}
 	response := client.PostJSON(methodsURL, call("form.mapped", "add", map[string]any{}, state)).AssertOK().JSON[map[string]any]()
 	changes, _ := response["state"].(map[string]any)
@@ -1524,25 +1528,27 @@ func TestRevealingAnOwnedCollectionLoadsAuthorizedRowsAndOnlyWritesSubmittedColl
 	var selected int64
 	var writes int
 	var denyRead bool
-	annotations := forms.NewRepeater("annotations").Relationship[conditionalNote]("Annotations", filament.NewModelPersistence[persistedAnnotation]().
-		AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
-			if operation == filament.PersistenceOperationRead && denyRead {
-				return web.Errorf(http.StatusForbidden, "Cannot read annotations")
-			}
-			if operation != filament.PersistenceOperationRead {
-				writes++
-			}
+	annotations := forms.NewRepeater("annotations").DefaultItems(0).Relationship[conditionalNote, persistedAnnotation]("Annotations").
+		RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]().
+			AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
+				if operation == filament.PersistenceOperationRead && denyRead {
+					return web.Errorf(http.StatusForbidden, "Cannot read annotations")
+				}
+				if operation != filament.PersistenceOperationRead {
+					writes++
+				}
 
-			return nil
-		})).Schema([]filament.Component{forms.NewTextInput("content")})
-	notes := forms.NewRepeater("notes").Relationship[conditionalCollectionArticle]("Notes", filament.NewModelPersistence[conditionalNote]().
-		AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
-			if operation != filament.PersistenceOperationRead {
-				writes++
-			}
+				return nil
+			})).Schema([]filament.Component{forms.NewTextInput("content")})
+	notes := forms.NewRepeater("notes").DefaultItems(0).Relationship[conditionalCollectionArticle, conditionalNote]("Notes").
+		RelationshipPersistence(filament.NewModelPersistence[conditionalNote]().
+			AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
+				if operation != filament.PersistenceOperationRead {
+					writes++
+				}
 
-			return nil
-		})).Schema([]filament.Component{
+				return nil
+			})).Schema([]filament.Component{
 		forms.NewTextInput("body"),
 		forms.NewTextInput("original").Attribute("body").Disabled(true).Submitted(false),
 		schemas.NewSection("Annotations").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
@@ -1635,7 +1641,7 @@ func TestTransformCreatedRowsDoNotPassItemSelectorsToDescendants(t *testing.T) {
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).Value("owner", "Editor")).
 		Schema([]filament.Component{
 			forms.NewTextInput("title"),
-			forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").
+			forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").
 				Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 					if ctx.ItemKey() == "" || ctx.ItemIndex() != 0 {
 						t.Errorf("got item schema selectors %q, %d, want a key and index 0", ctx.ItemKey(), ctx.ItemIndex())
@@ -1654,7 +1660,7 @@ func TestTransformCreatedRowsDoNotPassItemSelectorsToDescendants(t *testing.T) {
 func TestTransformCreatedRowsInHiddenDynamicRelationshipsRequireFieldOptIns(t *testing.T) {
 	for _, submitBody := range []bool{false, true} {
 		t.Run(fmt.Sprintf("submitBody=%t", submitBody), func(t *testing.T) {
-			notes := forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").
+			notes := forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").
 				Hidden(true).SubmittedWhenHidden(true).
 				Schema(func(*filament.Context) ([]filament.Component, error) {
 					return []filament.Component{
@@ -1693,7 +1699,7 @@ func TestTransformCreatedRowsUnderMatchedParentsKeepInheritedSchemaVisibilityBut
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			article := conditionalCollectionArticle{Title: "Article", Owner: "Editor"}
-			annotations := forms.NewRepeater("annotations").Relationship[conditionalNote, persistedAnnotation]("Annotations").
+			annotations := forms.NewRepeater("annotations").DefaultItems(0).Relationship[conditionalNote, persistedAnnotation]("Annotations").
 				Hidden(!test.hideParent).
 				Schema(func(*filament.Context) ([]filament.Component, error) {
 					return []filament.Component{forms.NewTextInput("content").SubmittedWhenHidden(test.submitContent)}, nil
@@ -1701,7 +1707,7 @@ func TestTransformCreatedRowsUnderMatchedParentsKeepInheritedSchemaVisibilityBut
 				SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 					return append(value.([]any), map[string]any{"content": "Created"}), nil
 				})
-			notes := forms.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").
+			notes := forms.NewRepeater("notes").DefaultItems(0).Relationship[conditionalCollectionArticle, conditionalNote]("Notes").
 				Hidden(test.hideParent).SubmittedWhenHidden(true).Schema([]filament.Component{annotations})
 			client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[conditionalCollectionArticle]().ResolveUsing(func(*filament.Context) (*conditionalCollectionArticle, error) { return &article, nil })).Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().
 				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
@@ -1728,7 +1734,7 @@ func TestTransformCreatedRowsExcludeUnsubmittedAttributesAndRelationshipCollecti
 	client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().AuthorizeUsing(allow).Value("owner", "Owner")).
 		Schema([]filament.Component{
 			forms.NewTextInput("title"),
-			forms.NewRepeater("notes").Relationship[conditionalCollectionArticle]("Notes", filament.NewModelPersistence[conditionalNote]().AuthorizeUsing(allow)).
+			forms.NewRepeater("notes").DefaultItems(0).Relationship[conditionalCollectionArticle, conditionalNote]("Notes").RelationshipPersistence(filament.NewModelPersistence[conditionalNote]().AuthorizeUsing(allow)).
 				SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 					return append(value.([]any), map[string]any{
 						"body": "Allowed", "driver": "Do not write",
@@ -1738,11 +1744,11 @@ func TestTransformCreatedRowsExcludeUnsubmittedAttributesAndRelationshipCollecti
 				}).Schema([]filament.Component{
 				forms.NewTextInput("body"),
 				forms.NewTextInput("driver").Attribute("body").Submitted(false),
-				schemas.NewSection("Annotation").StatePath("annotation").Relationship[conditionalNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(allow)).
+				schemas.NewSection("Annotation").StatePath("annotation").Relationship[conditionalNote, persistedAnnotation]("Annotation").RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(allow)).
 					RelationshipCondition(func(*filament.Context) (bool, error) {
 						return false, errors.New("excluded relationship condition ran")
 					}).Schema([]filament.Component{forms.NewTextInput("content").Submitted(false)}),
-				forms.NewRepeater("annotations").Relationship[conditionalNote]("Annotations", filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(allow)).Submitted(false).
+				forms.NewRepeater("annotations").DefaultItems(0).Relationship[conditionalNote, persistedAnnotation]("Annotations").RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(allow)).Submitted(false).
 					Schema([]filament.Component{forms.NewTextInput("content")}),
 			}),
 		}))
@@ -1778,7 +1784,7 @@ func TestTransformCreatedRowsRespectFieldAndLayoutParticipation(t *testing.T) {
 			field := forms.NewTextInput("body")
 			layout := schemas.NewSection("Fields").Schema([]filament.Component{field})
 			test.configure(field, layout)
-			notes := forms.NewRepeater("notes").Relationship[conditionalCollectionArticle]("Notes", filament.NewModelPersistence[conditionalNote]().AuthorizeUsing(allow)).
+			notes := forms.NewRepeater("notes").DefaultItems(0).Relationship[conditionalCollectionArticle, conditionalNote]("Notes").RelationshipPersistence(filament.NewModelPersistence[conditionalNote]().AuthorizeUsing(allow)).
 				SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 					return append(value.([]any), map[string]any{"body": "Injected"}), nil
 				}).Schema([]filament.Component{layout})
@@ -1815,25 +1821,25 @@ func TestTransformCreatedRowsRespectNestedRelationshipCollectionParticipation(t 
 		}, 1},
 		{"unsubmitted shared-path sibling first", func(repeater *forms.Repeater, layout *schemas.Section) {
 			layout.Schema([]filament.Component{
-				forms.NewRepeater("annotations").Key("plain").Submitted(false).Schema([]filament.Component{forms.NewTextInput("content")}), repeater,
+				forms.NewRepeater("annotations").DefaultItems(0).Key("plain").Submitted(false).Schema([]filament.Component{forms.NewTextInput("content")}), repeater,
 			})
 		}, 1},
 		{"unsubmitted shared-path sibling last", func(repeater *forms.Repeater, layout *schemas.Section) {
 			layout.Schema([]filament.Component{
-				repeater, forms.NewRepeater("annotations").Key("plain").Submitted(false).Schema([]filament.Component{forms.NewTextInput("content")}),
+				repeater, forms.NewRepeater("annotations").DefaultItems(0).Key("plain").Submitted(false).Schema([]filament.Component{forms.NewTextInput("content")}),
 			})
 		}, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
-			annotations := forms.NewRepeater("annotations").Relationship[conditionalNote]("Annotations", filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(allow)).
+			annotations := forms.NewRepeater("annotations").DefaultItems(0).Relationship[conditionalNote, persistedAnnotation]("Annotations").RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(allow)).
 				Schema([]filament.Component{forms.NewTextInput("content")})
 			layout := schemas.NewSection("Annotations").Schema([]filament.Component{annotations})
 			test.configure(annotations, layout)
 			client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().AuthorizeUsing(allow).Value("owner", "Owner")).
 				Schema([]filament.Component{
 					forms.NewTextInput("title"),
-					forms.NewRepeater("notes").Relationship[conditionalCollectionArticle]("Notes", filament.NewModelPersistence[conditionalNote]().AuthorizeUsing(allow)).
+					forms.NewRepeater("notes").DefaultItems(0).Relationship[conditionalCollectionArticle, conditionalNote]("Notes").RelationshipPersistence(filament.NewModelPersistence[conditionalNote]().AuthorizeUsing(allow)).
 						SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 							return append(value.([]any), map[string]any{"body": "Created", "annotations": []any{map[string]any{"content": "Injected"}}}), nil
 						}).Schema([]filament.Component{forms.NewTextInput("body"), layout}),

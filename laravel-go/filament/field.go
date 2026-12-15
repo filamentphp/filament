@@ -57,7 +57,8 @@ type Field interface {
 	// field is hidden, unless an [Expression] hides it.
 	Props(ctx *Context, field ResolvedField) (any, error)
 	// DefaultState returns the value the field starts with when the form
-	// fills none. nil by default.
+	// fills none, which for a field with an ItemSchema is a list of its
+	// items. nil, or no items, by default.
 	DefaultState(ctx *Context) (any, error)
 	// BrowserState converts a value the form filled, decoded with
 	// `json.Number` for numbers, or a hook's old value, to the type the
@@ -89,9 +90,9 @@ type Field interface {
 	// them from a list or a map, sends the browser the item keys in order at
 	// the field's state path and each item's values under
 	// `<state path>.<item key>`, renders an item node for each, and
-	// submits them as a list; BrowserState, DefaultState and SubmittedState
-	// aren't called. A callback resolves inside each item with its subject
-	// and current values, and is skipped during startup checks.
+	// submits them as a list; BrowserState and SubmittedState aren't
+	// called. A callback resolves inside each item with its subject and
+	// current values, and is skipped during startup checks.
 	ItemSchema() *Prop[*Schema]
 	// SimpleItem returns the name of the one field each item holds, for a
 	// field with an ItemSchema whose value is a flat list of that field's
@@ -114,6 +115,10 @@ type Field interface {
 	// ItemIdentity names an untrusted selector carried with each item without
 	// rendering an input. ModelPersistence must resolve and authorize it.
 	ItemIdentity() string
+	// LocalDefaultItemCount returns how many empty items a new surrounding
+	// item starts this field's items with in the browser, and false when only
+	// the server can build them. 0 and true by default.
+	LocalDefaultItemCount() (int, bool)
 
 	base() *fieldSettings
 }
@@ -251,6 +256,7 @@ type fieldSettings struct {
 	subject                  subjectSetting
 	attribute                string
 	relationship             *relationshipSetting
+	relationshipBinding      relationshipBinding
 	orderColumn              string
 }
 
@@ -304,10 +310,22 @@ func (f *FieldBase[Self]) Attribute(column string) Self {
 
 // Relationship loads and saves an owned collection through the parent model.
 // Parent is explicit because the native model APIs require its static type.
-// An optional policy adds checks or custom persistence within the form's authorization.
-func (f *FieldBase[Self]) Relationship[Parent, Related any](name string, policies ...*ModelPersistence[Related]) Self {
-	f.relationship = newRelationship[Parent, Related](name, policies, true)
+// [FieldBase.RelationshipPersistence] customizes it.
+func (f *FieldBase[Self]) Relationship[Parent, Related any](name string) Self {
+	f.relationship = bindRelationship[Parent, Related](&f.relationshipBinding, name, true)
 	f.relationship.orderColumn = f.orderColumn
+
+	return f.self
+}
+
+// RelationshipPersistence adds checks or custom persistence to the
+// [FieldBase.Relationship], within the form's authorization, before or after
+// it's set. Its model must be the relationship's related model.
+func (f *FieldBase[Self]) RelationshipPersistence[Related any](persistence *ModelPersistence[Related]) Self {
+	f.relationshipBinding.persistence, f.relationshipBinding.hasPersistence = persistence, true
+	if f.relationship = f.relationshipBinding.setting(); f.relationship != nil {
+		f.relationship.orderColumn = f.orderColumn
+	}
 
 	return f.self
 }
@@ -525,10 +543,10 @@ func (f *FieldBase[Self]) ValidationAttribute[V string | func(ctx *Context) (str
 
 // ValidationMessages replaces the messages of the field's built-in checks and
 // rules, by the name of the Laravel rule each mirrors: "required", a text
-// input's "string", "max", "email", "url" and "regex", a select's "in", "min"
-// and "max", "list" for a field with items, such as a repeater, whose value
-// isn't a list, and the name of each rule, such as "starts_with", "same" or
-// "unique". A custom field names its own with
+// input's "string", "max", "email", "url" and "regex", a select's "in", a
+// select's or repeater's item-count "min" and "max", "list" for a field with
+// items, such as a repeater, whose value isn't a list, and the name of each
+// rule, such as "starts_with", "same" or "unique". A custom field names its own with
 // [ResolvedField.ValidationMessage]. Each `:attribute` becomes the field's
 // name, as [ResolvedField.ValidationLabel] gives it. An empty message, or one
 // of only whitespace, keeps the built-in one. It takes the messages, a
@@ -699,8 +717,8 @@ func (f *FieldBase[Self]) Node() Node {
 // Default sets the value the field starts with when the form has none: a
 // fixed value, a func(ctx *Context) (any, error), or an [Expression] the
 // server evaluates. The form converts it with BrowserState, as it does a
-// filled value, instead of using DefaultState. A field with items doesn't
-// support it yet.
+// filled value, instead of using DefaultState. A custom field with items
+// doesn't support it yet; a repeater has its own Default.
 func (f *FieldBase[Self]) Default(value any) Self {
 	switch value := value.(type) {
 	case func(*Context) (any, error):
@@ -736,8 +754,9 @@ func (f *FieldBase[Self]) IsNumeric(*Context) (bool, error) { return false, nil 
 // ValidatesProtectedState skips validation of restored server values by default.
 func (f *FieldBase[Self]) ValidatesProtectedState() bool { return false }
 
-// Validate returns nil, as fields do by default.
-func (f *FieldBase[Self]) Validate() error { return nil }
+// Validate reports a [FieldBase.RelationshipPersistence] that doesn't fit its
+// [FieldBase.Relationship].
+func (f *FieldBase[Self]) Validate() error { return f.relationshipBinding.validate() }
 
 // ItemSchema returns nil: by default a field holds one value, not items.
 func (f *FieldBase[Self]) ItemSchema() *Prop[*Schema] { return nil }
@@ -753,6 +772,10 @@ func (f *FieldBase[Self]) ShouldRenderWithItem() bool { return false }
 
 // ItemProps returns no props for a field's items, as fields do by default.
 func (f *FieldBase[Self]) ItemProps(*Context) (map[string]any, error) { return nil, nil }
+
+// LocalDefaultItemCount returns 0 and true: a new surrounding item starts
+// with no items by default.
+func (f *FieldBase[Self]) LocalDefaultItemCount() (int, bool) { return 0, true }
 
 // ItemIdentity returns no selector by default, leaving item values data-only.
 func (f *FieldBase[Self]) ItemIdentity() string {
@@ -930,15 +953,12 @@ func (f *formField) itemSkeleton(value any) Items {
 
 // defaultValue fills the default, including values introduced after initial filling.
 func (f *formField) defaultValue(ctx context.Context, state *FormState) (any, error) {
-	var value any
-	var err error
-	if f.ItemSchema() != nil {
-		value = []any{}
-	} else {
-		value, err = f.defaultState(f.Field, newContext(ctx, state))
-	}
+	value, err := f.defaultState(f.Field, newContext(ctx, state))
 	if err != nil {
 		return nil, err
+	}
+	if f.ItemSchema() != nil && value == nil {
+		value = []any{}
 	}
 
 	value, err = f.fillValue(ctx, state, value)

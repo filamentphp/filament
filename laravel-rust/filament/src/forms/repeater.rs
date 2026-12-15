@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use laravel::str;
@@ -8,6 +9,7 @@ use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::item_count::ItemCount;
 use super::{
     BoxFuture, CallbackFuture, DEFAULT_MAX_ITEMS_FOR_PROCESSING, Field, FieldBase, Limit,
     ResolvedField, join,
@@ -19,20 +21,30 @@ use crate::schemas::{
 };
 use crate::{Alignment, Context, Schema};
 
-/// The operations that have customizable repeater buttons.
+/// The repeater's buttons. The repeater's own come first, then each item's, in the order they
+/// appear on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-#[non_exhaustive]
-pub enum RepeaterAction {
+pub(crate) enum RepeaterAction {
     /// Appends an item.
     Add,
+    /// Collapses every item, in the browser.
+    CollapseAll,
+    /// Expands every item, in the browser.
+    ExpandAll,
+    /// Moves an item to where the user drags it.
+    Reorder,
     /// Moves an item toward the start.
     MoveUp,
     /// Moves an item toward the end.
     MoveDown,
     /// Copies an item.
-    Duplicate,
+    Clone,
     /// Removes an item.
     Delete,
+    /// Collapses an item, in the browser.
+    Collapse,
+    /// Expands an item, in the browser.
+    Expand,
     /// Inserts an item after this one.
     AddBetween,
 }
@@ -41,12 +53,64 @@ impl RepeaterAction {
     fn name(self) -> &'static str {
         match self {
             Self::Add => "add",
-            Self::AddBetween => "addBetween",
+            Self::CollapseAll => "collapseAll",
+            Self::ExpandAll => "expandAll",
+            Self::Reorder => "reorder",
             Self::MoveUp => "moveUp",
             Self::MoveDown => "moveDown",
-            Self::Duplicate => "duplicate",
+            Self::Clone => "clone",
             Self::Delete => "delete",
+            Self::Collapse => "collapse",
+            Self::Expand => "expand",
+            Self::AddBetween => "addBetween",
         }
+    }
+
+    /// The button's default label, except the add button's, which follows the repeater's.
+    fn label(self) -> &'static str {
+        match self {
+            Self::Add => "Add",
+            Self::CollapseAll => "Collapse all",
+            Self::ExpandAll => "Expand all",
+            Self::Reorder => "Move",
+            Self::MoveUp => "Move up",
+            Self::MoveDown => "Move down",
+            Self::Clone => "Clone",
+            Self::Delete => "Delete",
+            Self::Collapse => "Collapse",
+            Self::Expand => "Expand",
+            Self::AddBetween => "Insert between",
+        }
+    }
+
+    /// The method that customizes the button and the setting that hides it.
+    fn methods(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Add => ("add_action", "addable(false)"),
+            Self::CollapseAll => ("collapse_all_action", "collapsible(false)"),
+            Self::ExpandAll => ("expand_all_action", "collapsible(false)"),
+            Self::Reorder => ("reorder_action", "reorderable(false)"),
+            Self::MoveUp => ("move_up_action", "reorderable_with_buttons(false)"),
+            Self::MoveDown => ("move_down_action", "reorderable_with_buttons(false)"),
+            Self::Clone => ("clone_action", "cloneable(false)"),
+            Self::Delete => ("delete_action", "deletable(false)"),
+            Self::Collapse => ("collapse_action", "collapsible(false)"),
+            Self::Expand => ("expand_action", "collapsible(false)"),
+            Self::AddBetween => ("add_between_action", "add_between(false)"),
+        }
+    }
+
+    /// Whether the button belongs to each item rather than the repeater.
+    fn is_item(self) -> bool {
+        !matches!(self, Self::Add | Self::CollapseAll | Self::ExpandAll)
+    }
+
+    /// Whether the browser handles the button without calling the server.
+    fn runs_in_browser(self) -> bool {
+        matches!(
+            self,
+            Self::Collapse | Self::Expand | Self::CollapseAll | Self::ExpandAll
+        )
     }
 }
 
@@ -59,26 +123,97 @@ impl fmt::Debug for Customize {
     }
 }
 
-macro_rules! action_builder {
-    ($name:ident, $operation:ident) => {
-        #[doc = concat!("Replaces the callback customizing the `", stringify!($operation), "` button. Return the action or another component.")]
-        #[must_use]
-        pub fn $name<C, F, Fut>(mut self, configure: F) -> Self
-        where C: Into<Component>, F: Fn(Context, Action) -> Fut + Send + Sync + 'static,
-            Fut: Future<Output=laravel::Result<C>> + Send + 'static,
-        {
-            self.actions.insert(RepeaterAction::$operation, Customize(Arc::new(move |context, action| {
-                let future = configure(context, action);
+/// A customization of one of a repeater's default buttons, passed to methods such as
+/// [`Repeater::delete_action`].
+///
+/// Pass a closure that receives the default [`Action`] and returns it, such as
+/// `|action: Action| action.label("Remove")`. When the customization reads the form or
+/// replaces the button, pass an async closure that also receives the [`Context`], such as
+/// `|context: Context, action: Action| async move { Ok(action.label(…)) }`, and returns the
+/// action or another component. `true` restores the default button. `Kind` is inferred.
+pub struct RepeaterActionCustomizer<Kind>(ActionCustomization, PhantomData<fn() -> Kind>);
+
+/// What a [`RepeaterActionCustomizer`] does to its default button.
+#[derive(Debug)]
+enum ActionCustomization {
+    /// Restores the default button.
+    Default,
+    /// Removes the button, which startup rejects in favour of the setting that hides it.
+    Removed,
+    Customized(Customize),
+}
+
+impl<Kind> fmt::Debug for RepeaterActionCustomizer<Kind> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl From<bool> for RepeaterActionCustomizer<bool> {
+    fn from(default: bool) -> Self {
+        Self(
+            if default {
+                ActionCustomization::Default
+            } else {
+                ActionCustomization::Removed
+            },
+            PhantomData,
+        )
+    }
+}
+
+impl<F: Fn(Action) -> Action + Send + Sync + 'static> From<F> for RepeaterActionCustomizer<Action> {
+    fn from(customize: F) -> Self {
+        Self(
+            ActionCustomization::Customized(Customize(Arc::new(move |_, action| {
+                let component = Component::from(customize(action));
+                Box::pin(async move { Ok(component) })
+            }))),
+            PhantomData,
+        )
+    }
+}
+
+impl<F, Fut, C> From<F> for RepeaterActionCustomizer<(Context, Action)>
+where
+    F: Fn(Context, Action) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<C>> + Send + 'static,
+    C: Into<Component>,
+{
+    fn from(customize: F) -> Self {
+        Self(
+            ActionCustomization::Customized(Customize(Arc::new(move |context, action| {
+                let future = customize(context, action);
                 Box::pin(async move { future.await.map(Into::into) })
-            })));
+            }))),
+            PhantomData,
+        )
+    }
+}
+
+macro_rules! action_builder {
+    ($name:ident, $operation:ident, $button:literal) => {
+        #[doc = concat!("Customizes the ", $button, " button with a closure that receives the default action and returns it, or an async closure that also receives the [`Context`] and returns the action or another component. Calling it again replaces an earlier customization, and `true` restores the default button.")]
+        #[must_use]
+        pub fn $name<Kind>(mut self, customize: impl Into<RepeaterActionCustomizer<Kind>>) -> Self {
+            let operation = RepeaterAction::$operation;
+            self.actions.remove(&operation);
+            self.removed_actions.retain(|removed| *removed != operation);
+            match customize.into().0 {
+                ActionCustomization::Default => {}
+                ActionCustomization::Removed => self.removed_actions.push(operation),
+                ActionCustomization::Customized(customize) => {
+                    self.actions.insert(operation, customize);
+                }
+            }
             self
         }
     };
 }
 
-/// A list of items that each hold the same fields, which the user adds, deletes, duplicates and
-/// reorders, unless [`Repeater::addable`], [`Repeater::deletable`], [`Repeater::duplicable`] or
-/// [`Repeater::reorderable`] prevent it. Their fields stay editable either way.
+/// A list of items that each hold the same fields, which the user adds, deletes and reorders,
+/// unless [`Repeater::addable`], [`Repeater::deletable`] or [`Repeater::reorderable`] prevent
+/// it, and clones once [`Repeater::cloneable`] allows it. Their fields stay editable either way.
 ///
 /// Fixed forms can edit items in the browser and defer hooks until the next write. Use
 /// [`Self::live`] to send each list change to the server.
@@ -94,62 +229,138 @@ pub struct Repeater {
     pub(super) field: FieldBase,
     pub(crate) schema: Prop<Schema>,
     actions: BTreeMap<RepeaterAction, Customize>,
+    /// Buttons given `false`, which startup rejects.
+    removed_actions: Vec<RepeaterAction>,
+    extra_item_actions: Prop<Vec<Action>>,
     table: Prop<Vec<TableColumn>>,
+    default_items: Prop<usize>,
+    item_count: ItemCount,
     add_action_label: Prop<String>,
     add_between_action_label: Prop<String>,
     add_action_alignment: Prop<Alignment>,
     addable: Prop<bool>,
     add_between: Prop<bool>,
     deletable: Prop<bool>,
-    duplicable: Prop<bool>,
-    reorderable: Prop<bool>,
+    cloneable: Prop<bool>,
+    /// `None` allows reordering unless a relationship has no order column.
+    reorderable: Option<Prop<bool>>,
+    reorderable_with_drag_and_drop: Prop<bool>,
+    reorderable_with_buttons: Prop<bool>,
+    /// `None` makes items collapsible once [`Repeater::collapsed`] is called.
+    collapsible: Option<Prop<bool>>,
+    collapsed: Prop<bool>,
+    collapsed_set: bool,
+    item_label: Option<Prop<Option<String>>>,
+    item_numbers: Prop<bool>,
+    item_headers: Prop<bool>,
+    truncate_item_label: Prop<bool>,
+    label_between_items: Prop<Option<String>>,
+    grid: Responsive<usize>,
+    compact: Prop<bool>,
     record_identity: bool,
     /// The name of the one field each item holds, while [`Repeater::simple`] sets it.
     simple_item: Option<String>,
 }
 
-field_builders!(Repeater);
+field_builders!(Repeater, own_default);
 
 /// The method names of a repeater, which change its items.
 const ADD: &str = "add";
 const DELETE: &str = "delete";
-const DUPLICATE: &str = "duplicate";
+const CLONE: &str = "clone";
 const REORDER: &str = "reorder";
 
 impl Repeater {
-    /// Creates a repeater for the form value `name`. Until [`Repeater::label`] sets one, its
-    /// label comes from the name.
+    /// Creates a repeater for the form value `name`, which starts with one empty item. Until
+    /// [`Repeater::label`] sets one, its label comes from the name.
     #[must_use]
     pub fn new(name: impl Into<super::FieldName>) -> Self {
         Self {
             field: FieldBase::new("repeater", name),
             schema: Prop::fixed(Schema::default()),
             actions: BTreeMap::new(),
+            removed_actions: Vec::new(),
+            extra_item_actions: Prop::fixed(Vec::new()),
             table: Prop::fixed(Vec::new()),
+            default_items: Prop::fixed(1),
+            item_count: ItemCount::default(),
             add_action_label: Prop::fixed(String::new()),
             add_between_action_label: Prop::fixed(String::new()),
-            add_action_alignment: Prop::fixed(Alignment::Start),
+            add_action_alignment: Prop::fixed(Alignment::Center),
             addable: Prop::fixed(true),
             add_between: Prop::fixed(false),
             deletable: Prop::fixed(true),
-            duplicable: Prop::fixed(true),
-            reorderable: Prop::fixed(true),
+            cloneable: Prop::fixed(false),
+            reorderable: None,
+            reorderable_with_drag_and_drop: Prop::fixed(true),
+            reorderable_with_buttons: Prop::fixed(false),
+            collapsible: None,
+            collapsed: Prop::fixed(false),
+            collapsed_set: false,
+            item_label: None,
+            item_numbers: Prop::fixed(false),
+            item_headers: Prop::fixed(true),
+            truncate_item_label: Prop::fixed(true),
+            label_between_items: Prop::fixed(None),
+            grid: Responsive::default(),
+            compact: Prop::fixed(false),
             record_identity: false,
             simple_item: None,
         }
     }
 
-    action_builder!(modify_add_action_using, Add);
-    action_builder!(modify_add_between_action_using, AddBetween);
-    action_builder!(modify_move_up_action_using, MoveUp);
-    action_builder!(modify_move_down_action_using, MoveDown);
-    action_builder!(modify_duplicate_action_using, Duplicate);
-    action_builder!(modify_delete_action_using, Delete);
+    action_builder!(add_action, Add, "add");
+    action_builder!(add_between_action, AddBetween, "insert between");
+    action_builder!(clone_action, Clone, "clone");
+    action_builder!(delete_action, Delete, "delete");
+    action_builder!(move_up_action, MoveUp, "move up");
+    action_builder!(move_down_action, MoveDown, "move down");
+    action_builder!(reorder_action, Reorder, "drag to reorder");
+    action_builder!(
+        collapse_action,
+        Collapse,
+        "collapse, which runs in the browser and can't open a modal,"
+    );
+    action_builder!(
+        expand_action,
+        Expand,
+        "expand, which runs in the browser and can't open a modal,"
+    );
+    action_builder!(
+        collapse_all_action,
+        CollapseAll,
+        "collapse all, which runs in the browser and can't open a modal,"
+    );
+    action_builder!(
+        expand_all_action,
+        ExpandAll,
+        "expand all, which runs in the browser and can't open a modal,"
+    );
 
-    /// Restores one default button without evaluating its previous callback.
+    /// Adds actions to each item's buttons, shown as links: a list of actions, or a closure that
+    /// works them out from the [`Context`] for each item. They run in the item's scope.
     #[must_use]
-    pub fn reset_action(mut self, action: RepeaterAction) -> Self {
-        self.actions.remove(&action);
+    pub fn extra_item_actions(mut self, actions: impl Into<Prop<Vec<Action>>>) -> Self {
+        self.extra_item_actions = actions.into();
+        self
+    }
+
+    /// Sets the items the repeater starts with when the form has no value for it, such as
+    /// `json!([{ "name": "Dan" }])`, or a closure that works them out from the [`Context`]. Each
+    /// item's fields fill in their own defaults. It replaces [`Self::default_items`].
+    #[must_use]
+    pub fn default(mut self, items: impl Into<Prop<Value>>) -> Self {
+        self.field.default = Some(Box::new(items.into()));
+        self
+    }
+
+    /// Sets how many empty items the repeater starts with when the form has no value for it,
+    /// `1` until it's set: a number, or a closure that works it out from the [`Context`]. It
+    /// replaces [`Self::default`].
+    #[must_use]
+    pub fn default_items(mut self, count: impl Into<Prop<usize>>) -> Self {
+        self.field.default = None;
+        self.default_items = count.into();
         self
     }
 
@@ -172,6 +383,18 @@ impl Repeater {
     #[must_use]
     pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
         self.field.item_columns = Some(columns.into().checked());
+        self
+    }
+
+    /// Places the items in a grid with this many columns, accepting the same values as
+    /// [`Schema::columns`]. The items stack until it's set.
+    ///
+    /// # Panics
+    ///
+    /// Panics for a zero count or an empty array.
+    #[must_use]
+    pub fn grid(mut self, columns: impl Into<Responsive<usize>>) -> Self {
+        self.grid = columns.into();
         self
     }
 
@@ -207,6 +430,14 @@ impl Repeater {
         !self.table.value().is_some_and(Vec::is_empty)
     }
 
+    /// Sets whether a table repeater uses less padding, `false` until it's set: a `bool`, a
+    /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
+    #[must_use]
+    pub fn compact(mut self, compact: impl Into<Prop<bool>>) -> Self {
+        self.compact = compact.into();
+        self
+    }
+
     /// Makes each item hold only `field`, shown beside its actions where space allows without its label, so the
     /// repeater's value is a flat list of the field's values, such as a list of email addresses.
     /// The form fills the items from that list and submits them as one. Inside an item, the
@@ -221,17 +452,41 @@ impl Repeater {
         self
     }
 
-    /// Sets the label of the button that adds an item, which is "Add to" and the repeater's
-    /// label until it's set to text that isn't empty: text, a closure that works it out from the
+    /// Sets the fewest items the form accepts, such as `1`, a closure that returns `None` for no
+    /// minimum, or an [`Expression`](crate::expression::Expression) that the browser follows.
+    /// Without it, there's no minimum. Its message is
+    /// `min` in [`validation_messages()`](Self::validation_messages), in which `:min` is
+    /// the minimum.
+    #[must_use]
+    pub fn min_items(mut self, count: impl Into<Prop<Option<u32>>>) -> Self {
+        self.item_count.min = count.into();
+        self
+    }
+
+    /// Sets the most items the form accepts, such as `3`, a closure that returns `None` for no
+    /// maximum, or an [`Expression`](crate::expression::Expression) that the browser follows.
+    /// Without it, there's no maximum. At the
+    /// maximum, the add and clone buttons hide and the server refuses to add or clone. Its
+    /// message is `max` in [`validation_messages()`](Self::validation_messages), in which
+    /// `:max` is the maximum. It doesn't raise [`Self::max_items_for_processing`].
+    #[must_use]
+    pub fn max_items(mut self, count: impl Into<Prop<Option<u32>>>) -> Self {
+        self.item_count.max = count.into();
+        self
+    }
+
+    /// Sets the label of the add button: text, a closure that works it out from the
     /// [`Context`] each time the form renders, such as from how many items there are, or an
-    /// [`Expression`](crate::expression::Expression) that the browser follows.
+    /// [`Expression`](crate::expression::Expression) that the browser follows. Until it's set,
+    /// or while it's blank, it's "Add to" and the repeater's label. A customizer from
+    /// [`Self::add_action`] can replace it.
     #[must_use]
     pub fn add_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
         self.add_action_label = label.into();
         self
     }
 
-    /// Sets where the add button sits under the items, [`Alignment::Start`] until it's set: an
+    /// Sets where the add button sits under the items, [`Alignment::Center`] until it's set: an
     /// `Alignment`, a closure, or an [`Expression`](crate::expression::Expression) that the
     /// browser follows.
     #[must_use]
@@ -259,9 +514,10 @@ impl Repeater {
         self
     }
 
-    /// Sets the label of the buttons that add an item between two others, which is "Insert
-    /// between" until it's set to text that isn't empty: text, a closure, or an
-    /// [`Expression`](crate::expression::Expression) that the browser follows.
+    /// Sets the label of the buttons that add an item between two others: text, a closure, or
+    /// an [`Expression`](crate::expression::Expression) that the browser follows. Until it's
+    /// set, or while it's blank, it's "Insert between". A customizer from
+    /// [`Self::add_between_action`] can replace it.
     #[must_use]
     pub fn add_between_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
         self.add_between_action_label = label.into();
@@ -278,33 +534,114 @@ impl Repeater {
         self
     }
 
-    /// Sets whether the user can duplicate an item, `true` until it's set, for each item as
-    /// [`Repeater::deletable`] is. A repeater with [`Repeater::record_identity`] never
-    /// duplicates.
+    /// Sets whether the user can clone an item, `false` until it's set, for each item as
+    /// [`Repeater::deletable`] is. A repeater with [`Repeater::record_identity`] never clones.
     #[must_use]
-    pub fn duplicable(mut self, duplicable: impl Into<Prop<bool>>) -> Self {
-        self.duplicable = duplicable.into();
+    pub fn cloneable(mut self, cloneable: impl Into<Prop<bool>>) -> Self {
+        self.cloneable = cloneable.into();
         self
     }
 
-    /// Sets whether the user can reorder the items, `true` until it's set: a `bool`, a closure,
-    /// or an [`Expression`](crate::expression::Expression) that the browser follows. The server
-    /// checks it again for a `reorder` request, not when submitting the list.
+    /// Sets whether the user can reorder the items: a `bool`, a closure, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows. Until it's set,
+    /// they can, unless the repeater has a `relationship()` without an `order_column()`. The server checks it again for a `reorder`
+    /// request, not when submitting the list.
     #[must_use]
     pub fn reorderable(mut self, reorderable: impl Into<Prop<bool>>) -> Self {
-        self.reorderable = reorderable.into();
+        self.reorderable = Some(reorderable.into());
+        self
+    }
+
+    /// Sets whether the user can drag items to reorder them, `true` until it's set: a `bool`, a
+    /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
+    #[must_use]
+    pub fn reorderable_with_drag_and_drop(mut self, enabled: impl Into<Prop<bool>>) -> Self {
+        self.reorderable_with_drag_and_drop = enabled.into();
+        self
+    }
+
+    /// Sets whether each item shows move up and move down buttons, `false` until it's set: a
+    /// `bool`, a closure, or an [`Expression`](crate::expression::Expression) that the browser
+    /// follows.
+    #[must_use]
+    pub fn reorderable_with_buttons(mut self, enabled: impl Into<Prop<bool>>) -> Self {
+        self.reorderable_with_buttons = enabled.into();
+        self
+    }
+
+    /// Sets whether the user can collapse and expand items, which stays in the browser, `false`
+    /// until it's set or [`collapsed()`](Self::collapsed) is called: a `bool`, a closure, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows.
+    #[must_use]
+    pub fn collapsible(mut self, collapsible: impl Into<Prop<bool>>) -> Self {
+        self.collapsible = Some(collapsible.into());
+        self
+    }
+
+    /// Sets whether every item starts collapsed when the page loads: a `bool`, a closure, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows. It makes the
+    /// items collapsible unless [`collapsible()`](Self::collapsible) is called.
+    #[must_use]
+    pub fn collapsed(mut self, collapsed: impl Into<Prop<bool>>) -> Self {
+        self.collapsed = collapsed.into();
+        self.collapsed_set = true;
+        self
+    }
+
+    /// Sets each item's label in its header: text, a closure, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows. It's worked out
+    /// for each item, inside it, so `context.get("name")` reads the item's `name`. Empty text
+    /// or a closure that returns `None` shows no label.
+    #[must_use]
+    pub fn item_label(mut self, label: impl Into<Prop<Option<String>>>) -> Self {
+        self.item_label = Some(label.into());
+        self
+    }
+
+    /// Sets whether each item's header shows its position, `false` until it's set: a `bool`, a
+    /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
+    #[must_use]
+    pub fn item_numbers(mut self, item_numbers: impl Into<Prop<bool>>) -> Self {
+        self.item_numbers = item_numbers.into();
+        self
+    }
+
+    /// Sets whether items have a header for their label and buttons, `true` until it's set: a
+    /// `bool`, a closure, or an [`Expression`](crate::expression::Expression) that the browser
+    /// follows.
+    #[must_use]
+    pub fn item_headers(mut self, item_headers: impl Into<Prop<bool>>) -> Self {
+        self.item_headers = item_headers.into();
+        self
+    }
+
+    /// Sets whether a long item label is cut short on one line, `true` until it's set: a `bool`,
+    /// a closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
+    #[must_use]
+    pub fn truncate_item_label(mut self, truncate: impl Into<Prop<bool>>) -> Self {
+        self.truncate_item_label = truncate.into();
+        self
+    }
+
+    /// Sets text shown between items: text, a closure, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows. Empty text
+    /// or a closure that returns `None` shows none, as until it's set.
+    #[must_use]
+    pub fn label_between_items(mut self, label: impl Into<Prop<Option<String>>>) -> Self {
+        self.label_between_items = label.into();
         self
     }
 
     /// Stores each item's position, starting at 1, in an integer column of the related model,
     /// such as `Comment::position`, when a [`relationship()`](Self::relationship) saves, and
-    /// loads the items in that order. It makes the items [`reorderable()`](Self::reorderable).
-    /// No field is needed for the column.
+    /// loads the items in that order. A relationship repeater can only be reordered with one,
+    /// unless [`reorderable()`](Self::reorderable) says otherwise. No field is needed for the
+    /// column.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn order_column(mut self, column: impl Into<crate::persistence::OrderColumn>) -> Self {
         self.field.order_column(column);
-        self.reorderable(true)
+        self
     }
 
     /// Carries each item's untrusted `_record` selector for an owned collection mapping.
@@ -313,6 +650,19 @@ impl Repeater {
     pub fn record_identity(mut self, enabled: bool) -> Self {
         self.record_identity = enabled;
         self
+    }
+
+    /// The `reorderable()` setting, or whether the repeater may be reordered without one.
+    fn collapsible_setting(&self) -> Prop<bool> {
+        self.collapsible
+            .clone()
+            .unwrap_or_else(|| Prop::fixed(self.collapsed_set))
+    }
+
+    fn reorderable_setting(&self) -> Prop<bool> {
+        self.reorderable.clone().unwrap_or_else(|| {
+            Prop::fixed(!self.field.has_relationship() || self.field.has_order_column())
+        })
     }
 }
 
@@ -327,79 +677,179 @@ impl Field for Repeater {
 
     fn supports_local_items(&self) -> bool {
         self.table.has_fixed_headers()
+            && self.field.default.is_none()
+            && self.default_items.is_local()
             && self.add_action_label.is_local()
             && self.add_between_action_label.is_local()
             && self.add_action_alignment.is_local()
+            && self.item_count.min.is_local()
+            && [
+                &self.reorderable_with_drag_and_drop,
+                &self.reorderable_with_buttons,
+                &self.collapsible_setting(),
+                &self.collapsed,
+                &self.item_numbers,
+                &self.item_headers,
+                &self.truncate_item_label,
+                &self.compact,
+            ]
+            .iter()
+            .all(|setting| setting.is_local())
+            && self.label_between_items.is_local()
     }
 
     fn supports_local_item_controls(&self) -> bool {
+        // Any edit can change the collection size or a surviving item's position.
         self.actions.is_empty()
+            && self.extra_item_actions.value().is_some_and(Vec::is_empty)
             && self.addable.is_local()
             && self.add_between.is_local()
             && self.deletable.is_local()
-            && self.duplicable.is_local()
-            && self.reorderable.is_local()
+            && self.cloneable.is_local()
+            && self.reorderable.as_ref().is_none_or(Prop::is_local)
+            && self.item_label.as_ref().is_none_or(Prop::is_local)
+            && self.item_count.max.is_local()
+    }
+
+    fn local_default_item_count(&self) -> Option<usize> {
+        let count = *self.default_items.value()?;
+        (self.field.default.is_none()
+            && self.field.fill_using.is_none()
+            && (self.simple_item.is_none() || count == 0))
+            .then_some(count)
+    }
+
+    /// `default_items()` empty items, which the form fills with their fields' defaults.
+    fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            let count = self.default_items.resolve(context).await?;
+            let item = if self.simple_item.is_some() {
+                Value::Null
+            } else {
+                Value::Object(Map::new())
+            };
+            Ok(Value::Array(vec![item; count]))
+        })
+    }
+
+    fn validate_state<'a>(
+        &'a self,
+        context: &'a Context,
+        value: &'a Value,
+        field: &'a ResolvedField,
+    ) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move {
+            if let Some(error) = field.required_error(value) {
+                return Ok(Some(error));
+            }
+            let count = value.as_object().map_or(0, Map::len);
+            self.item_count.error(context, field, count).await
+        })
     }
 
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        // The default never uses the validation attribute, and an expression label leaves it
+        // to the browser.
         let fallback = if self.field.label.is_expression() {
             String::new()
         } else {
-            format!("Add to {}", field.validation_label())
+            add_label(field.label())
         };
-        let label = self.add_action_label.clone().or_if_blank(fallback);
-
+        let add_action_label = self.add_action_label.clone().or_if_blank(fallback);
         let add_between_action_label = self
             .add_between_action_label
             .clone()
-            .or_if_blank("Insert between");
-
+            .or_if_blank(RepeaterAction::AddBetween.label());
         Box::pin(async move {
             let mut props = Props::new();
             if let Some(headers) = self.table.headers(context).await? {
                 props = props.insert("table", headers);
             }
-            props
-                .insert("simple", self.simple_item.is_some())
-                .prop("addActionLabel", &label, context)
+            if !self.grid.is_default() {
+                props = props.insert("grid", &self.grid);
+            }
+            let props = self
+                .item_count
+                .props(props.insert("simple", self.simple_item.is_some()), context)
                 .await?
-                .prop("addable", &self.addable, context)
-                .await?
-                .prop("reorderable", &self.reorderable, context)
-                .await?
-                .prop("addBetween", &self.add_between, context)
+                .insert("cloneable", self.cloneable.value() != Some(&false))
+                .prop("addActionLabel", &add_action_label, context)
                 .await?
                 .prop("addBetweenActionLabel", &add_between_action_label, context)
                 .await?
+                .prop("reorderable", &self.reorderable_setting(), context)
+                .await?
                 .prop("addActionAlignment", &self.add_action_alignment, context)
-                .await
+                .await?
+                .prop_map(
+                    "labelBetweenItems",
+                    &self.label_between_items,
+                    context,
+                    |label| label.filter(|label| !label.is_empty()),
+                )
+                .await?;
+            let collapsible = self.collapsible_setting();
+            let mut props = props;
+            for (name, setting) in [
+                ("addable", &self.addable),
+                ("addBetween", &self.add_between),
+                (
+                    "reorderableWithDragAndDrop",
+                    &self.reorderable_with_drag_and_drop,
+                ),
+                ("reorderableWithButtons", &self.reorderable_with_buttons),
+                ("collapsible", &collapsible),
+                ("collapsed", &self.collapsed),
+                ("itemNumbers", &self.item_numbers),
+                ("itemHeaders", &self.item_headers),
+                ("truncateItemLabel", &self.truncate_item_label),
+                ("compact", &self.compact),
+            ] {
+                props = props.prop(name, setting, context).await?;
+            }
+            Ok(props)
         })
     }
 
-    /// Whether the item can be deleted and duplicated, each only when it's not always allowed.
+    /// The item's label, whether it can be deleted unless it always can, and whether it can be
+    /// cloned when cloning is on and the repeater's own `cloneable` doesn't cover it.
     fn item_props<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Props> {
         Box::pin(async move {
-            let props = unless_allowed(Props::new(), "deletable", &self.deletable, context).await?;
-            if self.item_identity().is_some() {
-                return Ok(props.insert("duplicable", false));
+            let mut props = Props::new();
+            if self.deletable.value() != Some(&true) {
+                props = props.prop("deletable", &self.deletable, context).await?;
             }
-            unless_allowed(props, "duplicable", &self.duplicable, context).await
+            match self.cloneable.value() {
+                Some(false) => {}
+                // Record-backed items are never cloned.
+                _ if self.item_identity().is_some() => props = props.insert("cloneable", false),
+                Some(true) => {}
+                None => props = props.prop("cloneable", &self.cloneable, context).await?,
+            }
+            if let Some(label) = &self.item_label {
+                props = props
+                    .prop_map("label", label, context, |label| {
+                        label.filter(|label| !label.is_empty())
+                    })
+                    .await?;
+            }
+            Ok(props)
         })
     }
 
     /// The methods that change the repeater's items, which the browser sends in turn with the
     /// form's other changes: `add` with `{}`, or `{ "after": key }` to add the item after that
-    /// one, `delete` and `duplicate` with `{ "item": key }`, and `reorder` with
+    /// one, `delete` and `clone` with `{ "item": key }`, and `reorder` with
     /// `{ "items": [keys] }`. An item that's gone, such as one deleted in another request,
     /// changes nothing, `reorder` puts the items it names first, in that order, and the others
-    /// after them, as they were, and `add` and `duplicate` change nothing once the repeater
+    /// after them, as they were, and `add` and `clone` change nothing once the repeater
     /// holds its most items. Each checks the setting that allows it again, for the state the
     /// request holds, and changes nothing when it doesn't.
     fn methods(&self) -> BTreeMap<String, Method> {
         BTreeMap::from([
             (ADD.to_owned(), self.add()),
             (DELETE.to_owned(), self.delete()),
-            (DUPLICATE.to_owned(), self.duplicate()),
+            (CLONE.to_owned(), self.clone_item()),
             (REORDER.to_owned(), self.reorder()),
         ])
     }
@@ -409,13 +859,37 @@ impl Field for Repeater {
     }
 
     fn slots(&self, context: &Context, item: Option<(&str, usize, usize)>) -> Vec<Component> {
-        self.actions
+        let mut slots: Vec<Component> = self
+            .actions
             .iter()
-            .filter(|(operation, _)| (**operation == RepeaterAction::Add) == item.is_none())
+            .filter(|(operation, _)| operation.is_item() == item.is_some())
             .map(|(operation, configure)| {
                 self.action_slot(context, *operation, configure.clone(), item)
             })
-            .collect()
+            .collect();
+        if item.is_some() && !self.extra_item_actions.value().is_some_and(Vec::is_empty) {
+            let scope = context.scope();
+            let actions = self.extra_item_actions.clone();
+            slots.push(
+                CustomComponent::new("slot", json!({"slot":"extraItemActions"}))
+                    .key("@extraItemActions")
+                    .with_item_context()
+                    .schema(move |context: Context| {
+                        let field = scope(&context);
+                        let actions = actions.clone();
+                        async move {
+                            Ok(actions
+                                .resolve(&field)
+                                .await?
+                                .into_iter()
+                                .map(|action| action.link().into())
+                                .collect::<Vec<Component>>())
+                        }
+                    })
+                    .into(),
+            );
+        }
+        slots
     }
 
     fn item_kind(&self) -> &'static str {
@@ -439,7 +913,13 @@ impl Field for Repeater {
     }
 
     fn validate(&self) -> Result<(), Vec<String>> {
-        let mut problems = Vec::new();
+        let mut problems = self.item_count.problems();
+        for action in &self.removed_actions {
+            let (method, setting) = action.methods();
+            problems.push(format!(
+                "its {method}() is false, which can't remove the button; use {setting} to hide it, or true to restore the default"
+            ));
+        }
         if self.field.has_order_column() && !self.field.has_relationship() {
             problems.push("it has order_column() without relationship()".to_owned());
         }
@@ -462,6 +942,11 @@ impl Field for Repeater {
     }
 }
 
+/// The add button's default label for the repeater's `label`, in sentence case.
+fn add_label(label: &str) -> String {
+    format!("Add to {}", ResolvedField::lcfirst_preserving_acronyms(label))
+}
+
 /// The repeater's methods, which [`Field::methods`] describes.
 impl Repeater {
     fn action_slot(
@@ -479,6 +964,7 @@ impl Repeater {
             _ => false,
         });
         let method = self.button_method(context, operation, item.map(|(key, _, _)| key.to_owned()));
+        let link = item.is_some() && operation != RepeaterAction::AddBetween;
         let label = self.field.label.clone();
         let add = self.add_action_label.clone();
         let between = self.add_between_action_label.clone();
@@ -493,26 +979,24 @@ impl Repeater {
                 async move {
                     let label = match operation {
                         RepeaterAction::Add => {
-                            let label = ResolvedField::lcfirst_preserving_acronyms(
-                                &label.resolve(&field).await?,
-                            );
-                            add.or_if_blank(format!("Add to {label}"))
+                            let label = add_label(&label.resolve(&field).await?);
+                            add.or_if_blank(label).scoped(&field).await?
+                        }
+                        RepeaterAction::AddBetween => {
+                            between
+                                .or_if_blank(operation.label())
                                 .scoped(&field)
                                 .await?
                         }
-                        RepeaterAction::AddBetween => {
-                            between.or_if_blank("Insert between").scoped(&field).await?
-                        }
-                        RepeaterAction::MoveUp => "Move up".into(),
-                        RepeaterAction::MoveDown => "Move down".into(),
-                        RepeaterAction::Duplicate => "Duplicate".into(),
-                        RepeaterAction::Delete => "Delete".into(),
+                        _ => operation.label().into(),
                     };
                     let mut action = Action::new("button")
                         .label(label)
-                        .disabled(disabled)
                         .repeater_action(method, operation.name());
-                    if !matches!(operation, RepeaterAction::Add | RepeaterAction::AddBetween) {
+                    if !operation.runs_in_browser() {
+                        action = action.disabled(disabled);
+                    }
+                    if link {
                         action = action.link();
                     }
                     Ok(vec![configure(context, action).await?])
@@ -527,15 +1011,21 @@ impl Repeater {
         operation: RepeaterAction,
         item: Option<String>,
     ) -> Method {
+        let method = match operation {
+            // Collapsing happens in the browser, which never calls this handler.
+            _ if operation.runs_in_browser() => {
+                return Method::write(|_: Context, _: Map<String, Value>| async { Ok(false) });
+            }
+            RepeaterAction::Add | RepeaterAction::AddBetween => self.add(),
+            RepeaterAction::Reorder | RepeaterAction::MoveUp | RepeaterAction::MoveDown => {
+                self.reorder()
+            }
+            RepeaterAction::Clone => self.clone_item(),
+            _ => self.delete(),
+        };
         let scope = context.scope();
         let path = self.path();
         let identity = self.item_identity().map(ToOwned::to_owned);
-        let method = match operation {
-            RepeaterAction::Add | RepeaterAction::AddBetween => self.add(),
-            RepeaterAction::MoveUp | RepeaterAction::MoveDown => self.reorder(),
-            RepeaterAction::Duplicate => self.duplicate(),
-            RepeaterAction::Delete => self.delete(),
-        };
         Method::write(move |context: Context, arguments: Map<String, Value>| {
             let field = scope(&context);
             let path = path(&field);
@@ -561,6 +1051,12 @@ impl Repeater {
                     match operation {
                         RepeaterAction::AddBetween => {
                             parameters.insert("after".to_owned(), Value::String(item));
+                        }
+                        RepeaterAction::Reorder => {
+                            parameters.insert(
+                                "items".to_owned(),
+                                arguments.get("items").cloned().unwrap_or(Value::Null),
+                            );
                         }
                         RepeaterAction::MoveUp | RepeaterAction::MoveDown => {
                             let mut order: Vec<_> = items(&field, &path)
@@ -616,13 +1112,15 @@ impl Repeater {
 
         let (path, max_items_for_processing) = (self.path(), self.limit());
         let (addable, add_between) = (self.addable.clone(), self.add_between.clone());
+        let max_items = self.item_count.max.clone();
 
         Method::write(move |context: Context, Add { after }: Add| {
             let path = path(&context);
-            let (max_items_for_processing, addable, add_between) = (
+            let (max_items_for_processing, addable, add_between, max_items) = (
                 max_items_for_processing.clone(),
                 addable.clone(),
                 add_between.clone(),
+                max_items.clone(),
             );
             async move {
                 let mut items = items(&context, &path);
@@ -630,6 +1128,7 @@ impl Repeater {
                 if !addable.resolve(&context).await?
                     || after.is_some() && !add_between.resolve(&context).await?
                     || items.len() >= max_items_for_processing.resolve(&context).await?
+                    || at_most(&max_items, &context, items.len()).await?
                 {
                     return Ok(Value::Null);
                 }
@@ -687,18 +1186,19 @@ impl Repeater {
         })
     }
 
-    fn duplicate(&self) -> Method {
+    fn clone_item(&self) -> Method {
         let (path, name, max_items_for_processing) =
             (self.path(), self.field.name.clone(), self.limit());
-        let duplicable = self.duplicable.clone();
+        let (cloneable, max_items) = (self.cloneable.clone(), self.item_count.max.clone());
         let copies_records = self.item_identity().is_some();
 
         Method::write(move |context: Context, Item { item, .. }: Item| {
             let path = path(&context);
-            let (name, max_items_for_processing, duplicable) = (
+            let (name, max_items_for_processing, cloneable, max_items) = (
                 name.clone(),
                 max_items_for_processing.clone(),
-                duplicable.clone(),
+                cloneable.clone(),
+                max_items.clone(),
             );
             async move {
                 if copies_records {
@@ -710,7 +1210,8 @@ impl Repeater {
                 };
 
                 if items.len() >= max_items_for_processing.resolve(&context).await?
-                    || !duplicable
+                    || at_most(&max_items, &context, items.len()).await?
+                    || !cloneable
                         .resolve(&inside(&context, &name, &item, position))
                         .await?
                 {
@@ -720,8 +1221,8 @@ impl Repeater {
                 let key = new_key(&items);
 
                 let copy = current.clone();
-                if let Some(duplicated) = insert_after(items, &item, &key, copy) {
-                    context.state().set(&path, Value::Object(duplicated));
+                if let Some(cloned) = insert_after(items, &item, &key, copy) {
+                    context.state().set(&path, Value::Object(cloned));
                 }
 
                 Ok(Value::Null)
@@ -735,7 +1236,7 @@ impl Repeater {
             items: Vec<String>,
         }
 
-        let (path, reorderable) = (self.path(), self.reorderable.clone());
+        let (path, reorderable) = (self.path(), self.reorderable_setting());
 
         Method::write(move |context: Context, Items { items: order }: Items| {
             let path = path(&context);
@@ -769,7 +1270,20 @@ impl Repeater {
     }
 }
 
-/// The arguments of `delete` and `duplicate`.
+/// Whether `count` items already reach the `max_items()` setting for `context`.
+async fn at_most(
+    max_items: &Prop<Option<u32>>,
+    context: &Context,
+    count: usize,
+) -> laravel::Result<bool> {
+    Ok(max_items
+        .resolve(context)
+        .await?
+        .filter(|max| *max > 0)
+        .is_some_and(|max| count >= max as usize))
+}
+
+/// The arguments of `delete` and `clone`.
 #[derive(Deserialize)]
 struct Item {
     item: String,
@@ -835,21 +1349,6 @@ fn inside(context: &Context, name: &str, item: &str, position: usize) -> Context
             .with_entry_scope(&scope.defaults),
         None => inside.with_subject(context.subject.clone()),
     }
-}
-
-/// Adds the prop `name` with `setting` unless it's always `true`, which the browser assumes
-/// when the prop is left out.
-async fn unless_allowed(
-    props: Props,
-    name: &str,
-    setting: &Prop<bool>,
-    context: &Context,
-) -> laravel::Result<Props> {
-    if setting.value() == Some(&true) {
-        return Ok(props);
-    }
-
-    props.prop(name, setting, context).await
 }
 
 /// The items of the repeater at `path`, by key, in order.

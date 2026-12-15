@@ -144,7 +144,7 @@ func subjectConformancePage() *filament.Page {
 
 				return []filament.Component{schemas.NewText(label)}, err
 			}),
-			forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name").Default(subjectDescription)}),
+			forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name").Default(subjectDescription)}),
 			forms.NewForm("independent").Schema([]filament.Component{subjectSnapshot()}),
 		}).
 		SubmitUsing(func(ctx *filament.Context, input map[string]any) error {
@@ -214,7 +214,7 @@ func subjectConformancePage() *filament.Page {
 			schemas.NewSection("Parent").Key("parent").Subject(existing).Schema([]filament.Component{
 				schemas.NewSection("Nested").Key("scope").Subject(existing).Schema([]filament.Component{newSubjectProbe(), subjectSnapshot()}),
 			}),
-			forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("name")}),
+			forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
 		}),
 		subjectRoles(),
 		newSubjectProbe().Subject(filament.NewSubject[subjectPost]()),

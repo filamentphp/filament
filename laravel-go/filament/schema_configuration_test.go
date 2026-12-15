@@ -19,7 +19,7 @@ func TestSchemaLayoutRejectsInvalidSettings(t *testing.T) {
 		{"unknown breakpoint", func() { filament.NewSchema(nil).Columns(filament.Columns{"xs": 1}) }},
 		{"zero at breakpoint", func() { filament.NewSchema(nil).Columns(filament.Columns{"sm": 2, "lg": 0}) }},
 		{"zero section columns", func() { schemas.NewSection("Billing").Columns(0) }},
-		{"empty item columns", func() { forms.NewRepeater("rows").Columns(filament.Columns{}) }},
+		{"empty item columns", func() { forms.NewRepeater("rows").DefaultItems(0).Columns(filament.Columns{}) }},
 		{"zero span", func() { forms.NewForm("edit").ColumnSpan(0) }},
 		{"negative span", func() { newRating("score").ColumnSpan(-1) }},
 		{"empty spans", func() { newCard().ColumnSpan(filament.ColumnSpans{}) }},
@@ -164,7 +164,7 @@ func TestSchemaAssignmentsSnapshotConfigurationWithoutCloningComponents(t *testi
 	components[0] = schemas.NewText("Replaced in source slice")
 	section := schemas.NewSection("Section").Schema(schema)
 	form := forms.NewForm("form").Schema(schema)
-	repeater := forms.NewRepeater("rows").Schema(schema)
+	repeater := forms.NewRepeater("rows").DefaultItems(0).Schema(schema)
 	page := filament.NewPage("edit").Content(schema)
 	schema.Components([]filament.Component{schemas.NewText("Replaced in schema")}).Columns(4).Gap(false)
 	text.Content("Shared component")

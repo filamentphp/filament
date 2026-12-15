@@ -46,6 +46,8 @@ class Teams extends Page
                         ->schema([
                             Repeater::make('teams')
                                 ->addActionLabel('Add team')
+                                ->collapsible()
+                                ->cloneable()
                                 ->maxItemsForProcessing(10)
                                 ->schema([
                                     TextInput::make('name')->label('Team name')->required()->maxLength(80),
@@ -195,18 +197,18 @@ class Teams extends Page
             ->addActionLabel('Add member')
             ->maxItemsForProcessing(20)
             ->addBetween()
-            ->modifyAddActionUsing(static fn (Action $action) => $action->icon(Heroicon::Plus))
-            ->modifyAddBetweenActionUsing(static fn (Action $action) => $action
+            ->addAction(static fn (Action $action) => $action->icon(Heroicon::Plus))
+            ->addBetweenAction(static fn (Action $action) => $action
                 ->label('Insert member')
                 ->icon(Heroicon::Plus))
-            ->modifyMoveUpActionUsing(static fn (Action $action) => $action
+            ->moveUpAction(static fn (Action $action) => $action
                 ->iconButton()
                 ->icon(Heroicon::ArrowUp))
-            ->modifyMoveDownActionUsing(static fn (Action $action) => $action
+            ->moveDownAction(static fn (Action $action) => $action
                 ->iconButton()
                 ->icon(Heroicon::ArrowDown))
-            ->modifyDuplicateActionUsing(static fn (Action $action) => $action->icon(Heroicon::DocumentDuplicate))
-            ->modifyDeleteActionUsing(static fn (Action $action) => $action
+            ->cloneAction(static fn (Action $action) => $action->icon(Heroicon::DocumentDuplicate))
+            ->deleteAction(static fn (Action $action) => $action
                 ->label('Remove')
                 ->color('danger')
                 ->modal(Modal::make()

@@ -13,12 +13,14 @@ import (
 	gocmp "github.com/google/go-cmp/cmp"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/webtest"
 )
 
 func members() *forms.Repeater {
-	return forms.NewRepeater("members").Schema([]filament.Component{
+	return forms.NewRepeater("members").DefaultItems(0).Cloneable(true).Schema([]filament.Component{
 		forms.NewTextInput("name").Required(true),
 		// Reads the discount beside the repeater from inside an item.
 		forms.NewTextInput("role").Placeholder(func(ctx *filament.Context) (string, error) {
@@ -98,7 +100,7 @@ func TestRepeaterTablesKeepHiddenCellsAndSeparateRequiredHeadingsFromValidation(
 		schemas.NewTableColumn("Member").MarkAsRequired(true).Width("12rem"),
 		schemas.NewTableColumn("Role").MarkAsRequired(true).MarkAsRequired(false).WrapHeader(true),
 	}
-	repeater := forms.NewRepeater("members").Table(columns).Schema([]filament.Component{
+	repeater := forms.NewRepeater("members").DefaultItems(0).Table(columns).Schema([]filament.Component{
 		forms.NewTextInput("name"), forms.NewTextInput("role").Hidden(true),
 	})
 	columns[0] = schemas.NewTableColumn("Replaced")
@@ -107,19 +109,50 @@ func TestRepeaterTablesKeepHiddenCellsAndSeparateRequiredHeadingsFromValidation(
 	}).Schema([]filament.Component{repeater}))
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.schema.0.props.table", []map[string]any{
-			{"label": "Member", "required": true, "hiddenHeaderLabel": false, "wrapHeader": false, "alignment": "start", "width": "12rem"},
-			{"label": "Role", "hiddenHeaderLabel": false, "wrapHeader": true, "alignment": "start", "width": nil},
+			{"label": "Member", "required": true, "hiddenHeaderLabel": false, "wrapHeader": false, "alignment": "start", "verticalAlignment": "start", "width": "12rem"},
+			{"label": "Role", "hiddenHeaderLabel": false, "wrapHeader": true, "alignment": "start", "verticalAlignment": "start", "width": nil},
 		}).
 		AssertProp("page.schema.0.schema.0.schema.0.schema.0.props.required", false).
 		AssertProp("page.schema.0.schema.0.schema.0.schema.1.hidden", true)
+}
+
+func TestTableColumnAlignmentShortcutsSetTheAlignmentAndTheLastAlignmentWins(t *testing.T) {
+	columns := []schemas.TableColumn{
+		schemas.NewTableColumn("A").AlignRight().Width(200),
+		schemas.NewTableColumn("B").AlignCenter().VerticallyAlignEnd(),
+		schemas.NewTableColumn("C").AlignCenter().VerticallyAlignCenter().AlignStart().VerticallyAlignStart(),
+		schemas.NewTableColumn("D").AlignBetween().Alignment(filament.AlignmentEnd).VerticalAlignment(filament.VerticalAlignmentCenter),
+		schemas.NewTableColumn("E").AlignEnd().AlignLeft().VerticallyAlignCenter().Width("12rem").Width(0),
+	}
+	fields := make([]filament.Component, len(columns))
+	for index, name := range []string{"a", "b", "c", "d", "e"} {
+		fields[index] = forms.NewTextInput(name)
+	}
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewRepeater("members").DefaultItems(0).Table(columns).Schema(fields),
+	}))
+
+	table := client.Get(editPage).AssertOK().Prop[[]any]("page.schema.0.schema.0.props.table")
+	var got [][3]any
+	for _, column := range table {
+		column := column.(map[string]any)
+		got = append(got, [3]any{column["alignment"], column["verticalAlignment"], column["width"]})
+	}
+	assertJSONEqual(t, got, [][3]any{
+		{"right", "start", "200px"},
+		{"center", "end", nil},
+		{"start", "start", nil},
+		{"end", "center", nil},
+		{"left", "center", nil},
+	})
 }
 
 func TestRepeaterTablesAndSimpleItemsReplaceEachOtherInBothOrders(t *testing.T) {
 	columns := []schemas.TableColumn{schemas.NewTableColumn("Address")}
 	var submitted map[string]any
 	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		forms.NewRepeater("contacts").Simple(forms.NewTextInput("email")).Table(columns),
-		forms.NewRepeater("invitations").Table(columns).Simple(forms.NewTextInput("email")),
+		forms.NewRepeater("contacts").DefaultItems(0).Simple(forms.NewTextInput("email")).Table(columns),
+		forms.NewRepeater("invitations").DefaultItems(0).Table(columns).Simple(forms.NewTextInput("email")),
 		members().Table(columns).Table(nil),
 	}))
 	client.Get(editPage).AssertOK().
@@ -159,7 +192,7 @@ func TestRepeaterTablesCheckDynamicRowsAfterFillingLoadedValuesAndNewDefaults(t 
 	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"members": []map[string]any{{"name": "Ada"}}}, nil
 	}).Schema([]filament.Component{
-		forms.NewRepeater("members").Table([]schemas.TableColumn{
+		forms.NewRepeater("members").DefaultItems(0).Table([]schemas.TableColumn{
 			schemas.NewTableColumn("Member"), schemas.NewTableColumn("Role"),
 		}).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			fields := []filament.Component{forms.NewTextInput("name").Default("Grace")}
@@ -186,7 +219,7 @@ func TestRepeaterTablesCheckFixedFieldsFromADynamicSectionAfterFillingEvenWithou
 				fields = append(fields, forms.NewTextInput("role"))
 			}
 
-			return []filament.Component{forms.NewRepeater("members").Schema(fields).Table([]schemas.TableColumn{
+			return []filament.Component{forms.NewRepeater("members").DefaultItems(0).Schema(fields).Table([]schemas.TableColumn{
 				schemas.NewTableColumn("Member"), schemas.NewTableColumn("Role"),
 			})}, nil
 		}),
@@ -198,7 +231,7 @@ func TestRepeaterTablesCheckFixedFieldsFromADynamicSectionAfterFillingEvenWithou
 func TestRepeaterTablesRenderTheHeadingsAndCheckEveryRowWhenTargetingOneItem(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewTextInput("target").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"members.a"}),
-		forms.NewRepeater("members").Table([]schemas.TableColumn{schemas.NewTableColumn("Member")}).
+		forms.NewRepeater("members").DefaultItems(0).Table([]schemas.TableColumn{schemas.NewTableColumn("Member")}).
 			Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 				if ctx.ItemKey() == "a" {
 					return []filament.Component{forms.NewTextInput("name")}, nil
@@ -226,7 +259,7 @@ func TestARepeaterFromADynamicAncestorRendersWithItsItemsEvenWhenSwitchingToCard
 
 			return []string{"members.a", "members.b", "afterHeader.teams.b"}, nil
 		}),
-		schemas.NewSection("Details").AfterHeader([]filament.Component{forms.NewRepeater("teams").Schema([]filament.Component{forms.NewTextInput("name")})}).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+		schemas.NewSection("Details").AfterHeader([]filament.Component{forms.NewRepeater("teams").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")})}).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			repeater := members()
 			if ctx.String("mode") != "cards" {
 				repeater.Table([]schemas.TableColumn{schemas.NewTableColumn("Member"), schemas.NewTableColumn("Role")})
@@ -293,7 +326,7 @@ func TestARepeatersMethodsAddDeleteDuplicateAndReorderItsItems(t *testing.T) {
 	deleted := client.PostJSON(methodsURL, call("form.members", "delete", map[string]any{"item": "a"}, state)).AssertOK()
 	assertJSONEqual(t, renderedNodes(t, deleted)["form.members"].(map[string]any)["schema"].([]any)[0].(map[string]any)["key"], "form.members.b")
 
-	duplicated := client.PostJSON(methodsURL, call("form.members", "duplicate", map[string]any{"item": "a"}, state)).AssertOK().JSON[map[string]any]()
+	duplicated := client.PostJSON(methodsURL, call("form.members", "clone", map[string]any{"item": "a"}, state)).AssertOK().JSON[map[string]any]()
 	changes = duplicated["state"].(map[string]any)
 	keys = changes["members"].([]any)
 
@@ -332,7 +365,7 @@ func TestARepeatersMethodsAddDeleteDuplicateAndReorderItsItems(t *testing.T) {
 		method    string
 		arguments map[string]any
 	}{
-		{"duplicate", map[string]any{"item": "z"}},
+		{"clone", map[string]any{"item": "z"}},
 		{"reorder", map[string]any{"items": []string{"a", "a"}}},
 	} {
 		client.PostJSON(methodsURL, call("form.members", test.method, test.arguments, state)).AssertOK().AssertJSONMissingPath("state")
@@ -445,7 +478,7 @@ func TestARelativePathLeavesOneLevelPerParentEvenWithDotsInNames(t *testing.T) {
 		}).
 		Schema([]filament.Component{
 			forms.NewTextInput("discount"),
-			forms.NewRepeater("team.members").Schema([]filament.Component{
+			forms.NewRepeater("team.members").DefaultItems(0).Schema([]filament.Component{
 				forms.NewTextInput("name").
 					Placeholder(func(ctx *filament.Context) (string, error) { return ctx.String("../../discount"), nil }).
 					Live(true).
@@ -472,7 +505,7 @@ func TestARepeaterWithDotsInItsNameChecksDeletableInsideTheItemItRenders(t *test
 		}).
 		Schema([]filament.Component{
 			forms.NewTextInput("lock"),
-			forms.NewRepeater("team.members").
+			forms.NewRepeater("team.members").DefaultItems(0).
 				Deletable(func(ctx *filament.Context) (bool, error) { return ctx.String("../../lock") != "yes", nil }).
 				Schema([]filament.Component{forms.NewTextInput("name")}),
 		}))
@@ -507,7 +540,7 @@ func TestAHookCanSetARepeatersItemsAsAListOrAnObjectOfTheirValues(t *testing.T) 
 
 			return nil, nil
 		}),
-		forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name"), forms.NewTextInput("role").Default("member")}),
+		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name"), forms.NewTextInput("role").Default("member")}),
 	}))
 	state := map[string]any{"members": []string{"k3f9"}, "members.k3f9.name": "Old", "members.k3f9.role": ""}
 
@@ -536,7 +569,7 @@ func TestAHookCanSetARepeatersItemsAsAListOrAnObjectOfTheirValues(t *testing.T) 
 func TestARepeaterWithoutASchemaStillHoldsItems(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{forms.NewRepeater("tags")}))
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{forms.NewRepeater("tags").DefaultItems(0)}))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.tags", []any{})
 	assertSubmitted(t, submit(client, map[string]any{"tags": []string{"a"}}))
@@ -553,7 +586,7 @@ func TestAHookThatSetsARepeatersItemKeysThenAnItemsValueKeepsTheOthers(t *testin
 
 			return nil
 		}),
-		forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}),
+		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
 	}))
 
 	client.PostJSON(methodsURL, update("seed", map[string]any{"seed": "x", "members": []any{}})).
@@ -568,7 +601,7 @@ func TestARepeaterKeepsTheOrderOfTheItemKeysTheBrowserSends(t *testing.T) {
 	// mustn't make the items' keys come back sorted.
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
 		forms.NewTextInput("seed"),
-		forms.NewRepeater("rows").Schema([]filament.Component{
+		forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
 			forms.NewTextInput("name"),
 			forms.NewTextInput("locked").Disabled(true).Default("L"),
 		}),
@@ -600,9 +633,9 @@ func TestARepeaterFilledWithKeysThatCantKeyItemsNumbersThem(t *testing.T) {
 			}, "tags": []any{"urgent", "billing"}}, nil
 		}).
 		Schema([]filament.Component{
-			forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}),
+			forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
 			// Items that aren't objects are empty.
-			forms.NewRepeater("tags").Schema([]filament.Component{forms.NewTextInput("label")}),
+			forms.NewRepeater("tags").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("label")}),
 		}))
 
 	client.Get(editPage).AssertProp("page.schema.0.props.state", map[string]any{
@@ -659,10 +692,10 @@ func TestComponentsInsideItemsCanReadTheirNearestParentRepeaterAndItem(t *testin
 
 		return strings.Join([]string{name, cmp.Or(ctx.ParentRepeaterStatePath(), "-"), cmp.Or(ctx.ParentRepeaterItemKey(), "-"), index}, "|"), nil
 	}
-	members = forms.NewRepeater("members").HelperText(describe).Schema([]filament.Component{
+	members = forms.NewRepeater("members").DefaultItems(0).HelperText(describe).Schema([]filament.Component{
 		schemas.NewSection("Member").Schema([]filament.Component{forms.NewTextInput("name").HelperText(describe)}),
 	})
-	teams = forms.NewRepeater("teams").Schema([]filament.Component{forms.NewTextInput("title").HelperText(describe), members})
+	teams = forms.NewRepeater("teams").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("title").HelperText(describe), members})
 	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"teams": []any{
 			map[string]any{"members": []any{map[string]any{"name": "Ada"}}},
@@ -698,4 +731,199 @@ func TestComponentsInsideItemsCanReadTheirNearestParentRepeaterAndItem(t *testin
 	if diff := gocmp.Diff(want, got); diff != "" {
 		t.Fatalf("the helper texts differ (-want +got):\n%s", diff)
 	}
+}
+
+func TestARepeaterStartsWithItsDefaultItemsOrItsDefaultOnlyWhenTheFormHasNoValue(t *testing.T) {
+	schema := func() []filament.Component {
+		return []filament.Component{forms.NewTextInput("name"), forms.NewTextInput("role").Default("member")}
+	}
+	form := func(page string, fill map[string]any) *filament.Page {
+		return filament.NewPage(page).Content([]filament.Component{forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) { return fill, nil }).Schema([]filament.Component{
+			forms.NewRepeater("members").Schema(schema()),
+			forms.NewRepeater("guests").DefaultItems(2).Schema(schema()),
+			forms.NewRepeater("owners").DefaultItems(2).Default([]any{map[string]any{"name": "Ada"}, map[string]any{"name": "Grace", "role": "owner"}}).Schema(schema()),
+			forms.NewRepeater("admins").Default([]any{map[string]any{"name": "Ada"}}).DefaultItems(0).Schema(schema()),
+		})})
+	}
+	client := newClient(t, filament.NewPanel("admin").Pages(
+		form("new", map[string]any{}),
+		form("edit", map[string]any{"members": []any{}, "guests": []any{map[string]any{"name": "Alan"}}, "owners": []any{}, "admins": []any{}}),
+	))
+
+	client.Get("/admin/new").AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
+		"members": []any{"0"}, "members.0.name": "", "members.0.role": "member",
+		"guests": []any{"0", "1"}, "guests.0.name": "", "guests.0.role": "member", "guests.1.name": "", "guests.1.role": "member",
+		"owners": []any{"0", "1"}, "owners.0.name": "Ada", "owners.0.role": "member", "owners.1.name": "Grace", "owners.1.role": "owner",
+		"admins": []any{},
+	})
+	client.Get("/admin/edit").AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
+		"members": []any{}, "guests": []any{"0"}, "guests.0.name": "Alan", "guests.0.role": "member", "owners": []any{}, "admins": []any{},
+	})
+}
+
+func TestARepeatersNegativeDefaultItemsStopsTheApp(t *testing.T) {
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Content([]filament.Component{
+		forms.NewForm("settings").Schema([]filament.Component{forms.NewRepeater("members").DefaultItems(-1)}),
+	})))
+
+	want := wantStartupError(`panel "admin", page "settings", form "settings", field "members": its DefaultItems is negative`)
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}
+
+func TestTrueRestoresARepeatersDefaultButtonAndFalseOrANilCallbackStopsTheApp(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewRepeater("members").DefaultItems(0).
+			AddAction(func(action *actions.Action) *actions.Action { return action.Label("Invite") }).
+			AddAction(true),
+	}))
+	// The default button is the browser's own, so items stay local.
+	client.Get(editPage).AssertOK().
+		AssertPropMissing("page.schema.0.schema.0.schema").
+		AssertProp("page.schema.0.props.localItems.fields.members.mode", "create")
+
+	var nilCallback func(*filament.Context, *actions.Action) (filament.Component, error)
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Content([]filament.Component{
+		forms.NewForm("settings").Schema([]filament.Component{
+			forms.NewRepeater("members").DeleteAction(false).CloneAction(nilCallback).CollapseAction(false).CollapseAction(true),
+		}),
+	})))
+
+	want := wantStartupError(
+		`panel "admin", page "settings", form "settings", field "members": its CloneAction callback is nil: pass true to restore the default button`,
+		`panel "admin", page "settings", form "settings", field "members": its DeleteAction is false: pass true to restore the default button, or hide it with a setting such as Deletable(false)`,
+	)
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}
+
+func TestARepeaterSendsItsSettingsAndRefusesToAddOrClonePastMaxItems(t *testing.T) {
+	var submitted map[string]any
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewRepeater("members").DefaultItems(0).Label("API keys").Cloneable(true).MinItems(1).MaxItems(2).
+			ValidationMessages(map[string]string{"min": "Add at least :min key."}).Collapsed(true).ItemNumbers(true).Compact(true).Grid(2).LabelBetweenItems("or").
+			ItemLabel(func(ctx *filament.Context) (string, error) { return ctx.String("name"), nil }).
+			Schema([]filament.Component{forms.NewTextInput("name")}),
+		forms.NewRepeater("notes").DefaultItems(0).AddActionLabel(" ").AddBetweenActionLabel("Insert a note"),
+	}))
+
+	const members = "page.schema.0.schema.0."
+	client.Get(editPage).AssertOK().
+		AssertProp(members+"props.addActionLabel", "Add to API keys").
+		AssertProp(members+"props.addBetweenActionLabel", "Insert between").
+		AssertProp(members+"props.addActionAlignment", "center").
+		AssertProp(members+"props.cloneable", true).
+		AssertProp(members+"props.minItems", 1).
+		AssertProp(members+"props.maxItems", 2).
+		AssertProp(members+"props.collapsible", true).
+		AssertProp(members+"props.collapsed", true).
+		AssertProp(members+"props.itemNumbers", true).
+		AssertProp(members+"props.compact", true).
+		AssertProp(members+"props.grid", map[string]any{"lg": 2}).
+		AssertProp(members+"props.labelBetweenItems", "or").
+		AssertProp("page.schema.0.schema.1.props.addActionLabel", "Add to notes").
+		AssertProp("page.schema.0.schema.1.props.addBetweenActionLabel", "Insert a note").
+		AssertProp("page.schema.0.schema.1.props.labelBetweenItems", nil).
+		AssertPropMissing("page.schema.0.schema.1.props.grid")
+
+	state := map[string]any{"members": []string{"a", "b"}, "members.a.name": "Ada", "members.b.name": "", "notes": []string{}}
+	for method, arguments := range map[string]map[string]any{"add": {}, "clone": {"item": "a"}} {
+		client.PostJSON(methodsURL, call("form.members", method, arguments, state)).AssertOK().AssertJSONMissingPath("state")
+	}
+
+	page := client.PostJSON(methodsURL, call("form.members", "clone", map[string]any{"item": "a"}, map[string]any{"members": []string{"a"}, "members.a.name": "Ada", "notes": []string{}})).AssertOK()
+	if keys, _ := page.JSON[map[string]any]()["state"].(map[string]any)["members"].([]any); len(keys) != 2 {
+		t.Fatalf("got %v after clone, want two members", keys)
+	}
+
+	errors := assertErrors(t, submit(client, map[string]any{"members": []string{}, "notes": []string{}}), "members")
+	assertJSONEqual(t, errors["members"], "Add at least 1 key.")
+}
+
+func TestCollapsedMakesARepeaterCollapsibleUnlessCollapsibleIsSet(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewRepeater("a").DefaultItems(0).Collapsible(false).Collapsed(true),
+		forms.NewRepeater("b").DefaultItems(0).Collapsed(true).Collapsible(false),
+		forms.NewRepeater("c").DefaultItems(0).Collapsed(true),
+		forms.NewRepeater("d").DefaultItems(0).Collapsed(false),
+		forms.NewRepeater("e").DefaultItems(0),
+	}))
+
+	page := client.Get(editPage).AssertOK()
+	for index, want := range [][2]bool{{false, true}, {false, true}, {true, true}, {true, false}, {false, false}} {
+		component := fmt.Sprintf("page.schema.0.schema.%d.props.", index)
+		page.AssertProp(component+"collapsible", want[0]).AssertProp(component+"collapsed", want[1])
+	}
+}
+
+func TestARepeaterLabelsEachItemAndCloneableOnlyWhenItsSettingDependsOnTheItem(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"members": []any{map[string]any{"name": "Ada"}, map[string]any{"name": ""}}}, nil
+	}).Schema([]filament.Component{
+		forms.NewRepeater("members").ItemLabel(func(ctx *filament.Context) (string, error) { return ctx.String("name"), nil }).
+			Cloneable(filament.State("name").IsFilled()).Schema([]filament.Component{forms.NewTextInput("name")}),
+		forms.NewRepeater("fixed").DefaultItems(1).Cloneable(true),
+		forms.NewRepeater("off").DefaultItems(1),
+	}))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.props.cloneable", true).
+		AssertProp("page.schema.0.schema.0.schema.0.props.label", "Ada").
+		AssertProp("page.schema.0.schema.0.schema.0.props.cloneable", true).
+		AssertProp("page.schema.0.schema.0.schema.1.props.label", nil).
+		AssertProp("page.schema.0.schema.0.schema.1.props.cloneable", false).
+		AssertPropMissing("page.schema.0.schema.1.schema.0.props.cloneable").
+		AssertProp("page.schema.0.schema.2.props.cloneable", false).
+		AssertPropMissing("page.schema.0.schema.2.schema.0.props.cloneable").
+		AssertPropMissing("page.schema.0.schema.2.schema.0.props.label")
+}
+
+func TestParentRepeaterItemStateValidatesOnlyTheActionsItemAndItsSnapshotSkipsValidation(t *testing.T) {
+	var captured []map[string]any
+	capture := func(validate bool) filament.Method {
+		return filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			state, err := ctx.ParentRepeaterItemStateSnapshot()
+			if validate {
+				state, err = ctx.ParentRepeaterItemState()
+			}
+			if err != nil {
+				return nil, err
+			}
+			captured = append(captured, state)
+
+			return nil, nil
+		})
+	}
+	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"members": map[string]any{
+			"ada":   map[string]any{"name": "Ada", "email": ""},
+			"grace": map[string]any{"name": "Grace", "email": "grace@example.com"},
+		}}, nil
+	}).Schema([]filament.Component{
+		forms.NewTextInput("team").Required(true),
+		forms.NewRepeater("members").
+			ExtraItemActions([]*actions.Action{actions.NewAction("validated").Action(capture(true)), actions.NewAction("snapshot").Action(capture(false))}).
+			Schema([]filament.Component{
+				forms.NewTextInput("name").SubmitUsing(func(_ *filament.Context, value any) (any, error) { return strings.ToUpper(value.(string)), nil }),
+				forms.NewTextInput("email").Required(true),
+			}),
+	}))
+
+	state := client.Get(editPage).AssertOK().Prop[map[string]any]("page.schema.0.props.state")
+	run := func(item, action string) *webtest.Response {
+		return client.PostJSON(methodsURL, call("form.members."+item+".@extraItemActions."+action, "action", map[string]any{}, state))
+	}
+
+	run("grace", "validated").AssertOK()
+	run("ada", "validated").AssertUnprocessable().AssertInvalid("members.ada.email").AssertValid("team", "members.grace.email")
+	run("ada", "snapshot").AssertOK()
+
+	if len(captured) != 2 {
+		t.Fatalf("got %d captured states, want 2", len(captured))
+	}
+	assertJSONEqual(t, captured[0], map[string]any{"name": "GRACE", "email": "grace@example.com"})
+	assertJSONEqual(t, captured[1]["name"], "ADA")
 }

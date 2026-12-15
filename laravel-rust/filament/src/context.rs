@@ -46,6 +46,23 @@ pub(crate) struct ParentRepeater {
     pub(crate) item_index: usize,
 }
 
+/// Works out the submitted data of the item at a state path, validating it when asked, for an
+/// action running in the item.
+#[derive(Clone)]
+pub(crate) struct ItemStateResolver(pub(crate) Arc<ResolveItemState>);
+
+/// Receives the item's state path and whether to validate it.
+pub(crate) type ResolveItemState =
+    dyn Fn(String, bool) -> CallbackFuture<Map<String, Value>> + Send + Sync;
+
+impl fmt::Debug for ItemStateResolver {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ItemStateResolver")
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct BrowserPaths {
     pub(crate) fields: BTreeSet<String>,
@@ -137,6 +154,7 @@ pub struct Context {
     old: Value,
     item: Option<(String, usize)>,
     pub(crate) parent_repeater: Option<Arc<ParentRepeater>>,
+    pub(crate) item_state: Option<ItemStateResolver>,
     /// The levels of the state path of the container around the component, which
     /// [`Context::get`] and [`Context::set`] read relative paths from.
     container: Arc<[String]>,
@@ -179,6 +197,7 @@ impl Context {
             old: Value::Null,
             item: None,
             parent_repeater: None,
+            item_state: None,
             container: Arc::from([]),
             memo: Arc::default(),
             disabled: false,
@@ -435,6 +454,42 @@ impl Context {
         self.parent_repeater
             .as_deref()
             .map(|repeater| repeater.item_index)
+    }
+
+    /// Validates the parent repeater's item that holds the component, and returns its submitted
+    /// data, after each field's `submit_using()`, as the submit handler would receive it. Only
+    /// the item's fields are validated, and their errors stop the action with a `422` on the
+    /// item's fields.
+    ///
+    /// # Errors
+    ///
+    /// Returns the item's validation errors, or an error when no action inside a repeater item
+    /// is running.
+    pub async fn parent_repeater_item_state(&self) -> laravel::Result<Map<String, Value>> {
+        self.resolve_parent_repeater_item_state(true).await
+    }
+
+    /// Returns the submitted data of the parent repeater's item that holds the component, as
+    /// [`Self::parent_repeater_item_state`] does, without validating it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no action inside a repeater item is running.
+    pub async fn parent_repeater_item_state_snapshot(&self) -> laravel::Result<Map<String, Value>> {
+        self.resolve_parent_repeater_item_state(false).await
+    }
+
+    async fn resolve_parent_repeater_item_state(
+        &self,
+        validate: bool,
+    ) -> laravel::Result<Map<String, Value>> {
+        let (Some(repeater), Some(resolver)) = (self.parent_repeater.as_deref(), &self.item_state)
+        else {
+            return Err(laravel::Error::msg(
+                "a repeater item's state is only available while an action inside the item runs",
+            ));
+        };
+        (resolver.0)(format!("{}.{}", repeater.path, repeater.item_key), validate).await
     }
 
     /// The same context for a form inside a component that's disabled, when `disabled`.

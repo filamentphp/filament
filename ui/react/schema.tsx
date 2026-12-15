@@ -269,7 +269,7 @@ function prepareSchema(schema: SchemaComponent[]) {
 const breakpoints = ['default', 'sm', 'md', 'lg', 'xl', '2xl'] as const
 
 // Carry the requested span forward, not the clamped span: the grid may grow again.
-function gridStyle(
+export function gridStyle(
     columns: SchemaLayout['columns'],
     span?: ColumnSpan,
 ): CSSProperties {

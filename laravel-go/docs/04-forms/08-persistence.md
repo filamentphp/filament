@@ -126,7 +126,7 @@ The relationship must be a `has_one` or `has_many` field declared with the `mode
 
 ### Authorizing related records
 
-You may add authorization for the related records by passing a `filament.ModelPersistence` to `Relationship()`. It can only restrict what the root's authorization allows:
+You may add authorization for the related records by passing a `ModelPersistence` to `RelationshipPersistence()`. It can only restrict what the root's authorization allows:
 
 ```go
 import (
@@ -137,14 +137,12 @@ import (
 )
 
 forms.NewRepeater("comments").
-	Relationship[models.Post](
-		"Comments",
-		filament.NewModelPersistence[models.Comment]().
-			AuthorizeUsing(models.AuthorizeComment),
-	)
+	Relationship[models.Post, models.Comment]("Comments").
+	RelationshipPersistence(filament.NewModelPersistence[models.Comment]().
+		AuthorizeUsing(models.AuthorizeComment))
 ```
 
-The same value accepts `Value()` and `SaveUsing()` for the related records. It can't use `AfterSave()`.
+The same `ModelPersistence` accepts `Value()` and `SaveUsing()` for the related records, but not `AfterSave()`.
 
 ### Making a singular relationship optional
 

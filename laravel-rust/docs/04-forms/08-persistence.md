@@ -103,18 +103,18 @@ The relationship must be a `#[has_one]` or `#[has_many]` field of the model. The
 
 ### Authorizing related records
 
-You may add authorization for the related records by passing a `Relationship` with its own `ModelPersistence` to `relationship()`. It can only restrict what the root's authorization allows:
+You may add authorization for the related records by passing a `ModelPersistence` to `relationship_persistence()`. It can only restrict what the root's authorization allows:
 
 ```rust
 use filament::forms::Repeater;
-use filament::persistence::{ModelPersistence, Relationship};
+use filament::persistence::ModelPersistence;
 
 use crate::models::{Comment, Post, authorize_comment};
 
 Repeater::new("comments")
-    .relationship(Relationship::new(Post::comments)
-        .persistence(ModelPersistence::<Comment>::new()
-            .authorize_using(authorize_comment)))
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .authorize_using(authorize_comment))
 ```
 
 The same `ModelPersistence` accepts `value()` and `save_using()` for the related records.

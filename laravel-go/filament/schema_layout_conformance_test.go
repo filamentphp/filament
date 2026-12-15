@@ -31,7 +31,7 @@ func schemaLayoutConformancePage() *filament.Page {
 
 						return schema, nil
 					}),
-				forms.NewRepeater("contacts").Columns(2).Schema([]filament.Component{
+				forms.NewRepeater("contacts").DefaultItems(0).Cloneable(true).Columns(2).Schema([]filament.Component{
 					forms.NewTextInput("city").Default("York"),
 					forms.NewTextInput("country").Default("GB"),
 				}),

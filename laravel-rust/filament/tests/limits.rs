@@ -57,7 +57,7 @@ async fn a_repeater_without_max_items_for_processing_holds_at_most_the_default()
 async fn adding_or_duplicating_an_item_at_a_repeaters_max_items_for_processing_changes_nothing() {
     let app = limited();
 
-    for (method, arguments) in [("add", json!({})), ("duplicate", json!({ "item": "a" }))] {
+    for (method, arguments) in [("add", json!({})), ("clone", json!({ "item": "a" }))] {
         let response = app
             .post(METHODS)
             .json(common::call(
@@ -82,9 +82,11 @@ async fn repeaters_sharing_a_path_enforce_the_lower_limit_in_either_order() {
         let mut fields = [
             Repeater::new("members")
                 .key("wide")
+                .cloneable(true)
                 .max_items_for_processing(4),
             Repeater::new("members")
                 .key("narrow")
+                .cloneable(true)
                 .max_items_for_processing(2),
         ];
         if strict_first {
@@ -92,7 +94,7 @@ async fn repeaters_sharing_a_path_enforce_the_lower_limit_in_either_order() {
         }
         let submitted = Submitted::default();
         let app = common::form_app(submitted.form().schema(fields.clone()));
-        for (method, arguments) in [("add", json!({})), ("duplicate", json!({"item":"a"}))] {
+        for (method, arguments) in [("add", json!({})), ("clone", json!({"item":"a"}))] {
             let response = app
                 .post(METHODS)
                 .json(common::call(
@@ -204,7 +206,7 @@ async fn adding_or_duplicating_an_item_at_the_forms_max_items_for_processing_cha
 
     for (component, method, arguments) in [
         ("settings.a", "add", json!({})),
-        ("settings.b", "duplicate", json!({ "item": "b1" })),
+        ("settings.b", "clone", json!({ "item": "b1" })),
     ] {
         let response = app
             .post(METHODS)
@@ -247,7 +249,7 @@ async fn a_max_items_for_processing_closure_reads_no_form_state_so_the_browser_c
         .assert_status(422)
         .assert_invalid(&["members"]);
 
-    for (method, arguments) in [("add", json!({})), ("duplicate", json!({ "item": "a" }))] {
+    for (method, arguments) in [("add", json!({})), ("clone", json!({ "item": "a" }))] {
         let response = app
             .post(METHODS)
             .json(common::call(

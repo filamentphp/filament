@@ -200,9 +200,9 @@ Each item renders as a `collection-item` node. Render `children` in your [React 
 
 By default, [targeting an item](live-updates#rendering-only-some-components-again) refreshes only that item unless the collection comes from a schema callback. Return `true` from `ShouldRenderWithItem() bool` on your field to always refresh the whole collection with the item, for example when the field supplies shared headings.
 
-The [repeater](repeater#editing-related-records) disables duplication for record-backed items. Custom fields define their own actions and must enforce their rules on the server. Never copy a record selector into a new item or trust browser-supplied keys or selectors as authorization.
+The [repeater](repeater#integrating-with-an-eloquent-relationship) disables duplication for record-backed items. Custom fields define their own actions and must enforce their rules on the server. Never copy a record selector into a new item or trust browser-supplied keys or selectors as authorization.
 
-For a flat list of values, use `Simple()` on `CollectionBase` or return the single field's name from `SimpleItem()` on a custom `FieldBase`. As with a [simple repeater](repeater#repeating-one-field), the form fills each item from one value, held under that name, and submits each item as its value. A flat list can't carry record identities or map a relationship.
+For a flat list of values, use `Simple()` on `CollectionBase` or return the single field's name from `SimpleItem()` on a custom `FieldBase`. As with a [simple repeater](repeater#simple-repeaters-with-one-field), the form fills each item from one value, held under that name, and submits each item as its value. A flat list can't carry record identities or map a relationship.
 
 ## Shipping a custom field in a package
 

@@ -74,6 +74,7 @@ pub(super) fn page() -> Page {
                 .into(),
             TextInput::new("event").into(),
             Repeater::new("rows")
+                .default_items(0)
                 .schema([Section::new("Row")
                     .key("card")
                     .after_header((TextInput::new("note").default("Row"), tool()))

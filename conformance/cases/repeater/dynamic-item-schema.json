@@ -328,7 +328,7 @@
                 "path": "/admin/dynamic-items",
                 "json": {
                     "component": "items.rows",
-                    "method": "duplicate",
+                    "method": "clone",
                     "arguments": { "item": "a" },
                     "state": {
                         "prefix": "outside",

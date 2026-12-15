@@ -696,7 +696,40 @@ impl Action {
         Ok(props)
     }
 
+    /// A repeater collapses and expands its items in the browser, which never calls the
+    /// handler, so those actions can't open a modal.
+    fn reject_browser_modal(&self) -> Result<(), &'static str> {
+        let Some(Operation::Call(_, Some(operation))) = &self.operation else {
+            return Ok(());
+        };
+        let opens_modal = self.schema.is_some()
+            || self.component.surfaces.has_modal()
+            || self
+                .requires_confirmation
+                .as_ref()
+                .is_some_and(|required| required.value() != Some(&false));
+        if !opens_modal {
+            return Ok(());
+        }
+        match *operation {
+            "collapse" => {
+                Err("a repeater's collapse action runs in the browser, so it can't open a modal")
+            }
+            "expand" => {
+                Err("a repeater's expand action runs in the browser, so it can't open a modal")
+            }
+            "collapseAll" => {
+                Err("a repeater's collapseAll action runs in the browser, so it can't open a modal")
+            }
+            "expandAll" => {
+                Err("a repeater's expandAll action runs in the browser, so it can't open a modal")
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn configure_operation(&mut self) -> Result<(), &'static str> {
+        self.reject_browser_modal()?;
         if let Some(Operation::Call(method, _)) = &mut self.operation {
             *method = mem::take(&mut self.lifecycle).wrap(method.clone(), self.schema.is_some());
         }

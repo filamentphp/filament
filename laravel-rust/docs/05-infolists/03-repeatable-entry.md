@@ -81,7 +81,7 @@ RepeatableEntry::new("members")
     ])
 ```
 
-Use `hidden_header_label(true)` to hide a heading visually while keeping its accessible name. `wrap_header(true)` lets longer headings wrap. `alignment()` accepts `Alignment::Start` (the default), `Alignment::Center` or `Alignment::End`. Pass a CSS width to `width()` or `""` to clear it. The label in `TableColumn::new()` can also come from a server callback. `mark_as_required(true)` adds a required indicator to the heading, for example to match an [editable table](../forms/repeater#editing-items-in-a-table). It does not validate the value.
+Use `hidden_header_label(true)` to hide a heading visually while keeping its accessible name. `wrap_header(true)` lets longer headings wrap. `alignment()` accepts `Alignment::Start` (the default), `Alignment::Center` or `Alignment::End`. Pass a CSS width to `width()` or `""` to clear it. The label in `TableColumn::new()` can also come from a server callback. `mark_as_required(true)` adds a required indicator to the heading, for example to match an [editable table](../forms/repeater#table-repeaters). It does not validate the value.
 
 <DynamicSetting language="rust" methods="table()" expressions="none" />
 

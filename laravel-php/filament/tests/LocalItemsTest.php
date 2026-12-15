@@ -22,7 +22,7 @@ use Illuminate\Http\Request;
 it('renders one example of each empty nested item and its `fromState()` preview with scoped expressions', function (): void {
     $role = Expression::switch(Expression::state('role'), otherwise: null, cases: [['member', 'Member']]);
     $form = Form::make('edit')->maxItemsForProcessing(25)->schema([
-        Repeater::make('teams')->maxItemsForProcessing(10)->schema([
+        Repeater::make('teams')->defaultItems(0)->maxItemsForProcessing(10)->schema([
             TextInput::make('name')->rules(static fn (): never => throw new RuntimeException('Validated an example row')),
             Repeater::make('members')->maxItemsForProcessing(20)->table([TableColumn::make('Role')])->schema([
                 Select::make('role')->options(Expression::when(Expression::state('../../name')->isFilled(), then: [], otherwise: [SelectOption::make('member', 'Member')]))->default('member'),
@@ -49,7 +49,7 @@ it('renders one example of each empty nested item and its `fromState()` preview 
         ->and($node['schema'][1]['schema'][0])->not->toHaveKey('schema')
         ->and($node['schema'][1]['schema'][0])->not->toHaveKey('itemsFrom')
         ->and($local['limit'])->toBe(25)
-        ->and($local['fields'])->toBe(['teams' => ['limit' => 10, 'mode' => 'create'], 'teams.__fi__.members' => ['limit' => 20, 'mode' => 'create']])
+        ->and($local['fields'])->toBe(['teams' => ['limit' => 10, 'mode' => 'create'], 'teams.__fi__.members' => ['limit' => 20, 'mode' => 'create', 'defaultItems' => 1]])
         ->and($local['state'])->toBe(['teams.__fi__.name' => '', 'teams.__fi__.members' => ['__fi__'], 'teams.__fi__.members.__fi__.role' => 'member'])
         ->and($members['props']['table'][0]['label'])->toBe('Role')
         ->and($members['schema'][0]['schema'][0]['props']['name'])->toBe('teams.__fi__.members.__fi__.role')
@@ -69,12 +69,12 @@ it('includes live ancestors and descendants in mixed limits and uses browser def
         return ['owner' => 'Alice', 'groups' => [['numbers' => [123]]]];
     })->schema([
         TextInput::make('owner'),
-        Repeater::make('groups')->live()->schema([
-            Repeater::make('numbers')->simple(TextInput::make('value')->integer()->default('42')),
+        Repeater::make('groups')->defaultItems(0)->live()->schema([
+            Repeater::make('numbers')->defaultItems(0)->simple(TextInput::make('value')->integer()->default('42')),
         ]),
         Section::make('Details')->statePath('details')->schema([
-            Repeater::make('teams')->schema([
-                Repeater::make('roles')->live()->simple(Select::make('role')->options([SelectOption::make('5', 'Lead')])->multiple()->default([5])),
+            Repeater::make('teams')->defaultItems(0)->schema([
+                Repeater::make('roles')->defaultItems(0)->live()->simple(Select::make('role')->options([SelectOption::make('5', 'Lead')])->multiple()->default([5])),
             ]),
         ]),
     ]);
@@ -95,7 +95,7 @@ it('includes live ancestors and descendants in mixed limits and uses browser def
 it('defers `afterStateUpdated()` until the browser sends the changed collection', function (): void {
     $changes = [];
     $form = Form::make('edit')->schema([
-        Repeater::make('members')->afterStateUpdated(static function (array $state) use (&$changes): void {
+        Repeater::make('members')->defaultItems(0)->afterStateUpdated(static function (array $state) use (&$changes): void {
             $changes[] = $state;
         })->simple(TextInput::make('name')),
     ]);
@@ -112,7 +112,7 @@ it('defers `afterStateUpdated()` until the browser sends the changed collection'
 
 it('prepares local items when opening an action form on a `POST` request', function (): void {
     Panel::make('admin')->pages([Page::make('teams')->content([
-        Action::make('invite')->schema([Repeater::make('members')->simple(TextInput::make('email'))])->action(static fn (array $data): array => $data),
+        Action::make('invite')->schema([Repeater::make('members')->defaultItems(0)->simple(TextInput::make('email'))])->action(static fn (array $data): array => $data),
     ])])->register();
 
     $this->postJson('/admin/teams', [
@@ -150,7 +150,7 @@ it('keeps the positions of unrelated fields and content without rendering them t
         })->afterHeader([Text::make($label)])->key('panel')->statePath('details')->schema(Schema::make()->fromState()->components([
             Text::make($label),
             Select::make('role')->options(static fn (): array => []),
-            Repeater::make('teams')->simple(TextInput::make('name')),
+            Repeater::make('teams')->defaultItems(0)->simple(TextInput::make('name')),
             RepeatableEntry::make('teams')->schema([TextEntry::make('/owner')]),
         ])),
     ]);
@@ -185,7 +185,7 @@ it('keeps a template for duplication without evaluating dynamic item defaults', 
         Select::make('roles')->multiple()->default(['lead'])->fillUsing($unused),
         TextInput::make('name')->default(Expression::when(Expression::all(), 'A', 'B')),
     ] as $field) {
-        $form = Form::make('edit')->schema([Repeater::make('members')->schema([$field])]);
+        $form = Form::make('edit')->schema([Repeater::make('members')->defaultItems(0)->schema([$field])]);
         $local = $form->render(new Context(Request::create('/')), 'edit')['props']['localItems'];
         expect((array) $local['state'])->toBe([])
             ->and($local['schema'][0]['schema'][0]['schema'][0]['props']->name)->toBe('members.__fi__.' . $field->getName())
@@ -193,16 +193,30 @@ it('keeps a template for duplication without evaluating dynamic item defaults', 
     }
 });
 
+it('starts nested collections of new items with their fixed `defaultItems()` and leaves a dynamic count to the server', function (): void {
+    $fields = static function (int | Closure $count): object {
+        $form = Form::make('edit')->schema([Repeater::make('teams')->defaultItems(0)->schema([
+            Repeater::make('members')->defaultItems($count)->schema([TextInput::make('name')]),
+        ])]);
+
+        return $form->render(new Context(Request::create('/')), 'edit')['props']['localItems']['fields'];
+    };
+
+    expect($fields(2))->toEqual((object) ['teams' => ['limit' => 100, 'mode' => 'create'], 'teams.__fi__.members' => ['limit' => 100, 'mode' => 'create', 'defaultItems' => 2]])
+        ->and($fields(0))->toEqual((object) ['teams' => ['limit' => 100, 'mode' => 'create'], 'teams.__fi__.members' => ['limit' => 100, 'mode' => 'create']])
+        ->and($fields(static fn (): int => 2))->toEqual((object) ['teams' => ['limit' => 100, 'mode' => 'existing'], 'teams.__fi__.members' => ['limit' => 100, 'mode' => 'existing']]);
+});
+
 it('limits server defaults to the collection that creates the field and keeps its preview', function (): void {
     $unused = static fn (): never => throw new RuntimeException('Filled a template');
     $form = Form::make('edit')->schema(Schema::make()->fromState()->components([
-        Repeater::make('teams')->schema([
-            Repeater::make('members')->schema([Section::make()->schema([TextInput::make('name')->default($unused)])]),
+        Repeater::make('teams')->defaultItems(0)->schema([
+            Repeater::make('members')->defaultItems(0)->schema([Section::make()->schema([TextInput::make('name')->default($unused)])]),
             TextInput::make('title')->default('New'),
         ]),
         RepeatableEntry::make('teams')->schema([RepeatableEntry::make('members')->schema([TextEntry::make('name')])]),
-        Repeater::make('departments')->schema([TextInput::make('title')->fillUsing($unused), Repeater::make('roles')]),
-        Repeater::make('groups')->live(),
+        Repeater::make('departments')->defaultItems(0)->schema([TextInput::make('title')->fillUsing($unused), Repeater::make('roles')->defaultItems(0)]),
+        Repeater::make('groups')->defaultItems(0)->live(),
     ]));
     $local = $form->render(new Context(Request::create('/')), 'edit')['props']['localItems'];
     expect(array_column((array) $local['fields'], 'mode'))->toBe(['create', 'copy', 'copy', 'create', 'create'])
@@ -213,16 +227,16 @@ it('limits server defaults to the collection that creates the field and keeps it
 it('keeps independent branches editable without probing unsupported rows or their permissions', function (): void {
     $unused = static fn (): never => throw new RuntimeException('Probed an unsupported row');
     $form = Form::make('edit')->schema([
-        Repeater::make('members')->recordIdentity(),
-        Repeater::make('teams')->deletable($unused),
-        Repeater::make('offices')->reorderable(static fn (): bool => true),
-        Repeater::make('reviews')->schema([Select::make('user')->getSearchResultsUsing($unused)->getOptionLabelsUsing($unused)]),
-        Repeater::make('roles')->schema([new class('name') extends TextInput {}]),
-        Repeater::make('cities')->schema([TextInput::make('name')->label($unused), Select::make('country')->options($unused)]),
-        Repeater::make('groups')->schema([Repeater::make('tags')->table([TableColumn::make($unused)])->schema([TextInput::make('name')])]),
-        Repeater::make('departments')->schema([Repeater::make('roles')->fillUsing($unused)]),
-        Repeater::make('products')->fillUsing(static fn (): array => []),
-        Repeater::make('addresses')->simple(TextInput::make('line1')),
+        Repeater::make('members')->defaultItems(0)->recordIdentity(),
+        Repeater::make('teams')->defaultItems(0)->deletable($unused),
+        Repeater::make('offices')->defaultItems(0)->reorderable(static fn (): bool => true),
+        Repeater::make('reviews')->defaultItems(0)->schema([Select::make('user')->getSearchResultsUsing($unused)->getOptionLabelsUsing($unused)]),
+        Repeater::make('roles')->defaultItems(0)->schema([new class('name') extends TextInput {}]),
+        Repeater::make('cities')->defaultItems(0)->schema([TextInput::make('name')->label($unused), Select::make('country')->options($unused)]),
+        Repeater::make('groups')->defaultItems(0)->schema([Repeater::make('tags')->defaultItems(0)->table([TableColumn::make($unused)])->schema([TextInput::make('name')])]),
+        Repeater::make('departments')->defaultItems(0)->schema([Repeater::make('roles')->defaultItems(0)->fillUsing($unused)]),
+        Repeater::make('products')->defaultItems(0)->fillUsing(static fn (): array => []),
+        Repeater::make('addresses')->defaultItems(0)->simple(TextInput::make('line1')),
     ]);
     $local = $form->render(new Context(Request::create('/')), 'edit')['props']['localItems'];
     $existing = ['limit' => 100, 'mode' => 'existing'];
@@ -240,12 +254,12 @@ it('keeps independent branches editable without probing unsupported rows or thei
 it('counts protected rows and customized controls without rendering example items', function (): void {
     $unused = static fn (): never => throw new RuntimeException('Probed a protected row');
     $form = Form::make('edit')->schema([
-        Repeater::make('members')->schema([TextInput::make('name')->hidden()->default('Private')]),
-        Repeater::make('teams')->schema([TextInput::make('name')->disabled($unused)]),
-        Repeater::make('tasks')->modifyMoveDownActionUsing($unused),
-        Repeater::make('reviews')->schema([Action::make('approve')->label($unused)]),
-        Repeater::make('projects')->deletable($unused)->reorderable(static fn (): bool => false),
-        Repeater::make('comments')->recordIdentity(),
+        Repeater::make('members')->defaultItems(0)->schema([TextInput::make('name')->hidden()->default('Private')]),
+        Repeater::make('teams')->defaultItems(0)->schema([TextInput::make('name')->disabled($unused)]),
+        Repeater::make('tasks')->defaultItems(0)->moveDownAction($unused),
+        Repeater::make('reviews')->defaultItems(0)->schema([Action::make('approve')->label($unused)]),
+        Repeater::make('projects')->defaultItems(0)->deletable($unused)->reorderable(static fn (): bool => false),
+        Repeater::make('comments')->defaultItems(0)->recordIdentity(),
     ]);
     $node = $form->render(new Context(Request::create('/')), 'edit');
     $local = $node['props']['localItems'];
@@ -257,8 +271,8 @@ it('counts protected rows and customized controls without rendering example item
 
 it('skips an invalid synthetic row but reports errors when a real row renders', function (): void {
     $form = Form::make('edit')->schema([
-        Repeater::make('teams')->schema([
-            Repeater::make('members')->table([TableColumn::make('Name')])->schema([]),
+        Repeater::make('teams')->defaultItems(0)->schema([
+            Repeater::make('members')->defaultItems(0)->table([TableColumn::make('Name')])->schema([]),
         ]),
     ]);
     $render = static fn (): array => $form->render(new Context(Request::create('/')), 'edit');
@@ -270,7 +284,7 @@ it('skips an invalid synthetic row but reports errors when a real row renders', 
 
 it('uses the smaller form or collection budget for previews and never copies a bound subject', function (): void {
     $form = Form::make('edit')->maxItemsForProcessing(3)->schema(Schema::make()->fromState()->components([
-        Repeater::make('members')->maxItemsForProcessing(5)->simple(TextInput::make('name')),
+        Repeater::make('members')->defaultItems(0)->maxItemsForProcessing(5)->simple(TextInput::make('name')),
         $preview = RepeatableEntry::make('members')->maxItemsForProcessing(2)->schema([TextEntry::make('name')]),
     ]));
     $render = static fn (): array => $form->render(new Context(Request::create('/')), 'edit')['props'];
@@ -289,7 +303,7 @@ it('uses the smaller form or collection budget for previews and never copies a b
 
 it('leaves server-dependent or ambiguous forms on the request path without probing empty rows', function (): void {
     $unused = static fn (): never => throw new RuntimeException('An empty item was evaluated');
-    $members = Repeater::make('members')->schema([TextInput::make('name')]);
+    $members = Repeater::make('members')->defaultItems(0)->schema([TextInput::make('name')]);
     $preview = static fn (RepeatableEntry $entry): Section => Section::make()->schema(Schema::make()->fromState()->components([$entry]));
     $optimistic = new class('name') extends TextInput
     {
@@ -300,22 +314,22 @@ it('leaves server-dependent or ambiguous forms on the request path without probi
     };
 
     foreach ([
-        [Repeater::make('members')->schema([$optimistic->label($unused)])],
-        [Repeater::make('members')->schema($unused)],
-        [Repeater::make('members')->addable(static fn (): bool => true)],
-        [Repeater::make('members')->addBetween(static fn (): bool => true)],
-        [Repeater::make('members')->duplicable($unused)],
-        [Repeater::make('members')->schema([Repeater::make('teams')->deletable($unused)])],
-        [Repeater::make('members')->modifyMoveUpActionUsing($unused)],
-        [Repeater::make('members')->schema([TextInput::make('__fi__')])],
-        [Repeater::make('members')->schema([Section::make()->schema(Schema::make()->subject($unused))])],
-        [$members, Repeater::make('other')->hidden()],
-        [$members, Repeater::make('other')->schema([Section::make()->afterHeader($unused)])],
+        [Repeater::make('members')->defaultItems(0)->schema([$optimistic->label($unused)])],
+        [Repeater::make('members')->defaultItems(0)->schema($unused)],
+        [Repeater::make('members')->defaultItems(0)->addable(static fn (): bool => true)],
+        [Repeater::make('members')->defaultItems(0)->addBetween(static fn (): bool => true)],
+        [Repeater::make('members')->defaultItems(0)->cloneable($unused)],
+        [Repeater::make('members')->defaultItems(0)->schema([Repeater::make('teams')->defaultItems(0)->deletable($unused)])],
+        [Repeater::make('members')->defaultItems(0)->moveUpAction($unused)],
+        [Repeater::make('members')->defaultItems(0)->schema([TextInput::make('__fi__')])],
+        [Repeater::make('members')->defaultItems(0)->schema([Section::make()->schema(Schema::make()->subject($unused))])],
+        [$members, Repeater::make('other')->defaultItems(0)->hidden()],
+        [$members, Repeater::make('other')->defaultItems(0)->schema([Section::make()->afterHeader($unused)])],
         [$members, TextInput::make('members.abc.email')],
-        [$members, Repeater::make('members')->key('other')],
+        [$members, Repeater::make('members')->defaultItems(0)->key('other')],
         [$members, RepeatableEntry::make('members')],
-        [Repeater::make('members')->recordIdentity(), $preview(RepeatableEntry::make('members'))],
-        [$members, Repeater::make('other')->recordIdentity()->schema([$preview(RepeatableEntry::make('/members'))])],
+        [Repeater::make('members')->defaultItems(0)->recordIdentity(), $preview(RepeatableEntry::make('members'))],
+        [$members, Repeater::make('other')->defaultItems(0)->recordIdentity()->schema([$preview(RepeatableEntry::make('/members'))])],
         [$members, $preview(RepeatableEntry::make('members')->state([]))],
         [$members, $preview(RepeatableEntry::make('other'))],
         [$members, $preview(RepeatableEntry::make('members')->maxItemsForProcessing(1))],

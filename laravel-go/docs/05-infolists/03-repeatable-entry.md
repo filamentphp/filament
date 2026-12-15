@@ -88,7 +88,7 @@ infolists.NewRepeatableEntry("members").
 	})
 ```
 
-Use `HiddenHeaderLabel(true)` to hide a heading visually while keeping its accessible name. `WrapHeader(true)` lets longer headings wrap. `Alignment()` positions the heading, not its cells, and defaults to `filament.AlignmentStart`. Pass a CSS width to `Width()` or `""` to clear it. `MarkAsRequired(true)` adds a required indicator to the heading, for example to match an [editable table](../forms/repeater#editing-items-in-a-table). It does not validate the value. Headings must be nonblank, and each `TableColumn` setting takes a fixed value only.
+Use `HiddenHeaderLabel(true)` to hide a heading visually while keeping its accessible name. `WrapHeader(true)` lets longer headings wrap. `Alignment()` positions the heading, not its cells, and defaults to `filament.AlignmentStart`. Pass a CSS width to `Width()` or `""` to clear it. `MarkAsRequired(true)` adds a required indicator to the heading, for example to match an [editable table](../forms/repeater#table-repeaters). It does not validate the value. Headings must be nonblank, and each `TableColumn` setting takes a fixed value only.
 
 To build the headings on the server, pass a callback returning `([]schemas.TableColumn, error)` to `Table()`.
 

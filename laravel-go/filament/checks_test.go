@@ -60,7 +60,7 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 			forms.NewSelect("crossed").Multiple(true).MinItems(3).MaxItems(2),
 			forms.NewTextInput("phone").Tel().TelRegex("("),
 			forms.NewTextInput("title").MaxItemsForProcessing(5),
-			forms.NewRepeater("members").MaxItemsForProcessing(5),
+			forms.NewRepeater("members").DefaultItems(0).MaxItemsForProcessing(5),
 		}),
 	})
 
@@ -219,8 +219,8 @@ func TestPartialRenderTargetsInsideDynamicItemsAreDeferredWithoutRunningCallback
 		repeater *forms.Repeater
 	}{
 		{"top-level", "rows.stable.name", dynamic("rows")},
-		{"simple", "rows.stable.cells.0.name", forms.NewRepeater("rows").Simple(dynamic("cells"))},
-		{"schema", "rows.stable.cells.0.name", forms.NewRepeater("rows").Schema([]filament.Component{dynamic("cells")})},
+		{"simple", "rows.stable.cells.0.name", forms.NewRepeater("rows").DefaultItems(0).Simple(dynamic("cells"))},
+		{"schema", "rows.stable.cells.0.name", forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{dynamic("cells")})},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			panel := filament.NewPanel("admin").Pages(filament.NewPage("settings").Content([]filament.Component{
@@ -242,7 +242,7 @@ func TestDynamicItemsDoNotAllowPartialRenderTargetsOutsideTheirScope(t *testing.
 			panel := filament.NewPanel("admin").Pages(filament.NewPage("settings").Content([]filament.Component{
 				forms.NewForm("settings").Schema([]filament.Component{
 					forms.NewTextInput("trigger").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{target}),
-					forms.NewRepeater("rows").Simple(forms.NewRepeater("cells").Schema(func(*filament.Context) ([]filament.Component, error) {
+					forms.NewRepeater("rows").DefaultItems(0).Simple(forms.NewRepeater("cells").DefaultItems(0).Schema(func(*filament.Context) ([]filament.Component, error) {
 						t.Fatal("item schemas must not run at startup")
 						return nil, nil
 					})),
@@ -279,7 +279,7 @@ func TestSimpleCollectionsWithRecordIdentityStopTheApp(t *testing.T) {
 
 	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Content([]filament.Component{
 		forms.NewForm("settings").Schema([]filament.Component{
-			forms.NewRepeater("emails").Simple(forms.NewTextInput("email")).RecordIdentity(true),
+			forms.NewRepeater("emails").DefaultItems(0).Simple(forms.NewTextInput("email")).RecordIdentity(true),
 			field.Relationship[persistedArticle, persistedNote]("Notes"),
 		}),
 	})))

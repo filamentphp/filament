@@ -20,7 +20,7 @@ func fillCallbacksConformancePage() *filament.Page {
 		}).
 		SubmitUsing(rejectFilledRows).
 		Schema([]filament.Component{
-			forms.NewRepeater("rows").RecordIdentity(true).
+			forms.NewRepeater("rows").DefaultItems(0).RecordIdentity(true).
 				FillUsing(func(*filament.Context, any) (any, error) {
 					return nil, errors.New("replaced callback ran")
 				}).
@@ -46,7 +46,7 @@ func fillCallbacksConformancePage() *filament.Page {
 						return 43, nil
 					}),
 					forms.NewTextInput("removed").Default("Default"),
-					forms.NewRepeater("parts").RecordIdentity(true).
+					forms.NewRepeater("parts").DefaultItems(0).RecordIdentity(true).
 						FillUsing(func(_ *filament.Context, value any) (any, error) {
 							actual, _ := json.Marshal(value)
 							if string(actual) != `[{"_record":9,"name":"Nested"}]` {
@@ -68,8 +68,8 @@ func fillCallbacksConformancePage() *filament.Page {
 		})
 	defaults := forms.NewForm("defaults").SubmitUsing(rejectFilledRows).
 		Schema([]filament.Component{
-			forms.NewRepeater("rows").Schema([]filament.Component{
-				forms.NewRepeater("parts").Disabled(true).SubmittedWhenDisabled(true).
+			forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
+				forms.NewRepeater("parts").DefaultItems(0).Disabled(true).SubmittedWhenDisabled(true).
 					FillUsing(func(*filament.Context, any) (any, error) {
 						return []any{map[string]any{"name": "Server"}}, nil
 					}).Schema([]filament.Component{
@@ -97,7 +97,7 @@ func fillCallbacksConformancePage() *filament.Page {
 		}).
 		Schema([]filament.Component{
 			forms.NewTextInput("mode").Default("off"),
-			forms.NewRepeater("outer").Disabled(true).SubmittedWhenDisabled(true).
+			forms.NewRepeater("outer").DefaultItems(0).Disabled(true).SubmittedWhenDisabled(true).
 				Schema([]filament.Component{
 					forms.NewTextInput("name"),
 					schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
@@ -139,7 +139,7 @@ func rejectFilledRows(_ *filament.Context, values map[string]any) error {
 func fillCallbackErrorsConformancePage() *filament.Page {
 	return filament.NewPage("fill-callback-errors").Content([]filament.Component{
 		forms.NewForm("failing").Schema([]filament.Component{
-			forms.NewRepeater("rows").FillUsing(func(*filament.Context, any) (any, error) {
+			forms.NewRepeater("rows").DefaultItems(0).FillUsing(func(*filament.Context, any) (any, error) {
 				return nil, errors.New("cannot fill items")
 			}),
 		}),

@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use filament::forms::{Form, Repeater, TextInput};
-use filament::persistence::{ModelPersistence, Operation, Relationship};
+use filament::persistence::{ModelPersistence, Operation};
 use filament::schemas::{Component, Section};
 use filament::{Context, Page, Panel, Subject};
 use laravel::model::UpdateBuilder;
@@ -206,7 +206,8 @@ async fn root_denials_protect_all_descendant_writes_despite_permissive_custom_ch
     let fields = vec![
         Component::from(TextInput::new(Article::title)),
         Repeater::new("notes")
-            .relationship(Relationship::new(Article::notes).persistence(child))
+            .relationship(Article::notes)
+            .relationship_persistence(child)
             .schema([TextInput::new(Note::body)])
             .into(),
         Section::new("Details")
@@ -312,21 +313,20 @@ async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied
                     .relationship(Article::details)
                     .schema([TextInput::new(Details::summary)]),
                 Repeater::new("notes")
-                    .relationship(Relationship::new(Article::notes).persistence(
-                        ModelPersistence::<Note>::new().authorize_using(
-                            |context: Context, operation| async move {
-                                let denied = match operation {
-                                    Operation::Read => "read",
-                                    Operation::Create => "create",
-                                    Operation::Update => "update",
-                                    Operation::Delete => "delete",
-                                };
-                                if context.request().header("x-deny") == Some(denied) {
-                                    return Err(laravel::abort(403));
-                                }
-                                Ok(())
-                            },
-                        ),
+                    .relationship(Article::notes)
+                    .relationship_persistence(ModelPersistence::<Note>::new().authorize_using(
+                        |context: Context, operation| async move {
+                            let denied = match operation {
+                                Operation::Read => "read",
+                                Operation::Create => "create",
+                                Operation::Update => "update",
+                                Operation::Delete => "delete",
+                            };
+                            if context.request().header("x-deny") == Some(denied) {
+                                return Err(laravel::abort(403));
+                            }
+                            Ok(())
+                        },
                     ))
                     .schema([TextInput::new(Note::body)]),
             )),
@@ -400,15 +400,15 @@ async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standal
                     _ => Form::new("settings").persistence(mapping()).schema((
                         TextInput::new(Article::title),
                         Repeater::new("notes")
-                            .relationship(Relationship::new(Article::notes).persistence(child))
+                            .relationship(Article::notes)
+                            .relationship_persistence(child)
                             .schema([TextInput::new(Note::body)]),
                         Section::new("Details")
                             .state_path("details")
-                            .relationship(
-                                Relationship::new(Article::details).persistence(
-                                    ModelPersistence::new()
-                                        .value(Details::summary, "Server summary".to_owned()),
-                                ),
+                            .relationship(Article::details)
+                            .relationship_persistence(
+                                ModelPersistence::new()
+                                    .value(Details::summary, "Server summary".to_owned()),
                             )
                             .schema([TextInput::new(Details::summary)]),
                     )),
@@ -487,16 +487,15 @@ fn passive_relationship_app(editing: Arc<AtomicU64>) -> Application {
                 Section::new("Checked")
                     .key("checked")
                     .state_path("checked")
-                    .relationship(Relationship::new(Article::details).persistence(
-                        ModelPersistence::<Details>::new().authorize_using(
-                            |context: Context, operation| async move {
-                                assert_eq!(operation, Operation::Read);
-                                if context.request().header("x-deny-child").is_some() {
-                                    return Err(laravel::abort(403));
-                                }
-                                Ok(())
-                            },
-                        ),
+                    .relationship(Article::details)
+                    .relationship_persistence(ModelPersistence::<Details>::new().authorize_using(
+                        |context: Context, operation| async move {
+                            assert_eq!(operation, Operation::Read);
+                            if context.request().header("x-deny-child").is_some() {
+                                return Err(laravel::abort(403));
+                            }
+                            Ok(())
+                        },
                     ))
                     .schema([TextInput::new(Details::summary)]),
             ))])]),

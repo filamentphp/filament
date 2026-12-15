@@ -91,13 +91,15 @@ func (r *CollectionBase[Self]) OrderColumn(column string) Self {
 	return r.self
 }
 
-// Validate reports an OrderColumn without a Relationship to save it.
+// Validate reports an OrderColumn without a Relationship to save it, and a
+// RelationshipPersistence that doesn't fit the Relationship.
 func (r *CollectionBase[Self]) Validate() error {
+	var orderColumn error
 	if r.orderColumn != "" && r.relationship == nil {
-		return errors.New("it has OrderColumn without Relationship")
+		orderColumn = errors.New("it has OrderColumn without Relationship")
 	}
 
-	return nil
+	return errors.Join(orderColumn, r.FieldBase.Validate())
 }
 
 // Simple makes each item hold one field, so the collection's value is a flat

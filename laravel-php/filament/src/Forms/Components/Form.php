@@ -845,6 +845,20 @@ class Form extends Component
                     $actionResponse['outcome'] = 'halt';
                 }
             } else {
+                $itemInput = $request['state'];
+                $writing = $writing->withItemStateResolver(function (string $path, bool $validate) use ($context, $state, $key, $itemInput): array {
+                    $values = new FormState;
+                    $ignored = null;
+                    $response = $this->handleSubmit($context, $state, $key, $itemInput, $ignored, null, $values, onlyPath: $path, validate: $validate);
+
+                    if (isset($response['errors'])) {
+                        throw ValidationException::withMessages((array) $response['errors']);
+                    }
+                    $item = $values->get($path);
+
+                    return is_array($item) ? $item : [];
+                });
+
                 try {
                     $result = $method->call($writing, $request['arguments'], $entry->component);
                 } catch (ActionInterrupted $interruption) {
@@ -1164,11 +1178,14 @@ class Form extends Component
     }
 
     /**
+     * With `$validateOnly`, fills it with the submitted values instead of submitting. `$onlyPath` limits the fields to those
+     * under one path, and `$validate` false skips their rules.
+     *
      * @param  array<string, mixed>  $input
      * @param  array<string, mixed>  $arguments
      * @return array{errors?: object, formErrors?: list<string>}
      */
-    protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null, array $arguments = []): array
+    protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null, array $arguments = [], ?string $onlyPath = null, bool $validate = true): array
     {
         $wireState = (array) ($context->wireRequest->state ?? $input);
         $tree = $this->tree($context, $state, $key);
@@ -1188,6 +1205,10 @@ class Form extends Component
         foreach ($tree->fields() as $entry) {
             /** @var Field $field */
             $field = $entry->component;
+
+            if ($onlyPath !== null && ! str_starts_with($entry->path, $onlyPath . '.')) {
+                continue;
+            }
 
             if ($field->getItemSchema() !== null) {
                 $itemPaths[$entry->path] = [];
@@ -1241,11 +1262,11 @@ class Form extends Component
             $here = $entry->context($context, $state);
             $protected = isset($locked[$entry->path]);
             $wireValue = ! $protected && $value === ($input[$entry->path] ?? null) ? ($wireState[$entry->path] ?? null) : null;
-            $submissionRules = isset($unvalidated[$entry->location]) || ($protected && isset($leftOut[$entry->location]))
+            $submissionRules = ! $validate || isset($unvalidated[$entry->location]) || ($protected && isset($leftOut[$entry->location]))
                 ? []
                 : $field->getSubmissionRules($here, $wireValue);
 
-            if ($submissionRules !== [] || (! $protected && ! isset($unvalidated[$entry->location]))) {
+            if ($validate && ($submissionRules !== [] || (! $protected && ! isset($unvalidated[$entry->location])))) {
                 // Validate against the field's container, so rule field names resolve relative to it, as `Get` does.
                 $name = $entry->container === '' ? $entry->path : substr($entry->path, strlen($entry->container) + 1);
                 $data = $entry->container === '' ? $validationValues->all() : $validationValues->get($entry->container);

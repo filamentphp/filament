@@ -37,7 +37,7 @@
                 "path": "/admin/conformance",
                 "json": {
                     "component": "crowded.members",
-                    "method": "duplicate",
+                    "method": "clone",
                     "arguments": {
                         "item": "a"
                     },

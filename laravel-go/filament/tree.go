@@ -544,8 +544,8 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				}
 			}
 			buttons := component.base().buttons
-			if buttons["add"] != nil {
-				if err := t.walk(NewSchema(buttons.slots(index, "", -1, 0)), fieldKeys, fieldState, index, mode); err != nil {
+			if slots := buttons.slots(index, "", -1, 0); len(slots) > 0 {
+				if err := t.walk(NewSchema(slots), fieldKeys, fieldState, index, mode); err != nil {
 					return err
 				}
 			}

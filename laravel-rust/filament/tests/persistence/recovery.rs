@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use filament::forms::{Form, Repeater, TextInput};
-use filament::persistence::{ModelPersistence, Relationship};
+use filament::persistence::ModelPersistence;
 use filament::schemas::{Component, Section};
 use filament::{Context, Page, Panel, Subject};
 use laravel::model::UpdateBuilder;
@@ -101,7 +101,8 @@ fn owned_fields(details: ModelPersistence<Details>) -> Vec<Component> {
             .into(),
         Section::new("")
             .state_path("details")
-            .relationship(Relationship::new(Article::details).persistence(details))
+            .relationship(Article::details)
+            .relationship_persistence(details)
             .schema([TextInput::new(Details::summary)])
             .into(),
     ]

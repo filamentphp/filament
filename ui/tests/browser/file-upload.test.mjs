@@ -427,7 +427,7 @@ test('a live refresh keeps an upload until a different record takes the same rep
                 {
                     type: 'repeater-item',
                     key: 'files.rows.0',
-                    props: { item: '0', deletable: false, duplicable: false },
+                    props: { item: '0', deletable: false, cloneable: false },
                     schema: [
                         {
                             ...cover,
@@ -517,10 +517,10 @@ test('a live refresh keeps an upload until a different record takes the same rep
         .toEqual({ ...state, project: 'B', 'rows.0._record': 'b' })
 })
 
-test('parent validation waits for the transfer and only rows with portable values can be duplicated', async (context) => {
+test('parent validation waits for the transfer and only rows with portable values can be cloned', async (context) => {
     const upload = Promise.withResolvers()
-    const key = 'files.rows.first.@duplicateButton'
-    const copy = modalButton(`${key}.button`, { label: 'Duplicate' })
+    const key = 'files.rows.first.@cloneButton'
+    const copy = modalButton(`${key}.button`, { label: 'Clone' })
     copy.surfaces.modal.content = surfaceContent()
     const page = await schemaPage(
         context,
@@ -542,7 +542,12 @@ test('parent validation waits for the transfer and only rows with portable value
                     {
                         type: 'repeater',
                         key: 'files.rows',
-                        props: { name: 'rows', label: 'Rows' },
+                        props: {
+                            name: 'rows',
+                            label: 'Rows',
+                            cloneable: true,
+                            itemHeaders: true,
+                        },
                         schema: ['first', 'second'].map((item) => ({
                             type: 'repeater-item',
                             key: `files.rows.${item}`,
@@ -566,7 +571,7 @@ test('parent validation waits for the transfer and only rows with portable value
                                               type: 'slot',
                                               key,
                                               props: {
-                                                  slot: 'duplicateButton',
+                                                  slot: 'cloneButton',
                                               },
                                               schema: [copy],
                                           },
@@ -594,7 +599,7 @@ test('parent validation waits for the transfer and only rows with portable value
             ),
     )
     const review = page.getByRole('button', { name: 'Review' })
-    const duplicate = page.getByRole('button', { name: /Duplicate item/ })
+    const duplicate = page.getByRole('button', { name: /Clone item/ })
     await page
         .locator('input[name="rows.first.documents"]')
         .setInputFiles(text('draft.txt'))

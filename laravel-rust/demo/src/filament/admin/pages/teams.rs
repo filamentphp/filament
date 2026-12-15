@@ -254,24 +254,16 @@ fn members() -> Repeater {
         .add_action_label("Add member")
         .add_between(true)
         .max_items_for_processing(20)
-        .modify_add_action_using(|_, action| async move { Ok(action.icon(Heroicon::Plus)) })
-        .modify_add_between_action_using(|_, action| async move {
-            Ok(action.label("Insert member").icon(Heroicon::Plus))
-        })
-        .modify_move_up_action_using(|_, action| async move {
-            Ok(action.icon_button().icon(Heroicon::ArrowUp))
-        })
-        .modify_move_down_action_using(|_, action| async move {
-            Ok(action.icon_button().icon(Heroicon::ArrowDown))
-        })
-        .modify_duplicate_action_using(|_, action| async move {
-            Ok(action.icon(Heroicon::DocumentDuplicate))
-        })
-        .modify_delete_action_using(|_, action| async move {
-            Ok(action
+        .add_action(|action: Action| action.icon(Heroicon::Plus))
+        .add_between_action(|action: Action| action.label("Insert member").icon(Heroicon::Plus))
+        .move_up_action(|action: Action| action.icon_button().icon(Heroicon::ArrowUp))
+        .move_down_action(|action: Action| action.icon_button().icon(Heroicon::ArrowDown))
+        .clone_action(|action: Action| action.icon(Heroicon::DocumentDuplicate))
+        .delete_action(|action: Action| {
+            action
                 .label("Remove")
                 .color(Color::Danger)
-                .modal(removal_confirmation()))
+                .modal(removal_confirmation())
         })
         .table([
             TableColumn::new("Member").mark_as_required(true),

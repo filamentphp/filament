@@ -292,7 +292,7 @@ TextInput::new("site_name")
     .default("Acme Inc.")
 ```
 
-Text inputs and selects take a typed value, such as text. Other fields take any value their state holds. Fields with items, such as repeaters, don't accept a default yet.
+Text inputs and selects take a typed value, such as text. Other fields take any value their state holds. A [repeater](repeater) takes a list of items, whose fields fill in their own defaults, and starts with one empty item until you set another count using `default_items()`.
 
 To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 

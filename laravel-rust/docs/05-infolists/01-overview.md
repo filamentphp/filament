@@ -208,7 +208,7 @@ Schema::new((
 
 This works in visibility, body, slot and sibling callbacks without rendering the entry or creating a field. Each explicit call repeats the calculation in the caller's scope. It does not resolve another component's subject, check its visibility or authorize access. Keep calculations read-only. In presentation callbacks use `context.entry_state()` instead to reuse the value already calculated for rendering.
 
-In a repeater's `deletable()` and `duplicable()` callbacks, `resolve_state(&context)` uses the individual item's schema settings both when displaying the controls and when checking a requested operation.
+In a repeater's `deletable()` and `cloneable()` callbacks, `resolve_state(&context)` uses the individual item's schema settings both when displaying the controls and when checking a requested operation.
 
 ## Presenting the value
 

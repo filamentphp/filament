@@ -235,8 +235,8 @@ func TestActionRateLimitsSeparateOwningPathsButGroupRepeaterRows(t *testing.T) {
 		forms.NewForm("billing").Schema([]filament.Component{send}).Surface("preview", modal).Surface("details", modal),
 		forms.NewForm("reports").Schema([]filament.Component{send}).Surface("preview", modal),
 		forms.NewForm("settings").Schema([]filament.Component{
-			forms.NewRepeater("teams").Schema([]filament.Component{
-				forms.NewRepeater("members").Schema([]filament.Component{send}),
+			forms.NewRepeater("teams").DefaultItems(0).Schema([]filament.Component{
+				forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{send}),
 			}),
 		}),
 	)
@@ -683,9 +683,9 @@ func TestARejectedHandoffKeepsTheEditorDraftAndRollsBackTheOwnerAtEitherMaxItems
 		shared bool
 	}{{"form", 1, false}, {"shared repeater", 2, true}} {
 		t.Run(test.name, func(t *testing.T) {
-			fields := []filament.Component{forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")})}
+			fields := []filament.Component{forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")})}
 			if test.shared {
-				fields = append(fields, forms.NewRepeater("members").Key("roles").MaxItemsForProcessing(1).Schema([]filament.Component{forms.NewTextInput("role")}))
+				fields = append(fields, forms.NewRepeater("members").DefaultItems(0).Key("roles").MaxItemsForProcessing(1).Schema([]filament.Component{forms.NewTextInput("role")}))
 			}
 			invite := actions.NewAction("invite").Schema([]filament.Component{
 				forms.NewTextInput("name").AfterStateUpdated(func(ctx *filament.Context) error {
@@ -776,7 +776,7 @@ func TestNestedSavesSurviveHandoffAndEncodingFailuresWithoutReturningDrafts(t *t
 
 				return make(chan int), nil
 			})
-			owner := forms.NewForm("owner").MaxItemsForProcessing(1).Schema([]filament.Component{forms.NewTextInput("name"), forms.NewRepeater("members")}).Surface("edit", modal)
+			owner := forms.NewForm("owner").MaxItemsForProcessing(1).Schema([]filament.Component{forms.NewTextInput("name"), forms.NewRepeater("members").DefaultItems(0)}).Surface("edit", modal)
 			client := newPage(t, actions.NewAction("open").Modal(actions.NewModal().Schema([]filament.Component{owner})))
 			apply := call("owner", "applySurface", map[string]any{"surface": "edit", "key": "edit", "request": call("editor", "submit", map[string]any{}, map[string]any{})}, map[string]any{})
 			response := client.PostJSON(methodsURL, call("open", "surface", map[string]any{"surface": "modal", "key": "modal", "request": apply}, nil)).AssertOK().
@@ -1069,13 +1069,13 @@ func TestServerDisabledAncestorsLockAnAction(t *testing.T) {
 
 func TestOnlyRetainedRepeaterMethodsAdvertiseTheirOperation(t *testing.T) {
 	confirm := func(action *actions.Action) *actions.Action { return action.RequiresConfirmation(true) }
-	rows := forms.NewRepeater("members").AddBetween(true).ModifyAddActionUsing(confirm).ModifyAddBetweenActionUsing(confirm).
-		ModifyMoveUpActionUsing(confirm).ModifyMoveDownActionUsing(confirm).ModifyDuplicateActionUsing(confirm).ModifyDeleteActionUsing(confirm).
+	rows := forms.NewRepeater("members").DefaultItems(0).AddBetween(true).AddAction(confirm).AddBetweenAction(confirm).
+		MoveUpAction(confirm).MoveDownAction(confirm).CloneAction(confirm).DeleteAction(confirm).
 		Schema([]filament.Component{forms.NewTextInput("name")})
-	custom := forms.NewRepeater("custom").ModifyAddActionUsing(func(action *actions.Action) *actions.Action {
+	custom := forms.NewRepeater("custom").DefaultItems(0).AddAction(func(action *actions.Action) *actions.Action {
 		return action.Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil }))
 	})
-	editor := forms.NewRepeater("editor").ModifyAddActionUsing(func(action *actions.Action) *actions.Action {
+	editor := forms.NewRepeater("editor").DefaultItems(0).AddAction(func(action *actions.Action) *actions.Action {
 		return action.Schema([]filament.Component{forms.NewTextInput("name")})
 	})
 	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
@@ -1084,17 +1084,17 @@ func TestOnlyRetainedRepeaterMethodsAdvertiseTheirOperation(t *testing.T) {
 	const root = "page.schema.0.schema."
 	page := client.Get(editPage).AssertOK().AssertProp(root+"0.schema.0.schema.0.props.action.repeaterOperation", "add").
 		AssertPropMissing(root+"1.schema.0.schema.0.props.action.repeaterOperation").AssertProp(root+"2.schema.0.schema.0.props.action", nil)
-	for index, operation := range []string{"moveUp", "moveDown", "duplicate", "delete", "addBetween"} {
+	for index, operation := range []string{"moveUp", "moveDown", "clone", "delete", "addBetween"} {
 		page.AssertProp(root+"0.schema.1.schema."+strconv.Itoa(index)+".schema.0.props.action.repeaterOperation", operation)
 	}
 }
 
 func TestCustomizedRepeaterButtonsRunInTheirOwnScopeAndIgnoreOtherTargets(t *testing.T) {
 	configure := func(action *actions.Action) *actions.Action { return action.RequiresConfirmation(true) }
-	rows := forms.NewRepeater("members").AddBetween(true).ModifyAddActionUsing(configure).ModifyAddBetweenActionUsing(configure).
-		ModifyMoveUpActionUsing(configure).ModifyMoveDownActionUsing(configure).ModifyDuplicateActionUsing(configure).
-		ModifyDeleteActionUsing(func(*actions.Action) *actions.Action { t.Error("replaced callback ran"); return nil }).
-		ModifyDeleteActionUsing(func(ctx *filament.Context, action *actions.Action) (filament.Component, error) {
+	rows := forms.NewRepeater("members").DefaultItems(0).AddBetween(true).Cloneable(true).AddAction(configure).AddBetweenAction(configure).
+		MoveUpAction(configure).MoveDownAction(configure).CloneAction(configure).
+		DeleteAction(func(*actions.Action) *actions.Action { t.Error("replaced callback ran"); return nil }).
+		DeleteAction(func(ctx *filament.Context, action *actions.Action) (filament.Component, error) {
 			return action.Label(ctx.ItemKey()).Disabled(ctx.ItemIndex() == 0), nil
 		}).Schema([]filament.Component{forms.NewTextInput("name")})
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{rows}))
@@ -1105,7 +1105,7 @@ func TestCustomizedRepeaterButtonsRunInTheirOwnScopeAndIgnoreOtherTargets(t *tes
 		operation string
 		order     string
 	}{
-		{"@add", "ab*"}, {"a.@addBetween", "a*b"}, {"b.@moveUp", "ba"}, {"a.@moveDown", "ba"}, {"a.@duplicate", "a*b"}, {"b.@delete", "a"},
+		{"@add", "ab*"}, {"a.@addBetween", "a*b"}, {"b.@moveUp", "ba"}, {"a.@moveDown", "ba"}, {"a.@clone", "a*b"}, {"b.@delete", "a"},
 	} {
 		response := client.PostJSON(methodsURL, call("form.members."+test.operation+"Button.button", "action", map[string]any{"item": "a"}, state)).AssertOK().AssertJSONPath("result", true).JSON[map[string]any]()
 		changes, _ := response["state"].(map[string]any)
@@ -1140,9 +1140,9 @@ func TestNestedRepeaterActionsUseOnlyTheirOwnCollectionSelectorsAndKeepTheirSubj
 			return name + ":" + ctx.ItemKey() + ":" + strconv.Itoa(ctx.ItemIndex()), nil
 		}), nil
 	}
-	members := forms.NewRepeater("members").ModifyAddActionUsing(configure).ModifyDeleteActionUsing(configure).
+	members := forms.NewRepeater("members").DefaultItems(0).AddAction(configure).DeleteAction(configure).
 		Schema(filament.NewSchema([]filament.Component{forms.NewTextInput("name")}).Subject(filament.NewMapSubject(map[string]any{"name": "Member"})))
-	teams := forms.NewRepeater("teams").Schema(filament.NewSchema([]filament.Component{members}).Subject(filament.NewMapSubject(map[string]any{"name": "Team"})))
+	teams := forms.NewRepeater("teams").DefaultItems(0).Schema(filament.NewSchema([]filament.Component{members}).Subject(filament.NewMapSubject(map[string]any{"name": "Team"})))
 	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"teams": map[string]any{"outer": map[string]any{
 			"members": map[string]any{"inner": map[string]any{"name": "Ada"}},
@@ -1167,7 +1167,7 @@ func TestRepeaterActionsInheritItemSubjectsAndSelectorsWithoutExposingSelectorsT
 
 		return true, nil
 	}))
-	rows := forms.NewRepeater("members").ModifyDeleteActionUsing(func(ctx *filament.Context, action *actions.Action) (filament.Component, error) {
+	rows := forms.NewRepeater("members").DefaultItems(0).DeleteAction(func(ctx *filament.Context, action *actions.Action) (filament.Component, error) {
 		checkItem(ctx)
 
 		return action.Disabled(func(ctx *filament.Context) (bool, error) {
@@ -1203,15 +1203,15 @@ func TestDirectAndCustomizedRepeaterMethodsCheckTheTargetItem(t *testing.T) {
 		return ctx.ItemKey() == "addButton" && ctx.ItemIndex() == 1 && ctx.String("name") == "Ada", nil
 	}
 	configure := func(action *actions.Action) *actions.Action { return action.RequiresConfirmation(true) }
-	rows := forms.NewRepeater("members").Deletable(allowed).Duplicable(allowed).
-		ModifyAddActionUsing(configure).ModifyDeleteActionUsing(configure).ModifyDuplicateActionUsing(configure).
+	rows := forms.NewRepeater("members").DefaultItems(0).Deletable(allowed).Cloneable(allowed).
+		AddAction(configure).DeleteAction(configure).CloneAction(configure).
 		Schema([]filament.Component{forms.NewTextInput("name")})
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{rows}))
 	state := map[string]any{"members": []string{"other", "addButton"}, "members.addButton.name": "Ada"}
 	for _, test := range []struct {
 		operation string
 		count     int
-	}{{"delete", 1}, {"duplicate", 3}} {
+	}{{"delete", 1}, {"clone", 3}} {
 		for _, request := range []map[string]any{
 			call("form.members", test.operation, map[string]any{"item": "addButton"}, state),
 			call("form.members.addButton.@"+test.operation+"Button.button", "action", nil, state),
@@ -1223,5 +1223,68 @@ func TestDirectAndCustomizedRepeaterMethodsCheckTheTargetItem(t *testing.T) {
 				t.Errorf("%s got %v, want %d items", test.operation, keys, test.count)
 			}
 		}
+	}
+}
+
+func TestRepeaterButtonsGetTheirDefaultLabelsAndItemButtonsAreLinks(t *testing.T) {
+	keep := func(action *actions.Action) *actions.Action { return action }
+	rows := forms.NewRepeater("members").DefaultItems(0).Label("API keys").ValidationAttribute("credentials").AddBetween(true).Cloneable(true).
+		AddAction(keep).AddBetweenAction(keep).CloneAction(keep).DeleteAction(keep).ReorderAction(keep).MoveUpAction(keep).MoveDownAction(keep).
+		CollapseAction(keep).ExpandAction(keep).CollapseAllAction(keep).ExpandAllAction(keep).
+		ExtraItemActions([]*actions.Action{actions.NewAction("approve").Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return nil, nil }))}).
+		Schema([]filament.Component{forms.NewTextInput("name")})
+	labelled := forms.NewRepeater("labelled").DefaultItems(0).AddActionLabel("Add key").
+		AddAction(func(action *actions.Action) *actions.Action { return action.RequiresConfirmation(true) })
+	customized := forms.NewRepeater("customized").DefaultItems(0).
+		AddAction(func(action *actions.Action) *actions.Action { return action.Label("New secret") }).AddActionLabel("Add secret")
+	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"members": []any{map[string]any{"name": "Ada"}}}, nil
+	}).Schema([]filament.Component{rows, labelled, customized}))
+
+	const repeater = "page.schema.0.schema.0."
+	page := client.Get(editPage).AssertOK()
+	for index, want := range []struct{ operation, label string }{{"add", "Add to API keys"}, {"collapseAll", "Collapse all"}, {"expandAll", "Expand all"}} {
+		button := repeater + "schema." + strconv.Itoa(index) + ".schema.0."
+		page.AssertProp(button+"props.label", want.label).AssertProp(button+"props.action.repeaterOperation", want.operation).AssertPropMissing(button + "props.presentation")
+	}
+	for index, want := range []struct{ operation, label string }{
+		{"reorder", "Move"}, {"moveUp", "Move up"}, {"moveDown", "Move down"}, {"clone", "Clone"}, {"delete", "Delete"},
+		{"collapse", "Collapse"}, {"expand", "Expand"}, {"addBetween", "Insert between"},
+	} {
+		button := repeater + "schema.3.schema." + strconv.Itoa(index) + ".schema.0."
+		page.AssertProp(button+"props.label", want.label).AssertProp(button+"props.action.repeaterOperation", want.operation).AssertPropMissing(button + "props.icon")
+		if want.operation == "addBetween" {
+			page.AssertPropMissing(button + "props.presentation")
+		} else {
+			page.AssertProp(button+"props.presentation", "link")
+		}
+	}
+	page.AssertProp(repeater+"schema.3.schema.8.key", "form.members.0.@extraItemActions").
+		AssertProp(repeater+"schema.3.schema.8.schema.0.props.presentation", "link").
+		AssertProp("page.schema.0.schema.1.schema.0.schema.0.props.label", "Add key").
+		AssertProp("page.schema.0.schema.1.schema.0.schema.0.props.requiresConfirmation", true).
+		AssertProp("page.schema.0.schema.2.schema.0.schema.0.props.label", "New secret")
+
+	state := map[string]any{"members": []string{"a", "b"}, "members.a.name": "Ada", "members.b.name": "Grace", "labelled": []string{}, "customized": []string{}}
+	response := client.PostJSON(methodsURL, call("form.members.a.@reorderButton.button", "action", map[string]any{"items": []string{"b", "a"}}, state)).
+		AssertOK().AssertJSONPath("result", true).JSON[map[string]any]()
+	assertJSONEqual(t, response["state"].(map[string]any)["members"], []string{"b", "a"})
+	client.PostJSON(methodsURL, call("form.members.a.@collapseButton.button", "action", map[string]any{}, state)).
+		AssertOK().AssertJSONPath("result", false).AssertJSONMissingPath("state")
+}
+
+func TestARepeatersCollapseActionsCantOpenAModal(t *testing.T) {
+	for name, repeater := range map[string]*forms.Repeater{
+		"collapse":    forms.NewRepeater("members").CollapseAction(func(action *actions.Action) *actions.Action { return action.RequiresConfirmation(true) }),
+		"expandAll":   forms.NewRepeater("members").ExpandAllAction(func(action *actions.Action) *actions.Action { return action.Modal(actions.NewModal()) }),
+		"collapseAll": forms.NewRepeater("members").CollapseAllAction(func(action *actions.Action) *actions.Action { return action.RequiresConfirmation(true) }),
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := newPage(t, forms.NewForm("form").Schema([]filament.Component{repeater}))
+			response := client.Get(editPage).AssertStatus(http.StatusInternalServerError)
+			if len(response.Reported) != 1 || !strings.Contains(response.Reported[0].Error(), "runs in the browser, so it can't open a modal") {
+				t.Errorf("got %v, want a browser-only action error", response.Reported)
+			}
+		})
 	}
 }
