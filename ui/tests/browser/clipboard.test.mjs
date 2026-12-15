@@ -57,7 +57,7 @@ test('copy controls write current displayed values without affixes, edits, submi
     const page = await renderClipboard(context)
     const reference = page.getByLabel('Reference', { exact: true })
     const copy = page.getByRole('button', {
-        name: 'Copy Reference',
+        name: 'Copy reference',
         exact: true,
     })
     const feedback = page.getByRole('status').first()
@@ -179,7 +179,7 @@ test('clipboard denial, missing APIs and insecure contexts show persistent manua
             }, mode)
         }
         const copy = page.getByRole('button', {
-            name: 'Copy Reference',
+            name: 'Copy reference',
             exact: true,
         })
         const feedback = page.getByRole('status').first()
@@ -304,7 +304,7 @@ test('pending clipboard writes cannot publish stale feedback after disable, remo
         })
     })
     const copy = page.getByRole('button', {
-        name: 'Copy Reference',
+        name: 'Copy reference',
         exact: true,
     })
     const feedback = page.getByRole('status').first()
