@@ -95,7 +95,7 @@ export function DeliveryDetails() {
 }
 ```
 
-Set `slideOver` to open it from the side of the page. Return `false` from `onOpenChange` to keep it open. Your view handles its own loading, errors and footer buttons.
+Set `slideOver` to open it from the side of the page, and pass `afterHeader` to show something beside the heading, such as a count. Return `false` from `onOpenChange` to keep it open. Your view handles its own loading, errors and footer buttons.
 
 ### Asking for confirmation
 
