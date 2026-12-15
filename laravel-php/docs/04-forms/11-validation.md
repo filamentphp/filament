@@ -312,6 +312,17 @@ TextInput::make('status')
     ->in(['draft', 'published']);
 ```
 
+To accept the values of a backed enum, use Laravel's `Rule::enum()`:
+
+```php
+use App\Enums\Status;
+use Filament\Forms\Components\TextInput;
+use Illuminate\Validation\Rule;
+
+TextInput::make('status')
+    ->rules([Rule::enum(Status::class)]);
+```
+
 ### Ip Address
 
 The field must be an IP address. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-ip)

@@ -291,6 +291,32 @@ TextInput::new("status")
     .one_of(["draft", "published"])
 ```
 
+To accept the values of an enum, pass them to `one_of()`:
+
+```rust
+use filament::forms::TextInput;
+
+#[derive(Clone, Copy)]
+enum Status {
+    Draft,
+    Published,
+}
+
+impl Status {
+    const ALL: [Self; 2] = [Self::Draft, Self::Published];
+
+    fn value(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Published => "published",
+        }
+    }
+}
+
+TextInput::new("status")
+    .one_of(Status::ALL.map(Status::value))
+```
+
 ### Ip Address
 
 The field must be an IP address. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-ip)

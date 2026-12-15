@@ -334,6 +334,22 @@ forms.NewTextInput("status").
 	In([]string{"draft", "published"})
 ```
 
+To accept the values of an enum, pass its constants to `In()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+type Status string
+
+const (
+	StatusDraft     Status = "draft"
+	StatusPublished Status = "published"
+)
+
+forms.NewTextInput("status").
+	In([]string{string(StatusDraft), string(StatusPublished)})
+```
+
 ### Ip Address
 
 The field must be an IP address. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-ip)
