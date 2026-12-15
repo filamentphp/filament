@@ -30,6 +30,8 @@ Examples of deliberate differences (not a complete list; don't add to it):
 
 Neo is unreleased: change it directly, without aliases or deprecations.
 
+Neo has no translation support until Laravel Rust and Laravel Go have it. Built-in text is hard-coded English. Don't add locales, translation keys or helpers, or settings that exist only to translate text.
+
 A capability that can't work as it does in Classic still needs a Neo equivalent, as expressions are for the JavaScript methods. Leaving it out is a difference that needs approval.
 
 ## Naming
