@@ -252,7 +252,7 @@ Each of these positions accepts components, a `Schema` or a callback returning e
 
 ## Using grid columns within a section
 
-You may use the `columns()` method to create a [grid](overview) within the section:
+You may use the `columns()` method to create a [grid](layouts#grid-system) within the section:
 
 ```rust
 use filament::forms::TextInput;

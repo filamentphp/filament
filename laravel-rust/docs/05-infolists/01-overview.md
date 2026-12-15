@@ -122,7 +122,7 @@ struct Contact {
 
 pub fn customer_details(customer: Subject) -> Section {
     let contact = Subject::of::<Contact>()
-        .resolve_using(|context: Context| async move {
+        .resolve_using(|context| async move {
             let customer = context.subject::<Customer>()?.or_abort(404)?;
 
             Ok(customer.contact.clone())
@@ -246,7 +246,6 @@ TextEntry::new("nickname")
 You may run an [action](../actions/overview) when the value is clicked using the `action()` method. A `url()` takes precedence:
 
 ```rust
-use filament::Context;
 use filament::actions::Action;
 use filament::infolists::TextEntry;
 use filament::schemas::Method;
@@ -254,7 +253,7 @@ use serde::de::IgnoredAny;
 
 TextEntry::new("status")
     .action(Action::new("change_status").action(Method::write(
-        |_: Context, _: IgnoredAny| async { Ok("Changed") },
+        |_, _: IgnoredAny| async { Ok("Changed") },
     )))
 ```
 
@@ -304,7 +303,7 @@ To preview what the user types without a server request, use `from_state(true)` 
 use filament::forms::{Form, TextInput};
 use filament::infolists::TextEntry;
 use filament::schemas::Section;
-use filament::{Context, Schema};
+use filament::Schema;
 use serde_json::{Value, json};
 
 let preview = Schema::new([
@@ -315,7 +314,7 @@ let preview = Schema::new([
 
 Form::new("edit")
     .subject(json!({ "address": { "city": "Bath" } }))
-    .fill_using(|context: Context| async move {
+    .fill_using(|context| async move {
         Ok(context.subject::<Value>()?.map(|subject| json!({ "address": subject["address"] })))
     })
     .schema([

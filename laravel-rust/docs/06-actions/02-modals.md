@@ -91,7 +91,7 @@ use filament::actions::Action;
 use serde::de::IgnoredAny;
 
 Action::new("resetTitle")
-    .action(Method::write(|context: Context, _: IgnoredAny| async move {
+    .action(Method::write(|context, _: IgnoredAny| async move {
         context.set("title", "Untitled");
         Ok(())
     }))
@@ -117,7 +117,6 @@ Use `schema()` on the modal to add one or more independent forms. Give each form
 To copy a form's validated data back to the surrounding draft, use `apply_using()` with the form's key instead of setting an operation on the opening action:
 
 ```rust
-use filament::Context;
 use filament::expression::state;
 use filament::forms::{Form, TextInput};
 use filament::actions::Action;
@@ -137,7 +136,7 @@ Action::new("editTitle")
             .submit_action_label("")
             .schema([TextInput::new("title")
                 .required(true)])])
-        .apply_using("editor", |context: Context, data: EditTitle| async move {
+        .apply_using("editor", |context, data: EditTitle| async move {
             context.set("title", data.title);
             Ok(())
         }))
@@ -233,7 +232,6 @@ If you hide the form's Save button with `submit_action_label("")`, give the repl
 Actions and groups in the footer can edit the primary form's draft without submitting it. Use `validate_parent_form(true)` if the action requires valid input:
 
 ```rust
-use filament::Context;
 use filament::schemas::Method;
 use filament::actions::Action;
 use serde::de::IgnoredAny;
@@ -241,7 +239,7 @@ use serde::de::IgnoredAny;
 Action::new("capitalize")
     .requires_confirmation(true)
     .validate_parent_form(true)
-    .action(Method::write(|context: Context, _: IgnoredAny| async move {
+    .action(Method::write(|context, _: IgnoredAny| async move {
         let title = context.get_string("title").unwrap_or_default();
         context.set("title", title.to_uppercase());
         Ok(())

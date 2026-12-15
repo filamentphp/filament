@@ -66,13 +66,12 @@ If you have lots of options and want to populate them from a database search, us
 `get_search_results_using()` receives the user's search and returns matching options. `get_option_labels_using()` receives the chosen values as a `Vec<String>` and returns their options, for a single select as well as a multiple one:
 
 ```rust
-use filament::Context;
 use filament::forms::{Select, SelectOption};
 
 use crate::models::User;
 
 Select::new("author_id")
-    .get_search_results_using(|_: Context, search: String| async move {
+    .get_search_results_using(|_, search: String| async move {
         let users = User::query()
             .filter(User::email.contains(&search))
             .limit(50)
@@ -84,7 +83,7 @@ Select::new("author_id")
             .map(|user| SelectOption::new(user.id.to_string(), user.email))
             .collect())
     })
-    .get_option_labels_using(|_: Context, values: Vec<String>| async move {
+    .get_option_labels_using(|_, values: Vec<String>| async move {
         let ids: Vec<u64> = values.iter().filter_map(|value| value.parse().ok()).collect();
         let users = User::query()
             .filter(User::id.is_in(ids))
@@ -158,12 +157,11 @@ By default, Filament waits 1000 milliseconds (1 second) after the user stops typ
 ```rust
 use std::time::Duration;
 
-use filament::Context;
 use filament::forms::Select;
 
 Select::new("author_id")
-    .get_search_results_using(|_: Context, _: String| async move { Ok(Vec::new()) })
-    .get_option_labels_using(|_: Context, _: Vec<String>| async move { Ok(Vec::new()) })
+    .get_search_results_using(|_, _: String| async move { Ok(Vec::new()) })
+    .get_option_labels_using(|_, _: Vec<String>| async move { Ok(Vec::new()) })
     .search_debounce(Duration::from_millis(500))
 ```
 
@@ -350,7 +348,6 @@ Select::new("status")
 You can disable specific options using the `disable_option_when()` method. It accepts a closure, in which you can check if the option with a specific value should be disabled:
 
 ```rust
-use filament::Context;
 use filament::forms::Select;
 
 Select::new("status")
@@ -360,7 +357,7 @@ Select::new("status")
         ("published", "Published"),
     ])
     .default("draft")
-    .disable_option_when(|_: Context, value: String, _: String| async move {
+    .disable_option_when(|_, value: String, _: String| async move {
         Ok(value == "published")
     })
 ```

@@ -66,7 +66,9 @@ You may run a hook after a field changes using the `AfterStateUpdated()` method.
 
 <DynamicSetting language="go" methods="AfterStateUpdated()" expressions="none" />
 
-Calling it again adds another hook, which runs after the earlier ones, and `nil` removes them all. Hidden and disabled fields don't run their hooks. The browser can replay a change, so keep hooks free of side effects outside the form.
+Calling it again adds another hook, which runs after the earlier ones. Passing `nil` panics.
+
+Hidden and disabled fields don't run their hooks. The browser can replay a change, so keep hooks free of side effects outside the form.
 
 ### Reading the value before the change
 

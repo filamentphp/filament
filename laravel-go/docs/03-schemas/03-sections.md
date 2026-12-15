@@ -336,7 +336,7 @@ Each of these positions accepts components, a `*filament.Schema` or a callback r
 
 ## Using grid columns within a section
 
-You may use the `Columns()` method to create a [grid](overview) within the section:
+You may use the `Columns()` method to create a [grid](layouts#grid-system) within the section:
 
 ```go
 import (

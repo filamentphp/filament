@@ -74,14 +74,13 @@ Use trusted URLs and authorize the destination route. Protect the route against 
 Use `action()` with `Method::write()` to update a draft without submitting the surrounding form. For example, place this action inside a form with a `title` field:
 
 ```rust
-use filament::Context;
 use filament::schemas::Method;
 use filament::actions::Action;
 use serde::de::IgnoredAny;
 
 Action::new("resetTitle")
     .requires_confirmation(true)
-    .action(Method::write(|context: Context, _: IgnoredAny| async move {
+    .action(Method::write(|context, _: IgnoredAny| async move {
         context.set("title", "Untitled");
         Ok(())
     }))
@@ -123,16 +122,16 @@ Action::new("preview")
     })
     .validate_parent_form(true)
     .rate_limit("reports:preview", Limit::per_minute(30))
-    .before(|context: Context| async move {
+    .before(|context| async move {
         if context.get("status") == "archived" {
             return Err(context.halt());
         }
         Ok(())
     })
-    .action(Method::write(|context: Context, _: IgnoredAny| async move {
+    .action(Method::write(|context, _: IgnoredAny| async move {
         Ok(context.parent_data().cloned())
     }))
-    .after(|context: Context| async move {
+    .after(|context| async move {
         context.set("status", "previewed");
         Ok(())
     })
@@ -181,7 +180,6 @@ Use `schema()` on a writing action to collect input in a modal. Filament creates
 For example, use `fill_form()` to copy the current title from the surrounding form when the modal opens:
 
 ```rust
-use filament::Context;
 use filament::expression::state;
 use filament::forms::TextInput;
 use filament::schemas::Method;
@@ -197,7 +195,7 @@ Action::new("editTitle")
     .fill_form([("title", state("title"))])
     .schema([TextInput::new("title")
         .required(true)])
-    .action(Method::write(|context: Context, data: Rename| async move {
+    .action(Method::write(|context, data: Rename| async move {
         context.set("title", data.title);
         Ok(())
     }))
@@ -229,7 +227,7 @@ Action::new("duplicateTitle")
     })
     .schema([TextInput::new("title")
         .required(true)])
-    .action(Method::write(|context: Context, data: Rename| async move {
+    .action(Method::write(|context, data: Rename| async move {
         context.set("title", data.title);
         Ok(())
     }))
@@ -264,7 +262,7 @@ ActionGroup::new("tools")
             .schema([TextInput::new("email")
                 .email()
                 .required(true)])
-            .action(Method::write(|context: Context, data: Invitation| async move {
+            .action(Method::write(|context, data: Invitation| async move {
                 context.replace_action("review", json!({"email": data.email}))?;
                 Ok(())
             })),

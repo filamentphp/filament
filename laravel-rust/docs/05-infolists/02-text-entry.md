@@ -93,12 +93,11 @@ You may add other things to the badge, like an [icon](#adding-an-icon).
 Use `format_state_using()` to change the displayed text without changing the entry's state. The callback receives the context and the state, and returns the text:
 
 ```rust
-use filament::Context;
 use filament::infolists::TextEntry;
 use serde_json::Value;
 
 TextEntry::new("status")
-    .format_state_using(|_context: Context, state: Value| async move {
+    .format_state_using(|_context, state: Value| async move {
         Ok(match state.as_str() {
             Some("draft") => "Draft",
             Some("published") => "Published",

@@ -8,7 +8,7 @@ A form holds fields, loads their values, validates them and passes them to your 
 
 ```rust
 use filament::forms::{Form, TextInput};
-use filament::{Context, Page};
+use filament::Page;
 use laravel::OrAbort;
 use serde::{Deserialize, Serialize};
 
@@ -21,7 +21,7 @@ struct Profile {
 
 Page::new("settings")
     .content([Form::new("settings")
-        .fill_using(|context: Context| async move {
+        .fill_using(|context| async move {
             let user = context.request().user::<User>().await?.or_abort(401)?;
 
             Ok(Profile { email: user.email })
@@ -29,7 +29,7 @@ Page::new("settings")
         .schema([TextInput::new("email")
             .email()
             .required(true)])
-        .submit_using(|context: Context, profile: Profile| async move {
+        .submit_using(|context, profile: Profile| async move {
             let mut user = context.request().user::<User>().await?.or_abort(401)?;
             user.update().email(profile.email).await?;
 
@@ -398,7 +398,7 @@ Every closure, whether it works out a [setting](../schemas/expressions) or is a 
 - `context.state()`, the whole form's state, read and written by absolute state path.
 - `context.old()`, in a [hook](live-updates#running-a-hook-when-a-field-changes), the field's value before the change.
 
-Read other services as you would anywhere else in your application.
+Callbacks don't receive the current component. Read other services as you would anywhere else in your application.
 
 ```rust
 use filament::Context;

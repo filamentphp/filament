@@ -153,7 +153,6 @@ The last argument limits the number of items. The rows follow the collection as 
 You may add a method that the React renderer calls on the server using `method()`, such as to load data as the user types. The component needs a [key](overview#setting-component-keys). The method receives the `Context` and the browser's JSON arguments, decoded into a type, and returns a JSON result:
 
 ```rust
-use filament::Context;
 use filament::schemas::CustomComponent;
 use serde::Deserialize;
 use serde_json::json;
@@ -165,7 +164,7 @@ struct Preview {
 
 CustomComponent::new("markdown-preview", ())
     .key("preview")
-    .method("render", |_: Context, preview: Preview| async move {
+    .method("render", |_, preview: Preview| async move {
         Ok(json!({ "html": preview.text.to_uppercase() }))
     })
 ```
@@ -177,13 +176,12 @@ Arguments that don't fit the type fail with a `422`. Each field is required unle
 A method may run alongside the form's other requests, so it only reads the form's state. To change it, such as to fill fields from a template, use `write_method()`:
 
 ```rust
-use filament::Context;
 use filament::schemas::CustomComponent;
 use serde::de::IgnoredAny;
 
 CustomComponent::new("template-picker", ())
     .key("template")
-    .write_method("apply", |context: Context, _: IgnoredAny| async move {
+    .write_method("apply", |context, _: IgnoredAny| async move {
         context.set("site_name", "Acme Inc.");
 
         Ok(())

@@ -305,7 +305,7 @@ Each of these positions accepts an array, a `Schema` or a callback returning eit
 
 ## Using grid columns within a section
 
-You may use the `columns()` method to create a [grid](overview) within the section:
+You may use the `columns()` method to create a [grid](layouts#grid-system) within the section:
 
 ```php
 use Filament\Forms\Components\TextInput;

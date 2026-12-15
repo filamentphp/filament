@@ -420,7 +420,6 @@ Repeater::new("comments")
 You may run code after a new related item is created using the `after_create()` method. It receives the data that created the record, with the record in `context.subject()`:
 
 ```rust
-use filament::Context;
 use filament::forms::{Repeater, TextInput};
 use filament::persistence::ModelPersistence;
 
@@ -429,7 +428,7 @@ use crate::models::{Comment, Post};
 Repeater::new("comments")
     .relationship(Post::comments)
     .relationship_persistence(ModelPersistence::<Comment>::new()
-        .after_create(|context: Context, _data| async move {
+        .after_create(|context, _data| async move {
             let _comment = context.subject::<Comment>()?;
             // ...
 
@@ -445,7 +444,6 @@ Repeater::new("comments")
 You may run code after an existing related item is updated using the `after_update()` method. It receives the data that updated the record, with the record in `context.subject()`:
 
 ```rust
-use filament::Context;
 use filament::forms::{Repeater, TextInput};
 use filament::persistence::ModelPersistence;
 
@@ -454,7 +452,7 @@ use crate::models::{Comment, Post};
 Repeater::new("comments")
     .relationship(Post::comments)
     .relationship_persistence(ModelPersistence::<Comment>::new()
-        .after_update(|context: Context, _data| async move {
+        .after_update(|context, _data| async move {
             let _comment = context.subject::<Comment>()?;
             // ...
 
@@ -468,7 +466,6 @@ Repeater::new("comments")
 You may run code after a related item is deleted using the `after_delete()` method. The deleted record is in `context.subject()`, whose attributes you can still read:
 
 ```rust
-use filament::Context;
 use filament::forms::{Repeater, TextInput};
 use filament::persistence::ModelPersistence;
 
@@ -477,7 +474,7 @@ use crate::models::{Comment, Post};
 Repeater::new("comments")
     .relationship(Post::comments)
     .relationship_persistence(ModelPersistence::<Comment>::new()
-        .after_delete(|context: Context| async move {
+        .after_delete(|context| async move {
             let _comment = context.subject::<Comment>()?;
             // ...
 
@@ -852,7 +849,6 @@ The `collapse_action()`, `collapse_all_action()`, `expand_action()` and `expand_
 You may add new [action buttons](../actions/overview) to the header of each repeater item by passing actions to `extra_item_actions()`:
 
 ```rust
-use filament::Context;
 use filament::actions::Action;
 use filament::forms::{Repeater, TextInput};
 use filament::schemas::Method;
@@ -864,7 +860,7 @@ Repeater::new("members")
         .required(true)])
     .extra_item_actions(vec![
         Action::new("send_invitation")
-            .action(Method::write(|context: Context, _: Value| async move {
+            .action(Method::write(|context, _: Value| async move {
                 let item = context.parent_repeater_item_state().await?;
                 let _email = item["email"].as_str();
                 // ...

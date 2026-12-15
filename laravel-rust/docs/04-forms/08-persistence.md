@@ -33,7 +33,7 @@ Use `subject()` to resolve an existing root through a scoped query. For example,
 
 ```rust
 use filament::forms::Form;
-use filament::{Context, Subject};
+use filament::Subject;
 use laravel::OrAbort;
 
 use crate::models::{Post, User};
@@ -44,7 +44,7 @@ struct Selection {
 }
 
 Form::new("post")
-    .subject(Subject::of::<Post>().resolve_using(|context: Context| async move {
+    .subject(Subject::of::<Post>().resolve_using(|context| async move {
         let request = context.request();
         let user = request.user::<User>().await?.or_abort(401)?;
         let selection: Selection = request.query().await?;
@@ -182,13 +182,12 @@ After a save, the form fills from the saved record. You may run code once the tr
 <DynamicSetting language="rust" methods="after_save()" expressions="none" />
 
 ```rust
-use filament::Context;
 use filament::persistence::ModelPersistence;
 
 use crate::models::Post;
 
 ModelPersistence::<Post>::new()
-    .after_save(|context: Context| async move {
+    .after_save(|context| async move {
         let _post = context.subject::<Post>()?;
         // ...
 
@@ -208,7 +207,6 @@ You may replace how Filament writes a record's attributes using the `save_using(
 <DynamicSetting language="rust" methods="save_using()" expressions="none" />
 
 ```rust
-use filament::Context;
 use filament::persistence::ModelPersistence;
 use laravel::OrAbort;
 use serde::Deserialize;
@@ -222,7 +220,7 @@ struct PostInput {
 }
 
 ModelPersistence::<Post>::new()
-    .save_using(|context: Context, input: PostInput| async move {
+    .save_using(|context, input: PostInput| async move {
         if let Some(post) = context.subject::<Post>()? {
             let mut post = Post::clone(&post);
             post.update().title(input.title).await?;
