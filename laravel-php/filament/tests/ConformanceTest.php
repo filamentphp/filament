@@ -266,7 +266,7 @@ class ConformanceFixture
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
                 TextInput::make('weight')->numeric(),
             ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
-            static::selectsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            static::selectsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
                 FileUpload::make('photos')->upload($documents)->multiple()->withFileNames()->reorderable()->panelLayout('grid')
@@ -1221,6 +1221,30 @@ class ConformanceFixture
                 ->validationMessages(['max' => 'Remote allows :max.'])
                 ->getSearchResultsUsing(static fn (): array => [])
                 ->getOptionLabelsUsing(static fn (array $values): array => array_combine($values, $values)),
+        ])]);
+    }
+
+    protected static function repeaterCountsPage(): Page
+    {
+        $item = static fn (): array => [TextInput::make('name')];
+
+        return Page::make('repeater-counts')->content([Form::make('counts')->schema([
+            TextInput::make('mode'),
+            Repeater::make('members')->defaultItems(0)->cloneable()->minItems(1)->maxItems(3)->schema($item()),
+            Repeater::make('worded')->defaultItems(0)->minItems(2)->maxItems(2)
+                ->validationMessages(['min' => 'Add at least :min.', 'max' => 'Keep at most :max.'])
+                ->schema($item()),
+            Repeater::make('following')->defaultItems(0)
+                ->minItems(static fn (Context $context): ?int => $context->getString('mode') === 'strict' ? 1 : null)
+                ->maxItems(Expression::when(Expression::state('mode')->is('strict'), then: 1, otherwise: 3))
+                ->schema($item()),
+            Repeater::make('needed')->defaultItems(0)->required()->minItems(2)->schema($item()),
+            Repeater::make('locked')->defaultItems(0)->disabled()->minItems(2)->schema($item()),
+            Repeater::make('concealed')->defaultItems(0)->hidden()->minItems(2)->schema($item()),
+            Repeater::make('teams')->defaultItems(0)->schema([
+                Repeater::make('members')->defaultItems(0)->minItems(1)->schema($item()),
+            ]),
+            Repeater::make('capped')->defaultItems(0)->maxItems(1)->maxItemsForProcessing(2)->schema($item()),
         ])]);
     }
 
