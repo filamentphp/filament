@@ -7,9 +7,12 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
+use Filament\Forms\FormState;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
 use Illuminate\Translation\PotentiallyTranslatedString;
 use Illuminate\Validation\Rule;
 
@@ -444,6 +447,64 @@ trait CanBeValidated
         });
     }
 
+    /**
+     * Inside a repeater item, the value must differ from the same field's value in the repeater's other items.
+     * A boolean allows one selected item, and when the field is required, needs one.
+     *
+     * @param  bool | Expression<bool> | Closure  $condition
+     */
+    public function distinct(bool | Expression | Closure $condition = true): static
+    {
+        return $this->rule(static fn (Field $component, Context $context): array => [
+            static function (string $attribute, mixed $value, Closure $fail) use ($component, $context): void {
+                $component->validateDistinct($context, $value, $fail);
+            },
+        ], $condition);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  Closure(string, ?string=): PotentiallyTranslatedString  $fail
+     */
+    public function validateDistinct(Context $context, mixed $value, Closure $fail): void
+    {
+        $repeaterPath = $context->getParentRepeaterStatePath();
+        $itemKey = $context->getParentRepeaterItemKey();
+
+        if (blank($value) || $repeaterPath === null || $itemKey === null) {
+            return;
+        }
+
+        $path = Str::after(FormState::relative($context->getContainer(), $this->getName()), "{$repeaterPath}.{$itemKey}.");
+        $items = $context->get("/{$repeaterPath}");
+        $siblings = is_array($items) ? array_map(static fn (mixed $item): mixed => data_get($item, $path), Arr::except($items, [$itemKey])) : [];
+        $normalize = static fn (mixed $value): mixed => $value instanceof BackedEnum ? $value->value : $value;
+
+        if (is_bool($value)) {
+            $isSiblingSelected = in_array(true, $siblings, strict: true);
+
+            if ($value && $isSiblingSelected) {
+                $this->failRule($fail, 'distinct.only_one_must_be_selected', $context, 'Only one :attribute field must be selected.');
+            } elseif ((! $value) && (! $isSiblingSelected) && $siblings !== [] && $this->isRequired($context)) {
+                $this->failRule($fail, 'distinct.must_be_selected', $context, 'At least one :attribute field must be selected.');
+            }
+
+            return;
+        }
+
+        if (is_array($value)) {
+            $value = static::toRuleValues($value);
+            $isDuplicate = array_any($siblings, static fn (mixed $sibling): bool => is_array($sibling) && array_intersect(static::toRuleValues($sibling), $value) !== []);
+        } else {
+            $isDuplicate = array_any($siblings, static fn (mixed $sibling): bool => static::isLooselyEqual($normalize($value), $normalize($sibling)));
+        }
+
+        if ($isDuplicate) {
+            $this->failRule($fail, 'distinct', $context);
+        }
+    }
+
     public function uniqueValidationIgnoresRecordByDefault(bool | Closure $condition = true): static
     {
         $this->shouldUniqueValidationIgnoreRecordByDefault = $condition;
@@ -607,8 +668,24 @@ trait CanBeValidated
      *
      * @param  Closure(string, ?string=): PotentiallyTranslatedString  $fail
      */
-    protected function failRule(Closure $fail, string $rule, Context $context): void
+    protected function failRule(Closure $fail, string $rule, Context $context, ?string $default = null): void
     {
-        $fail($this->getValidationMessages($context)[$rule] ?? "validation.{$rule}")->translate();
+        $message = $this->getValidationMessages($context)[$rule] ?? $default;
+
+        $message === null ? $fail("validation.{$rule}")->translate() : $fail($message);
+    }
+
+    /** Whether `distinct()` treats two values as the same: equal as text, or as numbers when both are numeric. A blank value matches nothing. */
+    protected static function isLooselyEqual(mixed $value, mixed $other): bool
+    {
+        if (blank($value) || blank($other) || is_array($value) || is_array($other)) {
+            return false;
+        }
+
+        if (is_numeric($value) && is_numeric($other)) {
+            return (float) $value === (float) $other;
+        }
+
+        return static::toRuleString($value) === static::toRuleString($other);
     }
 }

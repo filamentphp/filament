@@ -1,6 +1,8 @@
 <?php
 
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
@@ -134,4 +136,40 @@ it('checks `unique()` against the subject model, ignoring the subject record', f
     $submit('admins', 'taylor@example.com')->assertJsonPath('errors.email', 'The email has already been taken.');
     $submit('lookup', 'dan@example.com')->assertJsonMissingPath('errors');
     $submit('lookup', 'nobody@example.com')->assertJsonPath('errors.email', 'The selected email is invalid.');
+});
+
+it('checks `distinct()` against the same field in the repeater\'s other items', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('team')->schema([
+            TextInput::make('email')->distinct(),
+            Repeater::make('members')->schema([
+                Section::make('Contact')->statePath('contact')->schema([TextInput::make('email')->distinct()]),
+                Select::make('roles')->multiple()->options(['admin' => 'Admin', 'editor' => 'Editor', 'viewer' => 'Viewer'])->distinct()
+                    ->validationMessages(['distinct' => 'Each role belongs to one member.']),
+            ]),
+        ]),
+    ])])->register();
+
+    $submit = fn (array $state) => $this->postJson('/admin/settings', ['component' => 'team', 'method' => 'submit', 'state' => $state])->assertOk();
+
+    $submit([
+        'email' => 'a@example.com',
+        'members' => ['k1', 'k2', 'k3'],
+        'members.k1.contact.email' => 'a@example.com', 'members.k1.roles' => ['admin', 'editor'],
+        'members.k2.contact.email' => 'b@example.com', 'members.k2.roles' => ['viewer'],
+        'members.k3.contact.email' => 'a@example.com', 'members.k3.roles' => ['editor'],
+    ])->assertJsonPath('errors', [
+        'members.k1.contact.email' => 'The email field has a duplicate value.',
+        'members.k1.roles' => 'Each role belongs to one member.',
+        'members.k3.contact.email' => 'The email field has a duplicate value.',
+        'members.k3.roles' => 'Each role belongs to one member.',
+    ]);
+
+    $submit([
+        'email' => 'a@example.com',
+        'members' => ['k1', 'k2', 'k3'],
+        'members.k1.contact.email' => 'a@example.com', 'members.k1.roles' => ['admin'],
+        'members.k2.contact.email' => '', 'members.k2.roles' => [],
+        'members.k3.contact.email' => '', 'members.k3.roles' => [],
+    ])->assertJsonMissingPath('errors');
 });
