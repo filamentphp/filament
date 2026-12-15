@@ -104,13 +104,13 @@ void createInertiaApp({
 
 ### Loading the panel's theme
 
-Replace the `viteReactRefresh` and `vite` calls in your root view's `<head>` with `filamentVite`, passing the root view's `.` and your JavaScript entry point:
+Replace the `viteReactRefresh` and `vite` calls in your root view's `<head>` with `filamentVite`, passing your JavaScript entry point:
 
 ```html
-{{filamentVite . "resources/js/app.tsx"}}
+{{filamentVite "resources/js/app.tsx"}}
 ```
 
-It loads the current panel's theme, your entry point and Filament's page module. Keep application CSS out of your JavaScript imports, so it doesn't load on panel pages. Pass your application's stylesheets after the entry point, such as `{{filamentVite . "resources/js/app.tsx" "resources/css/app.css"}}`, and they load only outside a panel. The [themes documentation](../panels/themes) covers custom themes and dark mode.
+It loads the current panel's theme, your entry point and Filament's page module. Keep application CSS out of your JavaScript imports, so it doesn't load on panel pages. Pass your application's stylesheets after the entry point, such as `{{filamentVite "resources/js/app.tsx" "resources/css/app.css"}}`, and they load only outside a panel. The [themes documentation](../panels/themes) covers custom themes and dark mode.
 
 ## Creating a panel
 

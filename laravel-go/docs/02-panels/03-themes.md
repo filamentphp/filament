@@ -4,13 +4,13 @@ title: Themes
 
 ## Introduction
 
-A panel loads Filament's default theme instead of your application's CSS. Use `filamentVite` once in your root view's `<head>`, before `{{.Head}}`, passing the root view's `.` and your application's JavaScript entry point:
+A panel loads Filament's default theme instead of your application's CSS. Use `filamentVite` once in your root view's `<head>`, before `{{.Head}}`, passing your application's JavaScript entry point:
 
 ```html
-{{filamentVite . "resources/js/app.tsx"}}
+{{filamentVite "resources/js/app.tsx"}}
 ```
 
-The function loads the current panel's theme, your entry point and Filament's page module. Pass stylesheets for non-panel pages after the entry point, such as `{{filamentVite . "resources/js/app.tsx" "resources/css/app.css"}}`. Outside a panel, it loads only those stylesheets and your entry point. Keep application CSS out of your JavaScript imports so it does not also load on panel pages.
+The function loads the current panel's theme, your entry point and Filament's page module. Pass stylesheets for non-panel pages after the entry point, such as `{{filamentVite "resources/js/app.tsx" "resources/css/app.css"}}`. Outside a panel, it loads only those stylesheets and your entry point. Keep application CSS out of your JavaScript imports so it does not also load on panel pages.
 
 Replace your root view's `viteReactRefresh` and `vite` calls with `filamentVite` to avoid loading entries twice. It supports React Refresh in development and Laravel Go's production manifest.
 

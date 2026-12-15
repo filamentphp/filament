@@ -172,23 +172,6 @@ func TestANewPanelHasADashboard(t *testing.T) {
 		AssertProp("page", map[string]any{"title": "Dashboard", "heading": "Dashboard", "methodsUrl": "/admin/dashboard", "schema": []any{}})
 }
 
-func TestAPanelPagePassesItsThemeToTheRootView(t *testing.T) {
-	client := newClient(t,
-		filament.NewPanel("admin"),
-		filament.NewPanel("app").ViteTheme("resources/css/filament/app/theme.css"),
-	)
-
-	client.Get("/admin/dashboard").
-		AssertOK().
-		AssertSee(`data-theme="node_modules/@filament-hq/ui/core/theme.css"`).
-		AssertSee(`data-page-component="node_modules/@filament-hq/ui/react/pages/page.tsx"`)
-
-	client.Get("/app/dashboard").
-		AssertOK().
-		AssertSee(`data-theme="resources/css/filament/app/theme.css"`).
-		AssertSee(`data-page-component="node_modules/@filament-hq/ui/react/pages/page.tsx"`)
-}
-
 func TestAPanelNamesItsRoutes(t *testing.T) {
 	client := newPage(t, forms.NewForm("form"))
 

@@ -148,6 +148,12 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 		route = route.Middleware(p.middleware...)
 		name := "filament." + p.id
+		assets := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+			return next(r.WithContext(context.WithValue(r.Context(), panelAssetsKey{}, panelAssets{
+				theme: cmp.Or(p.viteTheme, defaultTheme),
+				page:  pageComponent,
+			})))
+		})
 
 		if len(p.pages) > 0 {
 			// The panel's path goes to the first navigation item, or the first
@@ -174,13 +180,13 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				Body: maxMethodBody, Uploads: uploadLimits[page], Files: 1,
 			})
 
-			route.Get(url, func(r *web.Request) *web.Response {
+			// Inertia renders the root view with the request this middleware
+			// passes on, so filamentVite reads the panel's assets from it.
+			route.Middleware(assets).Get(url, func(r *web.Request) *web.Response {
 				props, err := page.props(p.withMemo(r, page), withQuery(r, url))
 				if err != nil {
 					return web.Fail(err)
 				}
-
-				inertia.ViewData(r, "filament", p.viewData())
 
 				return inertia.Render("filament/Page", inertia.Props{
 					"panel": p.props(r.Context(), page),
@@ -332,10 +338,13 @@ func (p *Panel) navigation(current *Page) []navigationGroup {
 	return sorted
 }
 
-// viewData is what the root view loads on a panel page, in place of the app's
-// CSS and page file.
-func (p *Panel) viewData() map[string]string {
-	return map[string]string{"theme": cmp.Or(p.viteTheme, defaultTheme), "page": pageComponent}
+// panelAssetsKey holds a panel page's [panelAssets] in its request's context.
+type panelAssetsKey struct{}
+
+// panelAssets are what the root view loads on a panel page, in place of the
+// app's CSS: the panel's theme and the page component.
+type panelAssets struct {
+	theme, page string
 }
 
 // requireJSON fails a request whose body isn't JSON. A JSON body that isn't

@@ -24,12 +24,11 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-// rootView shows the view data that panel pages pass to the root view, as an
-// app's resources/views/app.html reads it.
+// rootView is the app's resources/views/app.html.
 const rootView = `<!DOCTYPE html>
 <html>
 <head>{{.Head}}</head>
-<body data-theme="{{.Data.filament.theme}}" data-page-component="{{.Data.filament.page}}">{{.Body}}</body>
+<body>{{.Body}}</body>
 </html>`
 
 // newClient returns a test client for an app with these panels installed.
