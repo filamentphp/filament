@@ -565,7 +565,7 @@ async fn mandatory_modals_never_evaluate_or_advertise_a_confirmation_condition()
         assert_eq!(action["props"]["surface"], "modal");
     }
     let info = &actions[0]["surfaces"]["modal"];
-    assert_eq!(actions[0]["columnSpan"], json!({"default":"full"}));
+    assert_eq!(actions[0]["columnSpan"], json!({"default":"full","lg":2}));
     assert_eq!(
         info["content"]["schemaLayout"],
         json!({"columns":{"lg":2}, "gap":"compact"})

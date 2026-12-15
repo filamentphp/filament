@@ -439,7 +439,7 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
         .assert_inertia()
         .equals(
             "page.schema.0.schema.0.columnSpan",
-            json!({ "default": "full" }),
+            json!({ "default": "full", "lg": 2 }),
         )
         .equals("page.schema.0.schema.0.schema.0.type", "collection-item")
         .missing("page.schema.0.schema.0.schema.0.expressions.item")
