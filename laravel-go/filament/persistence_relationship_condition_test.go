@@ -477,7 +477,7 @@ func TestRelationshipConditionsFreezeValidatedStateAndAuthorizeRecursiveDeletion
 					return nil
 				})).RelationshipCondition(func(ctx *filament.Context) (bool, error) {
 				if ctx.Get("../mode") != "on" {
-					return false, fmt.Errorf("descendant condition ran below a false parent condition")
+					return false, errors.New("descendant condition ran below a false parent condition")
 				}
 
 				return false, nil
@@ -1758,7 +1758,7 @@ func TestTransformCreatedRowsExcludeUnsubmittedAttributesAndRelationshipCollecti
 				forms.NewTextInput("driver").Attribute("body").Submitted(false),
 				schemas.NewSection("Annotation").StatePath("annotation").Relationship[conditionalNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(allow)).
 					RelationshipCondition(func(*filament.Context) (bool, error) {
-						return false, fmt.Errorf("excluded relationship condition ran")
+						return false, errors.New("excluded relationship condition ran")
 					}).Schema([]filament.Component{forms.NewTextInput("content").Submitted(false)}),
 				forms.NewRepeater("annotations").Relationship[conditionalNote]("Annotations", filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(allow)).Submitted(false).
 					Schema([]filament.Component{forms.NewTextInput("content")}),

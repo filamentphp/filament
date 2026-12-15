@@ -73,6 +73,14 @@ function initialEntries(value: FormValue, start = 0): Entry[] {
     })
 }
 
+/** Converts the field's size limits from kilobytes to bytes. Without a minimum, any nonempty file passes. */
+export function sizeLimits({ minSize, maxSize }: FileUploadFieldProps) {
+    return {
+        minBytes: minSize === null ? 1 : minSize * 1024,
+        maxBytes: maxSize * 1024,
+    }
+}
+
 export function canDuplicateFiles(value: FormValue) {
     return initialEntries(value).every(
         (entry) => !entry.saved?.reference.startsWith('tmp:'),
@@ -159,10 +167,7 @@ export function useUploadQueue(
                 } else file = source
 
                 if (props.image) {
-                    if (
-                        !props.image.validateOnly &&
-                        !props.image.orientFromExif
-                    ) {
+                    if (!props.image.orientImagesFromExif) {
                         file = await withoutExif(file)
                         signal.throwIfAborted()
                     }
@@ -179,8 +184,9 @@ export function useUploadQueue(
             }
             signal.throwIfAborted()
 
-            const tooLarge = file.size > props.maxBytes
-            if (tooLarge || file.size < props.minBytes) {
+            const { minBytes, maxBytes } = sizeLimits(props)
+            const tooLarge = file.size > maxBytes
+            if (tooLarge || file.size < minBytes) {
                 update(controller, {
                     status: 'failed',
                     prepared: file,
@@ -230,7 +236,7 @@ export function useUploadQueue(
                             : transfer.id
                     saved.local = { id, file, kind }
                 }
-                if (props.image?.editor && source instanceof File)
+                if (props.image?.imageEditor && source instanceof File)
                     saved.original = source
 
                 return { id: entry.id, saved }
@@ -286,7 +292,7 @@ export function useUploadQueue(
                 controller: new UploadTransfer(
                     target,
                     props.direct,
-                    props.chunkBytes,
+                    props.chunkSize,
                 ),
             }
         }
@@ -299,7 +305,7 @@ export function useUploadQueue(
                     ...queued(source!, replace.saved!.name ?? 'Image'),
                     editor: 'existing',
                 }
-            } else if (previous.invalidSize && props.image?.editor) {
+            } else if (previous.invalidSize && props.image?.imageEditor) {
                 transfer = {
                     ...queued(previous.source, previous.name),
                     editor: previous.editor ?? 'selection',
@@ -331,11 +337,7 @@ export function useUploadQueue(
                 id: nextId.current++,
                 transfer: queued(file, file.name),
             }))
-            show(
-                props.appendFiles
-                    ? [...current.current, ...added]
-                    : [...added, ...current.current],
-            )
+            show([...current.current, ...added])
         }
         schedule()
     }

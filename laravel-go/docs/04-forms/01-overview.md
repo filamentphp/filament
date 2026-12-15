@@ -130,11 +130,11 @@ forms.NewForm("settings").
 
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `FillUsing()` loads.
 
-If you submit a page or modal form with an [action](../schemas/actions#customizing-the-footer), read the action's arguments with `ctx.MountArguments()` in `SubmitUsing()` or `SubmitResultUsing()`. These arguments override matching opening arguments for that submission. They aren't validated form data and don't change form state. Check their values and authorize the requested operation yourself.
+If you submit a page or modal form with an [action](../actions/modals#customizing-the-footer), read the action's arguments with `ctx.MountArguments()` in `SubmitUsing()` or `SubmitResultUsing()`. These arguments override matching opening arguments for that submission. They aren't validated form data and don't change form state. Check their values and authorize the requested operation yourself.
 
 If your handler succeeds but the form can't reload, Filament reports the error on the server and returns `savedWithoutReload: true` without form data. Reload the page before editing again. Retrying the submission could repeat the write.
 
-An empty text input, single select or single [file upload](file-upload) submits `null`, so use a pointer for an optional scalar field. An empty [multiple select](select#choosing-several-options) or [multiple file upload](file-upload#accepting-multiple-files) submits an empty list.
+An empty text input, single select or single [file upload](file-upload) submits `null`, so use a pointer for an optional scalar field. An empty [multiple select](select#choosing-several-options) or [multiple file upload](file-upload#uploading-multiple-files) submits an empty list.
 
 Hidden and disabled fields are omitted by default. Use a pointer or the `omitempty` or `omitzero` tag option for a field that may be absent. If a field is missing or its value doesn't fit your type, the request fails with a `500` that names the field. Besides pointers, interfaces such as `any` and types with their own `UnmarshalJSON` other than `time.Time` can accept `null`.
 
@@ -182,7 +182,7 @@ forms.NewForm("settings").
 
 <DynamicSetting language="go" methods="SubmitActionLabel()" expressions="server" />
 
-The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. Use `SubmitActionLabel("")` to omit the button when a [modal footer](../schemas/actions#customizing-the-footer) submits the form instead.
+The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. Use `SubmitActionLabel("")` to omit the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
 
 ## Setting a field's label
 
@@ -224,7 +224,7 @@ forms.NewTextInput("support_email").
 
 ## Setting the default value of a field
 
-[Text inputs](text-input#setting-the-default-value) and [selects](select#setting-the-default-value) have a `Default()` method, which sets the value the field starts with when the form's fill has none. For an existing [file upload](file-upload#storing-or-processing-files), fill the field with an authorized reference instead.
+[Text inputs](text-input#setting-the-default-value) and [selects](select#setting-the-default-value) have a `Default()` method, which sets the value the field starts with when the form's fill has none. For an existing [file upload](file-upload#showing-existing-files), fill the field with an authorized reference instead.
 
 ## Validating fields
 
@@ -346,7 +346,7 @@ forms.NewTextInput("nickname").
 	ValidationMessages(map[string]string{"required": "We need your :attribute."})
 ```
 
-The keys are the checks, named after the Laravel rule each mirrors: `required`; a text input's `string`, `max_length`, `email`, `url` and `tel`; a [numeric or integer input](text-input#accepting-numbers)'s `numeric`, `integer`, `between`, `significant_digits`, `min_value`, `max_value` and `step`; a select's `in`, `min_items` and `max_items`; a [file upload](file-upload#configuring-actions-and-messages)'s `file`, `dimensions`, `min_files` and `max_files`; and `list` for a repeater whose value isn't a list. `max_length`, `max_items`, `max_files`, `significant_digits` and `max_value` replace `:max` with the limit, `min_items`, `min_files` and `min_value` replace `:min`, `between` replaces both, and `step` replaces `:step` and `:min`, the minimum the steps count from. A [custom field](custom-fields#validating-the-value) names its own. An empty message, or one of only whitespace, keeps the built-in message, so the check still fails. Calling `ValidationMessages()` again replaces the previous messages.
+The keys are the checks, named after the Laravel rule each mirrors: `required`; a text input's `string`, `max_length`, `email`, `url` and `tel`; a [numeric or integer input](text-input#accepting-numbers)'s `numeric`, `integer`, `between`, `significant_digits`, `min_value`, `max_value` and `step`; a select's `in`, `min_items` and `max_items`; a [file upload](file-upload#file-upload-validation)'s `file`, `dimensions`, `min_files` and `max_files`; and `list` for a repeater whose value isn't a list. `max_length`, `max_items`, `max_files`, `significant_digits` and `max_value` replace `:max` with the limit, `min_items`, `min_files` and `min_value` replace `:min`, `between` replaces both, and `step` replaces `:step` and `:min`, the minimum the steps count from. A [custom field](custom-fields#validating-the-value) names its own. An empty message, or one of only whitespace, keeps the built-in message, so the check still fails. Calling `ValidationMessages()` again replaces the previous messages.
 
 Rules carry their own messages, such as `rule.Message(rule.AlphaDash, "...")` or a rule's `.Message()` method, so `ValidationMessages()` doesn't change them.
 
@@ -448,7 +448,7 @@ A field that is both hidden and disabled needs both methods. A [repeater](repeat
 
 <DynamicSetting language="go" methods="SubmitUsing()" expressions="none" />
 
-You may transform a field's value before the submit handler receives it using the `SubmitUsing()` method, such as to hash a password. It runs after validation and the field's built-in `SubmittedState()` conversion, including when an action validates its parent form without saving. Keep it free of side effects. To store files only when saving, use [the file upload field's storage options](file-upload#storing-or-processing-files). Calling `SubmitUsing()` again replaces the previous callback:
+You may transform a field's value before the submit handler receives it using the `SubmitUsing()` method, such as to hash a password. It runs after validation and the field's built-in `SubmittedState()` conversion, including when an action validates its parent form without saving. Keep it free of side effects. To store files only when saving, use [the file upload field's storage options](file-upload#preventing-files-from-being-stored-permanently). Calling `SubmitUsing()` again replaces the previous callback:
 
 ```go
 import (

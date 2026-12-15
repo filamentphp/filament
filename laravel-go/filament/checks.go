@@ -59,7 +59,7 @@ func (p *Panel) check(filesystems config.Filesystems) (map[*Page]int64, error) {
 					list(pageAt.problem("a component accepting uploads needs a Key"))
 				}
 				list(upload.check(pageAt.and("upload", upload.name), filesystems)...)
-				uploadLimits[page] = max(uploadLimits[page], upload.maxBytes+uploadOverhead+maxMethodBody)
+				uploadLimits[page] = max(uploadLimits[page], upload.maxBytes()+uploadOverhead+maxMethodBody)
 			}
 		}
 	}
@@ -143,6 +143,16 @@ func (f *formSettings) check(formAt location, key string) ([]error, error) {
 
 		for _, problem := range field.Problems() {
 			problems = append(problems, fieldAt.problem(problem))
+		}
+		// A rule with its own setup, such as forms.Dimensions, reports it
+		// here; rules a callback returns are checked when they're used.
+		fixedRules, _ := field.rules.Value()
+		for _, fieldRule := range fixedRules {
+			if checked, ok := fieldRule.(interface{ Problems() []string }); ok {
+				for _, problem := range checked.Problems() {
+					problems = append(problems, fieldAt.problem(problem))
+				}
+			}
 		}
 		// Keys a callback returns can't be checked without a request.
 		fixedKeys, _ := field.rendersOnlyKeys.Value()

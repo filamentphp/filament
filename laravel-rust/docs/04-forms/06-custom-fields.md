@@ -168,7 +168,7 @@ fn problems(&self) -> Vec<String> {
 }
 ```
 
-A field created by a dynamic schema must also check its configuration at request time. To receive files or look up file metadata, return a reference to your [upload policy](uploads#enabling-uploads-on-a-custom-component) from `upload_policy(&self) -> Option<&filament::Upload>`. During validation, use `context.current_upload()?` to check references for this field.
+A field created by a dynamic schema must also check its configuration at request time. To receive files or look up file metadata, return a reference to your [upload policy](uploads#enabling-uploads-on-a-custom-field) from `upload_policy(&self) -> Option<&filament::Upload>`. During validation, use `context.current_upload()?` to check references for this field.
 
 ## Holding a list of items
 

@@ -66,7 +66,7 @@ class FileRow extends Component<{
                 ref={this.element}
                 value={this.props.id}
                 data-grid={this.props.grid || undefined}
-                className="fi-fo-file-item"
+                className="fi-fo-file-upload-item"
             >
                 {this.props.children}
             </Item>
@@ -116,7 +116,7 @@ function ReorderHandle({
             }}
         >
             <MenuTrigger
-                className="fi-fo-file-handle"
+                className="fi-fo-file-upload-item-handle"
                 aria-label={`Reorder ${name}`}
                 title="Drag to reorder or click for options"
                 aria-description="Press Space to pick up, use the arrow keys to move, then Space to drop or Escape to cancel. Enter opens the menu."
@@ -162,7 +162,7 @@ function ReorderHandle({
                 </svg>
             </MenuTrigger>
             <MenuContent
-                className="fi-dropdown-panel fi-fo-file-menu"
+                className="fi-dropdown-panel fi-fo-file-upload-item-menu"
                 sideOffset={4}
             >
                 <MenuItem value="earlier" disabled={index === 0}>
@@ -214,7 +214,7 @@ export function UploadList({
         'root',
         {},
         {
-            className: 'fi-fo-file-list',
+            className: 'fi-fo-file-upload-list',
             'aria-label': label,
             children: ({ order, moving }) => {
                 const visible =

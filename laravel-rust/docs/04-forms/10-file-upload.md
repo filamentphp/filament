@@ -4,542 +4,592 @@ title: File upload
 
 ## Introduction
 
-Use `FileUpload` in a form in the page schema to upload files before submission. Transfers inside action modals aren't supported. The browser keeps an opaque reference, never a storage path. Pass an [upload policy](uploads) to authorize each operation and set the allowed MIME types, byte limit and storage destination.
+The file upload field uploads each file as soon as it's chosen and submits its stored path:
 
 ```rust
 use filament::forms::FileUpload;
-use filament::Upload;
 
-pub fn receipt_field(receipts: Upload) -> FileUpload {
-    FileUpload::new("receipt")
-        .upload(receipts)
-        .required(true)
-}
+FileUpload::new("attachment")
 ```
 
-By default your form receives references. You can instead [submit stored paths](#submitting-stored-paths) or [return your own file IDs](#submitting-application-ids). **Existing files are denied by default in every mode**, even when the browser sends an actual storage path. Use [`resolve_existing_using()`](#showing-an-existing-file) to authorize each specific file.
+By default, only signed-in users can upload JPEG and PNG files of up to 12 MB. To authorize uploads differently, for example for a tenant or a record, pass an [upload policy](uploads) to `upload()`. Transfers inside modals and slide-overs aren't supported.
 
-## Configuring the policy and storing a file
+> [!CAUTION]
+> Restrict [accepted file types](#file-type-validation) to what you need, and configure your web server so uploaded files can't execute as code. The browser submits an opaque reference, and Filament denies any existing file you haven't [authorized](#showing-existing-files).
 
-After [installing Filament](../introduction/installation), configure `APP_KEY`, a shared private `local` disk and [temporary file cleanup](uploads#cleaning-up-files). This example assumes your application has a `User` model and authentication. It lets each signed-in user upload a receipt and keeps the resulting path in their session for the next step of a claim.
+## Configuring the storage disk and directory
 
-```rust
-use filament::forms::{FileUpload, Form};
-use filament::{Page, Panel, Upload};
-use laravel::auth::Authenticate;
-use laravel::OrAbort;
-use serde::Deserialize;
-
-use crate::models::User;
-
-#[derive(Deserialize)]
-struct Claim {
-    receipt: String,
-}
-
-let receipts = Upload::new("receipts")
-    .scope_using(|context| async move {
-        let user = context.request().user::<User>().await?;
-
-        Ok(user.map(|user| format!("user:{}", user.id)))
-    })
-    .max_bytes(2 * 1024 * 1024)
-    .directory("claims/receipts");
-
-let form = Form::new("claim")
-    .schema([
-        FileUpload::new("receipt")
-            .upload(receipts)
-            .required(true),
-    ])
-    .submit_using(|context, claim: Claim| async move {
-        let user = context.request().user::<User>().await?.or_abort(403)?;
-        let upload = context.upload("claim.receipt")?;
-        let path = upload.store(&claim.receipt).await?;
-
-        context.request().session()?.put(&format!("receipt.{}", user.id), path);
-        Ok(())
-    });
-
-Panel::new("admin")
-    .middleware(Authenticate)
-    .pages([
-        Page::new("claim")
-            .schema([form]),
-    ])
-```
-
-Register the panel as an [application provider](../panels/overview). For an optional file, use `Option<String>` and handle `None` instead of requiring a value. To keep the receipt beyond the session, authorize the write and save the returned path and owner in your database. Don't bind a temporary reference to a model column.
-
-Use the field's **absolute component key** in `context.upload()`, including its form key and any other keyed ancestors. The policy name isn't a component key. You may reuse a policy with `.upload(receipts.clone())`, but a temporary reference belongs to the page and component that received it, including its repeater item key.
-
-> [Authorize the target](uploads#authorizing-an-editable-field) in `scope_using()` on every request and include verified user, tenant, record and row IDs in the scope as applicable. The page resolves the field with protected form state and its bound subject, without running update hooks. A hidden field can't receive uploads or return metadata. A visible disabled field can return authorized metadata but can't accept uploads. These checks include ancestors. Neither the page query nor editable values prove access.
-
-By default the policy accepts JPEG and PNG files from one byte to the configured maximum. Use `accepted_mime_types()` and `min_bytes()` to change these defaults. Check the [transport limits for callback schemas](uploads#sending-upload-requests) or enable [direct S3 transfers](uploads#uploading-directly-to-s3), including [native multipart uploads](uploads#uploading-in-parts) for larger files.
-
-Submission rechecks each reference, including expiry, scope, size, detected type and any [custom acceptance check](uploads#checking-the-contents). Invalid or unavailable files cause a field error before the handler runs. `validated(false)` doesn't skip these checks on a submitted value, even a protected value submitted while disabled or hidden. Validation doesn't copy or delete files.
-
-### Choosing whether to keep the temporary file
-
-- `upload.store(&claim.receipt).await?` checks the file again and copies the checked bytes under a new server-generated name. The temporary source remains available until expiry. Retrying a successful copy creates a second file.
-- `upload.r#move(&claim.receipt).await?` deletes the authorized temporary source after a successful copy. Rust requires `r#` because `move` is a keyword. A failed copy leaves the source available; a deletion failure leaves the permanent copy even though the operation returns an error. Both methods return an authorized existing file's path unchanged.
-- `upload.temporary(&claim.receipt).await?` [hands a temporary file to your processor](uploads#processing-a-temporary-file-instead) instead. It rejects existing files. Process the file before expiry.
-
-File writes aren't rolled back with database transactions. Schedule [cleanup](uploads#cleaning-up-files) for expired, abandoned and copied temporary files, including [incomplete S3 multipart uploads](uploads#configuring-s3-lifecycle-rules). Handle orphaned copies, replacements and deletions in your application after checking for other references. Removing a file from the field doesn't delete it from storage.
-
-## Submitting stored paths
-
-To receive paths instead of references, add `store_files(true)` to the field. In the claim example, save `claim.receipt` directly in the handler instead of calling `store()`. Filament calls `store()` for you, including any [custom file naming](uploads#naming-permanent-copies). An authorized existing ID becomes its trusted path without making another copy. Don't fill the field with that path later.
-
-Storage requires a form submit handler or model persistence. It runs after the whole form validates and before the field's `submit_using()` transform and the form write. A form without a handler or persistence only validates. Live updates and actions that [validate their parent form](../schemas/actions) don't store files either. Field `submit_using()` transforms can run during validation-only submissions, so keep them free of side effects. The browser still holds references.
-
-Authorize storage in the policy before copying, not only in the form handler. If another item, the handler or a database write fails later, earlier copies remain. Keep the temporary source for retries and [clean up](uploads#cleaning-up-files) any unreferenced permanent copies, including duplicates after a retry.
-
-### Storing a file in each repeater item
-
-Temporary references belong to the item that uploaded them. The browser disables Duplicate for that item and its enclosing items until you remove or save those files. Filament rejects a temporary reference submitted under a different item key.
-
-The form's submit handler receives [repeater](repeater) items as a list, not a map of browser keys. Don't build component keys from list positions. Field storage binds the policy to the current item, even after reordering:
-
-```rust
-use filament::forms::{FileUpload, Repeater};
-use filament::Upload;
-
-pub fn expenses(receipts: Upload) -> Repeater {
-    Repeater::new("expenses")
-        .schema([
-            FileUpload::new("receipt")
-                .upload(receipts)
-                .store_files(true),
-        ])
-}
-```
-
-Your handler receives the stored path or `null` in each item's `receipt`. With multiple files, Filament keeps the list order. With `with_file_names(true)`, only `reference` changes, not `name`. Empty lists and `null` stay empty.
-
-During submission `current_upload()` requires the same visible, enabled component and ancestors as `context.upload()`. Opting into submission while hidden or disabled still validates the protected reference but doesn't grant permission to store it.
-
-## Submitting application IDs
-
-Use `store_file_using()` instead of `store_files(true)` to process each new temporary reference yourself. Return a durable, nonblank `String` ID, not a `tmp:` reference or `stage:` ticket. Filament preserves authorized existing IDs and calls your callback only for new files, in order. The same timing, shape and cleanup rules apply. The last storage setter wins: `store_files(false)` clears either option and restores plain references.
-
-For example, give each signed-in user one receipt gallery. With Laravel Rust's database support, create a `receipts` table with a unique string `id`, `user_id`, `path` and a nullable integer `position`. This field stores the new file and records it without a position until the [form saves the order](#saving-the-order-and-handling-removals):
+By default, files are stored at the root of the `local` disk. To change the disk and directory for a specific field, use the `disk()` and `directory()` methods. Laravel Rust has no `visibility()` method: the disk's configuration controls whether its files are public:
 
 ```rust
 use filament::forms::FileUpload;
-use filament::Upload;
-use laravel::db::{self, col, values};
-use laravel::{OrAbort, str};
 
-use crate::models::User;
-
-pub fn gallery(receipts: Upload) -> FileUpload {
-    let receipts = receipts
-        .resolve_existing_using(|context, reference| async move {
-            let user = context.request().user::<User>().await?.or_abort(403)?;
-            Ok(db::table("receipts")
-                .filter(col("user_id").eq(user.id))
-                .filter(col("position").is_not_null())
-                .filter(col("id").eq(reference))
-                .value("path")
-                .await?)
-        });
-
-    FileUpload::new("receipts")
-        .upload(receipts)
-        .multiple(true)
-        .reorderable(true)
-        .store_file_using(|context, reference| async move {
-            let user = context.request().user::<User>().await?.or_abort(403)?;
-            let path = context.current_upload()?.store(&reference).await?;
-            let id = str::uuid().to_string();
-            db::table("receipts")
-                .insert(values! { id: &id, user_id: user.id, path: path })
-                .await?;
-            Ok(id)
-        })
-}
+FileUpload::new("attachment")
+    .disk("s3")
+    .directory("form-attachments")
 ```
 
-Pass the signed-in user's policy from the first example to `gallery()`. The callback owns storage: Filament doesn't also copy the file. To use another service, [read the checked bytes](uploads#processing-a-temporary-file-instead) with `context.current_upload()?.read(&reference).await?` and return the ID the service assigns.
+<DynamicSetting language="rust" methods="disk() directory()" expressions="none" />
 
-## Showing an existing file
+Filament never deletes stored files. Your application owns cleanup of files that are replaced or removed.
 
-Fill the form with an application ID rather than a disk path. For example, to display the signed-in user's saved receipt, register the [existing receipt resolver](uploads#resolving-an-existing-file) on `receipts`. Then add this callback to the form before `schema()`:
+## Uploading multiple files
+
+You may also upload multiple files. This submits an ordered list of stored paths. In Rust, flags such as `multiple()` take a `bool`:
 
 ```rust
-use filament::forms::Form;
-use laravel::OrAbort;
-use serde_json::json;
+use filament::forms::FileUpload;
 
-use crate::models::User;
+FileUpload::new("attachments")
+    .multiple(true)
+```
 
-Form::new("claim")
-    .fill_using(|context| async move {
-        let user = context.request().user::<User>().await?.or_abort(403)?;
-        let path = context.request().session()?.get::<String>(&format!("receipt.{}", user.id));
+<DynamicSetting language="rust" methods="multiple()" expressions="none" />
 
-        Ok(json!({ "receipt": path.map(|_| "current-receipt") }))
+If you're saving the paths on a model, store them in a `laravel::db::Json<Vec<String>>` attribute.
+
+### Controlling the maximum parallel uploads
+
+You can control the maximum number of parallel uploads using the `max_parallel_uploads()` method. It defaults to `2`:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("attachments")
+    .multiple(true)
+    .max_parallel_uploads(1)
+```
+
+<DynamicSetting language="rust" methods="max_parallel_uploads()" expressions="none" />
+
+## Controlling file names
+
+By default, a random file name is generated for each stored file, with an extension based on its detected type.
+
+### Generating custom file names
+
+You may customize how file names are generated using the `get_uploaded_file_name_for_storage_using()` method. The callback receives `Context` and the temporary `UploadFile`, with its `reference`, detected `mime_type` and `size` in bytes:
+
+```rust
+use filament::forms::FileUpload;
+use laravel::str;
+
+FileUpload::new("attachment")
+    .get_uploaded_file_name_for_storage_using(|_, _| async move {
+        Ok(format!("{}-{}", laravel::now().strftime("%Y%m%d"), str::uuid()))
     })
 ```
 
-Without `resolve_existing_using()`, the upload rejects existing IDs. Resolve each ID against the current user's authorized files on the server. Never interpret the supplied value as a path. Keep the ID stable across requests and avoid whitespace that Laravel's input middleware may trim.
+Return 1 to 128 ASCII letters, digits, hyphens or underscores, without a path or extension. Filament appends the extension it detects from the file's contents.
 
-By default the browser fetches metadata for each existing reference. Use `fetch_file_information(false)` to skip those requests when you don't need sizes, previews or links. The field can still display a [supplied name](#keeping-display-names-separately). This fixed setting doesn't change authorization or validation on submission.
+### Keeping display names
 
-## Accepting multiple files
-
-```rust
-use filament::forms::{FileUpload, FileUploadLayout};
-use filament::Upload;
-
-pub fn receipt_gallery(receipts: Upload) -> FileUpload {
-    FileUpload::new("receipts")
-        .upload(receipts)
-        .multiple(true)
-        .min_files(1)
-        .max_files(5)
-        .max_parallel_uploads(2)
-        .reorderable(true)
-        .layout(FileUploadLayout::Grid)
-}
-```
-
-Use `Vec<String>` in your handler. The field submits an ordered list of distinct references, empty by default. Call `store()` for each reference in order unless you enabled field storage. The minimum defaults to zero. The maximum must be positive and at least the minimum. It defaults to 30 for multiple files and must be one for a single file. `max_files(None)` restores the default. Use `max_files()`, not a repeater's `max_items()`.
-
-The browser transfers up to two files in parallel by default. `max_parallel_uploads()` takes a positive number. Check your [server rate limits](uploads#limiting-requests) before raising the file count. Fields using the same upload share the intake, signing and metadata allowances.
-
-### Keeping display names separately
-
-`with_file_names(true)` replaces **each** string with an object containing only `reference` and `name`. Use the same shape when filling the form. For example:
-
-```rust
-use filament::forms::{FileUpload, Form};
-use filament::Upload;
-use laravel::OrAbort;
-use serde::Deserialize;
-
-use crate::models::User;
-
-#[derive(Deserialize)]
-struct Receipt {
-    reference: String,
-    name: String,
-}
-
-#[derive(Deserialize)]
-struct Claim {
-    receipts: Vec<Receipt>,
-}
-
-pub fn claim_form(receipts: Upload) -> Form {
-    Form::new("claim")
-        .schema([
-            FileUpload::new("receipts")
-                .upload(receipts)
-                .multiple(true)
-                .with_file_names(true),
-        ])
-        .submit_using(|context, claim: Claim| async move {
-            let user = context.request().user::<User>().await?.or_abort(403)?;
-            let upload = context.upload("claim.receipts")?;
-            let mut files = Vec::new();
-
-            for receipt in claim.receipts {
-                let path = upload.store(&receipt.reference).await?;
-                files.push((path, receipt.name));
-            }
-
-            context.request().session()?.put(&format!("receipts.{}", user.id), files);
-            Ok(())
-        })
-}
-```
-
-The name is **untrusted display text**, not proof of the original filename or type. It must be nonblank, at most 255 UTF-8 bytes and contain no slash, backslash or ASCII control character. Never use it for a storage key or extension. Escape it when displaying it.
-
-### Saving the order and handling removals
-
-Use the form's `submit_using()` to reconcile the ordered IDs with the current user's authorized membership. For the [gallery field](#submitting-application-ids), add a `receipt_cleanup` table with a `receipt_id` column. A worker processes these deletion requests **only after the transaction commits**. Use `gallery_form(gallery(receipts))` in your page schema:
-
-```rust
-use filament::forms::{FileUpload, Form};
-use laravel::db::{self, col, values};
-use laravel::OrAbort;
-use serde::Deserialize;
-use serde_json::json;
-
-use crate::models::User;
-
-#[derive(Deserialize)]
-struct Gallery {
-    receipts: Vec<String>,
-}
-
-pub fn gallery_form(field: FileUpload) -> Form {
-    Form::new("gallery")
-        .fill_using(|context| async move {
-            let user = context.request().user::<User>().await?.or_abort(403)?;
-            let ids: Vec<String> = db::table("receipts")
-                .filter(col("user_id").eq(user.id))
-                .filter(col("position").is_not_null())
-                .order_by("position")
-                .pluck("id")
-                .await?;
-            Ok(json!({ "receipts": ids }))
-        })
-        .schema([field])
-        .submit_using(|context, gallery: Gallery| async move {
-            let user = context.request().user::<User>().await?.or_abort(403)?;
-            db::transaction(async move |_| {
-                let owned = || db::table("receipts").filter(col("user_id").eq(user.id));
-                let previous: Vec<String> = owned()
-                    .filter(col("position").is_not_null())
-                    .pluck("id")
-                    .await?;
-
-                for (position, id) in gallery.receipts.iter().enumerate() {
-                    owned()
-                        .filter(col("id").eq(id))
-                        .update(values! { position: position as i64 })
-                        .await?;
-                }
-
-                for id in previous {
-                    if !gallery.receipts.contains(&id) {
-                        owned()
-                            .filter(col("id").eq(&id))
-                            .update(values! { position: None::<i64> })
-                            .await?;
-                        db::table("receipt_cleanup")
-                            .insert(values! { receipt_id: id })
-                            .await?;
-                    }
-                }
-                Ok(())
-            }).await
-        })
-}
-```
-
-This assumes the owner may reorder and remove any of their receipts. If concurrent edits are possible, serialize writes per gallery and reject stale versions. Before deleting, the worker must recheck that the file is still detached and unused elsewhere. Also sweep abandoned copies and unassigned rows left by failed submissions. Never delete during validation, in a field callback, or from a list of removed paths sent by the browser.
-
-## Changing upload requirements together
-
-Build the field and its policy together in a section's `schema()` callback. Here a badge must be a single square PNG; other attachments may include PDFs. Keeping `multiple(true)` in both branches preserves the list shape:
-
-```rust
-use filament::forms::{FileUpload, FileUploadImage, Form, Select};
-use filament::schemas::{Component, Section};
-use filament::{Context, Schema, Upload};
-
-pub fn attachments(policy: Upload) -> Form {
-    let files = Section::new("Attachments")
-        .schema(move |context: Context| {
-            let policy = policy.clone();
-            async move {
-                let badge = context.get("kind") == "badge";
-                let upload = if badge {
-                    policy
-                        .accepted_mime_types(["image/png"])
-                        .max_bytes(512 * 1024)
-                } else {
-                    policy
-                        .accepted_mime_types(["image/png", "application/pdf"])
-                        .max_bytes(2 * 1024 * 1024)
-                };
-                Ok(Schema::new([
-                    FileUpload::new("files")
-                        .upload(upload)
-                        .multiple(true)
-                        .min_files(1)
-                        .max_files(if badge { 1 } else { 5 })
-                        .image(badge.then(|| FileUploadImage::new().aspect_ratio(1.0))),
-                ]))
-            }
-        });
-
-    Form::new("attachments")
-        .schema([
-            Component::from(Select::new("kind")
-                .options([("badge", "Badge"), ("documents", "Documents")])
-                .required(true)
-                .live(true)),
-            files.into(),
-        ])
-}
-```
-
-Pass an authorized policy to `attachments()` and add your form handler. `live(true)` refreshes the displayed settings. The server resolves the policy again at intake and submission. Submission checks every current file against the current policy, count and image limits. Users can select either branch, so don't use `kind` as proof of permission. Check [request limits for callback schemas](uploads#sending-upload-requests).
-
-## Configuring the controls
+You can keep each file's display name alongside its path using the `with_file_names()` method. Each file is then submitted as an object containing `reference` and `name`:
 
 ```rust
 use filament::forms::FileUpload;
-use filament::Upload;
 
-pub fn receipts_field(receipts: Upload) -> FileUpload {
-    FileUpload::new("receipts")
-        .upload(receipts)
-        .multiple(true)
-        .append_files(false)
-        .pasteable(false)
-        .removable(false)
-        .previewable(false)
-        .openable(true)
-        .downloadable(true)
-        .placeholder("Choose receipt images")
-        .uploading_message("Sending receipt…")
-        .upload_failed_message("Couldn't upload the receipt.")
-}
+FileUpload::new("attachments")
+    .multiple(true)
+    .with_file_names(true)
 ```
 
-<DynamicSetting language="rust" methods="append_files() reorderable() removable() pasteable() previewable() openable() downloadable() placeholder() uploading_message() upload_failed_message()" expressions="browser" />
+Names come from the browser. Escape them when you display them, and never use them as storage paths.
 
-The default `FileUploadLayout::List` layout shows one row per file with a small image preview. Use `previewable(false)` for text-only rows or `layout(FileUploadLayout::Grid)` for large previews. `FileUploadLayout::Avatar` requires a maximum of one file and doesn't enable image processing by itself.
+## Showing existing files
 
-By default new files go last, pasting, removal and previews are enabled, and reordering, opening and downloading are off. The placeholder invites selection; the messages describe an active or failed transfer, not server validation. Empty text restores the browser defaults.
+Filament denies existing files by default, even real paths on your disk. To show saved files, fill the field with the values it submitted and authorize each one with the policy's `resolve_existing_using()` method, as described in [resolving existing files](uploads#resolving-existing-files). Existing values are submitted unchanged.
 
-Set `thumbnail_url_using()` on the upload to supply a smaller image or a raster thumbnail you generate for a document, such as a PNG of a PDF's first page. Without a thumbnail, the field displays the full-size image or a document icon. It uses native players for audio and video. `open_url_using()` supplies a separate link for opening the file, falling back to `preview_url_using()`. Editing uses the full-size preview. Downloading uses `download_url_using()`.
+## Avatar mode
 
-The field offers Open for [supported media](../../../ui/docs/07-uploads.md#providing-previews-and-links), PDFs and plain text when the server can detect the type. It doesn't embed documents or open raw SVG or HTML. Serve untrusted files from a separate origin without application cookies and force downloads with `Content-Disposition: attachment`.
-
-[Provide trusted links](uploads#resolving-an-existing-file) and authorize access when serving the files. These controls only affect the browser. Enforce any restrictions on removal or ordering in your handler against the original authorized record.
-
-### Mapping extensions to MIME types
-
-When a browser doesn't recognize an extension, give it a hint with `mime_type_map()`:
+You can enable avatar mode for your file upload field using the `avatar()` method:
 
 ```rust
 use filament::forms::FileUpload;
-use filament::Upload;
 
-pub fn receipt_field(receipts: Upload) -> FileUpload {
-    FileUpload::new("receipt")
-        .upload(receipts)
-        .mime_type_map([("jfif", "image/jpeg")])
-}
+FileUpload::new("avatar")
+    .avatar()
 ```
 
-Use lowercase ASCII letters and digits without the leading dot. Each call replaces the fixed map. Every mapped MIME type must already be accepted by the upload. These hints don't change server-side detection or storage names.
+This only allows images to be uploaded, crops them to a square, resizes larger ones to 500 × 500 pixels and displays them in a compact circle.
 
-## Editing and resizing images
+This feature pairs well with the [circle cropper](#allowing-users-to-crop-images-as-a-circle).
 
-Use `image()` with an upload limited to JPEG, PNG and WebP. JPEG and PNG are accepted by default. To also accept WebP, add `.accepted_mime_types(["image/jpeg", "image/png", "image/webp"])` to the policy. Transforming WebP requires a browser that can export WebP from a canvas. Processing an animated image flattens it to a single frame. To preserve the original, [validate without transforming it](#validating-images-without-transforming-them).
+## Image editor
 
-For a square avatar, give `avatars` its own authorization scope and use the `avatar()` preset:
+You can enable an image editor for your file upload field using the `image_editor()` method:
 
 ```rust
 use filament::forms::FileUpload;
-use filament::Upload;
 
-pub fn avatar_field(avatars: Upload) -> FileUpload {
-    FileUpload::new("avatar")
-        .upload(avatars)
-        .avatar()
-}
+FileUpload::new("image")
+    .image()
+    .image_editor(true)
 ```
 
-This sets single-file mode, a maximum of one file, the avatar layout and a square 500 × 500 `Cover` target without upscaling. It doesn't enable the editor or a circular crop. Call `image()` afterwards to replace the preset's image settings. `FileUploadImage::new()` leaves the aspect ratio free, with no editor, circular mask, resizing, upscaling or fill color. For example:
+You can open the editor once you upload an image by clicking the pencil icon. Image processing works with JPEG, PNG and WebP files.
+
+<DynamicSetting language="rust" methods="image_editor()" expressions="none" />
+
+### Allowing users to crop images to aspect ratios
+
+You can allow users to crop images to a set of specific aspect ratios using the `image_editor_aspect_ratio_options()` method. Pass `None` as an option to allow free cropping:
 
 ```rust
-use filament::forms::{FileUpload, FileUploadImage, FileUploadResizeMode};
-use filament::Upload;
+use filament::forms::FileUpload;
 
-pub fn avatar_field(avatars: Upload) -> FileUpload {
-    FileUpload::new("avatar")
-        .upload(avatars)
-        .avatar()
-        .image(
-            FileUploadImage::new()
-                .editor(true)
-                .aspect_ratio(1.0)
-                .circle(true)
-                .resize_width(400)
-                .resize_height(400)
-                .resize_mode(FileUploadResizeMode::Contain)
-                .fill_color("#ffffff"),
-        )
-}
+FileUpload::new("image")
+    .image()
+    .image_editor(true)
+    .image_editor_aspect_ratio_options([
+        None,
+        Some("16:9"),
+        Some("4:3"),
+        Some("1:1"),
+    ])
 ```
 
-Set `aspect_ratio()` to a positive, finite width divided by height. `circle(true)` requires `aspect_ratio(1.0)`. A required ratio takes precedence over conflicting resize targets. `viewport_width()` and `viewport_height()` set the editor area, 600 by 400 pixels by default, not the output size. All supplied dimensions must be positive.
+<DynamicSetting language="rust" methods="image_editor_aspect_ratio_options()" expressions="none" />
 
-To offer additional crops, enable the editor and set `aspect_ratio_options()` to a list of positive, finite ratios. The list is empty by default and can't be used with `circle(true)`. For example, accept square, 4:3 and 16:9 photos:
+### Customizing the image editor's empty fill color
+
+By default, the image editor makes the empty space around the image transparent. You can customize this using the `image_editor_empty_fill_color()` method:
 
 ```rust
-use filament::forms::FileUploadImage;
+use filament::forms::FileUpload;
 
-FileUploadImage::new()
-    .editor(true)
-    .aspect_ratio(1.0)
-    .aspect_ratio_options([4.0 / 3.0, 16.0 / 9.0])
+FileUpload::new("image")
+    .image()
+    .image_editor(true)
+    .image_editor_empty_fill_color("#000000")
 ```
 
-Pass these settings to `image()`. With `aspect_ratio()` set, the server accepts that ratio or any of the additional options. Omit `aspect_ratio()` or set it to `None` to allow free cropping alongside the presets.
+<DynamicSetting language="rust" methods="image_editor_empty_fill_color()" expressions="none" />
 
-By default, the browser transforms the file before transfer. `Contain` fits within the target, `Cover` fills it and `Force` can stretch to both dimensions. Use `upscale(true)` to allow enlarging small images. Each `image()` call replaces the previous options; `image(None)` disables image mode.
+### Setting the image editor's viewport size
 
-Browser processing and editing follow EXIF orientation by default. Set `orient_from_exif(false)` on `FileUploadImage` to work with the stored orientation instead. This doesn't change server dimension checks or the original bytes sent in validation-only mode.
-
-### Checking image dimensions
-
-Resize targets don't enforce a size on the server. Pass these settings to `image()` to require a width of 800 to 2400 pixels and a height of 600 to 1800 pixels:
+You can change the size of the image editor's viewport using the `image_editor_viewport_width()` and `image_editor_viewport_height()` methods. They default to 600 × 400 pixels:
 
 ```rust
-use filament::forms::FileUploadImage;
+use filament::forms::FileUpload;
 
-FileUploadImage::new()
-    .min_width(800)
-    .max_width(2400)
-    .min_height(600)
-    .max_height(1800)
+FileUpload::new("image")
+    .image()
+    .image_editor(true)
+    .image_editor_viewport_width(1920)
+    .image_editor_viewport_height(1080)
 ```
 
-Each limit is optional, positive and inclusive. Pass `None` to clear it. A minimum can't exceed its maximum. These settings stay on the server and apply to both new and existing files on submission, whether or not the browser transforms the image.
+<DynamicSetting language="rust" methods="image_editor_viewport_width() image_editor_viewport_height()" expressions="none" />
 
-The server reads the image header to check for positive dimensions, these limits and any required ratio, allowing ratio rounding to the nearest pixel. It uses the stored pixel orientation, not the rotation specified by EXIF. This isn't a full decode and doesn't verify browser transformations. To enforce limits at intake and on every read, use [Upload::accept_using()](uploads#checking-the-contents). Decode, scan or re-encode untrusted images as appropriate before publishing them.
+### Allowing users to crop images as a circle
 
-### Validating images without transforming them
-
-Use `validate_only(true)` to upload the original bytes and check dimensions and ratios on submission. For example, accept square or 4:3 images without cropping them:
+You can allow users to crop images as a circle using the `circle_cropper()` method:
 
 ```rust
-use filament::forms::FileUploadImage;
+use filament::forms::FileUpload;
 
-FileUploadImage::new()
-    .validate_only(true)
-    .min_width(800)
-    .aspect_ratio(1.0)
-    .aspect_ratio_options([4.0 / 3.0])
+FileUpload::new("image")
+    .avatar()
+    .image_editor(true)
+    .circle_cropper(true)
 ```
 
-Unmodified files retain EXIF metadata, which may include location data. In this mode, `aspect_ratio_options()` requires `aspect_ratio()`. Omit both to accept any ratio. You can't combine `validate_only(true)` with `editor(true)`, `crop_only(true)`, `circle(true)`, `import_svg(true)`, resize targets or a fill color.
+<DynamicSetting language="rust" methods="circle_cropper()" expressions="none" />
 
-### Prompting for a crop only when needed
+### Allowing users to edit SVG files
 
-By default, with the editor off, the browser centers the crop when a new image doesn't match the required ratio. To let users choose the crop instead, pass these settings to `image()`:
+You can allow users to import a local SVG file into the editor using the `editable_svgs()` method. The browser converts it to a PNG and uploads only the PNG, so the upload must accept `image/png`:
 
 ```rust
-use filament::forms::FileUploadImage;
+use filament::forms::FileUpload;
 
-FileUploadImage::new()
-    .aspect_ratio(16.0 / 9.0)
-    .crop_only(true)
+FileUpload::new("logo")
+    .image()
+    .image_editor(true)
+    .editable_svgs(true)
 ```
 
-`crop_only(true)` requires a fixed `aspect_ratio()` and `editor(false)` (the default). The browser opens a simplified crop dialog only for images that don't match the ratio. Users can't edit the image again after upload.
+<DynamicSetting language="rust" methods="editable_svgs()" expressions="none" />
 
-### Importing SVG files as PNG images
+### Enforcing a specific aspect ratio
 
-To let users import a local SVG, enable `import_svg(true)` alongside `editor(true)`. The policy must accept `image/png`. Don't add `image/svg+xml` to the upload's allowed types.
+If you need all uploaded images to have a specific aspect ratio, combine the [`image_aspect_ratio()` validation method](#image-aspect-ratio-validation) with `automatically_open_image_editor_for_aspect_ratio()`. This opens a simplified crop editor when an image doesn't match:
 
 ```rust
-use filament::forms::FileUploadImage;
+use filament::forms::FileUpload;
 
-FileUploadImage::new()
-    .editor(true)
-    .import_svg(true)
+FileUpload::new("banner")
+    .image()
+    .image_aspect_ratio("16:9")
+    .automatically_open_image_editor_for_aspect_ratio(true)
 ```
 
-SVG import is off by default. When the user selects **Apply**, the browser converts the SVG to a PNG and uploads only the PNG. Canceling sends nothing. The server doesn't accept the original SVG, and the PNG doesn't preserve editable vector data.
+With `image_editor(true)` as well, users can also reopen the full editor on each uploaded image.
+
+<DynamicSetting language="rust" methods="automatically_open_image_editor_for_aspect_ratio()" expressions="none" />
+
+### Cropping and resizing images without the editor
+
+You can crop images to their aspect ratio using `automatically_crop_images_to_aspect_ratio()`, and resize them using `automatically_resize_images_to_width()` and `automatically_resize_images_to_height()`. `automatically_resize_images_mode()` accepts `FileUploadResizeMode::Force`, `Cover` (the default) or `Contain`:
+
+```rust
+use filament::forms::{FileUpload, FileUploadResizeMode};
+
+FileUpload::new("image")
+    .image()
+    .image_aspect_ratio("16:9")
+    .automatically_crop_images_to_aspect_ratio(true)
+    .automatically_resize_images_mode(FileUploadResizeMode::Cover)
+    .automatically_resize_images_to_width(1920)
+    .automatically_resize_images_to_height(1080)
+```
+
+Images are upscaled to fit by default. Use `automatically_upscale_images_when_resizing(false)` to keep smaller images at their original size.
+
+<DynamicSetting language="rust" methods="automatically_crop_images_to_aspect_ratio() automatically_resize_images_mode() automatically_resize_images_to_width() automatically_resize_images_to_height() automatically_upscale_images_when_resizing()" expressions="none" />
+
+> [!WARNING]
+> Automatic cropping keeps the center of the image. If you want users to choose which part to keep, use [`automatically_open_image_editor_for_aspect_ratio()`](#enforcing-a-specific-aspect-ratio) instead.
+
+## Altering the appearance of the file upload area
+
+### Displaying files in a grid
+
+You can display files in a grid with large previews by setting the `panel_layout()` to `FileUploadPanelLayout::Grid`:
+
+```rust
+use filament::forms::{FileUpload, FileUploadPanelLayout};
+
+FileUpload::new("attachments")
+    .multiple(true)
+    .panel_layout(FileUploadPanelLayout::Grid)
+```
+
+<DynamicSetting language="rust" methods="panel_layout()" expressions="none" />
+
+## Reordering files
+
+You can allow users to reorder uploaded files using the `reorderable()` method. New files are always added to the end of the list:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("attachments")
+    .multiple(true)
+    .reorderable(true)
+```
+
+<DynamicSetting language="rust" methods="reorderable()" expressions="browser" />
+
+## Opening files in a new tab
+
+You can add a button to open each file in a new tab with the `openable()` method:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("attachments")
+    .multiple(true)
+    .openable(true)
+```
+
+<DynamicSetting language="rust" methods="openable()" expressions="browser" />
+
+### Customizing the URL used when opening a file
+
+By default, the "open" button links to the file's preview URL. You can use a different URL with the `get_openable_file_url_using()` method, which receives `Context` and an `UploadFile` with the stored file's `path` and its `disk`:
+
+```rust
+use filament::forms::FileUpload;
+use laravel::storage;
+use laravel::time::ToSpan;
+
+FileUpload::new("attachments")
+    .multiple(true)
+    .openable(true)
+    .get_openable_file_url_using(|_, file| async move {
+        let url = storage::disk(&file.disk)?
+            .temporary_url(&file.path, 5.minutes())
+            .await?;
+
+        Ok(Some(url))
+    })
+```
+
+Returning `None` falls back to the preview URL. Protect the routes that serve your files.
+
+## Downloading files
+
+You can add a download button to each file with the `downloadable()` method:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("attachments")
+    .multiple(true)
+    .downloadable(true)
+```
+
+<DynamicSetting language="rust" methods="downloadable()" expressions="browser" />
+
+### Customizing the URL used when downloading a file
+
+The download button needs a URL. Supply it using the `get_downloadable_file_url_using()` method, which receives `Context` and an `UploadFile` with the stored file's `path` and its `disk`:
+
+```rust
+use filament::forms::FileUpload;
+use laravel::storage;
+use laravel::time::ToSpan;
+
+FileUpload::new("attachments")
+    .multiple(true)
+    .downloadable(true)
+    .get_downloadable_file_url_using(|_, file| async move {
+        let url = storage::disk(&file.disk)?
+            .temporary_url(&file.path, 5.minutes())
+            .await?;
+
+        Ok(Some(url))
+    })
+```
+
+## Previewing files
+
+By default, images, audio and video are previewed using the policy's [preview URLs](uploads#providing-preview-and-thumbnail-urls). If you wish to disable the preview for all files, you can use the `previewable(false)` method:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("attachments")
+    .multiple(true)
+    .previewable(false)
+```
+
+<DynamicSetting language="rust" methods="previewable()" expressions="browser" />
+
+## Moving files instead of copying when the form is submitted
+
+By default, files are uploaded to temporary storage and copied to their destination when the form is submitted. If you wish to delete the temporary file after copying it, you can use the `move_files()` method:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("attachment")
+    .move_files(true)
+```
+
+<DynamicSetting language="rust" methods="move_files()" expressions="none" />
+
+## Preventing files from being stored permanently
+
+If you wish to prevent files from being stored permanently when the form is submitted, you can use the `store_files(false)` method:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("attachment")
+    .store_files(false)
+```
+
+When the form is submitted, the temporary reference is submitted instead of a stored path. You can then [process the temporary file](uploads#processing-temporary-files) yourself. This is perfect for temporary files like imported spreadsheets.
+
+<DynamicSetting language="rust" methods="store_files()" expressions="none" />
+
+### Saving uploaded files with a callback
+
+You may completely customize how new files are saved using the `save_uploaded_file_using()` method. The callback receives `Context` and each temporary reference, and returns a durable ID to submit instead:
+
+```rust
+use filament::forms::FileUpload;
+use laravel::db::{self, values};
+
+FileUpload::new("attachment")
+    .save_uploaded_file_using(|context, reference| async move {
+        let path = context.current_upload()?.store(&reference).await?;
+        let id = db::table("attachments")
+            .insert_get_id(values! { path: path }, "id")
+            .await?;
+
+        Ok(id.to_string())
+    })
+```
+
+Existing IDs are submitted unchanged.
+
+### Storing files inside a repeater
+
+Inside a [repeater](repeater), each item's files are stored through that item's field before the form handler runs, so the handler receives stored paths. A temporary reference belongs to the item that uploaded it, so duplicating that item is disabled until the form is saved.
+
+## Orienting images from their EXIF data
+
+By default, images are oriented based on their EXIF data before they're processed. If you wish to disable this behavior, you can use the `orient_images_from_exif(false)` method:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("image")
+    .image_editor(true)
+    .orient_images_from_exif(false)
+```
+
+<DynamicSetting language="rust" methods="orient_images_from_exif()" expressions="none" />
+
+## Hiding the remove file button
+
+It is also possible to hide the remove uploaded file button by using `deletable(false)`:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("attachment")
+    .deletable(false)
+```
+
+<DynamicSetting language="rust" methods="deletable()" expressions="browser" />
+
+`deletable()` and `reorderable()` only control the built-in buttons. Compare the submitted paths with the saved ones before saving if users mustn't change them.
+
+## Preventing pasting files
+
+You can disable the ability to paste files via the clipboard using the `pasteable(false)` method:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("attachment")
+    .pasteable(false)
+```
+
+<DynamicSetting language="rust" methods="pasteable()" expressions="browser" />
+
+## Preventing file information fetching
+
+While the form is loaded, the browser fetches the size, type and links of each existing file. You can use the `fetch_file_information(false)` method to skip these requests:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("attachment")
+    .fetch_file_information(false)
+```
+
+<DynamicSetting language="rust" methods="fetch_file_information()" expressions="none" />
+
+## Customizing the placeholder and messages
+
+You may customize the text inviting users to choose a file using the `placeholder()` method, the message shown during a transfer using `uploading_message()`, and the message shown when a transfer fails using `upload_failed_message()`:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("attachment")
+    .placeholder("Choose an attachment")
+    .uploading_message("Uploading attachment...")
+    .upload_failed_message("The attachment could not be uploaded.")
+```
+
+<DynamicSetting language="rust" methods="placeholder() uploading_message() upload_failed_message()" expressions="browser" />
+
+## File upload validation
+
+As well as all rules listed on the [forms](overview) page, there are additional rules that are specific to file uploads. Filament checks each file's contents again when the form is submitted, including existing files.
+
+### File type validation
+
+You may restrict the types of files that may be uploaded using the `accepted_file_types()` method, and passing an array of exact MIME types. Filament detects each type from the file's contents, not its name, using the `infer` crate, which doesn't recognize plain text:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("document")
+    .accepted_file_types(["application/pdf"])
+```
+
+You may also use the `image()` method as shorthand to allow JPEG, PNG and WebP images:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("image")
+    .image()
+```
+
+#### Custom MIME type mapping
+
+Some file formats may not be recognized correctly by the browser. You can define MIME types for specific file extensions using the `mime_type_map()` method. Each type must already be accepted:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("receipt")
+    .mime_type_map([
+        ("jfif", "image/jpeg"),
+    ])
+```
+
+<DynamicSetting language="rust" methods="mime_type_map()" expressions="none" />
+
+### File size validation
+
+You may also restrict the size of uploaded files in kilobytes:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("attachment")
+    .min_size(512)
+    .max_size(1024)
+```
+
+The maximum defaults to 12 MB. Check your proxy limits before raising it, or [upload directly to S3](uploads#uploading-directly-to-s3).
+
+### Image dimension validation
+
+You may restrict the dimensions of uploaded images using the `rules()` method with `Dimensions`:
+
+```rust
+use filament::forms::{Dimensions, FileUpload};
+
+FileUpload::new("photo")
+    .image()
+    .rules([
+        Dimensions::new().min_width(800).min_height(600),
+    ])
+```
+
+Dimensions are checked in the stored pixel orientation, after any cropping or resizing in the browser.
+
+### Image aspect ratio validation
+
+You may restrict the aspect ratio of uploaded images using the `image_aspect_ratio()` method. Pass an array to allow several ratios:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("banner")
+    .image()
+    .image_aspect_ratio(["16:9", "4:3"])
+```
+
+<DynamicSetting language="rust" methods="image_aspect_ratio()" expressions="none" />
+
+> [!TIP]
+> To help users meet the ratio instead of rejecting their images, use [`automatically_open_image_editor_for_aspect_ratio()`](#enforcing-a-specific-aspect-ratio) or [`automatically_crop_images_to_aspect_ratio()`](#cropping-and-resizing-images-without-the-editor).
+
+### Number of files validation
+
+You may customize the number of files that may be uploaded, using the `min_files()` and `max_files()` methods. `max_files()` defaults to `30` with `multiple(true)`:
+
+```rust
+use filament::forms::FileUpload;
+
+FileUpload::new("attachments")
+    .multiple(true)
+    .min_files(2)
+    .max_files(5)
+```
+
+<DynamicSetting language="rust" methods="min_files() max_files()" expressions="none" />
+
+You can customize the error messages with `validation_messages()`, using the `file`, `min_files`, `max_files` and `dimensions` keys.

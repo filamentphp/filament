@@ -20,7 +20,7 @@ import (
 )
 
 func (u *Upload) startMultipart(ctx *Context, scope string, size int64) (*web.Response, error) {
-	if size <= *u.chunkBytes {
+	if size <= u.chunkBytes() {
 		return web.Abort(http.StatusUnprocessableEntity), nil
 	}
 	client, bucket, err := u.multipartClient(ctx)
@@ -43,7 +43,7 @@ func (u *Upload) startMultipart(ctx *Context, scope string, size int64) (*web.Re
 		return nil, errors.New("missing S3 multipart upload ID")
 	}
 	ticket, err := u.seal(ctx, scope, "stage:", uploadToken{
-		Key: key, UploadID: *started.UploadId, Size: size, ChunkBytes: *u.chunkBytes, Expires: date.Now(ctx).Add(time.Hour).Unix(),
+		Key: key, UploadID: *started.UploadId, Size: size, ChunkBytes: u.chunkBytes(), Expires: date.Now(ctx).Add(time.Hour).Unix(),
 	})
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func (u *Upload) multipart(ctx *Context) (*web.Response, error) {
 		return invalidUploadBody(err), nil
 	}
 	ticket, ok := u.open(ctx, scope, "stage:", body.Ticket)
-	if !ok || ticket.UploadID == "" || ticket.ChunkBytes != *u.chunkBytes {
+	if !ok || ticket.UploadID == "" || ticket.ChunkBytes != u.chunkBytes() {
 		return web.Abort(http.StatusNotFound), nil
 	}
 	client, bucket, err := u.multipartClient(ctx)

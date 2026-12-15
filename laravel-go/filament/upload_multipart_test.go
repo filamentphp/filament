@@ -28,7 +28,7 @@ const (
 )
 
 func multipartDocuments() *filament.Upload {
-	return documents().TemporaryDisk("s3").Direct(true).MaxBytes(8 << 20).ChunkBytes(partBytes).AcceptedMIMETypes("application/pdf")
+	return documents().TemporaryDisk("s3").Direct(true).MaxSize(8 << 10).ChunkSize(partBytes >> 10).AcceptedFileTypes("application/pdf")
 }
 
 func multipartClient(t *testing.T, upload *filament.Upload, handle http.HandlerFunc) *laraveltest.Client {
@@ -144,7 +144,7 @@ func TestUploadsSignPartsAndPublishTheValidatedS3Object(t *testing.T) {
 
 func TestUploadsBindMultipartOperationsToAnAuthorizedOneHourTicket(t *testing.T) {
 	owner := "member"
-	upload := multipartDocuments().ChunkBytes(5 << 30).MaxBytes(1000 * (5 << 30)).
+	upload := multipartDocuments().ChunkSize(5 << 20).MaxSize(1000 * (5 << 20)).
 		ScopeUsing(func(*filament.Context) (string, error) { return owner, nil }).
 		ResolveExistingUsing(func(*filament.Context, string, string) (string, error) {
 			t.Error("ticket reached the existing file resolver")

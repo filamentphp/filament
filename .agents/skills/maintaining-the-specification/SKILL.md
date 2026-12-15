@@ -14,7 +14,7 @@ Add a decision when it changes what developers or users should be able to rely o
 - Shared Laravel PHP, Laravel Rust and Laravel Go behaviour is usually a candidate; their API names are not.
 - Leave out API names, routes, request and response shapes, status codes, timings, request ordering, libraries and code layout. Keep the guarantee instead: "outdated responses never win", not how the queue achieves it.
 - Developer tooling, such as startup configuration checks, isn't a capability.
-- Don't copy or drop something only because Classic has it. Use the README's “Shared concepts” tables for a concept's role or a design decision and its reason.
+- Don't copy Classic's capabilities into the specification only because Classic has them. Implementations still provide them by default (see `designing-neo-apis`). Use the README's “Shared concepts” tables for a concept's role or a design decision and its reason.
 - Ignore backwards compatibility.
 - Approved later features and undecided ideas go in `future-scope.md`.
 
@@ -25,4 +25,4 @@ Add a decision when it changes what developers or users should be able to rely o
 - Each requirement has one home; link to it instead of repeating it.
 - Plain examples (a slug following its title, a repeater totalling its line items) instead of mechanics.
 
-Ask Dan before changing a decision he made, and before pushing.
+Ask the user before changing an existing decision, and before pushing.

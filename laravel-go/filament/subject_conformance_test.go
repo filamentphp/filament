@@ -1,7 +1,7 @@
 package filament_test
 
 import (
-	"fmt"
+	"errors"
 	"net/http"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -163,7 +163,7 @@ func subjectConformancePage() *filament.Page {
 				return &web.InputError{Fields: invalid}
 			}
 			if _, leaked := input["locked"]; leaked {
-				return fmt.Errorf("locked field reached submission")
+				return errors.New("locked field reached submission")
 			}
 
 			return nil

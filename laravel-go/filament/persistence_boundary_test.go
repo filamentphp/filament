@@ -1,6 +1,7 @@
 package filament_test
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -158,7 +159,7 @@ func TestRootDenialProtectsCustomAndPermissiveChildPersistence(t *testing.T) {
 				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 				SaveUsing(func(ctx *filament.Context, _ struct{ Body string }) (*persistedNote, error) {
 					childSaves++
-					return nil, fmt.Errorf("child save must not run")
+					return nil, errors.New("child save must not run")
 				})
 			root := filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(func(_ *filament.Context, requested filament.PersistenceOperation) error {
 				if requested == operation {
@@ -168,7 +169,7 @@ func TestRootDenialProtectsCustomAndPermissiveChildPersistence(t *testing.T) {
 				return nil
 			}).SaveUsing(func(*filament.Context, struct{ Title string }) (*persistedArticle, error) {
 				rootSaves++
-				return nil, fmt.Errorf("root save must not run")
+				return nil, errors.New("root save must not run")
 			})
 			if operation != filament.PersistenceOperationCreate {
 				root.RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {

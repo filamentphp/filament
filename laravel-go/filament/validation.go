@@ -11,15 +11,19 @@ import (
 	"go.laravel.com/validation/rule"
 )
 
-// resolveValidation works out the field's ValidationAttribute and
-// ValidationMessages into resolved, which only validation reads.
+// resolveValidation works out the field's ValidationAttribute,
+// ValidationMessages and Rules into resolved, which only validation reads.
 func (f *fieldSettings) resolveValidation(ctx context.Context, state *FormState, resolved *ResolvedField) error {
 	var err error
 	if resolved.attribute, err = f.attributeName.resolve(ctx, state); err != nil {
 		return err
 	}
 
-	resolved.messages, err = f.messages.resolve(ctx, state)
+	if resolved.messages, err = f.messages.resolve(ctx, state); err != nil {
+		return err
+	}
+
+	resolved.rules, err = f.rules.resolve(ctx, state)
 
 	return err
 }
@@ -30,9 +34,9 @@ func (f *fieldSettings) resolveValidation(ctx context.Context, state *FormState,
 // which the rules check the field within, keyed by its name, so
 // [validation.Field.Other] reads its siblings as [Context.Get] does.
 func (f *formField) checkRules(ctx *Context, state, values *FormState, container []string, resolved ResolvedField) (message string, err error) {
-	rules, err := f.rules.resolve(ctx, state)
-	if err != nil || len(rules) == 0 {
-		return "", err
+	rules := resolved.rules
+	if len(rules) == 0 {
+		return "", nil
 	}
 
 	data := values.values()

@@ -97,7 +97,7 @@ Even `state(null)` skips the schema lookup. Zero, `'0'` and `false` keep their v
 
 ## Reading a subject and related data
 
-By default, the entry looks up its name on the nearest [subject](../04-forms/06-subjects.md), even when a field has the same name. A missing path does not fall back to a parent subject or form state.
+By default, the entry looks up its name on the nearest [subject](../04-forms/07-subjects.md), even when a field has the same name. A missing path does not fall back to a parent subject or form state.
 
 Each segment selects a literal key or property. On an `ArrayAccess` object, a matching offset takes precedence over a public property of the same name.
 
@@ -131,7 +131,7 @@ The nested resolver receives the user. Once it returns, the entry's `$subject` i
 
 <DynamicSetting language="php" methods="subject()" expressions="none" />
 
-An ordinary repeater inherits the surrounding subject. Its item keys address form state only. To display a different subject per item, bind it on the item schema. In a [relationship repeater](../04-forms/07-persistence.md), each existing item supplies its own related subject. A new item may not have an object yet. Do not use browser-supplied item keys or form values as proof of access.
+An ordinary repeater inherits the surrounding subject. Its item keys address form state only. To display a different subject per item, bind it on the item schema. In a [relationship repeater](../04-forms/08-persistence.md), each existing item supplies its own related subject. A new item may not have an object yet. Do not use browser-supplied item keys or form values as proof of access.
 
 ## Reusing a value in callbacks
 
@@ -283,47 +283,6 @@ TextEntry::make('contact')
     ->schema([Text::make('Available on weekdays')]);
 ```
 
-Use `aboveLabel`, `beforeLabel`, `afterLabel` and `belowLabel` around the label, or `aboveContent`, `beforeContent`, `afterContent` and `belowContent` around the value. The usual [slot and key rules](../03-schemas/01-overview.md#composing-section-headers-and-footers) apply. Fields you place in a slot or the body still belong to the surrounding form.
+Use `aboveLabel`, `beforeLabel`, `afterLabel` and `belowLabel` around the label, or `aboveContent`, `beforeContent`, `afterContent` and `belowContent` around the value. The usual [slot and key rules](../03-schemas/02-sections.md#composing-section-headers-and-footers) apply. Fields you place in a slot or the body still belong to the surrounding form.
 
 <DynamicSetting language="php" methods="schema() slot()" expressions="none" />
-
-## Creating a custom entry
-
-Extend `Entry` and add your props to `parent::getProps($context)`. This keeps the resolved value, label and other presentation settings. Use `$props['state']` from the parent result if a new setting needs the value, rather than resolving it again:
-
-```php
-use Filament\Context;
-use Filament\Infolists\Components\Entry;
-
-class Score extends Entry
-{
-    protected int $maximum = 10;
-
-    public function maximum(int $maximum): static
-    {
-        $this->maximum = $maximum;
-
-        return $this;
-    }
-
-    public function getType(): string
-    {
-        return 'score';
-    }
-
-    public function getProps(Context $context): array
-    {
-        $props = parent::getProps($context);
-
-        return [...$props, 'maximum' => $this->maximum];
-    }
-}
-
-Score::make('rating')
-    ->state(4)
-    ->maximum(5);
-```
-
-Register the matching [React renderer for `score`](../../../ui/docs/07-infolists.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [server methods](../03-schemas/01-overview.md#adding-server-methods) as other schema components.
-
-If you override `getState()`, Filament uses your result for rendering and presentation callbacks. The browser can't run your PHP code, so the value only updates on a server render.

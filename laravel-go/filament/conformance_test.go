@@ -528,13 +528,13 @@ func conformanceFixture() *filament.Panel {
 			}),
 		})
 
-	policy := documents().MaxBytes(68).
+	policy := documents().
 		PreviewURLUsing(func(*filament.Context, filament.UploadFile) (string, error) { return "", nil }).
-		DownloadURLUsing(func(*filament.Context, filament.UploadFile) (string, error) { return " \u00a0\ufeff", nil })
-	receipts := filament.NewUpload("receipts").MaxBytes(68).AcceptedMIMETypes("image/png").
+		GetDownloadableFileURLUsing(func(*filament.Context, filament.UploadFile) (string, error) { return " \u00a0\ufeff", nil })
+	receipts := filament.NewUpload("receipts").MaxSize(1).AcceptedFileTypes("image/png").
 		RateLimit(1).MetadataRateLimit(2).
 		ScopeUsing(func(*filament.Context) (string, error) { return "member", nil })
-	restricted := filament.NewUpload("restricted").MaxBytes(1024).AcceptedMIMETypes("image/png").
+	restricted := filament.NewUpload("restricted").MaxSize(1).AcceptedFileTypes("image/png").
 		ScopeUsing(func(*filament.Context) (string, error) { return "", nil })
 
 	return filament.NewPanel("admin").Pages(
@@ -559,8 +559,8 @@ func conformanceFixture() *filament.Panel {
 		filament.NewPage("file-upload").Schema([]filament.Component{acceptingConformanceForm("files",
 			forms.NewFileUpload("cover").Upload(policy).Required(true),
 			forms.NewFileUpload("photos").Upload(policy).Multiple(true).WithFileNames(true).
-				Reorderable(true).Layout("grid").MaxFiles(2).MaxParallelUploads(1).
-				Image(&forms.FileUploadImage{Editor: true, AspectRatio: 1}),
+				Reorderable(true).PanelLayout("grid").MaxFiles(2).MaxParallelUploads(1).
+				ImageEditor(true).ImageAspectRatio("1:1"),
 		)}),
 		filament.NewPage("upload-access").Schema([]filament.Component{
 			acceptingConformanceForm("files",
@@ -595,47 +595,47 @@ func conformanceFixture() *filament.Panel {
 			recordingConformanceForm("form",
 				forms.NewRepeater("items").Schema([]filament.Component{
 					forms.NewTextInput("kind").Disabled(true).Default("K").SubmittedWhenDisabled(true),
-					forms.NewTextInput("code").Disabled(true).Default(func(context *filament.Context) (string, error) {
-						return "from-" + context.String("kind"), nil
+					forms.NewTextInput("code").Disabled(true).Default(func(ctx *filament.Context) (string, error) {
+						return "from-" + ctx.String("kind"), nil
 					}).SubmittedWhenDisabled(true),
 				}),
 				forms.NewTextInput("plan").Disabled(true).Default("free").SubmittedWhenDisabled(true),
-				forms.NewTextInput("limit").Disabled(true).Default(func(context *filament.Context) (string, error) {
-					return "limit-" + context.String("plan"), nil
+				forms.NewTextInput("limit").Disabled(true).Default(func(ctx *filament.Context) (string, error) {
+					return "limit-" + ctx.String("plan"), nil
 				}).SubmittedWhenDisabled(true),
 			), forms.NewForm("hooks").Schema([]filament.Component{
-				forms.NewTextInput("category").AfterStateUpdated(func(context *filament.Context) error {
-					context.Set("category", "hooked")
+				forms.NewTextInput("category").AfterStateUpdated(func(ctx *filament.Context) error {
+					ctx.Set("category", "hooked")
 					return nil
 				}),
 				forms.NewRepeater("items").Schema([]filament.Component{
-					forms.NewTextInput("code").Disabled(true).Default(func(context *filament.Context) (string, error) {
-						return "from-" + context.String("/category"), nil
+					forms.NewTextInput("code").Disabled(true).Default(func(ctx *filament.Context) (string, error) {
+						return "from-" + ctx.String("/category"), nil
 					}),
 				}),
 			}), recordingConformanceForm("editable",
 				forms.NewTextInput("plan").Disabled(true).Default("free"),
 				forms.NewTextInput("tier").Hidden(true).Default("gold"),
-				forms.NewTextInput("summary").Default(func(context *filament.Context) (string, error) {
-					return "summary-" + context.String("plan"), nil
+				forms.NewTextInput("summary").Default(func(ctx *filament.Context) (string, error) {
+					return "summary-" + ctx.String("plan"), nil
 				}),
-				forms.NewTextInput("badge").Default(func(context *filament.Context) (string, error) {
-					return "badge-" + context.String("tier"), nil
+				forms.NewTextInput("badge").Default(func(ctx *filament.Context) (string, error) {
+					return "badge-" + ctx.String("tier"), nil
 				}),
 			), settledDefaultsConformanceForm("settled-sibling", true, false), settledDefaultsConformanceForm("settled-alone", false, false),
 			settledDefaultsConformanceForm("settled-helper", false, true),
 			recordingConformanceForm("settled-label",
 				forms.NewTextInput("plan").Hidden(true).SubmittedWhenHidden(true),
 				forms.NewRepeater("items").Schema([]filament.Component{
-					forms.NewTextInput("label").Default(func(context *filament.Context) (string, error) {
-						return "label-" + context.String("../../plan"), nil
+					forms.NewTextInput("label").Default(func(ctx *filament.Context) (string, error) {
+						return "label-" + ctx.String("../../plan"), nil
 					}),
-					forms.NewTextInput("code").Disabled(true).SubmittedWhenDisabled(true).Default(func(context *filament.Context) (string, error) {
-						return "code-" + context.String("label"), nil
+					forms.NewTextInput("code").Disabled(true).SubmittedWhenDisabled(true).Default(func(ctx *filament.Context) (string, error) {
+						return "code-" + ctx.String("label"), nil
 					}),
 				}),
-				forms.NewTextInput("trigger").AfterStateUpdated(func(context *filament.Context) error {
-					context.Set("seen", context.String("items.n1.code"))
+				forms.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {
+					ctx.Set("seen", ctx.String("items.n1.code"))
 
 					return nil
 				}),
@@ -982,7 +982,7 @@ func conformanceRegressionsPage() *filament.Page {
 		}
 		for _, owner := range order {
 			schema = append(schema, schemas.NewSection(owner).Key(owner).StatePath("shared").
-				Visible(func(context *filament.Context) (bool, error) { return context.String("/mode") == owner, nil }).
+				Visible(func(ctx *filament.Context) (bool, error) { return ctx.String("/mode") == owner, nil }).
 				Schema([]filament.Component{
 					forms.NewTextInput("value"),
 					forms.NewRepeater("groups").Schema([]filament.Component{
@@ -1018,15 +1018,15 @@ func conformanceRegressionsPage() *filament.Page {
 	return filament.NewPage("regressions").Schema([]filament.Component{
 		forms.NewForm("partial").Schema([]filament.Component{
 			forms.NewTextInput("mode").Default("on").Live(true).RendersOnly([]string{"vault.secret", "vault.rows", "control"}).
-				AfterStateUpdated(func(context *filament.Context) error {
-					context.Set("secret", "changed-secret")
-					context.Set("rows.0.secret", "changed-row")
-					context.Set("control", "checked")
+				AfterStateUpdated(func(ctx *filament.Context) error {
+					ctx.Set("secret", "changed-secret")
+					ctx.Set("rows.0.secret", "changed-row")
+					ctx.Set("control", "checked")
 
 					return nil
 				}),
-			schemas.NewSection("Vault").Key("vault").Hidden(func(context *filament.Context) (bool, error) {
-				return context.String("mode") != "on", nil
+			schemas.NewSection("Vault").Key("vault").Hidden(func(ctx *filament.Context) (bool, error) {
+				return ctx.String("mode") != "on", nil
 			}).Schema([]filament.Component{
 				forms.NewTextInput("secret").Default("server-secret"),
 				forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("secret")}),
@@ -1324,15 +1324,15 @@ func settledDefaultsConformanceForm(key string, hiddenSibling, viaHelper bool) *
 		source = "../../helper"
 	}
 
-	x := forms.NewTextInput("x").SubmittedWhenDisabled(true).Default(func(context *filament.Context) (string, error) {
-		return "x-from-" + context.String(source), nil
+	x := forms.NewTextInput("x").SubmittedWhenDisabled(true).Default(func(ctx *filament.Context) (string, error) {
+		return "x-from-" + ctx.String(source), nil
 	})
 
 	var items []filament.Component
 
 	if hiddenSibling {
-		items = append(items, forms.NewTextInput("y").Hidden(true), x.Disabled(func(context *filament.Context) (bool, error) {
-			return context.String("../../a") == "real", nil
+		items = append(items, forms.NewTextInput("y").Hidden(true), x.Disabled(func(ctx *filament.Context) (bool, error) {
+			return ctx.String("../../a") == "real", nil
 		}))
 	} else {
 		items = append(items, x.Disabled(true))
@@ -1340,21 +1340,21 @@ func settledDefaultsConformanceForm(key string, hiddenSibling, viaHelper bool) *
 
 	components := []filament.Component{
 		forms.NewTextInput("a").Hidden(true).SubmittedWhenHidden(true),
-		forms.NewTextInput("b").Disabled(func(context *filament.Context) (bool, error) {
-			return context.String("a") == "real", nil
+		forms.NewTextInput("b").Disabled(func(ctx *filament.Context) (bool, error) {
+			return ctx.String("a") == "real", nil
 		}).SubmittedWhenDisabled(true),
 	}
 
 	if viaHelper {
-		components = append(components, forms.NewTextInput("helper").Default(func(context *filament.Context) (string, error) {
-			return context.String("b"), nil
+		components = append(components, forms.NewTextInput("helper").Default(func(ctx *filament.Context) (string, error) {
+			return ctx.String("b"), nil
 		}))
 	}
 
 	return recordingConformanceForm(key, append(components,
 		forms.NewRepeater("items").Schema(items),
-		forms.NewTextInput("trigger").AfterStateUpdated(func(context *filament.Context) error {
-			context.Set("seen", context.String("items.n1.x"))
+		forms.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.Set("seen", ctx.String("items.n1.x"))
 
 			return nil
 		}),

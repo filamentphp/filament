@@ -25,7 +25,7 @@ class FileUploadValue implements ValidationRule
         $messages = $this->field->getValidationMessages($this->context);
         $invalid = $messages['file'] ?? 'The selected :attribute is invalid.';
 
-        if ($this->field->isMultiple()) {
+        if ($this->field->isMultiple($this->context)) {
             if ($this->isObject || ! is_array($value) || ! array_is_list($value)) {
                 $fail($invalid);
 
@@ -37,14 +37,14 @@ class FileUploadValue implements ValidationRule
             $files = $value === null ? [] : [$value];
         }
 
-        if (count($files) < $this->field->getMinFiles()) {
-            $fail(str_replace(':min', (string) $this->field->getMinFiles(), $messages['min_files'] ?? 'The :attribute field must have at least :min files.'));
+        if (count($files) < $this->field->getMinFiles($this->context)) {
+            $fail(str_replace(':min', (string) $this->field->getMinFiles($this->context), $messages['min_files'] ?? 'The :attribute field must have at least :min files.'));
 
             return;
         }
 
-        if (count($files) > $this->field->getMaxFiles()) {
-            $fail(str_replace(':max', (string) $this->field->getMaxFiles(), $messages['max_files'] ?? 'The :attribute field must not have more than :max files.'));
+        if (count($files) > $this->field->getMaxFiles($this->context)) {
+            $fail(str_replace(':max', (string) $this->field->getMaxFiles($this->context), $messages['max_files'] ?? 'The :attribute field must not have more than :max files.'));
 
             return;
         }
@@ -72,8 +72,7 @@ class FileUploadValue implements ValidationRule
         }
 
         // Check all shapes and counts before resolving any file. Don't generate links on submission.
-        $image = $this->field->getImage();
-        $check = $image === null ? null : static fn (string $path): bool => $image->acceptsDimensions(@getimagesize($path));
+        $check = $this->field->getImageCheck($this->context);
 
         foreach ($references as $reference) {
             try {

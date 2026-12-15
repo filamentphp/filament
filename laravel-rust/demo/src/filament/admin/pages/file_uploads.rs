@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use filament::forms::{FileUpload, FileUploadImage, FileUploadLayout, Form};
+use filament::forms::{FileUpload, Form};
 use filament::schemas::Section;
 use filament::{Context, Page, Upload, UploadFile};
 use laravel::storage;
@@ -26,9 +26,9 @@ struct Attachments {
 
 fn document_policy(upload_documents_to_s3: bool) -> Upload {
     let mut documents = session_upload("documents")
-        .accepted_mime_types(["application/pdf"])
-        .max_bytes(8 * 1024 * 1024)
-        .download_url_using(|context, file| async move {
+        .accepted_file_types(["application/pdf"])
+        .max_size(8 * 1024)
+        .get_downloadable_file_url_using(|context, file| async move {
             // Cross-origin downloads need an attachment header that `temporary_url()` can't set.
             if file.disk == "s3" {
                 return Ok(None);
@@ -39,7 +39,7 @@ fn document_policy(upload_documents_to_s3: bool) -> Upload {
         documents = documents
             .temporary_disk("s3")
             .direct(true)
-            .chunk_bytes(5 * 1024 * 1024);
+            .chunk_size(5 * 1024);
     }
 
     documents
@@ -77,8 +77,8 @@ async fn signed_url(context: Context, file: UploadFile) -> laravel::Result<Optio
 
 pub fn page(upload_documents_to_s3: bool) -> Page {
     let photos = session_upload("photos")
-        .accepted_mime_types(["image/jpeg", "image/png", "image/webp"])
-        .max_bytes(2 * 1024 * 1024);
+        .accepted_file_types(["image/jpeg", "image/png", "image/webp"])
+        .max_size(2 * 1024);
     let profile = Form::new("profile")
         .submit_action_label("Save photos")
         .fill_using(|context| async move {
@@ -91,31 +91,26 @@ pub fn page(upload_documents_to_s3: bool) -> Page {
         .schema([
             FileUpload::new("avatar")
                 .upload(photos.clone())
+                .store_files(false)
                 .with_file_names(true)
-                .layout(FileUploadLayout::Avatar)
+                .avatar()
                 .openable(true)
-                .image(
-                    FileUploadImage::new()
-                        .editor(true)
-                        .circle(true)
-                        .aspect_ratio(1.0)
-                        .resize_width(256),
-                ),
+                .image_editor(true)
+                .circle_cropper(true)
+                .automatically_resize_images_to_width(256)
+                .automatically_resize_images_to_height(256),
             FileUpload::new("gallery")
                 .upload(photos)
+                .store_files(false)
                 .with_file_names(true)
                 .multiple(true)
                 .max_files(4)
                 .reorderable(true)
                 .openable(true)
-                .image(
-                    FileUploadImage::new()
-                        .editor(true)
-                        .import_svg(true)
-                        .aspect_ratio(1.0)
-                        .aspect_ratio_options([4.0 / 3.0, 16.0 / 9.0])
-                        .resize_width(480),
-                ),
+                .image_editor(true)
+                .editable_svgs(true)
+                .image_editor_aspect_ratio_options([Some("1:1"), Some("4:3"), Some("16:9")])
+                .automatically_resize_images_to_width(480),
         ])
         .submit_using(|context, mut profile: Profile| async move {
             let photos = profile
@@ -144,6 +139,7 @@ pub fn page(upload_documents_to_s3: bool) -> Page {
         })
         .schema([FileUpload::new("documents")
             .upload(document_policy(upload_documents_to_s3))
+            .store_files(false)
             .multiple(true)
             .max_files(3)
             .reorderable(true)

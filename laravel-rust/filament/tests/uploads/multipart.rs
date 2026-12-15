@@ -19,14 +19,19 @@ use super::{PNG, Selection, TARGET, common, metadata, panel, s3_app, upload};
 use common::{METHODS, Submission};
 
 const CHUNK: usize = 5 * 1024 * 1024;
-const SIZE: usize = CHUNK + 7;
+const LAST: usize = 1024;
+const SIZE: usize = CHUNK + LAST;
+
+fn kilobytes(bytes: usize) -> u64 {
+    (bytes / 1024) as u64
+}
 
 fn direct(name: &str) -> Upload {
     upload(name)
         .temporary_disk("s3")
         .direct(true)
-        .max_bytes(SIZE)
-        .chunk_bytes(CHUNK)
+        .max_size(kilobytes(SIZE))
+        .chunk_size(kilobytes(CHUNK))
 }
 
 #[laravel::test]
@@ -36,15 +41,18 @@ async fn the_panel_requires_direct_s3_and_at_most_one_thousand_valid_parts() {
     for invalid in [
         documents.clone().direct(false),
         documents.clone().temporary_disk("local"),
-        documents.clone().chunk_bytes(0),
-        documents.clone().chunk_bytes(CHUNK - 1),
-        documents.clone().chunk_bytes(SIZE),
-        documents.clone().chunk_bytes(None).max_bytes(MAXIMUM + 1),
+        documents.clone().chunk_size(0),
+        documents.clone().chunk_size(kilobytes(CHUNK) - 1),
+        documents.clone().chunk_size(kilobytes(SIZE)),
         documents
             .clone()
-            .chunk_bytes(MAXIMUM + 1)
-            .max_bytes(MAXIMUM + 2),
-        documents.clone().max_bytes(CHUNK * 1000 + 1),
+            .chunk_size(None)
+            .max_size(kilobytes(MAXIMUM) + 1),
+        documents
+            .clone()
+            .chunk_size(kilobytes(MAXIMUM) + 1)
+            .max_size(kilobytes(MAXIMUM) + 2),
+        documents.clone().max_size(kilobytes(CHUNK) * 1000 + 1),
     ] {
         let app = s3_app([panel("admin", [invalid])]);
         let error = app
@@ -56,15 +64,17 @@ async fn the_panel_requires_direct_s3_and_at_most_one_thousand_valid_parts() {
     let panel = panel(
         "admin",
         [
-            documents.max_bytes(CHUNK * 1000),
-            direct("images").chunk_bytes(MAXIMUM).max_bytes(MAXIMUM + 1),
+            documents.max_size(kilobytes(CHUNK) * 1000),
+            direct("images")
+                .chunk_size(kilobytes(MAXIMUM))
+                .max_size(kilobytes(MAXIMUM) + 1),
         ],
     );
     let app = s3_app([panel]);
     app.get(common::PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.chunkBytes", CHUNK)
+        .equals("page.schema.0.schema.0.props.chunkSize", kilobytes(CHUNK))
         .equals("page.schema.0.schema.0.props.direct", true);
     app.post(METHODS)
         .header("x-filament-upload", "sign")
@@ -119,7 +129,7 @@ impl Bucket {
         object.resize(SIZE, 42);
         let now = Timestamp::from_second(Timestamp::now().as_second()).expect("time");
         let bucket = Arc::new(Mutex::new(Self {
-            parts: part(1, CHUNK, "first-tag") + &part(2, 7, "last-tag"),
+            parts: part(1, CHUNK, "first-tag") + &part(2, LAST, "last-tag"),
             object,
             modified: now.strftime("%a, %d %b %Y %H:%M:%S GMT").to_string(),
             no_such_upload: None,
@@ -140,9 +150,14 @@ impl Bucket {
             .schema([
                 FileUpload::new("reference")
                     .key("attachment")
-                    .upload(documents.clone()),
-                FileUpload::new("sibling").upload(documents),
-                FileUpload::new("photos").upload(direct("photos")),
+                    .upload(documents.clone())
+                    .store_files(false),
+                FileUpload::new("sibling")
+                    .upload(documents)
+                    .store_files(false),
+                FileUpload::new("photos")
+                    .upload(direct("photos"))
+                    .store_files(false),
             ])
             .submit_using(|context, input: Selection| async move {
                 let upload = context.upload(TARGET)?;
@@ -307,14 +322,14 @@ async fn completion_uses_only_the_exact_ordered_parts_and_tags_reported_by_s3() 
     let (app, bucket) = Bucket::serve(direct("documents")).await;
     let body = start(&app).await;
     let first = part(1, CHUNK, "first-tag");
-    let last = part(2, 7, "last-tag");
+    let last = part(2, LAST, "last-tag");
     for parts in [
         first.clone(),
         last.clone() + &first,
-        first.clone() + &part(1, 7, "duplicate"),
-        first.clone() + &part(2, 8, "wrong-size"),
+        first.clone() + &part(1, LAST, "duplicate"),
+        first.clone() + &part(2, LAST + 1, "wrong-size"),
         part(1, CHUNK - 1, "short") + &last,
-        first.clone() + &part(2, 7, ""),
+        first.clone() + &part(2, LAST, ""),
         format!("{first}{last}<IsTruncated>true</IsTruncated>"),
         format!("{first}{last}{last}"),
     ] {

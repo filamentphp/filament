@@ -4,7 +4,7 @@ title: Custom components
 
 ## Introduction
 
-A custom component's backend half sends a node with its own `type` and props. Register a renderer under the same `type` in the `components` option of `createPageResolver()`. For example, the [Laravel PHP](../../laravel-php/docs/03-schemas/01-overview.md#building-custom-components) example sends `status-card` with a `status` prop. The [Laravel Rust](../../laravel-rust/docs/03-schemas/04-custom-components.md) and [Laravel Go](../../laravel-go/docs/03-schemas/04-custom-components.md) examples send `badge` with a `label` prop:
+A custom component's backend half sends a node with its own `type` and props. Register a renderer under the same `type` in the `components` option of `createPageResolver()`. For example, the [Laravel PHP](../../laravel-php/docs/03-schemas/04-custom-components.md#building-custom-components) example sends `status-card` with a `status` prop. The [Laravel Rust](../../laravel-rust/docs/03-schemas/04-custom-components.md) and [Laravel Go](../../laravel-go/docs/03-schemas/04-custom-components.md) examples send `badge` with a `label` prop:
 
 ```tsx
 import { createPageResolver } from '@filament-hq/ui/pages'
@@ -219,7 +219,7 @@ A writing method outside a form sends an independent request with empty state. H
 
 ## Writing a custom field
 
-A custom field binds to its form with `useField()`, exactly as Filament's own fields do. Its props extend `FieldProps` with the settings its backend sends. For example, the `rating` field in [Laravel PHP](../../laravel-php/docs/04-forms/01-overview.md#building-a-custom-field), [Laravel Rust](../../laravel-rust/docs/04-forms/06-custom-fields.md) and [Laravel Go](../../laravel-go/docs/04-forms/06-custom-fields.md) sends `stars` and expects an integer from 1 to that number. Save its React component in `resources/js/rating.tsx`:
+A custom field binds to its form with `useField()`, exactly as Filament's own fields do. Its props extend `FieldProps` with the settings its backend sends. For example, the `rating` field in [Laravel PHP](../../laravel-php/docs/04-forms/06-custom-fields.md#building-a-custom-field), [Laravel Rust](../../laravel-rust/docs/04-forms/06-custom-fields.md) and [Laravel Go](../../laravel-go/docs/04-forms/06-custom-fields.md) sends `stars` and expects an integer from 1 to that number. Save its React component in `resources/js/rating.tsx`:
 
 ```tsx
 import { type FieldProps, useField } from '@filament-hq/ui/react'

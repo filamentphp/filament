@@ -1,7 +1,13 @@
 package forms
 
 import (
+	"bytes"
+	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"maps"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -12,35 +18,57 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/web"
+	_ "golang.org/x/image/webp"
 )
 
 // FileUpload holds a reference to an authorized file, or several references
-// with [FileUpload.Multiple]. The submit handler decides whether to keep them.
+// with [FileUpload.Multiple]. Without [FileUpload.Upload] it uses a default
+// policy named "file-upload". When the form submits to a handler, new files are
+// stored on the policy's disk and their paths submitted; see
+// [FileUpload.StoreFiles].
 type FileUpload struct {
 	filament.FieldBase[*FileUpload]
 
-	upload               *filament.Upload
-	storeFiles           bool
-	storeFileUsing       func(*filament.Context, string) (string, error)
-	multiple             bool
-	minFiles             int
-	maxFiles             *int
-	maxParallelUploads   int
-	withFileNames        bool
-	fetchFileInformation bool
-	mimeTypeMap          map[string]string
-	appendFiles          filament.Prop[bool]
-	reorderable          filament.Prop[bool]
-	removable            filament.Prop[bool]
-	pasteable            filament.Prop[bool]
-	previewable          filament.Prop[bool]
-	openable             filament.Prop[bool]
-	downloadable         filament.Prop[bool]
-	layout               string
-	placeholder          filament.Prop[string]
-	uploadingMessage     filament.Prop[string]
-	uploadFailedMessage  filament.Prop[string]
-	image                *FileUploadImage
+	policy                *filament.Upload
+	defaultPolicy         *filament.Upload
+	overrides             map[string]func(*filament.Upload)
+	storeFiles            filament.Prop[bool]
+	moveFiles             filament.Prop[bool]
+	saveUploadedFileUsing func(*filament.Context, string) (string, error)
+	multiple              filament.Prop[bool]
+	minFiles              filament.Prop[int]
+	maxFiles              filament.Prop[int]
+	maxParallelUploads    filament.Prop[int]
+	withFileNames         bool
+	fetchFileInformation  filament.Prop[bool]
+	mimeTypeMap           filament.Prop[map[string]string]
+	reorderable           filament.Prop[bool]
+	deletable             filament.Prop[bool]
+	pasteable             filament.Prop[bool]
+	previewable           filament.Prop[bool]
+	openable              filament.Prop[bool]
+	downloadable          filament.Prop[bool]
+	panelLayout           filament.Prop[string]
+	avatar                bool
+	placeholder           filament.Prop[string]
+	uploadingMessage      filament.Prop[string]
+	uploadFailedMessage   filament.Prop[string]
+
+	imageEditor              filament.Prop[bool]
+	circleCropper            filament.Prop[bool]
+	imageAspectRatios        filament.Prop[[]string]
+	cropToAspectRatio        filament.Prop[bool]
+	openEditorForAspectRatio filament.Prop[bool]
+	editorAspectRatioOptions filament.Prop[[]string]
+	resizeMode               filament.Prop[string]
+	resizeWidth              filament.Prop[int]
+	resizeHeight             filament.Prop[int]
+	upscale                  filament.Prop[bool]
+	viewportWidth            filament.Prop[int]
+	viewportHeight           filament.Prop[int]
+	emptyFillColor           filament.Prop[string]
+	editableSVGs             filament.Prop[bool]
+	orientFromExif           filament.Prop[bool]
 }
 
 var (
@@ -51,80 +79,192 @@ var (
 var (
 	invalidFileName = regexp.MustCompile(`[\\/\x00-\x1f\x7f]`)
 	fileExtension   = regexp.MustCompile(`^[a-z0-9]+$`)
+	aspectRatio     = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?:[0-9]+(\.[0-9]+)?$`)
+	imageFileTypes  = []string{"image/jpeg", "image/png", "image/webp"}
+	resizeModes     = []string{"contain", "cover", "force"}
 )
 
-// NewFileUpload returns a single file picker. Set [FileUpload.Upload] to its policy.
+// NewFileUpload returns a single file picker.
 func NewFileUpload(name string) *FileUpload {
 	field := &FileUpload{
-		maxParallelUploads:   2,
-		fetchFileInformation: true,
-		layout:               "list",
-		mimeTypeMap:          map[string]string{},
-		appendFiles:          filament.NewProp[bool](true),
-		removable:            filament.NewProp[bool](true),
+		defaultPolicy:        filament.NewUpload("file-upload"),
+		overrides:            map[string]func(*filament.Upload){},
+		storeFiles:           filament.NewProp[bool](true),
+		maxParallelUploads:   filament.NewProp[int](2),
+		fetchFileInformation: filament.NewProp[bool](true),
+		mimeTypeMap:          filament.NewProp[map[string]string](map[string]string{}),
+		deletable:            filament.NewProp[bool](true),
 		pasteable:            filament.NewProp[bool](true),
 		previewable:          filament.NewProp[bool](true),
+		resizeMode:           filament.NewProp[string]("cover"),
+		upscale:              filament.NewProp[bool](true),
+		viewportWidth:        filament.NewProp[int](600),
+		viewportHeight:       filament.NewProp[int](400),
+		orientFromExif:       filament.NewProp[bool](true),
 	}
 	field.FieldBase = filament.NewFieldBase(field, "file-upload", name)
 
 	return field
 }
 
-// Upload selects the policy that accepts and authorizes files.
+// Upload selects the policy that accepts and authorizes files. Pass nil to
+// restore the default policy.
 func (f *FileUpload) Upload(upload *filament.Upload) *FileUpload {
-	f.upload = upload
+	f.policy = upload
 
 	return f
 }
 
-// UploadPolicy declares this field's upload capability.
-func (f *FileUpload) UploadPolicy() *filament.Upload { return f.upload }
+// UploadPolicy returns the field's effective policy: its [FileUpload.Upload]
+// policy, or the default one, with the settings the field overrides, such as
+// [FileUpload.Disk] and [FileUpload.MaxSize].
+func (f *FileUpload) UploadPolicy() *filament.Upload {
+	policy := f.policy
+	if policy == nil {
+		policy = f.defaultPolicy
+	}
+	if len(f.overrides) == 0 {
+		return policy
+	}
 
-// StoreFiles submits permanent paths instead of references. It replaces any
-// StoreFileUsing callback. Pass false to submit references again.
-func (f *FileUpload) StoreFiles(enabled bool) *FileUpload {
-	f.storeFiles, f.storeFileUsing = enabled, nil
+	effective := *policy
+	for _, override := range f.overrides {
+		override(&effective)
+	}
+
+	return &effective
+}
+
+// Disk selects the permanent disk for this field's files instead of the policy's.
+func (f *FileUpload) Disk[V string | func(ctx *filament.Context) (string, error)](name V) *FileUpload {
+	f.overrides["disk"] = func(upload *filament.Upload) { upload.Disk(name) }
 
 	return f
 }
 
-// StoreFileUsing submits the durable ID returned for each new temporary file
-// and keeps authorized existing IDs. Pass nil to submit references again.
-func (f *FileUpload) StoreFileUsing(store func(ctx *filament.Context, reference string) (string, error)) *FileUpload {
-	f.storeFiles, f.storeFileUsing = store != nil, store
+// Directory selects the directory for this field's new files instead of the policy's.
+func (f *FileUpload) Directory[V string | func(ctx *filament.Context) (string, error)](directory V) *FileUpload {
+	f.overrides["directory"] = func(upload *filament.Upload) { upload.Directory(directory) }
 
 	return f
 }
 
-// FileStorage declares whether to store files on submission and the optional custom handler.
-func (f *FileUpload) FileStorage() (bool, func(*filament.Context, string) (string, error)) {
-	return f.storeFiles, f.storeFileUsing
+// AcceptedFileTypes replaces the exact MIME types this field accepts instead of the policy's.
+func (f *FileUpload) AcceptedFileTypes(types ...string) *FileUpload {
+	types = slices.Clone(types)
+	f.overrides["acceptedFileTypes"] = func(upload *filament.Upload) { upload.AcceptedFileTypes(types...) }
+
+	return f
+}
+
+// Image accepts JPEG, PNG and WebP images, replacing [FileUpload.AcceptedFileTypes].
+func (f *FileUpload) Image() *FileUpload {
+	return f.AcceptedFileTypes(imageFileTypes...)
+}
+
+// MaxSize limits this field's files in kilobytes instead of the policy's limit.
+func (f *FileUpload) MaxSize(kilobytes int64) *FileUpload {
+	f.overrides["maxSize"] = func(upload *filament.Upload) { upload.MaxSize(kilobytes) }
+
+	return f
+}
+
+// MinSize sets the minimum size of this field's files in kilobytes instead of
+// the policy's. Zero allows any nonempty file.
+func (f *FileUpload) MinSize(kilobytes int64) *FileUpload {
+	f.overrides["minSize"] = func(upload *filament.Upload) { upload.MinSize(kilobytes) }
+
+	return f
+}
+
+// GetUploadedFileNameForStorageUsing names this field's stored files instead
+// of the policy's callback, as [filament.Upload.GetUploadedFileNameForStorageUsing]
+// describes. Pass nil for random names.
+func (f *FileUpload) GetUploadedFileNameForStorageUsing(name func(ctx *filament.Context, file filament.UploadFile) (string, error)) *FileUpload {
+	f.overrides["fileName"] = func(upload *filament.Upload) { upload.GetUploadedFileNameForStorageUsing(name) }
+
+	return f
+}
+
+// GetOpenableFileURLUsing supplies this field's open links instead of the policy's.
+func (f *FileUpload) GetOpenableFileURLUsing(link func(ctx *filament.Context, file filament.UploadFile) (string, error)) *FileUpload {
+	f.overrides["openableFileURL"] = func(upload *filament.Upload) { upload.GetOpenableFileURLUsing(link) }
+
+	return f
+}
+
+// GetDownloadableFileURLUsing supplies this field's download links instead of the policy's.
+func (f *FileUpload) GetDownloadableFileURLUsing(link func(ctx *filament.Context, file filament.UploadFile) (string, error)) *FileUpload {
+	f.overrides["downloadableFileURL"] = func(upload *filament.Upload) { upload.GetDownloadableFileURLUsing(link) }
+
+	return f
+}
+
+// StoreFiles stores new files when the form submits to a handler and submits
+// their permanent paths, or the IDs from [FileUpload.SaveUploadedFileUsing].
+// It's on by default; pass false to submit temporary references instead.
+func (f *FileUpload) StoreFiles[V bool | func(ctx *filament.Context) (bool, error)](store V) *FileUpload {
+	f.storeFiles = filament.NewProp[bool](store)
+
+	return f
+}
+
+// MoveFiles deletes each temporary file after storing a copy, instead of
+// leaving it until it expires.
+func (f *FileUpload) MoveFiles[V bool | func(ctx *filament.Context) (bool, error)](move V) *FileUpload {
+	f.moveFiles = filament.NewProp[bool](move)
+
+	return f
+}
+
+// SaveUploadedFileUsing stores each new temporary file itself while
+// [FileUpload.StoreFiles] is on, and submits the durable ID it returns.
+// Authorized existing IDs pass through. Pass nil to store files on the disk.
+func (f *FileUpload) SaveUploadedFileUsing(save func(ctx *filament.Context, reference string) (string, error)) *FileUpload {
+	f.saveUploadedFileUsing = save
+
+	return f
+}
+
+// FileStorage reports whether to store files on submission, whether to move
+// them, and the optional custom handler. It's exported only for the filament
+// package's form handling; applications don't call it.
+func (f *FileUpload) FileStorage(ctx *filament.Context) (store, move bool, save func(*filament.Context, string) (string, error), err error) {
+	if store, err = f.storeFiles.Resolve(ctx); err != nil || !store {
+		return false, false, nil, err
+	}
+	if move, err = f.moveFiles.Resolve(ctx); err != nil {
+		return false, false, nil, err
+	}
+
+	return true, move, f.saveUploadedFileUsing, nil
 }
 
 // Multiple switches the value from one reference or nil to an ordered list.
-func (f *FileUpload) Multiple(multiple bool) *FileUpload {
-	f.multiple = multiple
+func (f *FileUpload) Multiple[V bool | func(ctx *filament.Context) (bool, error)](multiple V) *FileUpload {
+	f.multiple = filament.NewProp[bool](multiple)
 
 	return f
 }
 
 // MinFiles requires at least this many files, zero by default.
-func (f *FileUpload) MinFiles(minimum int) *FileUpload {
-	f.minFiles = minimum
+func (f *FileUpload) MinFiles[V int | func(ctx *filament.Context) (int, error)](minimum V) *FileUpload {
+	f.minFiles = filament.NewProp[int](minimum)
 
 	return f
 }
 
-// MaxFiles limits the number of files, one by default or 30 for a list.
-func (f *FileUpload) MaxFiles(maximum int) *FileUpload {
-	f.maxFiles = &maximum
+// MaxFiles limits the number of files, one by default or 30 for a list. Zero
+// restores the default.
+func (f *FileUpload) MaxFiles[V int | func(ctx *filament.Context) (int, error)](maximum V) *FileUpload {
+	f.maxFiles = filament.NewProp[int](maximum)
 
 	return f
 }
 
 // MaxParallelUploads limits simultaneous transfers in the browser, two by default.
-func (f *FileUpload) MaxParallelUploads(maximum int) *FileUpload {
-	f.maxParallelUploads = maximum
+func (f *FileUpload) MaxParallelUploads[V int | func(ctx *filament.Context) (int, error)](maximum V) *FileUpload {
+	f.maxParallelUploads = filament.NewProp[int](maximum)
 
 	return f
 }
@@ -139,24 +279,19 @@ func (f *FileUpload) WithFileNames(enabled bool) *FileUpload {
 
 // FetchFileInformation enables browser metadata requests for existing files by
 // default. Disabling them doesn't skip server-side validation on submission.
-func (f *FileUpload) FetchFileInformation(enabled bool) *FileUpload {
-	f.fetchFileInformation = enabled
+func (f *FileUpload) FetchFileInformation[V bool | func(ctx *filament.Context) (bool, error)](enabled V) *FileUpload {
+	f.fetchFileInformation = filament.NewProp[bool](enabled)
 
 	return f
 }
 
 // MIMETypeMap replaces the browser's extension hints. Use lowercase extensions
-// without dots and only types the upload already accepts. Pass nil to clear.
-func (f *FileUpload) MIMETypeMap(hints map[string]string) *FileUpload {
-	f.mimeTypeMap = make(map[string]string, len(hints))
-	maps.Copy(f.mimeTypeMap, hints)
-
-	return f
-}
-
-// AppendFiles places new files last by default, or first when false.
-func (f *FileUpload) AppendFiles[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](appendFiles V) *FileUpload {
-	f.appendFiles = filament.NewProp[bool](appendFiles)
+// without dots and only types the field accepts. An empty map clears them.
+func (f *FileUpload) MIMETypeMap[V map[string]string | func(ctx *filament.Context) (map[string]string, error)](hints V) *FileUpload {
+	f.mimeTypeMap = filament.NewProp[map[string]string](hints)
+	if fixedHints, ok := any(hints).(map[string]string); ok {
+		f.mimeTypeMap = filament.NewProp[map[string]string](maps.Clone(fixedHints))
+	}
 
 	return f
 }
@@ -168,10 +303,10 @@ func (f *FileUpload) Reorderable[V bool | func(ctx *filament.Context) (bool, err
 	return f
 }
 
-// Removable shows the remove action by default. Removing a file from the
+// Deletable shows the delete action by default. Deleting a file from the
 // form doesn't delete it from storage.
-func (f *FileUpload) Removable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](removable V) *FileUpload {
-	f.removable = filament.NewProp[bool](removable)
+func (f *FileUpload) Deletable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](deletable V) *FileUpload {
+	f.deletable = filament.NewProp[bool](deletable)
 
 	return f
 }
@@ -190,33 +325,40 @@ func (f *FileUpload) Previewable[V bool | func(ctx *filament.Context) (bool, err
 	return f
 }
 
-// Openable offers to open a file with [filament.Upload.OpenURLUsing] or the preview link.
+// Openable offers to open a file with the link from
+// [FileUpload.GetOpenableFileURLUsing] or its preview link.
 func (f *FileUpload) Openable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](openable V) *FileUpload {
 	f.openable = filament.NewProp[bool](openable)
 
 	return f
 }
 
-// Downloadable offers a download with a link from [filament.Upload.DownloadURLUsing].
+// Downloadable offers a download with the link from
+// [FileUpload.GetDownloadableFileURLUsing].
 func (f *FileUpload) Downloadable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](downloadable V) *FileUpload {
 	f.downloadable = filament.NewProp[bool](downloadable)
 
 	return f
 }
 
-// Layout selects list (the default), grid or avatar without changing image settings.
-func (f *FileUpload) Layout(layout string) *FileUpload {
-	f.layout = layout
+// PanelLayout lists files in a "grid" instead of rows. An empty layout
+// restores the rows.
+func (f *FileUpload) PanelLayout[V string | func(ctx *filament.Context) (string, error)](layout V) *FileUpload {
+	f.panelLayout = filament.NewProp[string](layout)
 
 	return f
 }
 
-// Avatar configures a single square image with a 500 by 500 cover resize,
-// without upscaling. Call [FileUpload.Image] afterwards to replace those options.
+// Avatar shows one image as a compact circle. It also accepts only images and
+// crops them to a square resized to cover 500 by 500 pixels, without
+// upscaling; later calls replace each of those settings.
 func (f *FileUpload) Avatar() *FileUpload {
-	return f.Multiple(false).MaxFiles(1).Layout("avatar").Image(&FileUploadImage{
-		AspectRatio: 1, ResizeWidth: 500, ResizeHeight: 500, ResizeMode: "cover",
-	})
+	f.avatar = true
+
+	return f.Multiple(false).MaxFiles(1).Image().ImageAspectRatio("1:1").
+		AutomaticallyCropImagesToAspectRatio(true).AutomaticallyResizeImagesMode("cover").
+		AutomaticallyResizeImagesToWidth(500).AutomaticallyResizeImagesToHeight(500).
+		AutomaticallyUpscaleImagesWhenResizing(false)
 }
 
 // Placeholder sets the file picker's hint.
@@ -240,75 +382,185 @@ func (f *FileUpload) UploadFailedMessage[V string | func(ctx *filament.Context) 
 	return f
 }
 
-// Image replaces the image settings, or disables image mode with nil.
-func (f *FileUpload) Image(options *FileUploadImage) *FileUpload {
-	f.image = nil
-	if options != nil {
-		f.image = new(*options)
-		f.image.AspectRatioOptions = slices.Clone(options.AspectRatioOptions)
+// ImageEditor lets the user crop, rotate and adjust each image before it
+// uploads. Turn it off, the default, to upload images as chosen.
+func (f *FileUpload) ImageEditor[V bool | func(ctx *filament.Context) (bool, error)](enabled V) *FileUpload {
+	f.imageEditor = filament.NewProp[bool](enabled)
+
+	return f
+}
+
+// CircleCropper masks the editor's crop as a circle, cropping it 1:1.
+func (f *FileUpload) CircleCropper[V bool | func(ctx *filament.Context) (bool, error)](enabled V) *FileUpload {
+	f.circleCropper = filament.NewProp[bool](enabled)
+
+	return f
+}
+
+// ImageAspectRatio requires each image to match a "W:H" ratio, such as
+// "16:9", or one of a list of them, within half a pixel, checked on the
+// server when the form submits. It takes a ratio, a list, or a callback that
+// returns the list. The first ratio is the one the browser crops to with
+// [FileUpload.AutomaticallyCropImagesToAspectRatio] and the editor starts
+// with. An empty list removes the requirement.
+func (f *FileUpload) ImageAspectRatio[V string | []string | func(ctx *filament.Context) ([]string, error)](ratios V) *FileUpload {
+	switch ratios := any(ratios).(type) {
+	case string:
+		f.imageAspectRatios = filament.NewProp[[]string]([]string{ratios})
+	case []string:
+		f.imageAspectRatios = filament.NewProp[[]string](slices.Clone(ratios))
+	default:
+		f.imageAspectRatios = filament.NewProp[[]string](ratios)
 	}
 
 	return f
 }
 
-// Problems reports invalid file limits, layout or image settings.
-func (f *FileUpload) Problems() []string {
-	var problems []string
-	maximum := f.maximum()
-	if maximum < 1 || !f.multiple && maximum != 1 {
-		problems = append(problems, "MaxFiles must be positive and exactly one unless Multiple is enabled")
-	}
-	if f.minFiles < 0 || f.minFiles > maximum {
-		problems = append(problems, "MinFiles must be between zero and MaxFiles")
-	}
-	if f.maxParallelUploads < 1 {
-		problems = append(problems, "MaxParallelUploads must be positive")
-	}
-	if f.layout != "list" && f.layout != "grid" && f.layout != "avatar" {
-		problems = append(problems, "Layout must be list, grid or avatar")
-	}
-	if f.layout == "avatar" && maximum > 1 {
-		problems = append(problems, "The avatar layout requires MaxFiles of one")
-	}
-	if f.image != nil {
-		problems = append(problems, f.image.problems()...)
-	}
-	if problem := f.transferProblem(); problem != "" {
-		problems = append(problems, problem)
-	}
+// AutomaticallyCropImagesToAspectRatio crops each image in the browser to
+// its single [FileUpload.ImageAspectRatio], around the centre, before it uploads.
+func (f *FileUpload) AutomaticallyCropImagesToAspectRatio[V bool | func(ctx *filament.Context) (bool, error)](enabled V) *FileUpload {
+	f.cropToAspectRatio = filament.NewProp[bool](enabled)
 
-	return problems
+	return f
 }
 
-// Props derives the transfer settings from the field's upload policy.
-func (f *FileUpload) Props(*filament.Context, filament.ResolvedField) (any, error) {
-	settings := f.upload.TransferSettings()
+// AutomaticallyOpenImageEditorForAspectRatio asks the user to crop an image
+// that doesn't match its single [FileUpload.ImageAspectRatio], even without
+// [FileUpload.ImageEditor].
+func (f *FileUpload) AutomaticallyOpenImageEditorForAspectRatio[V bool | func(ctx *filament.Context) (bool, error)](enabled V) *FileUpload {
+	f.openEditorForAspectRatio = filament.NewProp[bool](enabled)
+
+	return f
+}
+
+// ImageEditorAspectRatioOptions lists the "W:H" ratios the editor offers. An
+// empty ratio offers a free crop.
+func (f *FileUpload) ImageEditorAspectRatioOptions[V []string | func(ctx *filament.Context) ([]string, error)](ratios V) *FileUpload {
+	f.editorAspectRatioOptions = filament.NewProp[[]string](ratios)
+	if fixedRatios, ok := any(ratios).([]string); ok {
+		f.editorAspectRatioOptions = filament.NewProp[[]string](slices.Clone(fixedRatios))
+	}
+
+	return f
+}
+
+// AutomaticallyResizeImagesMode sets how the browser resizes images to the
+// width and height: "contain" within them, "cover" them (the default) or
+// "force" both.
+func (f *FileUpload) AutomaticallyResizeImagesMode[V string | func(ctx *filament.Context) (string, error)](mode V) *FileUpload {
+	f.resizeMode = filament.NewProp[string](mode)
+
+	return f
+}
+
+// AutomaticallyResizeImagesToWidth resizes images in the browser to this many
+// pixels wide before they upload. Zero, the default, leaves the width.
+func (f *FileUpload) AutomaticallyResizeImagesToWidth[V int | func(ctx *filament.Context) (int, error)](width V) *FileUpload {
+	f.resizeWidth = filament.NewProp[int](width)
+
+	return f
+}
+
+// AutomaticallyResizeImagesToHeight resizes images in the browser to this many
+// pixels high before they upload. Zero, the default, leaves the height.
+func (f *FileUpload) AutomaticallyResizeImagesToHeight[V int | func(ctx *filament.Context) (int, error)](height V) *FileUpload {
+	f.resizeHeight = filament.NewProp[int](height)
+
+	return f
+}
+
+// AutomaticallyUpscaleImagesWhenResizing enlarges smaller images to the
+// resize width and height, by default.
+func (f *FileUpload) AutomaticallyUpscaleImagesWhenResizing[V bool | func(ctx *filament.Context) (bool, error)](enabled V) *FileUpload {
+	f.upscale = filament.NewProp[bool](enabled)
+
+	return f
+}
+
+// ImageEditorViewportWidth sets the editor's crop area width in pixels, 600 by default.
+func (f *FileUpload) ImageEditorViewportWidth[V int | func(ctx *filament.Context) (int, error)](width V) *FileUpload {
+	f.viewportWidth = filament.NewProp[int](width)
+
+	return f
+}
+
+// ImageEditorViewportHeight sets the editor's crop area height in pixels, 400 by default.
+func (f *FileUpload) ImageEditorViewportHeight[V int | func(ctx *filament.Context) (int, error)](height V) *FileUpload {
+	f.viewportHeight = filament.NewProp[int](height)
+
+	return f
+}
+
+// ImageEditorEmptyFillColor fills the area the editor's crop leaves empty,
+// such as "#000000". Empty, the default, leaves it transparent.
+func (f *FileUpload) ImageEditorEmptyFillColor[V string | func(ctx *filament.Context) (string, error)](color V) *FileUpload {
+	f.emptyFillColor = filament.NewProp[string](color)
+
+	return f
+}
+
+// EditableSVGs lets the editor convert a local SVG to a PNG before it
+// uploads. It requires [FileUpload.ImageEditor] and accepting image/png.
+func (f *FileUpload) EditableSVGs[V bool | func(ctx *filament.Context) (bool, error)](enabled V) *FileUpload {
+	f.editableSVGs = filament.NewProp[bool](enabled)
+
+	return f
+}
+
+// OrientImagesFromExif applies an image's EXIF orientation before the browser
+// processes it, by default.
+func (f *FileUpload) OrientImagesFromExif[V bool | func(ctx *filament.Context) (bool, error)](enabled V) *FileUpload {
+	f.orientFromExif = filament.NewProp[bool](enabled)
+
+	return f
+}
+
+// Problems reports invalid fixed file limits, layout and image settings.
+// Callback results are checked when the field evaluates them.
+func (f *FileUpload) Problems() []string {
+	settings, known, _ := f.settings(nil)
+
+	return f.problems(settings, f.UploadPolicy().TransferSettings().AcceptedFileTypes, known)
+}
+
+// Props derives the transfer settings from the field's effective upload policy.
+func (f *FileUpload) Props(ctx *filament.Context, field filament.ResolvedField) (any, error) {
+	settings, err := f.resolve(ctx, field)
+	if err != nil {
+		return nil, err
+	}
+
+	transfer := f.UploadPolicy().TransferSettings()
+	var panelLayout any
+	if settings.panelLayout != "" {
+		panelLayout = settings.panelLayout
+	}
 
 	return map[string]any{
-		"direct":               settings.Direct,
-		"acceptedMimeTypes":    settings.AcceptedMIMETypes,
-		"minBytes":             settings.MinBytes,
-		"maxBytes":             settings.MaxBytes,
-		"chunkBytes":           settings.ChunkBytes,
-		"mimeTypeMap":          maps.Clone(f.mimeTypeMap),
-		"fetchFileInformation": f.fetchFileInformation,
-		"multiple":             f.multiple,
-		"minFiles":             f.minFiles,
-		"maxFiles":             f.maximum(),
-		"maxParallelUploads":   f.maxParallelUploads,
+		"direct":               transfer.Direct,
+		"acceptedFileTypes":    transfer.AcceptedFileTypes,
+		"minSize":              transfer.MinSize,
+		"maxSize":              transfer.MaxSize,
+		"chunkSize":            transfer.ChunkSize,
+		"mimeTypeMap":          hintsOrEmpty(settings.mimeTypeMap),
+		"fetchFileInformation": settings.fetchFileInformation,
+		"multiple":             settings.multiple,
+		"minFiles":             settings.minFiles,
+		"maxFiles":             settings.maximum(),
+		"maxParallelUploads":   settings.maxParallelUploads,
 		"withFileNames":        f.withFileNames,
-		"appendFiles":          f.appendFiles,
 		"reorderable":          f.reorderable,
-		"removable":            f.removable,
+		"deletable":            f.deletable,
 		"pasteable":            f.pasteable,
 		"previewable":          f.previewable,
 		"openable":             f.openable,
 		"downloadable":         f.downloadable,
-		"layout":               f.layout,
+		"panelLayout":          panelLayout,
+		"avatar":               f.avatar,
 		"placeholder":          filament.MapProp(f.placeholder, wire.TextOrNull),
 		"uploadingMessage":     filament.MapProp(f.uploadingMessage, wire.TextOrNull),
 		"uploadFailedMessage":  filament.MapProp(f.uploadFailedMessage, wire.TextOrNull),
-		"image":                f.image.props(),
+		"image":                f.imageProps(settings),
 	}, nil
 }
 
@@ -318,8 +570,12 @@ func (f *FileUpload) DefaultState(ctx *filament.Context) (any, error) {
 }
 
 // BrowserState starts an empty multiple picker with a list, even when filled with nil.
-func (f *FileUpload) BrowserState(_ *filament.Context, value any) (any, error) {
-	if f.multiple && value == nil {
+func (f *FileUpload) BrowserState(ctx *filament.Context, value any) (any, error) {
+	multiple, err := f.multiple.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if multiple && value == nil {
 		return []any{}, nil
 	}
 
@@ -329,12 +585,18 @@ func (f *FileUpload) BrowserState(_ *filament.Context, value any) (any, error) {
 // ValidatesProtectedState rechecks references even when restored from a record.
 func (f *FileUpload) ValidatesProtectedState() bool { return true }
 
-// ValidateState checks all shapes and counts before reading files. It never
-// creates links, copies files or deletes them.
+// ValidateState checks all shapes and counts before reading files, then each
+// file's image ratio and any [Dimensions] in its rules. It never creates
+// links, copies files or deletes them.
 func (f *FileUpload) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
+	settings, err := f.resolve(ctx, field)
+	if err != nil {
+		return "", err
+	}
+
 	invalid := field.ValidationMessage("file", "The selected :attribute is invalid.")
 	var items []any
-	if f.multiple {
+	if settings.multiple {
 		var ok bool
 		items, ok = value.([]any)
 		if !ok {
@@ -346,12 +608,12 @@ func (f *FileUpload) ValidateState(ctx *filament.Context, value any, field filam
 	if len(items) == 0 && field.IsRequired() {
 		return field.RequiredError(nil), nil
 	}
-	if len(items) < f.minFiles {
+	if len(items) < settings.minFiles {
 		message := field.ValidationMessage("min_files", "The :attribute field must have at least :min files.")
 
-		return strings.ReplaceAll(message, ":min", strconv.Itoa(f.minFiles)), nil
+		return strings.ReplaceAll(message, ":min", strconv.Itoa(settings.minFiles)), nil
 	}
-	if maximum := f.maximum(); len(items) > maximum {
+	if maximum := settings.maximum(); len(items) > maximum {
 		message := field.ValidationMessage("max_files", "The :attribute field must not have more than :max files.")
 
 		return strings.ReplaceAll(message, ":max", strconv.Itoa(maximum)), nil
@@ -376,9 +638,25 @@ func (f *FileUpload) ValidateState(ctx *filament.Context, value any, field filam
 		references = append(references, reference)
 	}
 
+	var dimensions []*Dimensions
+	for _, rule := range field.Rules() {
+		if limits, ok := rule.(*Dimensions); ok {
+			if problems := limits.Problems(); len(problems) > 0 {
+				return "", fmt.Errorf("filament: file upload %q: %s", field.StatePath(), strings.Join(problems, "; "))
+			}
+			dimensions = append(dimensions, limits)
+		}
+	}
+	ratios := make([]float64, 0, len(settings.imageAspectRatios))
+	for _, text := range settings.imageAspectRatios {
+		ratio, _ := parseRatio(text)
+		ratios = append(ratios, ratio)
+	}
+	checksImage := len(ratios) > 0 || len(dimensions) > 0
+
 	upload := ctx.Upload("")
 	for _, reference := range references {
-		file, contents, err := upload.Inspect(reference, f.image != nil)
+		file, contents, err := upload.Inspect(reference, checksImage)
 		if err != nil {
 			switch web.StatusOf(err) {
 			case http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity:
@@ -387,7 +665,7 @@ func (f *FileUpload) ValidateState(ctx *filament.Context, value any, field filam
 
 			return "", err
 		}
-		if f.image != nil && !f.image.accepts(file.MIMEType, contents) {
+		if checksImage && !imageMatches(file.MIMEType, contents, ratios, dimensions) {
 			return field.ValidationMessage("dimensions", "The :attribute field has invalid image dimensions."), nil
 		}
 	}
@@ -395,37 +673,254 @@ func (f *FileUpload) ValidateState(ctx *filament.Context, value any, field filam
 	return "", nil
 }
 
-func (f *FileUpload) maximum() int {
-	if f.maxFiles != nil {
-		return *f.maxFiles
-	}
-	if f.multiple {
+type fileUploadSettings struct {
+	multiple                 bool
+	minFiles                 int
+	maxFiles                 int
+	maxParallelUploads       int
+	fetchFileInformation     bool
+	mimeTypeMap              map[string]string
+	panelLayout              string
+	imageEditor              bool
+	circleCropper            bool
+	imageAspectRatios        []string
+	cropToAspectRatio        bool
+	openEditorForAspectRatio bool
+	editorAspectRatioOptions []string
+	resizeMode               string
+	resizeWidth              int
+	resizeHeight             int
+	upscale                  bool
+	viewportWidth            int
+	viewportHeight           int
+	emptyFillColor           string
+	editableSVGs             bool
+	orientFromExif           bool
+}
+
+func (s fileUploadSettings) maximum() int {
+	switch {
+	case s.maxFiles != 0:
+		return s.maxFiles
+	case s.multiple:
 		return 30
 	}
 
 	return 1
 }
 
-func (f *FileUpload) transferProblem() string {
-	if f.upload == nil {
-		return "Upload requires a policy"
-	}
-	settings := f.upload.TransferSettings()
-	for extension, mimeType := range f.mimeTypeMap {
-		if !fileExtension.MatchString(extension) || !slices.Contains(settings.AcceptedMIMETypes, mimeType) {
-			return "MIMETypeMap must map lowercase ASCII letters and digits without a dot to accepted MIME types"
+// The browser only processes images when one of these asks it to.
+func (s fileUploadSettings) processesImages() bool {
+	return s.imageEditor || s.cropToAspectRatio || s.openEditorForAspectRatio || s.resizeWidth > 0 || s.resizeHeight > 0
+}
+
+// settingReader evaluates settings for a request, or reads their fixed values
+// at startup without a context, noting which are callbacks.
+type settingReader struct {
+	ctx     *filament.Context
+	dynamic map[string]bool
+	err     error
+}
+
+func read[T any](reader *settingReader, name string, setting filament.Prop[T]) T {
+	if reader.ctx == nil {
+		value, fixed := setting.Value()
+		if !fixed {
+			reader.dynamic[name] = true
 		}
+
+		return value
 	}
-	if f.image != nil {
-		for _, mimeType := range settings.AcceptedMIMETypes {
-			if mimeType != "image/png" && mimeType != "image/jpeg" && mimeType != "image/webp" {
-				return "Image requires AcceptedMIMETypes limited to image/png, image/jpeg and image/webp"
-			}
-		}
-		if f.image.ImportSVG && !slices.Contains(settings.AcceptedMIMETypes, "image/png") {
-			return "ImportSVG requires AcceptedMIMETypes to include image/png"
+	value, err := setting.Resolve(reader.ctx)
+	if reader.err == nil {
+		reader.err = err
+	}
+
+	return value
+}
+
+// settings returns the field's settings and whether each named one is known.
+// Without a context, callbacks are unknown.
+func (f *FileUpload) settings(ctx *filament.Context) (fileUploadSettings, func(names ...string) bool, error) {
+	reader := &settingReader{ctx: ctx, dynamic: map[string]bool{}}
+	settings := fileUploadSettings{
+		multiple:                 read(reader, "Multiple", f.multiple),
+		minFiles:                 read(reader, "MinFiles", f.minFiles),
+		maxFiles:                 read(reader, "MaxFiles", f.maxFiles),
+		maxParallelUploads:       read(reader, "MaxParallelUploads", f.maxParallelUploads),
+		fetchFileInformation:     read(reader, "FetchFileInformation", f.fetchFileInformation),
+		mimeTypeMap:              read(reader, "MIMETypeMap", f.mimeTypeMap),
+		panelLayout:              read(reader, "PanelLayout", f.panelLayout),
+		imageEditor:              read(reader, "ImageEditor", f.imageEditor),
+		circleCropper:            read(reader, "CircleCropper", f.circleCropper),
+		imageAspectRatios:        read(reader, "ImageAspectRatio", f.imageAspectRatios),
+		cropToAspectRatio:        read(reader, "AutomaticallyCropImagesToAspectRatio", f.cropToAspectRatio),
+		openEditorForAspectRatio: read(reader, "AutomaticallyOpenImageEditorForAspectRatio", f.openEditorForAspectRatio),
+		editorAspectRatioOptions: read(reader, "ImageEditorAspectRatioOptions", f.editorAspectRatioOptions),
+		resizeMode:               read(reader, "AutomaticallyResizeImagesMode", f.resizeMode),
+		resizeWidth:              read(reader, "AutomaticallyResizeImagesToWidth", f.resizeWidth),
+		resizeHeight:             read(reader, "AutomaticallyResizeImagesToHeight", f.resizeHeight),
+		upscale:                  read(reader, "AutomaticallyUpscaleImagesWhenResizing", f.upscale),
+		viewportWidth:            read(reader, "ImageEditorViewportWidth", f.viewportWidth),
+		viewportHeight:           read(reader, "ImageEditorViewportHeight", f.viewportHeight),
+		emptyFillColor:           read(reader, "ImageEditorEmptyFillColor", f.emptyFillColor),
+		editableSVGs:             read(reader, "EditableSVGs", f.editableSVGs),
+		orientFromExif:           read(reader, "OrientImagesFromExif", f.orientFromExif),
+	}
+	known := func(names ...string) bool {
+		return !slices.ContainsFunc(names, func(name string) bool { return reader.dynamic[name] })
+	}
+
+	return settings, known, reader.err
+}
+
+// resolve evaluates the settings for a request and rejects invalid callback
+// results, which are mistakes in the program.
+func (f *FileUpload) resolve(ctx *filament.Context, field filament.ResolvedField) (fileUploadSettings, error) {
+	settings, _, err := f.settings(ctx)
+	if err != nil {
+		return settings, err
+	}
+	everything := func(...string) bool { return true }
+	if problems := f.problems(settings, f.UploadPolicy().TransferSettings().AcceptedFileTypes, everything); len(problems) > 0 {
+		return settings, fmt.Errorf("filament: file upload %q: %s", field.StatePath(), strings.Join(problems, "; "))
+	}
+
+	return settings, nil
+}
+
+func (f *FileUpload) problems(settings fileUploadSettings, accepted []string, known func(names ...string) bool) []string {
+	var problems []string
+	add := func(failed bool, problem string) {
+		if failed {
+			problems = append(problems, problem)
 		}
 	}
 
-	return ""
+	maximum := settings.maximum()
+	counts := known("Multiple", "MaxFiles")
+	add(counts && (maximum < 1 || !settings.multiple && maximum != 1), "MaxFiles must be positive and exactly one unless Multiple is enabled")
+	add(known("MinFiles") && (settings.minFiles < 0 || counts && settings.minFiles > maximum), "MinFiles must be between zero and MaxFiles")
+	add(known("MaxParallelUploads") && settings.maxParallelUploads < 1, "MaxParallelUploads must be positive")
+	add(known("PanelLayout") && settings.panelLayout != "" && settings.panelLayout != "grid", `PanelLayout must be empty or "grid"`)
+	add(f.avatar && counts && maximum > 1, "Avatar allows at most one file")
+	add(known("MIMETypeMap") && slices.ContainsFunc(slices.Collect(maps.Keys(settings.mimeTypeMap)), func(extension string) bool {
+		return !fileExtension.MatchString(extension) || !slices.Contains(accepted, settings.mimeTypeMap[extension])
+	}), "MIMETypeMap must map lowercase ASCII letters and digits without a dot to accepted file types")
+
+	invalidRatio := func(ratio string) bool {
+		_, ok := parseRatio(ratio)
+
+		return !ok
+	}
+	add(known("ImageAspectRatio") && slices.ContainsFunc(settings.imageAspectRatios, invalidRatio), `ImageAspectRatio must be "W:H" with positive decimal numbers`)
+	add(known("ImageEditorAspectRatioOptions") && slices.ContainsFunc(settings.editorAspectRatioOptions, func(ratio string) bool {
+		return ratio != "" && invalidRatio(ratio)
+	}), `ImageEditorAspectRatioOptions must be "W:H" with positive decimal numbers, or empty for a free crop`)
+	add(known("AutomaticallyCropImagesToAspectRatio", "ImageAspectRatio") && settings.cropToAspectRatio && len(settings.imageAspectRatios) != 1,
+		"AutomaticallyCropImagesToAspectRatio requires exactly one ImageAspectRatio")
+	add(known("AutomaticallyOpenImageEditorForAspectRatio", "ImageAspectRatio") && settings.openEditorForAspectRatio && len(settings.imageAspectRatios) != 1,
+		"AutomaticallyOpenImageEditorForAspectRatio requires exactly one ImageAspectRatio")
+	add(known("EditableSVGs", "ImageEditor") && settings.editableSVGs && !settings.imageEditor, "EditableSVGs requires ImageEditor")
+	add(known("EditableSVGs") && settings.editableSVGs && !slices.Contains(accepted, "image/png"), "EditableSVGs requires AcceptedFileTypes to include image/png")
+	processing := known("ImageEditor", "AutomaticallyCropImagesToAspectRatio", "AutomaticallyOpenImageEditorForAspectRatio",
+		"AutomaticallyResizeImagesToWidth", "AutomaticallyResizeImagesToHeight") && settings.processesImages()
+	add(processing && slices.ContainsFunc(accepted, func(mimeType string) bool { return !slices.Contains(imageFileTypes, mimeType) }),
+		"browser image processing requires AcceptedFileTypes limited to image/jpeg, image/png and image/webp")
+	add(known("AutomaticallyResizeImagesToWidth", "AutomaticallyResizeImagesToHeight") && (settings.resizeWidth < 0 || settings.resizeHeight < 0),
+		"AutomaticallyResizeImagesToWidth and AutomaticallyResizeImagesToHeight must be positive, or zero to leave them unset")
+	add(known("ImageEditorViewportWidth", "ImageEditorViewportHeight") && (settings.viewportWidth < 1 || settings.viewportHeight < 1),
+		"ImageEditorViewportWidth and ImageEditorViewportHeight must be positive")
+	add(known("AutomaticallyResizeImagesMode") && !slices.Contains(resizeModes, settings.resizeMode),
+		"AutomaticallyResizeImagesMode must be contain, cover or force")
+
+	return problems
+}
+
+func (f *FileUpload) imageProps(settings fileUploadSettings) any {
+	if !settings.processesImages() {
+		return nil
+	}
+
+	var ratio any
+	if len(settings.imageAspectRatios) > 0 {
+		ratio, _ = parseRatio(settings.imageAspectRatios[0])
+	}
+	options := make([]any, 0, len(settings.editorAspectRatioOptions))
+	for _, option := range settings.editorAspectRatioOptions {
+		if option == "" {
+			options = append(options, nil)
+
+			continue
+		}
+		value, _ := parseRatio(option)
+		options = append(options, value)
+	}
+
+	return map[string]any{
+		"imageEditor":                                settings.imageEditor,
+		"circleCropper":                              settings.circleCropper,
+		"editableSvgs":                               settings.editableSVGs,
+		"orientImagesFromExif":                       settings.orientFromExif,
+		"imageAspectRatio":                           ratio,
+		"automaticallyCropImagesToAspectRatio":       settings.cropToAspectRatio,
+		"automaticallyOpenImageEditorForAspectRatio": settings.openEditorForAspectRatio,
+		"imageEditorAspectRatioOptions":              options,
+		"automaticallyResizeImagesMode":              settings.resizeMode,
+		"automaticallyResizeImagesToWidth":           positiveOrNull(settings.resizeWidth),
+		"automaticallyResizeImagesToHeight":          positiveOrNull(settings.resizeHeight),
+		"automaticallyUpscaleImagesWhenResizing":     settings.upscale,
+		"imageEditorViewportWidth":                   settings.viewportWidth,
+		"imageEditorViewportHeight":                  settings.viewportHeight,
+		"imageEditorEmptyFillColor":                  wire.TextOrNull(settings.emptyFillColor),
+	}
+}
+
+// parseRatio returns a "W:H" ratio of plain decimal numbers as width divided
+// by height.
+func parseRatio(ratio string) (float64, bool) {
+	if !aspectRatio.MatchString(ratio) {
+		return 0, false
+	}
+	widthText, heightText, _ := strings.Cut(ratio, ":")
+	width, widthErr := strconv.ParseFloat(widthText, 64)
+	height, heightErr := strconv.ParseFloat(heightText, 64)
+	value := width / height
+
+	return value, widthErr == nil && heightErr == nil && width > 0 && height > 0 &&
+		value > 0 && !math.IsInf(value, 0) && !math.IsNaN(value)
+}
+
+func imageMatches(mimeType string, contents []byte, ratios []float64, dimensions []*Dimensions) bool {
+	configuration, format, err := image.DecodeConfig(bytes.NewReader(contents))
+	if err != nil || "image/"+format != mimeType || configuration.Width <= 0 || configuration.Height <= 0 {
+		return false
+	}
+	for _, limits := range dimensions {
+		if !limits.allows(configuration.Width, configuration.Height) {
+			return false
+		}
+	}
+	if len(ratios) == 0 {
+		return true
+	}
+
+	// Allow half a pixel on the short edge, plus floating-point error.
+	width, height := float64(configuration.Width), float64(configuration.Height)
+
+	return slices.ContainsFunc(ratios, func(ratio float64) bool {
+		if ratio >= 1 {
+			return math.Abs(height-width/ratio) <= 0.500001
+		}
+
+		return math.Abs(width-height*ratio) <= 0.500001
+	})
+}
+
+func hintsOrEmpty(hints map[string]string) map[string]string {
+	if hints == nil {
+		return map[string]string{}
+	}
+
+	return maps.Clone(hints)
 }

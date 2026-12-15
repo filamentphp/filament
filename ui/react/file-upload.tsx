@@ -34,7 +34,12 @@ import { useField } from './component-methods'
 import { useUploadTarget } from './upload'
 import { UploadImageEditor } from './upload-image'
 import { UploadList } from './upload-list'
-import { type SavedFile, type Transfer, useUploadQueue } from './upload-queue'
+import {
+    type SavedFile,
+    sizeLimits,
+    type Transfer,
+    useUploadQueue,
+} from './upload-queue'
 
 const pasteTargets = new Map<
     HTMLElement,
@@ -114,11 +119,12 @@ function TransferStatus({
                 </span>
             )
 
+        const { minBytes, maxBytes } = sizeLimits(props)
         const message =
             error?.status === 413
-                ? `File exceeds ${formatFileSize(props.maxBytes)}.`
-                : transfer.prepared && transfer.prepared.size < props.minBytes
-                  ? `Choose a file of at least ${formatFileSize(props.minBytes)}.`
+                ? `File exceeds ${formatFileSize(maxBytes)}.`
+                : transfer.prepared && transfer.prepared.size < minBytes
+                  ? `Choose a file of at least ${formatFileSize(minBytes)}.`
                   : 'Upload failed.'
         return (
             <span role="alert">
@@ -211,7 +217,7 @@ function MediaPreview({
     if (Player === 'image')
         return (
             <img
-                className="fi-fo-file-preview"
+                className="fi-fo-file-upload-item-preview"
                 src={url}
                 alt=""
                 onError={onError}
@@ -220,7 +226,7 @@ function MediaPreview({
         )
     return (
         <Player
-            className="fi-fo-file-media"
+            className="fi-fo-file-upload-item-media"
             aria-label={name}
             src={url}
             preload="metadata"
@@ -257,7 +263,13 @@ function LocalPreview({ file, kind }: { file: File; kind: MediaKind }) {
     }, [file, kind])
 
     if (url === null) return <span role="status">Preview unavailable.</span>
-    if (!url) return <span className="fi-fo-file-preview" aria-hidden="true" />
+    if (!url)
+        return (
+            <span
+                className="fi-fo-file-upload-item-preview"
+                aria-hidden="true"
+            />
+        )
     return (
         <MediaPreview
             url={url}
@@ -405,18 +417,18 @@ function FileDetails({
                     }}
                 />
             )}
-            {previewable &&
-                !local &&
-                !showPreview &&
-                props.layout !== 'avatar' && (
-                    <span className="fi-fo-file-icon">
-                        <FileIcon name="document" />
-                    </span>
-                )}
+            {previewable && !local && !showPreview && !props.avatar && (
+                <span className="fi-fo-file-upload-icon">
+                    <FileIcon name="document" />
+                </span>
+            )}
             <div
-                className="fi-fo-file-info"
+                className="fi-fo-file-upload-item-info"
                 data-text-only={
-                    (!previewable && props.layout === 'list') || undefined
+                    (!previewable &&
+                        props.panelLayout === null &&
+                        !props.avatar) ||
+                    undefined
                 }
             >
                 <bdi>{name}</bdi>
@@ -485,8 +497,8 @@ function FileDetails({
                     </span>
                 )}
             </div>
-            <div className="fi-fo-file-actions">
-                {props.image?.editor &&
+            <div className="fi-fo-file-upload-item-actions">
+                {props.image?.imageEditor &&
                     edit &&
                     image &&
                     (saved.original || file?.previewUrl) && (
@@ -531,7 +543,7 @@ function FileDetails({
                     <button
                         type="button"
                         aria-label={`Remove ${entryName}`}
-                        className="fi-fo-file-remove"
+                        className="fi-fo-file-upload-item-remove"
                         title="Remove"
                         onClick={remove}
                     >
@@ -568,10 +580,10 @@ export function FileUpload({
         target.methodsUrl,
         target.revision,
         direct,
-        props.chunkBytes,
-        props.minBytes,
-        props.maxBytes,
-        props.acceptedMimeTypes,
+        props.chunkSize,
+        props.minSize,
+        props.maxSize,
+        props.acceptedFileTypes,
         props.fetchFileInformation,
         disabled,
         multiple,
@@ -610,14 +622,15 @@ function FileUploadControl(
         required,
         helperText,
         maxFiles,
-        acceptedMimeTypes,
+        acceptedFileTypes,
         mimeTypeMap,
-        maxBytes,
+        avatar,
     } = props
+    const { minBytes, maxBytes } = sizeLimits(props)
     const [rejection, setRejection] = useState('')
     const reorderable = !disabled && props.reorderable && entries.length > 1
-    const avatar = props.layout === 'avatar'
-    const transforms = props.image && !props.image.validateOnly
+    const grid = props.panelLayout === 'grid' && !avatar
+    const transforms = props.image !== null
     const full = multiple && entries.length >= maxFiles
     const picker = useRef<HTMLDivElement>(null)
     const [controller] = useState(createFileInputController)
@@ -637,18 +650,23 @@ function FileUploadControl(
         }
     }, [controller, props.pasteable, disabled, full])
     const limit = formatFileSize(maxBytes)
-    const types = acceptedMimeTypes.map((type) =>
+    const types = acceptedFileTypes.map((type) =>
         type.split('/')[1].toUpperCase(),
     )
-    if (props.image?.importSvg) types.push('SVG to PNG')
+    if (props.image?.editableSvgs) types.push('SVG to PNG')
 
     return (
         <Field
             name={props.name}
             invalid={field.error ? true : undefined}
             disabled={disabled}
-            className="fi-fo-field fi-fo-file-upload"
-            data-layout={props.layout}
+            className={[
+                'fi-fo-field fi-fo-file-upload',
+                avatar && 'fi-fo-file-upload-avatar',
+            ]
+                .filter(Boolean)
+                .join(' ')}
+            data-panel-layout={grid ? 'grid' : undefined}
         >
             <FieldLabel
                 className="fi-fo-field-label"
@@ -656,23 +674,26 @@ function FileUploadControl(
             >
                 {label}
                 {required && (
-                    <span className="fi-fo-file-required"> (required)</span>
+                    <span className="fi-fo-file-upload-required">
+                        {' '}
+                        (required)
+                    </span>
                 )}
             </FieldLabel>
-            <div className="fi-fo-file-picker" ref={picker}>
+            <div className="fi-fo-file-upload-input-ctn" ref={picker}>
                 <FileInput
                     controller={controller}
                     value={[]}
                     multiple={multiple}
                     disabled={disabled || full}
                     accept={[
-                        ...acceptedMimeTypes,
-                        ...(props.image?.importSvg ? ['image/svg+xml'] : []),
+                        ...acceptedFileTypes,
+                        ...(props.image?.editableSvgs ? ['image/svg+xml'] : []),
                         ...Object.keys(mimeTypeMap).map(
                             (extension) => `.${extension}`,
                         ),
                     ]}
-                    minSize={transforms ? undefined : props.minBytes}
+                    minSize={transforms ? undefined : minBytes}
                     maxSize={transforms ? undefined : maxBytes}
                     maxFiles={
                         multiple ? Math.max(1, maxFiles - entries.length) : 1
@@ -692,7 +713,7 @@ function FileUploadControl(
                             rejected.reasons.includes('too-many-files')
                                 ? `Choose up to ${maxFiles} files.`
                                 : rejected.reasons.includes('file-too-small')
-                                  ? `Choose a file of at least ${formatFileSize(props.minBytes)}.`
+                                  ? `Choose a file of at least ${formatFileSize(minBytes)}.`
                                   : rejected.reasons.includes('name')
                                     ? 'Choose a shorter file name without slashes or control characters.'
                                     : `Choose a ${types.join(' or ')} file up to ${limit}.`,
@@ -708,8 +729,8 @@ function FileUploadControl(
                         queue.add(
                             files.map((file) => {
                                 if (
-                                    acceptedMimeTypes.includes(file.type) ||
-                                    (props.image?.importSvg &&
+                                    acceptedFileTypes.includes(file.type) ||
+                                    (props.image?.editableSvgs &&
                                         file.type === 'image/svg+xml')
                                 )
                                     return file
@@ -727,13 +748,13 @@ function FileUploadControl(
                     }}
                 >
                     <FileInputDropzone
-                        className="fi-fo-file-dropzone"
+                        className="fi-fo-file-upload-dropzone"
                         data-upload-zone=""
                     >
-                        <span className="fi-fo-file-icon">
+                        <span className="fi-fo-file-upload-icon">
                             <FileIcon name={avatar ? 'avatar' : 'upload'} />
                         </span>
-                        <div className="fi-fo-file-invitation">
+                        <div className="fi-fo-file-upload-placeholder">
                             <FileInputTrigger
                                 id={field.id}
                                 aria-invalid={!!field.error || undefined}
@@ -756,25 +777,31 @@ function FileUploadControl(
                                             : 'Choose file')}
                             </FileInputTrigger>
                             {!full && !disabled && (
-                                <span className="fi-fo-file-drop-hint">
+                                <span className="fi-fo-file-upload-drop-hint">
                                     {' '}
                                     or drag and drop
                                 </span>
                             )}
                         </div>
-                        <span className="fi-fo-file-limits">
+                        <span className="fi-fo-file-upload-limits">
                             {types.join(', ')} · {limit}
                             {multiple && ' per file'}
                         </span>
                         {multiple && (
-                            <span className="fi-fo-file-count" dir="auto">
+                            <span
+                                className="fi-fo-file-upload-count"
+                                dir="auto"
+                            >
                                 {entries.length} of {maxFiles}
                             </span>
                         )}
                     </FileInputDropzone>
                 </FileInput>
                 {rejection && (
-                    <div role="alert" className="fi-fo-field-wrp-error-message">
+                    <div
+                        role="alert"
+                        className="fi-fo-field-wrp-error-message fi-fo-file-upload-error-message"
+                    >
                         {rejection}
                     </div>
                 )}
@@ -782,7 +809,7 @@ function FileUploadControl(
                     <UploadList
                         label={label}
                         entries={entries}
-                        grid={props.layout === 'grid'}
+                        grid={grid}
                         reorderable={reorderable}
                         onReorder={queue.reorder}
                     >
@@ -808,7 +835,7 @@ function FileUploadControl(
                                     disabled={disabled}
                                     retry={
                                         transfer.invalidSize &&
-                                        !props.image?.editor
+                                        !props.image?.imageEditor
                                             ? undefined
                                             : () => queue.retry(entry)
                                     }
@@ -821,7 +848,7 @@ function FileUploadControl(
                                     {props.previewable && saved?.local && (
                                         <div
                                             key={saved.local.id}
-                                            className="fi-fo-file-local"
+                                            className="fi-fo-file-upload-item-local"
                                         >
                                             <LocalPreview
                                                 file={saved.local.file}
@@ -839,7 +866,7 @@ function FileUploadControl(
                                             remove={
                                                 disabled ||
                                                 transfer ||
-                                                !props.removable
+                                                !props.deletable
                                                     ? undefined
                                                     : () => {
                                                           setRejection('')
@@ -867,10 +894,11 @@ function FileUploadControl(
                                     {transfer && !editingSaved && (
                                         <div
                                             key={transfer.id}
-                                            className="fi-fo-file-transfer"
+                                            className="fi-fo-file-upload-item-transfer"
                                             data-text-only={
                                                 (!props.previewable &&
-                                                    props.layout === 'list') ||
+                                                    !grid &&
+                                                    !avatar) ||
                                                 undefined
                                             }
                                         >
@@ -882,7 +910,7 @@ function FileUploadControl(
                                                         kind={pendingKind}
                                                     />
                                                 )}
-                                            <div className="fi-fo-file-info">
+                                            <div className="fi-fo-file-upload-item-info">
                                                 <bdi>{name}</bdi>
                                                 <TransferStatus
                                                     transfer={transfer}

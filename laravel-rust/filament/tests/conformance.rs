@@ -28,8 +28,8 @@ use std::time::Duration;
 
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
-    BoxFuture, Field, FieldBase, FileUpload, FileUploadImage, FileUploadLayout, Form, InputType,
-    Live, Repeater, ResolvedField, Select, SelectOption, TextInput,
+    BoxFuture, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, InputType, Live,
+    Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
@@ -165,20 +165,20 @@ fn fixture() -> Panel {
     let expressions = expressions();
 
     let documents = Upload::new("documents")
-        .max_bytes(68)
-        .accepted_mime_types(["image/png"])
+        .max_size(1)
+        .accepted_file_types(["image/png"])
         .scope_using(|_| async { Ok(Some("member".to_owned())) })
         .preview_url_using(|_, _| async { Ok(Some(String::new())) })
-        .download_url_using(|_, _| async { Ok(Some(" \u{a0}\u{feff}".to_owned())) });
+        .get_downloadable_file_url_using(|_, _| async { Ok(Some(" \u{a0}\u{feff}".to_owned())) });
     let receipts = Upload::new("receipts")
-        .max_bytes(68)
-        .accepted_mime_types(["image/png"])
+        .max_size(1)
+        .accepted_file_types(["image/png"])
         .rate_limit(1)
         .metadata_rate_limit(2)
         .scope_using(|_| async { Ok(Some("member".to_owned())) });
     let restricted = Upload::new("restricted")
-        .max_bytes(1024)
-        .accepted_mime_types(["image/png"])
+        .max_size(1)
+        .accepted_file_types(["image/png"])
         .scope_using(|_| async { Ok(None) });
 
     Panel::new("admin").pages([
@@ -233,10 +233,11 @@ fn fixture() -> Panel {
                     .multiple(true)
                     .with_file_names(true)
                     .reorderable(true)
-                    .layout(FileUploadLayout::Grid)
+                    .panel_layout(FileUploadPanelLayout::Grid)
                     .max_files(2)
                     .max_parallel_uploads(1)
-                    .image(FileUploadImage::new().editor(true).aspect_ratio(1.0)),
+                    .image_editor(true)
+                    .image_aspect_ratio("1:1"),
             ])
             .submit_using(|_, _: Value| async { Ok(()) })]),
         repeater_operations(),

@@ -5,9 +5,11 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\FileUploadImage;
 use Filament\Forms\Rules\FileUploadValue;
 use Filament\Upload;
+use Illuminate\Http\File;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rules\Dimensions;
 use LogicException;
 use stdClass;
 
@@ -15,33 +17,40 @@ class FileUpload extends Field
 {
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
-    /** @var array<array-key, string> */
-    protected array $mimeTypeMap = [];
+    /** @var list<string> */
+    protected const array IMAGE_FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-    protected bool $isMultiple = false;
+    /** @var array<array-key, string> | Closure(mixed ...): array<array-key, string> */
+    protected array | Closure $mimeTypeMap = [];
+
+    protected bool | Closure $isMultiple = false;
 
     protected bool $hasDefault = false;
 
-    protected int $minFiles = 0;
+    /** @var int | Closure(mixed ...): int */
+    protected int | Closure $minFiles = 0;
 
-    protected ?int $maxFiles = null;
+    /** @var int | Closure(mixed ...): ?int | null */
+    protected int | Closure | null $maxFiles = null;
 
-    protected int $maxParallelUploads = 2;
+    /** @var int | Closure(mixed ...): int */
+    protected int | Closure $maxParallelUploads = 2;
 
     protected bool $withFileNames = false;
 
-    protected bool | Closure $storeFiles = false;
+    protected bool | Closure $shouldStoreFiles = true;
 
-    protected bool $fetchFileInformation = true;
+    protected bool | Closure $shouldMoveFiles = false;
 
-    /** @var bool | Expression<bool> | Closure */
-    protected bool | Expression | Closure $appendFiles = true;
+    protected ?Closure $saveUploadedFileUsing = null;
+
+    protected bool | Closure $shouldFetchFileInformation = true;
 
     /** @var bool | Expression<bool> | Closure */
     protected bool | Expression | Closure $isReorderable = false;
 
     /** @var bool | Expression<bool> | Closure */
-    protected bool | Expression | Closure $isRemovable = true;
+    protected bool | Expression | Closure $isDeletable = true;
 
     /** @var bool | Expression<bool> | Closure */
     protected bool | Expression | Closure $isPasteable = true;
@@ -55,7 +64,10 @@ class FileUpload extends Field
     /** @var bool | Expression<bool> | Closure */
     protected bool | Expression | Closure $isDownloadable = false;
 
-    protected string $layout = 'list';
+    /** @var string | Closure(mixed ...): ?string | null */
+    protected string | Closure | null $panelLayout = null;
+
+    protected bool $isAvatar = false;
 
     /** @var string | Expression<string> | Closure | null */
     protected string | Expression | Closure | null $placeholder = null;
@@ -66,31 +78,154 @@ class FileUpload extends Field
     /** @var string | Expression<string> | Closure | null */
     protected string | Expression | Closure | null $uploadFailedMessage = null;
 
-    protected ?FileUploadImage $image = null;
+    /**
+     * Settings that replace the policy's for this field, keyed by the `Upload` setter.
+     *
+     * @var array<string, mixed>
+     */
+    protected array $uploadSettings = [];
+
+    protected bool | Closure $hasImageEditor = false;
+
+    protected bool | Closure $hasCircleCropper = false;
+
+    protected bool | Closure $canEditSvgs = false;
+
+    protected bool | Closure $shouldOrientImagesFromExif = true;
+
+    /** @var string | array<string> | Closure | null */
+    protected string | array | Closure | null $imageAspectRatio = null;
+
+    protected bool | Closure $shouldAutomaticallyCropImagesToAspectRatio = false;
+
+    protected bool | Closure $shouldAutomaticallyOpenImageEditorForAspectRatio = false;
+
+    /** @var array<string | null> | Closure */
+    protected array | Closure $imageEditorAspectRatioOptions = [];
+
+    protected string | Closure | null $automaticallyResizeImagesMode = null;
+
+    protected int | Closure | null $automaticallyResizeImagesWidth = null;
+
+    protected int | Closure | null $automaticallyResizeImagesHeight = null;
+
+    protected bool | Closure $shouldAutomaticallyUpscaleImagesWhenResizing = true;
+
+    protected int | Closure | null $imageEditorViewportWidth = null;
+
+    protected int | Closure | null $imageEditorViewportHeight = null;
+
+    protected string | Closure | null $imageEditorEmptyFillColor = null;
 
     public function getType(): string
     {
         return 'file-upload';
     }
 
-    /** @param array<string, string> $map */
-    public function mimeTypeMap(array $map): static
+    public function getUpload(): Upload
+    {
+        $upload = clone (parent::getUpload() ?? Upload::make('file-upload'));
+
+        foreach ($this->uploadSettings as $setter => $value) {
+            $upload->{$setter}($value);
+        }
+
+        return $upload;
+    }
+
+    public function disk(string | Closure | null $name): static
+    {
+        $this->uploadSettings['disk'] = $name;
+
+        return $this;
+    }
+
+    public function directory(string | Closure | null $directory): static
+    {
+        $this->uploadSettings['directory'] = $directory;
+
+        return $this;
+    }
+
+    public function visibility(string | Closure | null $visibility): static
+    {
+        $this->uploadSettings['visibility'] = $visibility;
+
+        return $this;
+    }
+
+    /** @param array<string> $types */
+    public function acceptedFileTypes(array $types): static
+    {
+        $this->uploadSettings['acceptedFileTypes'] = $types;
+
+        return $this;
+    }
+
+    public function image(): static
+    {
+        return $this->acceptedFileTypes(static::IMAGE_FILE_TYPES);
+    }
+
+    public function maxSize(int $size): static
+    {
+        $this->uploadSettings['maxSize'] = $size;
+
+        return $this;
+    }
+
+    public function minSize(?int $size): static
+    {
+        $this->uploadSettings['minSize'] = $size;
+
+        return $this;
+    }
+
+    public function getUploadedFileNameForStorageUsing(?Closure $callback): static
+    {
+        $this->uploadSettings['getUploadedFileNameForStorageUsing'] = $callback;
+
+        return $this;
+    }
+
+    public function getOpenableFileUrlUsing(?Closure $callback): static
+    {
+        $this->uploadSettings['getOpenableFileUrlUsing'] = $callback;
+
+        return $this;
+    }
+
+    public function getDownloadableFileUrlUsing(?Closure $callback): static
+    {
+        $this->uploadSettings['getDownloadableFileUrlUsing'] = $callback;
+
+        return $this;
+    }
+
+    /** @param array<string, string> | Closure $map */
+    public function mimeTypeMap(array | Closure $map): static
     {
         $this->mimeTypeMap = $map;
 
         return $this;
     }
 
-    public function multiple(bool $condition = true): static
+    /** @return array<array-key, string> */
+    public function getMimeTypeMap(Context $context): array
+    {
+        return $this->evaluate($this->mimeTypeMap, $context);
+    }
+
+    public function multiple(bool | Closure $condition = true): static
     {
         $this->isMultiple = $condition;
 
         return $this;
     }
 
-    public function isMultiple(): bool
+    public function isMultiple(Context $context): bool
     {
-        return $this->isMultiple;
+        return (bool) $this->evaluate($this->isMultiple, $context);
     }
 
     public function default(mixed $value): static
@@ -102,40 +237,45 @@ class FileUpload extends Field
 
     public function getDefault(Context $context): mixed
     {
-        return (! $this->hasDefault && $this->isMultiple())
+        return (! $this->hasDefault && $this->isMultiple($context))
             ? $this->fillValue($context, [])
             : parent::getDefault($context);
     }
 
-    public function minFiles(int $minimum): static
+    public function minFiles(int | Closure $count): static
     {
-        $this->minFiles = $minimum;
+        $this->minFiles = $count;
 
         return $this;
     }
 
-    public function getMinFiles(): int
+    public function getMinFiles(Context $context): int
     {
-        return $this->minFiles;
+        return $this->evaluate($this->minFiles, $context);
     }
 
-    public function maxFiles(?int $maximum): static
+    public function maxFiles(int | Closure | null $count): static
     {
-        $this->maxFiles = $maximum;
+        $this->maxFiles = $count;
 
         return $this;
     }
 
-    public function getMaxFiles(): int
+    public function getMaxFiles(Context $context): int
     {
-        return $this->maxFiles ?? ($this->isMultiple() ? 30 : 1);
+        return $this->evaluate($this->maxFiles, $context) ?? ($this->isMultiple($context) ? 30 : 1);
     }
 
-    public function maxParallelUploads(int $maximum): static
+    public function maxParallelUploads(int | Closure $count): static
     {
-        $this->maxParallelUploads = $maximum;
+        $this->maxParallelUploads = $count;
 
         return $this;
+    }
+
+    public function getMaxParallelUploads(Context $context): int
+    {
+        return $this->evaluate($this->maxParallelUploads, $context);
     }
 
     public function withFileNames(bool $condition = true): static
@@ -150,33 +290,47 @@ class FileUpload extends Field
         return $this->withFileNames;
     }
 
-    public function storeFiles(bool $condition = true): static
+    public function storeFiles(bool | Closure $condition = true): static
     {
-        $this->storeFiles = $condition;
+        $this->shouldStoreFiles = $condition;
 
         return $this;
     }
 
-    public function storeFileUsing(?Closure $callback): static
+    public function shouldStoreFiles(Context $context): bool
     {
-        $this->storeFiles = $callback ?? false;
+        return (bool) $this->evaluate($this->shouldStoreFiles, $context);
+    }
+
+    public function moveFiles(bool | Closure $condition = true): static
+    {
+        $this->shouldMoveFiles = $condition;
 
         return $this;
     }
 
-    public function fetchFileInformation(bool $condition = true): static
+    public function shouldMoveFiles(Context $context): bool
     {
-        $this->fetchFileInformation = $condition;
+        return (bool) $this->evaluate($this->shouldMoveFiles, $context);
+    }
+
+    public function saveUploadedFileUsing(?Closure $callback): static
+    {
+        $this->saveUploadedFileUsing = $callback;
 
         return $this;
     }
 
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function appendFiles(bool | Expression | Closure $condition = true): static
+    public function fetchFileInformation(bool | Closure $condition = true): static
     {
-        $this->appendFiles = $condition;
+        $this->shouldFetchFileInformation = $condition;
 
         return $this;
+    }
+
+    public function shouldFetchFileInformation(Context $context): bool
+    {
+        return (bool) $this->evaluate($this->shouldFetchFileInformation, $context);
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
@@ -188,9 +342,9 @@ class FileUpload extends Field
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
-    public function removable(bool | Expression | Closure $condition = true): static
+    public function deletable(bool | Expression | Closure $condition = true): static
     {
-        $this->isRemovable = $condition;
+        $this->isDeletable = $condition;
 
         return $this;
     }
@@ -227,25 +381,42 @@ class FileUpload extends Field
         return $this;
     }
 
-    public function layout(string $layout): static
+    public function panelLayout(string | Closure | null $layout): static
     {
-        $this->layout = $layout;
+        $this->panelLayout = $layout;
 
         return $this;
     }
 
-    public function avatar(): static
+    public function getPanelLayout(Context $context): ?string
     {
-        return $this->multiple(false)
-            ->maxFiles(1)
-            ->layout('avatar')
-            ->image(FileUploadImage::make(aspectRatio: 1, resizeWidth: 500, resizeHeight: 500, resizeMode: 'cover'));
+        return $this->evaluate($this->panelLayout, $context);
     }
 
-    /** @param string | Expression<string> | Closure | null $text */
-    public function placeholder(string | Expression | Closure | null $text): static
+    public function avatar(): static
     {
-        $this->placeholder = $text;
+        $this->isAvatar = true;
+
+        return $this->multiple(false)
+            ->maxFiles(1)
+            ->image()
+            ->imageAspectRatio('1:1')
+            ->automaticallyCropImagesToAspectRatio()
+            ->automaticallyResizeImagesMode('cover')
+            ->automaticallyResizeImagesToWidth(500)
+            ->automaticallyResizeImagesToHeight(500)
+            ->automaticallyUpscaleImagesWhenResizing(false);
+    }
+
+    public function isAvatar(): bool
+    {
+        return $this->isAvatar;
+    }
+
+    /** @param string | Expression<string> | Closure | null $placeholder */
+    public function placeholder(string | Expression | Closure | null $placeholder): static
+    {
+        $this->placeholder = $placeholder;
 
         return $this;
     }
@@ -266,61 +437,339 @@ class FileUpload extends Field
         return $this;
     }
 
-    public function image(?FileUploadImage $options): static
+    public function imageEditor(bool | Closure $condition = true): static
     {
-        $this->image = $options;
+        $this->hasImageEditor = $condition;
 
         return $this;
     }
 
-    public function getImage(): ?FileUploadImage
+    public function circleCropper(bool | Closure $condition = true): static
     {
-        return $this->image;
+        $this->hasCircleCropper = $condition;
+
+        return $this;
+    }
+
+    public function editableSvgs(bool | Closure $condition = true): static
+    {
+        $this->canEditSvgs = $condition;
+
+        return $this;
+    }
+
+    public function orientImagesFromExif(bool | Closure $condition = true): static
+    {
+        $this->shouldOrientImagesFromExif = $condition;
+
+        return $this;
+    }
+
+    /** @param string | array<string> | Closure | null $ratio */
+    public function imageAspectRatio(string | array | Closure | null $ratio): static
+    {
+        $this->imageAspectRatio = $ratio;
+
+        return $this;
+    }
+
+    public function automaticallyCropImagesToAspectRatio(bool | Closure $condition = true): static
+    {
+        $this->shouldAutomaticallyCropImagesToAspectRatio = $condition;
+
+        return $this;
+    }
+
+    public function automaticallyOpenImageEditorForAspectRatio(bool | Closure $condition = true): static
+    {
+        $this->shouldAutomaticallyOpenImageEditorForAspectRatio = $condition;
+
+        return $this;
+    }
+
+    /** @param array<string | null> | Closure $ratios */
+    public function imageEditorAspectRatioOptions(array | Closure $ratios): static
+    {
+        $this->imageEditorAspectRatioOptions = $ratios;
+
+        return $this;
+    }
+
+    public function automaticallyResizeImagesMode(string | Closure | null $mode): static
+    {
+        $this->automaticallyResizeImagesMode = $mode;
+
+        return $this;
+    }
+
+    public function automaticallyResizeImagesToWidth(int | Closure | null $width): static
+    {
+        $this->automaticallyResizeImagesWidth = $width;
+
+        return $this;
+    }
+
+    public function automaticallyResizeImagesToHeight(int | Closure | null $height): static
+    {
+        $this->automaticallyResizeImagesHeight = $height;
+
+        return $this;
+    }
+
+    public function automaticallyUpscaleImagesWhenResizing(bool | Closure $condition = true): static
+    {
+        $this->shouldAutomaticallyUpscaleImagesWhenResizing = $condition;
+
+        return $this;
+    }
+
+    public function imageEditorViewportWidth(int | Closure | null $width): static
+    {
+        $this->imageEditorViewportWidth = $width;
+
+        return $this;
+    }
+
+    public function imageEditorViewportHeight(int | Closure | null $height): static
+    {
+        $this->imageEditorViewportHeight = $height;
+
+        return $this;
+    }
+
+    public function imageEditorEmptyFillColor(string | Closure | null $color): static
+    {
+        $this->imageEditorEmptyFillColor = $color;
+
+        return $this;
+    }
+
+    /** @return list<float> Each required ratio as width divided by height. */
+    public function getImageAspectRatios(Context $context): array
+    {
+        return array_map(static::parseRatio(...), array_values((array) $this->evaluate($this->imageAspectRatio, $context)));
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<Dimensions | string>
+     */
+    public function getDimensionRules(Context $context): array
+    {
+        $rules = [];
+
+        foreach (parent::getRules($context) as $rule) {
+            if ($rule instanceof Dimensions || (is_string($rule) && static::isDimensionRule($rule))) {
+                $rules[] = $rule;
+            }
+        }
+
+        return $rules;
+    }
+
+    /** @return list<mixed> */
+    public function getRules(Context $context): array
+    {
+        // Dimension rules check each file's checked bytes, not the submitted reference.
+        return array_values(array_filter(parent::getRules($context), static fn (mixed $rule): bool => ! static::isDimensionRule($rule)));
+    }
+
+    protected static function isDimensionRule(mixed $rule): bool
+    {
+        return $rule instanceof Dimensions || (is_string($rule) && str_starts_with($rule, 'dimensions:'));
+    }
+
+    /**
+     * @internal
+     *
+     * @return (Closure(string): bool) | null
+     */
+    public function getImageCheck(Context $context): ?Closure
+    {
+        $ratios = $this->getImageAspectRatios($context);
+        $rules = $this->getDimensionRules($context);
+
+        if ($ratios === [] && $rules === []) {
+            return null;
+        }
+
+        return static function (string $path) use ($ratios, $rules): bool {
+            $dimensions = @getimagesize($path);
+
+            if ($dimensions === false || $dimensions[0] < 1 || $dimensions[1] < 1) {
+                return false;
+            }
+
+            [$width, $height] = $dimensions;
+
+            // Allow half a pixel on the short edge, plus floating-point error.
+            if ($ratios !== [] && ! array_any($ratios, static fn (float $ratio): bool => abs($ratio >= 1 ? $height - $width / $ratio : $width - $height * $ratio) <= 0.500001)) {
+                return false;
+            }
+
+            return $rules === [] || Validator::make(['file' => new File($path)], ['file' => $rules])->passes();
+        };
     }
 
     public function validate(): void
     {
+        $this->validateSettings(null);
+    }
+
+    /**
+     * Checks fixed settings at startup, and every setting when `$context` resolves its callbacks.
+     *
+     * @return array<string, mixed> | null The browser's image settings, when known.
+     */
+    protected function validateSettings(?Context $context): ?array
+    {
+        $resolve = fn (mixed $value): mixed => $value instanceof Closure ? ($context === null ? $this : $this->evaluate($value, $context)) : $value;
+        $known = fn (mixed ...$values): bool => ! in_array($this, $values, true);
+
         $upload = $this->getUpload();
+        $acceptedFileTypes = $upload->getAcceptedFileTypes();
+        $multiple = $resolve($this->isMultiple);
+        $maxFiles = $resolve($this->maxFiles);
+        $minFiles = $resolve($this->minFiles);
+        $maxParallelUploads = $resolve($this->maxParallelUploads);
+        $panelLayout = $resolve($this->panelLayout);
+        $mimeTypeMap = $resolve($this->mimeTypeMap);
 
-        if ($this->getMaxFiles() < 1 || (! $this->isMultiple() && $this->getMaxFiles() !== 1)) {
-            throw new LogicException('maxFiles() must be positive and exactly one unless multiple() is enabled.');
-        }
+        if ($known($multiple, $maxFiles)) {
+            $maxFiles ??= $multiple ? 30 : 1;
 
-        if ($this->getMinFiles() < 0 || $this->getMinFiles() > $this->getMaxFiles()) {
-            throw new LogicException('minFiles() must be between zero and maxFiles().');
-        }
+            if (! is_int($maxFiles) || $maxFiles < 1 || (! $multiple && $maxFiles !== 1)) {
+                throw new LogicException('maxFiles() must be positive and exactly one unless multiple() is enabled.');
+            }
 
-        if ($this->maxParallelUploads < 1) {
-            throw new LogicException('maxParallelUploads() must be positive.');
-        }
+            if ($this->isAvatar && $maxFiles > 1) {
+                throw new LogicException('avatar() allows at most one file.');
+            }
 
-        if (! in_array($this->layout, ['list', 'grid', 'avatar'], true)) {
-            throw new LogicException('layout() must be list, grid or avatar.');
-        }
-
-        if ($this->layout === 'avatar' && $this->getMaxFiles() > 1) {
-            throw new LogicException('The avatar layout allows at most one file.');
-        }
-
-        $this->getImage()?->validate();
-
-        foreach ($this->mimeTypeMap as $extension => $mimeType) {
-            if (! is_string($extension) || ! preg_match('/\A[a-z0-9]+\z/', $extension) || ! in_array($mimeType, $upload->getAcceptedMimeTypes(), true)) {
-                throw new LogicException('mimeTypeMap() requires lowercase alphanumeric extensions mapped to accepted MIME types.');
+            if ($known($minFiles) && (! is_int($minFiles) || $minFiles < 0 || $minFiles > $maxFiles)) {
+                throw new LogicException('minFiles() must be between zero and maxFiles().');
             }
         }
 
-        $this->getImage()?->validateForUpload($upload);
+        if ($known($maxParallelUploads) && (! is_int($maxParallelUploads) || $maxParallelUploads < 1)) {
+            throw new LogicException('maxParallelUploads() must be positive.');
+        }
+
+        if ($known($panelLayout) && ! in_array($panelLayout, [null, 'grid'], true)) {
+            throw new LogicException('panelLayout() must be grid or null.');
+        }
+
+        if ($known($mimeTypeMap)) {
+            foreach ((array) $mimeTypeMap as $extension => $mimeType) {
+                if (! is_string($extension) || ! preg_match('/\A[a-z0-9]+\z/', $extension) || ! in_array($mimeType, $acceptedFileTypes, true)) {
+                    throw new LogicException('mimeTypeMap() requires lowercase alphanumeric extensions mapped to accepted MIME types.');
+                }
+            }
+        }
+
+        $ratios = $resolve($this->imageAspectRatio);
+        $options = $resolve($this->imageEditorAspectRatioOptions);
+
+        if ($known($ratios)) {
+            foreach ((array) $ratios as $ratio) {
+                static::parseRatio($ratio);
+            }
+        }
+
+        if ($known($options)) {
+            if (! is_array($options) || ! array_is_list($options)) {
+                throw new LogicException('imageEditorAspectRatioOptions() requires a list of ratios.');
+            }
+
+            foreach ($options as $option) {
+                if ($option !== null) {
+                    static::parseRatio($option);
+                }
+            }
+        }
+
+        $image = [
+            'imageEditor' => $resolve($this->hasImageEditor),
+            'circleCropper' => $resolve($this->hasCircleCropper),
+            'editableSvgs' => $resolve($this->canEditSvgs),
+            'orientImagesFromExif' => $resolve($this->shouldOrientImagesFromExif),
+            'imageAspectRatio' => $known($ratios) ? (static::parseRatioOrNull(((array) $ratios)[0] ?? null)) : $this,
+            'automaticallyCropImagesToAspectRatio' => $resolve($this->shouldAutomaticallyCropImagesToAspectRatio),
+            'automaticallyOpenImageEditorForAspectRatio' => $resolve($this->shouldAutomaticallyOpenImageEditorForAspectRatio),
+            'imageEditorAspectRatioOptions' => $known($options) ? array_map(static::parseRatioOrNull(...), $options) : $this,
+            'automaticallyResizeImagesMode' => $known($mode = $resolve($this->automaticallyResizeImagesMode)) ? ($mode ?? 'cover') : $this,
+            'automaticallyResizeImagesToWidth' => $resolve($this->automaticallyResizeImagesWidth),
+            'automaticallyResizeImagesToHeight' => $resolve($this->automaticallyResizeImagesHeight),
+            'automaticallyUpscaleImagesWhenResizing' => $resolve($this->shouldAutomaticallyUpscaleImagesWhenResizing),
+            'imageEditorViewportWidth' => $known($width = $resolve($this->imageEditorViewportWidth)) ? ($width ?? 600) : $this,
+            'imageEditorViewportHeight' => $known($height = $resolve($this->imageEditorViewportHeight)) ? ($height ?? 400) : $this,
+            'imageEditorEmptyFillColor' => $known($color = $resolve($this->imageEditorEmptyFillColor)) ? (filled($color) ? $color : null) : $this,
+        ];
+
+        if ($known($image['automaticallyCropImagesToAspectRatio'], $image['automaticallyOpenImageEditorForAspectRatio'], $ratios)
+            && ($image['automaticallyCropImagesToAspectRatio'] || $image['automaticallyOpenImageEditorForAspectRatio'])
+            && count((array) $ratios) !== 1) {
+            throw new LogicException('automaticallyCropImagesToAspectRatio() and automaticallyOpenImageEditorForAspectRatio() require exactly one imageAspectRatio().');
+        }
+
+        if ($known($image['editableSvgs'], $image['imageEditor']) && $image['editableSvgs']
+            && (! $image['imageEditor'] || ! in_array('image/png', $acceptedFileTypes, true))) {
+            throw new LogicException('editableSvgs() requires imageEditor() and an upload accepting image/png.');
+        }
+
+        foreach (['automaticallyResizeImagesToWidth', 'automaticallyResizeImagesToHeight'] as $name) {
+            if ($known($image[$name]) && $image[$name] !== null && (! is_int($image[$name]) || $image[$name] < 1)) {
+                throw new LogicException('Image resize dimensions must be positive.');
+            }
+        }
+
+        foreach (['imageEditorViewportWidth', 'imageEditorViewportHeight'] as $name) {
+            if ($known($image[$name]) && (! is_int($image[$name]) || $image[$name] < 1)) {
+                throw new LogicException('Image editor viewport dimensions must be positive.');
+            }
+        }
+
+        if ($known($image['automaticallyResizeImagesMode']) && ! in_array($image['automaticallyResizeImagesMode'], ['contain', 'cover', 'force'], true)) {
+            throw new LogicException('automaticallyResizeImagesMode() must be contain, cover or force.');
+        }
+
+        if (! $known(...array_values($image))) {
+            return null;
+        }
+
+        $processes = $image['imageEditor'] || $image['automaticallyCropImagesToAspectRatio'] || $image['automaticallyOpenImageEditorForAspectRatio']
+            || $image['automaticallyResizeImagesToWidth'] !== null || $image['automaticallyResizeImagesToHeight'] !== null;
+
+        if (! $processes) {
+            return [];
+        }
+
+        if (array_diff($acceptedFileTypes, self::IMAGE_FILE_TYPES) !== []) {
+            throw new LogicException('Image processing requires an upload accepting only image/jpeg, image/png or image/webp.');
+        }
+
+        return $image;
     }
 
-    public function getUpload(): Upload
+    protected static function parseRatio(mixed $ratio): float
     {
-        return parent::getUpload() ?? throw new LogicException('A file upload requires an upload policy.');
+        if (is_string($ratio) && preg_match('/\A([0-9]+(?:\.[0-9]+)?):([0-9]+(?:\.[0-9]+)?)\z/', $ratio, $matches)
+            && (float) $matches[1] > 0 && (float) $matches[2] > 0 && is_finite((float) $matches[1] / (float) $matches[2]) && (float) $matches[1] / (float) $matches[2] > 0) {
+            return (float) $matches[1] / (float) $matches[2];
+        }
+
+        throw new LogicException('Image aspect ratios must be strings such as 16:9 with positive numbers.');
+    }
+
+    protected static function parseRatioOrNull(mixed $ratio): ?float
+    {
+        return $ratio === null ? null : static::parseRatio($ratio);
     }
 
     public function toBrowser(Context $context, mixed $value): mixed
     {
-        return $value === null && $this->isMultiple() ? [] : $value;
+        return $value === null && $this->isMultiple($context) ? [] : $value;
     }
 
     public function getSubmissionRules(Context $context, mixed $wireValue): array
@@ -335,20 +784,30 @@ class FileUpload extends Field
 
     public function submitValue(Context $context, mixed $value): mixed
     {
-        $storage = $this->storeFiles;
-
-        if ($context->isSubmitting && $storage !== false && $value !== null) {
+        if ($context->isSubmitting && $value !== null && $this->shouldStoreFiles($context)) {
             $upload = $context->upload();
+            $multiple = $this->isMultiple($context);
+            $move = $this->shouldMoveFiles($context);
             /** @var list<string | array{reference: string, name: string}> $files */
-            $files = $this->isMultiple() ? $value : [$value];
+            $files = $multiple ? $value : [$value];
 
             foreach ($files as $index => $file) {
                 $reference = is_array($file) ? $file['reference'] : $file;
-                $stored = $storage === true ? $upload->store($reference) : $upload->storeNewUsing($reference, $storage);
+
+                // Existing references keep the value the application filled.
+                if (! str_starts_with($reference, 'tmp:')) {
+                    continue;
+                }
+
+                $stored = match (true) {
+                    $this->saveUploadedFileUsing !== null => $upload->storeNewUsing($reference, $this->saveUploadedFileUsing),
+                    $move => $upload->move($reference),
+                    default => $upload->store($reference),
+                };
                 $files[$index] = is_array($file) ? [...$file, 'reference' => $stored] : $stored;
             }
 
-            $value = $this->isMultiple() ? $files : $files[0];
+            $value = $multiple ? $files : $files[0];
         }
 
         return parent::submitValue($context, $value);
@@ -357,33 +816,35 @@ class FileUpload extends Field
     public function getProps(Context $context): array
     {
         $upload = $this->getUpload();
+        $image = $this->validateSettings($context);
+        $chunkSize = $upload->getChunkSize();
 
         return [
             ...parent::getProps($context),
             'direct' => $upload->isDirect(),
-            'acceptedMimeTypes' => $upload->getAcceptedMimeTypes(),
-            'mimeTypeMap' => (object) $this->mimeTypeMap,
-            'minBytes' => $upload->getMinBytes(),
-            'maxBytes' => $upload->getMaxBytes(),
-            'chunkBytes' => $upload->getChunkBytes(),
-            'fetchFileInformation' => $this->fetchFileInformation,
-            'multiple' => $this->isMultiple(),
-            'minFiles' => $this->getMinFiles(),
-            'maxFiles' => $this->getMaxFiles(),
-            'maxParallelUploads' => $this->maxParallelUploads,
+            'acceptedFileTypes' => $upload->getAcceptedFileTypes(),
+            'mimeTypeMap' => (object) $this->getMimeTypeMap($context),
+            'minSize' => $upload->getMinSize(),
+            'maxSize' => $upload->getMaxSize(),
+            'chunkSize' => $chunkSize,
+            'fetchFileInformation' => $this->shouldFetchFileInformation($context),
+            'multiple' => $this->isMultiple($context),
+            'minFiles' => $this->getMinFiles($context),
+            'maxFiles' => $this->getMaxFiles($context),
+            'maxParallelUploads' => $this->getMaxParallelUploads($context),
             'withFileNames' => $this->hasFileNames(),
-            'appendFiles' => $this->evaluateBoolean($this->appendFiles, $context, 'appendFiles'),
             'reorderable' => $this->evaluateBoolean($this->isReorderable, $context, 'reorderable'),
-            'removable' => $this->evaluateBoolean($this->isRemovable, $context, 'removable'),
+            'deletable' => $this->evaluateBoolean($this->isDeletable, $context, 'deletable'),
             'pasteable' => $this->evaluateBoolean($this->isPasteable, $context, 'pasteable'),
             'previewable' => $this->evaluateBoolean($this->isPreviewable, $context, 'previewable'),
             'openable' => $this->evaluateBoolean($this->isOpenable, $context, 'openable'),
             'downloadable' => $this->evaluateBoolean($this->isDownloadable, $context, 'downloadable'),
-            'layout' => $this->layout,
+            'panelLayout' => $this->getPanelLayout($context),
+            'avatar' => $this->isAvatar(),
             'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder'),
             'uploadingMessage' => $this->evaluateText($this->uploadingMessage, $context, 'uploadingMessage'),
             'uploadFailedMessage' => $this->evaluateText($this->uploadFailedMessage, $context, 'uploadFailedMessage'),
-            'image' => $this->getImage()?->getProps(),
+            'image' => $image === [] ? null : $image,
         ];
     }
 }

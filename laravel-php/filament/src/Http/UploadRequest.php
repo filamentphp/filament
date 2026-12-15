@@ -136,7 +136,7 @@ class UploadRequest
         $body = $this->body;
         $enabled = match ($operation) {
             'sign', 'finish' => $upload->isDirect(),
-            'start', 'sign-part', 'complete', 'abort' => $upload->isDirect() && $upload->getChunkBytes() !== null,
+            'start', 'sign-part', 'complete', 'abort' => $upload->isDirect() && $upload->getChunkSize() !== null,
             default => true,
         };
 
@@ -159,7 +159,7 @@ class UploadRequest
         }
 
         if ($operation === 'upload') {
-            if ((int) $request->headers->get('Content-Length') - $this->stateBytes > $upload->getMaxBytes() + self::OVERHEAD) {
+            if ((int) $request->headers->get('Content-Length') - $this->stateBytes > $upload->getMaxSize() * 1024 + self::OVERHEAD) {
                 return response()->json(['message' => 'The POST data is too large.'], 413);
             }
 

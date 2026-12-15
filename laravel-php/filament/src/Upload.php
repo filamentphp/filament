@@ -10,6 +10,7 @@ use Filament\Forms\Components\Item;
 use Filament\Schemas\ResolvedComponent;
 use finfo;
 use GuzzleHttp\Psr7\StreamWrapper;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Filesystem\AwsS3V3Adapter;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -35,7 +36,7 @@ class Upload
 
     private const string SIMPLE_NAME = '/\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}\z/';
 
-    private const array DEFAULT_MIME_TYPES = ['image/jpeg', 'image/png'];
+    private const array DEFAULT_FILE_TYPES = ['image/jpeg', 'image/png'];
 
     private const int MAX_PARTS = 1000;
 
@@ -55,15 +56,24 @@ class Upload
 
     protected int $metadataRateLimit = 60;
 
-    protected string | Closure $disk = 'local';
+    protected ?Closure $scopeUsing = null;
 
-    protected string | Closure $directory = 'uploads';
+    /** @var list<string> */
+    protected array $acceptedFileTypes = self::DEFAULT_FILE_TYPES;
 
-    protected string | Closure $visibility = 'private';
+    protected int $maxSize = 12 * 1024;
 
-    protected string | Closure | null $namePrefix = null;
+    protected ?int $minSize = null;
 
-    protected ?Closure $fileNameUsing = null;
+    protected ?int $chunkSize = null;
+
+    protected string | Closure | null $diskName = null;
+
+    protected string | Closure | null $directory = null;
+
+    protected string | Closure | null $visibility = null;
+
+    protected ?Closure $getUploadedFileNameForStorageUsing = null;
 
     protected ?Closure $acceptUsing = null;
 
@@ -71,37 +81,19 @@ class Upload
 
     protected ?Closure $previewUrlUsing = null;
 
-    protected ?Closure $openUrlUsing = null;
+    protected ?Closure $getOpenableFileUrlUsing = null;
 
     protected ?Closure $thumbnailUrlUsing = null;
 
-    protected ?Closure $downloadUrlUsing = null;
+    protected ?Closure $getDownloadableFileUrlUsing = null;
 
-    /** @var list<string> */
-    protected array $acceptedMimeTypes;
-
-    /** @param array<string> $acceptedMimeTypes */
     public function __construct(
         protected string $name,
-        protected int $maxBytes,
-        protected Closure $scopeUsing,
-        array $acceptedMimeTypes = self::DEFAULT_MIME_TYPES,
-        protected int $minBytes = 1,
-        protected ?int $chunkBytes = null,
-    ) {
-        $this->acceptedMimeTypes = array_values($acceptedMimeTypes);
-    }
+    ) {}
 
-    /** @param array<string> $acceptedMimeTypes */
-    public static function make(
-        string $name,
-        int $maxBytes,
-        Closure $scopeUsing,
-        array $acceptedMimeTypes = self::DEFAULT_MIME_TYPES,
-        int $minBytes = 1,
-        ?int $chunkBytes = null,
-    ): static {
-        return app(static::class, compact('name', 'maxBytes', 'scopeUsing', 'acceptedMimeTypes', 'minBytes', 'chunkBytes'));
+    public static function make(string $name): static
+    {
+        return app(static::class, ['name' => $name]);
     }
 
     public function getName(): string
@@ -143,31 +135,88 @@ class Upload
         return $context;
     }
 
-    public function getMaxBytes(): int
+    public function scopeUsing(?Closure $callback): static
     {
-        return $this->maxBytes;
+        $this->scopeUsing = $callback;
+
+        return $this;
     }
 
-    public function getMinBytes(): int
+    /** @param array<string> $types */
+    public function acceptedFileTypes(array $types): static
     {
-        return $this->minBytes;
-    }
+        $this->acceptedFileTypes = array_values($types);
 
-    public function getChunkBytes(): ?int
-    {
-        return $this->chunkBytes;
+        return $this;
     }
 
     /** @return list<string> */
-    public function getAcceptedMimeTypes(): array
+    public function getAcceptedFileTypes(): array
     {
-        return $this->acceptedMimeTypes;
+        return $this->acceptedFileTypes;
     }
 
-    public function temporaryStorage(string $disk = 'local', int $expiresAfter = 3600): static
+    public function maxSize(int $size): static
+    {
+        $this->maxSize = $size;
+
+        return $this;
+    }
+
+    public function getMaxSize(): int
+    {
+        return $this->maxSize;
+    }
+
+    public function minSize(?int $size): static
+    {
+        $this->minSize = $size;
+
+        return $this;
+    }
+
+    public function getMinSize(): ?int
+    {
+        return $this->minSize;
+    }
+
+    public function chunkSize(?int $size): static
+    {
+        $this->chunkSize = $size;
+
+        return $this;
+    }
+
+    public function getChunkSize(): ?int
+    {
+        return $this->chunkSize;
+    }
+
+    protected function maxBytes(): int
+    {
+        return $this->maxSize * 1024;
+    }
+
+    protected function minBytes(): int
+    {
+        return max(1, ($this->minSize ?? 0) * 1024);
+    }
+
+    protected function chunkBytes(): ?int
+    {
+        return $this->chunkSize === null ? null : $this->chunkSize * 1024;
+    }
+
+    public function temporaryDisk(string $disk): static
     {
         $this->temporaryDisk = $disk;
-        $this->expiresAfter = $expiresAfter;
+
+        return $this;
+    }
+
+    public function expiresAfter(int $seconds): static
+    {
+        $this->expiresAfter = $seconds;
 
         return $this;
     }
@@ -208,19 +257,30 @@ class Upload
         return $this->metadataRateLimit;
     }
 
-    public function storage(string | Closure $disk = 'local', string | Closure $directory = 'uploads', string | Closure $visibility = 'private', string | Closure | null $namePrefix = null): static
+    public function disk(string | Closure | null $name): static
     {
-        $this->disk = $disk;
-        $this->directory = $directory;
-        $this->visibility = $visibility;
-        $this->namePrefix = $namePrefix;
+        $this->diskName = $name;
 
         return $this;
     }
 
-    public function fileNameUsing(?Closure $callback): static
+    public function directory(string | Closure | null $directory): static
     {
-        $this->fileNameUsing = $callback;
+        $this->directory = $directory;
+
+        return $this;
+    }
+
+    public function visibility(string | Closure | null $visibility): static
+    {
+        $this->visibility = $visibility;
+
+        return $this;
+    }
+
+    public function getUploadedFileNameForStorageUsing(?Closure $callback): static
+    {
+        $this->getUploadedFileNameForStorageUsing = $callback;
 
         return $this;
     }
@@ -246,9 +306,9 @@ class Upload
         return $this;
     }
 
-    public function openUrlUsing(?Closure $callback): static
+    public function getOpenableFileUrlUsing(?Closure $callback): static
     {
-        $this->openUrlUsing = $callback;
+        $this->getOpenableFileUrlUsing = $callback;
 
         return $this;
     }
@@ -260,9 +320,9 @@ class Upload
         return $this;
     }
 
-    public function downloadUrlUsing(?Closure $callback): static
+    public function getDownloadableFileUrlUsing(?Closure $callback): static
     {
-        $this->downloadUrlUsing = $callback;
+        $this->getDownloadableFileUrlUsing = $callback;
 
         return $this;
     }
@@ -273,30 +333,30 @@ class Upload
             throw new LogicException('An upload requires a simple name.');
         }
 
-        if ($this->getMaxBytes() < 1 || $this->getMaxBytes() > PHP_INT_MAX - 64 * 1024 || $this->expiresAfter < 1 || $this->getAcceptedMimeTypes() === []) {
+        if ($this->getMaxSize() < 1 || $this->getMaxSize() > intdiv(PHP_INT_MAX, 1024) - 64 || $this->expiresAfter < 1 || $this->getAcceptedFileTypes() === []) {
             throw new LogicException('An upload requires a positive byte limit, expiration in seconds and accepted MIME types.');
         }
 
-        if ($this->getMinBytes() < 1 || $this->getMinBytes() > $this->getMaxBytes()) {
-            throw new LogicException('minBytes must be positive and no greater than maxBytes.');
+        if ($this->getMinSize() !== null && ($this->getMinSize() < 1 || $this->getMinSize() > $this->getMaxSize())) {
+            throw new LogicException('minSize() must be positive and no greater than maxSize().');
         }
 
-        $chunkBytes = $this->getChunkBytes();
+        $chunkBytes = $this->chunkBytes();
 
-        if ($this->isDirect() && $chunkBytes === null && $this->getMaxBytes() > self::MAX_PUT_BYTES) {
-            throw new LogicException('Direct uploads over 5 GiB require chunkBytes.');
+        if ($this->isDirect() && $chunkBytes === null && $this->maxBytes() > self::MAX_PUT_BYTES) {
+            throw new LogicException('Direct uploads over 5 GiB require chunkSize().');
         }
 
         if ($chunkBytes !== null && (! $this->isDirect() || $chunkBytes < 5 * 1024 ** 2 || $chunkBytes > self::MAX_PUT_BYTES
-            || $chunkBytes >= $this->getMaxBytes() || intdiv($this->getMaxBytes() - 1, $chunkBytes) >= self::MAX_PARTS)) {
-            throw new LogicException('chunkBytes requires direct S3 uploads, 5 MiB to 5 GiB per part, less than maxBytes and at most 1000 parts.');
+            || $chunkBytes >= $this->maxBytes() || intdiv($this->maxBytes() - 1, $chunkBytes) >= self::MAX_PARTS)) {
+            throw new LogicException('chunkSize() requires direct S3 uploads, 5120 to 5242880 kilobytes per part, less than maxSize() and at most 1000 parts.');
         }
 
         if ($this->getRateLimit() < 1 || $this->getMetadataRateLimit() < 1) {
             throw new LogicException('Upload rate limits must be positive.');
         }
 
-        foreach ($this->getAcceptedMimeTypes() as $type) {
+        foreach ($this->getAcceptedFileTypes() as $type) {
             if (! preg_match('~\A[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*\z~', $type)) {
                 throw new LogicException('Specify exact lowercase MIME types for uploads.');
             }
@@ -304,10 +364,11 @@ class Upload
 
         $this->validateDisk($this->temporaryDisk, temporary: true);
 
-        if (is_string($this->disk)) {
-            $this->validateDisk($this->disk);
+        if (! $this->diskName instanceof Closure) {
+            $this->validateDisk($this->getDefaultDiskName());
         }
-        $this->validateDestination($this->directory, $this->visibility, $this->namePrefix);
+
+        $this->validateDestination($this->directory, $this->visibility);
     }
 
     /** @param array<string, true> $parents */
@@ -360,11 +421,10 @@ class Upload
         }
     }
 
-    protected function validateDestination(string | Closure $directory, string | Closure $visibility, string | Closure | null $namePrefix): void
+    protected function validateDestination(string | Closure | null $directory, string | Closure | null $visibility): void
     {
         if ((is_string($visibility) && ! in_array($visibility, ['private', 'public'], true))
-            || (is_string($directory) && ! $this->isPermanentPath($directory))
-            || (is_string($namePrefix) && ! preg_match(self::SIMPLE_NAME, $namePrefix))) {
+            || (is_string($directory) && ! $this->isPermanentPath($directory))) {
             throw new LogicException('Invalid permanent upload storage settings.');
         }
     }
@@ -379,17 +439,29 @@ class Upload
         return $context->inside('')->evaluate($value, $this->entry->component, $parameters);
     }
 
-    protected function permanentDisk(Context $context): string
+    protected function getDefaultDiskName(): string
     {
-        if (is_string($this->disk)) {
-            return $this->disk;
-        }
-
-        $disk = $this->evaluate($context, $this->disk);
+        $disk = $this->diskName ?? config('filesystems.default');
 
         if (! is_string($disk)) {
             throw new LogicException('The upload disk must be a string.');
         }
+
+        return $disk;
+    }
+
+    protected function permanentDisk(Context $context): string
+    {
+        if (! $this->diskName instanceof Closure) {
+            return $this->getDefaultDiskName();
+        }
+
+        $disk = $this->evaluate($context, $this->diskName) ?? config('filesystems.default');
+
+        if (! is_string($disk)) {
+            throw new LogicException('The upload disk must be a string.');
+        }
+
         $this->validateDisk($disk);
 
         return $disk;
@@ -419,11 +491,11 @@ class Upload
 
         $scope = $this->scope($context);
 
-        if ($size < $this->getMinBytes()) {
+        if ($size < $this->minBytes()) {
             $this->fail(422);
         }
 
-        if ($size > $this->getMaxBytes() || $size > self::MAX_PUT_BYTES) {
+        if ($size > $this->maxBytes() || $size > self::MAX_PUT_BYTES) {
             $this->fail(413);
         }
 
@@ -464,8 +536,8 @@ class Upload
         $scope = $this->scope($context);
         $size = $this->ticketSize($context, $scope, $ticket);
 
-        if ($size < $this->getMinBytes() || $size > $this->getMaxBytes()) {
-            $this->fail($size < $this->getMinBytes() ? 422 : 413);
+        if ($size < $this->minBytes() || $size > $this->maxBytes()) {
+            $this->fail($size < $this->minBytes() ? 422 : 413);
         }
 
         $path = $this->stagingPath($context, $scope, $ticket);
@@ -478,13 +550,13 @@ class Upload
     {
         $context = $this->context();
         $scope = $this->scope($context);
-        $chunkBytes = $this->getChunkBytes() ?? $this->fail(404);
+        $chunkBytes = $this->chunkBytes() ?? $this->fail(404);
 
-        if ($size > $this->getMaxBytes()) {
+        if ($size > $this->maxBytes()) {
             $this->fail(413);
         }
 
-        if ($size < $this->getMinBytes() || $size <= $chunkBytes) {
+        if ($size < $this->minBytes() || $size <= $chunkBytes) {
             $this->fail(422);
         }
 
@@ -608,7 +680,7 @@ class Upload
 
     protected function multipartDisk(): AwsS3V3Adapter
     {
-        if (! $this->isDirect() || $this->getChunkBytes() === null) {
+        if (! $this->isDirect() || $this->chunkBytes() === null) {
             $this->fail(404);
         }
 
@@ -634,12 +706,12 @@ class Upload
             $this->fail(404);
         }
 
-        $chunkBytes = $this->getChunkBytes() ?? $this->fail(404);
+        $chunkBytes = $this->chunkBytes() ?? $this->fail(404);
 
         if (! is_array($payload) || ($payload['disk'] ?? null) !== $this->temporaryDisk
             || ! is_int($payload['expires'] ?? null) || $payload['expires'] <= now()->getTimestamp()
             || ($payload['chunkBytes'] ?? null) !== $chunkBytes || ! is_int($payload['size'] ?? null)
-            || $payload['size'] <= $chunkBytes || $payload['size'] < $this->getMinBytes() || $payload['size'] > $this->getMaxBytes()
+            || $payload['size'] <= $chunkBytes || $payload['size'] < $this->minBytes() || $payload['size'] > $this->maxBytes()
             || ! is_string($payload['id'] ?? null) || ! is_string($payload['uploadId'] ?? null)) {
             $this->fail(404);
         }
@@ -812,7 +884,7 @@ class Upload
 
     public function store(string $reference): string
     {
-        return $this->storeFile($this->context(), $reference, move: false);
+        return $this->storeFile($reference, move: false);
     }
 
     /** @internal Only for references already checked by the field's submission rules. */
@@ -825,7 +897,7 @@ class Upload
         $stored = $this->evaluate($this->context(), $callback, compact('reference'));
 
         if (! is_string($stored) || preg_match('/\S/u', $stored) !== 1 || str_starts_with($stored, 'tmp:') || str_starts_with($stored, 'stage:')) {
-            throw new LogicException('storeFileUsing() must return a permanent file ID.');
+            throw new LogicException('saveUploadedFileUsing() must return a permanent file ID.');
         }
 
         return $stored;
@@ -833,11 +905,14 @@ class Upload
 
     public function move(string $reference): string
     {
-        return $this->storeFile($this->context(), $reference, move: true);
+        return $this->storeFile($reference, move: true);
     }
 
-    protected function storeFile(Context $context, string $reference, bool $move): string
+    protected function storeFile(string $reference, bool $move): string
     {
+        // Resolving an existing file writes nothing, so a disabled field can still submit it.
+        $context = $this->context(writing: str_starts_with($reference, 'tmp:'));
+
         return $this->read($context, $reference, fn (array $file, $stream): string => str_starts_with($reference, 'tmp:')
             ? $this->storeTemporary($context, $reference, $file, $stream, $move)
             : $file['path']);
@@ -851,22 +926,22 @@ class Upload
     {
         $disk = $this->permanentDisk($context);
         $directory = $this->evaluate($context, $this->directory);
-        $visibility = $this->evaluate($context, $this->visibility);
-        $namePrefix = $this->evaluate($context, $this->namePrefix);
+        $visibility = $this->evaluate($context, $this->visibility) ?? ($disk === 'public' ? 'public' : 'private');
 
-        if (! is_string($directory) || ! is_string($visibility) || ($namePrefix !== null && ! is_string($namePrefix))) {
+        if (($directory !== null && ! is_string($directory)) || ! is_string($visibility)) {
             throw new LogicException('Invalid permanent upload storage settings.');
         }
-        $this->validateDestination($directory, $visibility, $namePrefix);
 
-        $name = $this->fileNameUsing === null ? bin2hex(random_bytes(32)) : $this->evaluate($context, $this->fileNameUsing, [
+        $this->validateDestination($directory, $visibility);
+
+        $name = $this->getUploadedFileNameForStorageUsing === null ? bin2hex(random_bytes(32)) : $this->evaluate($context, $this->getUploadedFileNameForStorageUsing, [
             'reference' => $reference,
             'mimeType' => $file['mimeType'],
             'size' => $file['size'],
         ]);
 
         if (! is_string($name) || ! preg_match(self::SIMPLE_NAME, $name)) {
-            throw new LogicException('fileNameUsing() must return a simple name without an extension.');
+            throw new LogicException('getUploadedFileNameForStorageUsing() must return a simple name without an extension.');
         }
 
         // Some disks infer the content type from the key instead of the write options.
@@ -879,7 +954,7 @@ class Upload
             'text/plain' => '.txt',
             default => '',
         };
-        $path = $directory . '/' . $namePrefix . $name . $extension;
+        $path = (filled($directory) ? $directory . '/' : '') . $name . $extension;
         $this->write($disk, $path, $stream, $visibility, $file['mimeType']);
 
         if ($move) {
@@ -897,7 +972,11 @@ class Upload
 
     protected function scope(Context $context): string
     {
-        $scope = $this->evaluate($context, $this->scopeUsing);
+        $user = $context->request->user();
+        $identifier = $user instanceof Authenticatable ? $user->getAuthIdentifier() : null;
+        $scope = $this->scopeUsing === null
+            ? (is_int($identifier) || is_string($identifier) ? "user:{$identifier}" : null)
+            : $this->evaluate($context, $this->scopeUsing);
 
         if (! is_string($scope) || trim($scope) === '') {
             $this->fail(403);
@@ -1010,13 +1089,13 @@ class Upload
                 $this->fail(500);
             }
 
-            $size = stream_copy_to_stream($source, $stream, $this->getMaxBytes() + 1);
+            $size = stream_copy_to_stream($source, $stream, $this->maxBytes() + 1);
 
             if ($size === false || ! rewind($stream)) {
                 $this->fail(500);
             }
 
-            if ($size > $this->getMaxBytes()) {
+            if ($size > $this->maxBytes()) {
                 $this->fail($overflowStatus ?? $failureStatus);
             }
 
@@ -1025,13 +1104,13 @@ class Upload
                 $this->fail(500);
             }
 
-            if (! feof($source) || $size < $this->getMinBytes() || ($expected !== null && $size !== $expected)) {
+            if (! feof($source) || $size < $this->minBytes() || ($expected !== null && $size !== $expected)) {
                 $this->fail($failureStatus);
             }
 
             $mimeType = new finfo(FILEINFO_MIME_TYPE)->file(stream_get_meta_data($stream)['uri'] ?? $this->fail(500));
 
-            if (! in_array($mimeType, $this->getAcceptedMimeTypes(), true)) {
+            if (! in_array($mimeType, $this->getAcceptedFileTypes(), true)) {
                 $this->fail($failureStatus);
             }
 
@@ -1095,12 +1174,12 @@ class Upload
     {
         $file = compact('reference', 'size', 'mimeType');
 
-        foreach (['previewUrl' => $this->previewUrlUsing, 'openUrl' => $this->openUrlUsing, 'thumbnailUrl' => $this->thumbnailUrlUsing, 'downloadUrl' => $this->downloadUrlUsing] as $key => $callback) {
+        foreach (['previewUrl' => $this->previewUrlUsing, 'openUrl' => $this->getOpenableFileUrlUsing, 'thumbnailUrl' => $this->thumbnailUrlUsing, 'downloadUrl' => $this->getDownloadableFileUrlUsing] as $key => $callback) {
             if ($callback === null) {
                 continue;
             }
 
-            $url = $this->evaluate($context, $callback, compact('reference', 'disk', 'path', 'size', 'mimeType'));
+            $url = $this->evaluate($context, $callback, ['reference' => $reference, 'disk' => $disk, 'file' => $path, 'size' => $size, 'mimeType' => $mimeType]);
 
             // Omit links that JavaScript's `trim()` would leave empty.
             if (is_string($url) && preg_match('/[^\p{Z}\x09-\x0D\x{FEFF}]/u', $url) === 1) {

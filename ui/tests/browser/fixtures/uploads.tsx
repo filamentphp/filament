@@ -59,7 +59,7 @@ function AttachmentControl({ name, componentKey }: AttachmentProps) {
     const transfer = useUpload({
         componentKey,
         direct,
-        chunkBytes: chunked ? 5 * 1024 * 1024 : null,
+        chunkSize: chunked ? 5 * 1024 : null,
         disabled,
         onUploaded: (file) => field.commit(file.reference),
     })

@@ -28,14 +28,14 @@ Users can add, delete, duplicate and reorder items with buttons. Drag-and-drop o
 
 ## Editing items without a request
 
-In a fixed form like the example above, Filament sends the item layout and defaults with the page so the browser can add, insert, duplicate, delete and reorder items without a request. This also works with nested repeaters, `simple()`, fixed tables, sections, text inputs, selects and matching `fromState()` previews. You can use browser [expressions](../03-schemas/02-expressions.md) for settings such as labels, select options and per-item buttons. The initial page includes an example of each item even when the repeater starts empty, so keep defaults and options suitable for the browser.
+In a fixed form like the example above, Filament sends the item layout and defaults with the page so the browser can add, insert, duplicate, delete and reorder items without a request. This also works with nested repeaters, `simple()`, fixed tables, sections, text inputs, selects and matching `fromState()` previews. You can use browser [expressions](../03-schemas/05-expressions.md) for settings such as labels, select options and per-item buttons. The initial page includes an example of each item even when the repeater starts empty, so keep defaults and options suitable for the browser.
 
 Local edits follow the same [hook timing](05-live-updates.md#running-a-hook-when-a-field-changes) as other non-live changes. `afterStateUpdated()` waits for the next live update, writing method or submission. Call `live()` on the repeater itself if its buttons should make a request immediately. A live field inside an item doesn't make the repeater live.
 
 Filament checks what each edit needs. An unrelated field with a label callback, a disabled input or a server search doesn't prevent local edits. The form's `fillUsing()` and `submitUsing()` can still load and save the data.
 
 - Adding or inserting needs a reusable item and fixed defaults. A default callback, default expression or `fillUsing()` on a scalar field makes these operations request the server for that list. Adding a parent with an empty nested list doesn't need the child fields' defaults.
-- Duplicating needs a reusable item but copies the current values. A server search, a [custom field](01-overview.md#supporting-local-repeater-edits) without reusable rendering, a record identity or `fillUsing()` on the repeater prevents the browser from creating rows in that branch. Record-backed rows can't be duplicated.
+- Duplicating needs a reusable item but copies the current values. A server search, a [custom field](06-custom-fields.md#supporting-local-repeater-edits) without reusable rendering, a record identity or `fillUsing()` on the repeater prevents the browser from creating rows in that branch. Record-backed rows can't be duplicated.
 - Deleting and reordering can reuse existing rows, even when adding requires a request. A callback controlling any item operation, such as `addable()` or `deletable()`, sends every list edit in that branch to the server. Even a move can change which row you may delete. Customized buttons and protected state can also require a request for every edit.
 
 A branch includes the outer repeater and its nested lists. If any item needs the server to render it, the browser won't create or duplicate rows anywhere in that branch. Other repeaters can still use their own templates.
@@ -70,7 +70,7 @@ Use `../../` to read fields beside the repeater, or `/` for the form root. Injec
 
 Return a `Schema` to vary the columns or gap by item. Each `schema()` call replaces the previous schema. A setting on the repeater overrides the matching setting for every item.
 
-A newly appearing field uses its default if it has no value to fill. In a [relationship repeater](07-persistence.md#mapping-allowed-attributes), Filament checks the selected record's stored attribute first. Existing fields keep their values. Removed fields leave state, validation and submission. Callbacks do not run during startup checks; duplicate keys and overlapping field paths fail when the schema resolves. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
+A newly appearing field uses its default if it has no value to fill. In a [relationship repeater](08-persistence.md#mapping-allowed-attributes), Filament checks the selected record's stored attribute first. Existing fields keep their values. Removed fields leave state, validation and submission. Callbacks do not run during startup checks; duplicate keys and overlapping field paths fail when the schema resolves. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
 
 ## Filling and submitting items
 
@@ -100,7 +100,7 @@ The repeater starts empty when no source exists. `default()` is not supported; s
 
 Each working item has a key. A loaded list uses `0`, `1` and so on; newly added items get random keys. These keys identify UI items, not database records. Never use them as authorization or record ownership checks. Ordinary repeaters do not load or save relationships.
 
-For [files inside a repeater](09-file-upload.md#saving-files-inside-a-repeater), use `storeFiles()` or `storeFileUsing()` on the file field. They target the current item even after reordering, before Filament turns keyed items into a list.
+[File uploads inside a repeater](10-file-upload.md#storing-files-inside-a-repeater) store each item's files through that item's field, even after reordering, before Filament turns keyed items into a list.
 
 ## Repeating one field
 
@@ -178,7 +178,7 @@ Hidden or disabled parent collections omit their descendants unless the parent o
 
 ## Editing related records
 
-Configure `relationship()` when a repeater edits an owned collection with [persistence](07-persistence.md#saving-owned-relationships):
+Configure `relationship()` when a repeater edits an owned collection with [persistence](08-persistence.md#saving-owned-relationships):
 
 ```php
 use Filament\Forms\Components\Repeater;
@@ -201,9 +201,9 @@ If a hook switches an item to a different record, replace the whole item. Changi
 Relationship configuration enables identity automatically. The form must opt into persistence to load and save the collection. Permission to persist the main record covers its configured owned relationships; an optional related `ModelPersistence` object can add checks or customize saving, but cannot bypass a denied main-record write. No Laravel relationship policy runs unless you explicitly configure it. For manual forms, `recordIdentity()` remains available to carry selectors without automatic persistence. It does not load, authorize or save relationships by itself. Treat `_record` as untrusted input and resolve it through the owning relationship.
 
 > [!WARNING]
-> With persistence enabled, removing an existing item deletes its owned record after authorization. Submitting an empty collection deletes all its existing records. See [removing related records](07-persistence.md#removing-related-records).
+> With persistence enabled, removing an existing item deletes its owned record after authorization. Submitting an empty collection deletes all its existing records. See [removing related records](08-persistence.md#removing-related-records).
 
-Protected child fields follow record selectors rather than browser keys. Renaming or reordering browser keys cannot select another record's protected values. To retain row order after saving and reloading, configure an [`orderColumn()` on the related persistence policy](07-persistence.md#saving-related-row-order). Without an order column, Filament retains the relationship's ordering and appends the primary key as a tie-breaker. Reordering is not persisted.
+Protected child fields follow record selectors rather than browser keys. Renaming or reordering browser keys cannot select another record's protected values. To retain row order after saving and reloading, configure an [`orderColumn()` on the related persistence policy](08-persistence.md#saving-related-row-order). Without an order column, Filament retains the relationship's ordering and appends the primary key as a tie-breaker. Reordering is not persisted.
 
 ## Setting the add button label
 
@@ -312,7 +312,7 @@ Confirming removes the item from the draft. It doesn't submit the form or immedi
 
 In all six action customization callbacks, `$state` holds the repeater's items, including when the repeater is nested. For an item action, `Get $get` reads that item's fields. For example, use `count($state)` for the number of members and `$get('name')` for the member being removed. You can also inject `Context` or application services.
 
-Calling `modifyDeleteActionUsing()` again replaces the callback; passing `null` restores the default button. Pass a callback to [the action's `modal()` method](../03-schemas/03-actions.md#customizing-a-modal) to keep existing modal settings.
+Calling `modifyDeleteActionUsing()` again replaces the callback; passing `null` restores the default button. Pass a callback to [the action's `modal()` method](../06-actions/02-modals.md#customizing-a-modal) to keep existing modal settings.
 
 The confirmation condition and text accept fixed values, callbacks or expressions. Callbacks run during server rendering, not when the user opens the modal. Expressions follow the current item's draft values in the browser without a request. Prepared text is already available to the browser: do not put protected information in it and rely on the closed modal to conceal it.
 
@@ -322,7 +322,7 @@ Opening or cancelling the confirmation sends no request and creates no hidden mo
 
 While removal is pending, repeated confirmation and dismissal are blocked. Failure or a refused removal keeps the dialog open with an error so the user can retry or cancel. Reordering preserves its target; removing the target, replacing its record selector or successfully submitting the form discards its open confirmation. Cancelling before confirmation leaves the draft unchanged; dismissing UI cannot undo server work already started.
 
-All six repeater controls use `Action`. Customize the others with `modifyAddActionUsing()`, `modifyAddBetweenActionUsing()`, `modifyMoveUpActionUsing()`, `modifyMoveDownActionUsing()` and `modifyDuplicateActionUsing()`, and add `requiresConfirmation()` to any of them. You can change their presentation, icon, visibility and disabled state, or explicitly replace their operation. See [Actions](../03-schemas/03-actions.md) for standalone buttons, links, icon buttons and the shared customization API.
+All six repeater controls use `Action`. Customize the others with `modifyAddActionUsing()`, `modifyAddBetweenActionUsing()`, `modifyMoveUpActionUsing()`, `modifyMoveDownActionUsing()` and `modifyDuplicateActionUsing()`, and add `requiresConfirmation()` to any of them. You can change their presentation, icon, visibility and disabled state, or explicitly replace their operation. See [Actions](../06-actions/01-overview.md) for standalone buttons, links, icon buttons and the shared customization API.
 
 ## Limiting processed items
 

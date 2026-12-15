@@ -111,7 +111,7 @@ function CropOptions<Value extends string | number | null>({
     return (
         <Field>
             <SegmentedControl
-                className="fi-fo-upload-image-options"
+                className="fi-fo-file-upload-editor-aspect-ratio-options"
                 aria-label={label}
                 value={String(value)}
                 disabled={disabled}
@@ -125,7 +125,7 @@ function CropOptions<Value extends string | number | null>({
                 {options.map((option) => (
                     <SegmentedControlItem
                         key={String(option.value)}
-                        className="fi-fo-upload-image-tool"
+                        className="fi-fo-file-upload-editor-tool"
                         value={String(option.value)}
                         title={option.path ? option.label : undefined}
                         aria-label={option.label}
@@ -261,7 +261,7 @@ function ImageActions({
     return (
         <Toolbar
             aria-label="Image adjustments"
-            className="fi-fo-upload-image-adjustments"
+            className="fi-fo-file-upload-editor-control-panel"
             disabled={disabled}
         >
             {groups.map(({ label, actions }) => (
@@ -270,7 +270,7 @@ function ImageActions({
                         <ToolbarButton
                             key={action.label}
                             type="button"
-                            className="fi-fo-upload-image-tool"
+                            className="fi-fo-file-upload-editor-tool"
                             aria-label={action.label}
                             title={action.label}
                             onClick={action.run}
@@ -316,13 +316,14 @@ export function UploadImageEditor({
     const ratios = cropRatios(image)
     const originalRatio = source
         ? initialRatio(image, source.naturalWidth, source.naturalHeight)
-        : image.aspectRatio
+        : image.imageAspectRatio
     const ratio = selectedRatio === undefined ? originalRatio : selectedRatio
     const mode = selectedMode ?? (originalRatio ? 'frame' : 'box')
     const output = crop && outputSize(crop, image, ratio)
     const preview = rotated?.source ?? source
     const degrees = ((rotated?.degrees ?? 0) + (crop?.rotation ?? 0)) % 360
     const disabled = !crop || applying || rotating
+    const cropOnly = !image.imageEditor
 
     useLayoutEffect(() => {
         complete.current = onApply
@@ -342,7 +343,7 @@ export function UploadImageEditor({
         setError(undefined)
         setApplying(false)
 
-        void checkImageType(file, image.importSvg)
+        void checkImageType(file, image.editableSvgs)
             .then(async () => {
                 if (controller.signal.aborted) return
                 const image = new Image()
@@ -375,7 +376,7 @@ export function UploadImageEditor({
             controller.abort()
             if (url) URL.revokeObjectURL(url)
         }
-    }, [file, image.importSvg])
+    }, [file, image.editableSvgs])
 
     useLayoutEffect(
         () => () => {
@@ -416,7 +417,9 @@ export function UploadImageEditor({
         const next = new Image()
         try {
             const fill =
-                file.type === 'image/jpeg' ? (image.fillColor ?? 'white') : null
+                file.type === 'image/jpeg'
+                    ? (image.imageEditorEmptyFillColor ?? 'white')
+                    : null
             next.src = URL.createObjectURL(
                 await rasterizeImage(source, angle, fill, signal),
             )
@@ -467,6 +470,7 @@ export function UploadImageEditor({
                 preview,
                 crop,
                 ratio,
+                image.circleCropper,
                 signal,
             )
         } catch (error) {
@@ -492,15 +496,22 @@ export function UploadImageEditor({
                 onCancel()
             }}
         >
-            <DialogBackdrop className="fi-fo-upload-image-backdrop" />
+            <DialogBackdrop className="fi-fo-file-upload-editor-overlay" />
             <DialogContent
-                className="fi-fo-upload-image-editor"
+                className={[
+                    'fi-fo-file-upload-editor',
+                    cropOnly && 'fi-fo-file-upload-editor-crop-only',
+                    image.circleCropper &&
+                        'fi-fo-file-upload-editor-circle-cropper',
+                ]
+                    .filter(Boolean)
+                    .join(' ')}
                 initialFocus="content"
             >
                 <div>
-                    <div className="fi-fo-upload-image-heading">
-                        <DialogTitle className="fi-fo-upload-image-title">
-                            {image.cropOnly ? 'Crop image' : 'Edit image'}
+                    <div className="fi-fo-file-upload-editor-header">
+                        <DialogTitle className="fi-fo-file-upload-editor-heading">
+                            {cropOnly ? 'Crop image' : 'Edit image'}
                         </DialogTitle>
                         {output && (
                             <span dir="ltr">
@@ -508,7 +519,7 @@ export function UploadImageEditor({
                             </span>
                         )}
                     </div>
-                    <DialogDescription className="fi-fo-upload-image-description">
+                    <DialogDescription className="fi-fo-file-upload-editor-description">
                         {file.type === 'image/svg+xml' &&
                             'Applying this edit converts the SVG to a PNG. '}
                         {mode === 'frame'
@@ -519,20 +530,17 @@ export function UploadImageEditor({
                 {preview && (
                     <ImageCropper
                         key={rotated?.source.src ?? revision}
-                        className="fi-fo-upload-image-cropper"
+                        className="fi-fo-file-upload-editor-image-ctn"
                         aria-label="Crop image"
                         controller={controller}
                         src={preview.src}
                         mode={mode}
                         maxZoom={maxZoom}
                         aspectRatio={ratio ?? undefined}
-                        shape={image.circle ? 'circle' : 'rectangle'}
+                        shape={image.circleCropper ? 'circle' : 'rectangle'}
                         disabled={applying || rotating}
                         onCropChange={(next, details) => {
-                            if (
-                                image.cropOnly &&
-                                details.reason === 'rotate-key'
-                            )
+                            if (cropOnly && details.reason === 'rotate-key')
                                 return details.cancel()
                             setCrop(next)
                         }}
@@ -540,17 +548,18 @@ export function UploadImageEditor({
                         {({ zoom }) => (
                             <>
                                 <ImageCropperViewport
-                                    className="fi-fo-upload-image-viewport"
+                                    className="fi-fo-file-upload-editor-image"
                                     style={{
-                                        width: image.viewportWidth,
-                                        height: image.viewportHeight,
+                                        width: image.imageEditorViewportWidth,
+                                        height: image.imageEditorViewportHeight,
                                     }}
                                 >
                                     <ImageCropperImage
                                         alt={file.name}
                                         style={{
                                             backgroundColor:
-                                                image.fillColor ?? undefined,
+                                                image.imageEditorEmptyFillColor ??
+                                                undefined,
                                         }}
                                         onError={() =>
                                             setError(
@@ -559,22 +568,22 @@ export function UploadImageEditor({
                                         }
                                     />
                                     <ImageCropperSelection
-                                        className="fi-fo-upload-image-selection"
+                                        className="fi-fo-file-upload-editor-selection"
                                         aria-label="Crop selection"
                                     >
-                                        <ImageCropperGrid className="fi-fo-upload-image-grid" />
+                                        <ImageCropperGrid className="fi-fo-file-upload-editor-grid" />
                                     </ImageCropperSelection>
                                     {mode === 'box' &&
                                         handles.map((position) => (
                                             <ImageCropperHandle
                                                 key={position}
-                                                className="fi-fo-upload-image-handle"
+                                                className="fi-fo-file-upload-editor-handle"
                                                 position={position}
                                             />
                                         ))}
                                 </ImageCropperViewport>
-                                <div className="fi-fo-upload-image-tools">
-                                    {!image.cropOnly && (
+                                <div className="fi-fo-file-upload-editor-control-panel-group">
+                                    {!cropOnly && (
                                         <CropOptions
                                             label="Drag mode"
                                             options={dragModes}
@@ -599,9 +608,9 @@ export function UploadImageEditor({
                                             }}
                                         />
                                     )}
-                                    <div className="fi-fo-upload-image-zoom">
+                                    <div className="fi-fo-file-upload-editor-zoom">
                                         <ToolButton
-                                            className="fi-fo-upload-image-tool"
+                                            className="fi-fo-file-upload-editor-tool"
                                             aria-label="Zoom out"
                                             title="Zoom out"
                                             disabled={disabled || zoom <= 1}
@@ -613,7 +622,7 @@ export function UploadImageEditor({
                                         </ToolButton>
                                         <ImageCropperZoom aria-label="Zoom" />
                                         <ToolButton
-                                            className="fi-fo-upload-image-tool"
+                                            className="fi-fo-file-upload-editor-tool"
                                             aria-label="Zoom in"
                                             title="Zoom in"
                                             disabled={
@@ -626,7 +635,7 @@ export function UploadImageEditor({
                                             <Icon path="M5 12h14m-7-7v14" />
                                         </ToolButton>
                                         <ToolButton
-                                            className="fi-fo-upload-image-tool"
+                                            className="fi-fo-file-upload-editor-tool"
                                             aria-label={`${Math.round(zoom * 100)}%, zoom to 100%`}
                                             title="Zoom to 100%"
                                             disabled={disabled}
@@ -642,22 +651,22 @@ export function UploadImageEditor({
                         )}
                     </ImageCropper>
                 )}
-                {preview && !image.cropOnly && (
-                    <Collapsible className="fi-fo-upload-image-precision">
-                        <div className="fi-fo-upload-image-tools">
+                {preview && !cropOnly && (
+                    <Collapsible className="fi-fo-file-upload-editor-precision">
+                        <div className="fi-fo-file-upload-editor-control-panel-group">
                             <ImageActions
                                 controller={controller}
                                 mode={mode}
                                 disabled={disabled}
                             />
-                            <CollapsibleTrigger className="fi-fo-upload-image-tool">
+                            <CollapsibleTrigger className="fi-fo-file-upload-editor-tool">
                                 Precision
                                 <Icon path="m6 9 6 6 6-6" />
                             </CollapsibleTrigger>
                         </div>
                         <CollapsiblePanel>
                             <fieldset
-                                className="fi-fo-upload-image-values"
+                                className="fi-fo-file-upload-editor-values"
                                 disabled={disabled}
                                 onKeyDown={(event) => {
                                     if (event.key === 'Enter')
@@ -707,13 +716,16 @@ export function UploadImageEditor({
                 {rotating && <span role="status">Rotating image…</span>}
                 {!crop && !error && <span role="status">Loading image…</span>}
                 {error && (
-                    <p className="fi-fo-upload-image-error" role="alert">
+                    <p
+                        className="fi-fo-file-upload-editor-error-message"
+                        role="alert"
+                    >
                         {error}
                     </p>
                 )}
-                <div className="fi-fo-upload-image-actions">
+                <div className="fi-fo-file-upload-editor-control-panel-footer">
                     <ToolButton
-                        className="fi-fo-upload-image-tool"
+                        className="fi-fo-file-upload-editor-tool"
                         disabled={disabled}
                         onClick={reset}
                     >

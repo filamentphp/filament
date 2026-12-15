@@ -57,7 +57,7 @@ type Badge struct {
 
 var _ filament.Renderer = (*Badge)(nil)
 
-func (b *Badge) Label[V string | func(*filament.Context) (string, error) | filament.Expression[string]](label V) *Badge {
+func (b *Badge) Label[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *Badge {
 	b.label = filament.NewProp[string](label)
 
 	return b

@@ -19,7 +19,7 @@ var (
 )
 
 // AuthorizeUsing hides denied actions and checks access again on requests.
-func (a *ActionBase[Self]) AuthorizeUsing(authorize func(*Context) error) Self {
+func (a *ActionBase[Self]) AuthorizeUsing(authorize func(ctx *Context) error) Self {
 	a.authorize = authorize
 	return a.self
 }
@@ -43,13 +43,13 @@ func (a *ActionBase[Self]) ValidateParentForm(validate bool) Self {
 }
 
 // Before runs after validation and before the action handler.
-func (a *ActionBase[Self]) Before(before func(*Context) error) Self {
+func (a *ActionBase[Self]) Before(before func(ctx *Context) error) Self {
 	a.before = before
 	return a.self
 }
 
 // After runs only when the handler returned no error.
-func (a *ActionBase[Self]) After(after func(*Context) error) Self {
+func (a *ActionBase[Self]) After(after func(ctx *Context) error) Self {
 	a.after = after
 	return a.self
 }

@@ -42,8 +42,8 @@ async function render(
                         expressions,
                         props: {
                             ...cover.props,
-                            maxBytes: 100000,
-                            acceptedMimeTypes: ['text/plain'],
+                            maxSize: 100,
+                            acceptedFileTypes: ['text/plain'],
                             ...settings,
                         },
                         hiddenWhen: {
@@ -435,9 +435,12 @@ test('a live refresh keeps an upload until a different record takes the same rep
                             props: {
                                 ...cover.props,
                                 name: 'rows.0.cover',
-                                maxBytes: 100000,
-                                acceptedMimeTypes: ['image/png'],
-                                image: { ...photos.props.image, editor: false },
+                                maxSize: 100,
+                                acceptedFileTypes: ['image/png'],
+                                image: {
+                                    ...photos.props.image,
+                                    imageEditor: false,
+                                },
                             },
                         },
                     ],
@@ -554,7 +557,7 @@ test('parent validation waits for the transfer and only rows with portable value
                                         multiple: true,
                                         withFileNames: true,
                                         fetchFileInformation: false,
-                                        acceptedMimeTypes: ['text/plain'],
+                                        acceptedFileTypes: ['text/plain'],
                                     },
                                 },
                                 ...(item === 'first'
@@ -638,7 +641,7 @@ test('saving a renumbered repeater does not offer a failed file to the next item
                                 ...cover.props,
                                 name: `rows.${key}.cover`,
                                 label: `Cover ${key}`,
-                                acceptedMimeTypes: ['text/plain'],
+                                acceptedFileTypes: ['text/plain'],
                             },
                         },
                     ],
@@ -706,7 +709,7 @@ test('file paste outside the picker respects text focus and selects only a singl
             ...field.props,
             maxFiles: 1,
             image: null,
-            acceptedMimeTypes: ['text/plain'],
+            acceptedFileTypes: ['text/plain'],
         },
     }))
     const received = []
@@ -751,11 +754,11 @@ test('file paste outside the picker respects text focus and selects only a singl
     assert.deepEqual(received, ['hovered', 'only-eligible'])
 })
 
-test('dropping and pasting files respects prepend order and the paste setting', async (context) => {
+test('dropping and pasting files appends them in order and respects the paste setting', async (context) => {
     for (const pasteable of [true, false]) {
         const { page, next, requests, save, submit } = await render(
             context,
-            { multiple: true, maxFiles: 2, appendFiles: false, pasteable },
+            { multiple: true, maxFiles: 2, pasteable },
             [],
         )
         const trigger = page.getByRole('button', { name: /Cover/ })
@@ -781,7 +784,7 @@ test('dropping and pasting files respects prepend order and the paste setting', 
         if (pasteable) await accept(await next(), 'tmp:pasted')
         assert.deepEqual(
             (await submit()).cover,
-            pasteable ? ['tmp:pasted', 'tmp:dropped'] : ['tmp:dropped'],
+            pasteable ? ['tmp:dropped', 'tmp:pasted'] : ['tmp:dropped'],
         )
         assert.equal(requests.length, 0)
     }
@@ -806,7 +809,7 @@ async function landscape(page, mimeType = 'image/png') {
 
 test('PDFs display supplied thumbnails without embedding the document or changing its links', async (context) => {
     const { page, pick, next, submit } = await render(context, {
-        acceptedMimeTypes: ['application/pdf'],
+        acceptedFileTypes: ['application/pdf'],
         openable: true,
         downloadable: true,
     })
@@ -858,7 +861,7 @@ test('SVG and HTML originals do not get an inline preview or an Open link', asyn
         {
             multiple: true,
             maxFiles: 2,
-            acceptedMimeTypes: types,
+            acceptedFileTypes: types,
             openable: true,
             downloadable: true,
         },
@@ -892,7 +895,7 @@ test('audio and video previews use native controls and the original media URL ev
         {
             multiple: true,
             maxFiles: 2,
-            acceptedMimeTypes: Object.values(media),
+            acceptedFileTypes: Object.values(media),
         },
         Object.keys(media),
     )
@@ -929,7 +932,7 @@ test('selected images preview while queued, uploading and failed, until cancelle
     const { page, pick, next, submit } = await render(
         context,
         {
-            acceptedMimeTypes: ['image/png'],
+            acceptedFileTypes: ['image/png'],
             multiple: true,
             maxFiles: 2,
             maxParallelUploads: 1,
@@ -958,8 +961,8 @@ test('selected images preview while queued, uploading and failed, until cancelle
 
 test('a failed avatar replacement shows the same photo the form will save', async (context) => {
     const { page, pick, next, submit } = await render(context, {
-        layout: 'avatar',
-        acceptedMimeTypes: ['image/png'],
+        avatar: true,
+        acceptedFileTypes: ['image/png'],
     })
     const image = await landscape(page)
     await pick(image)
@@ -998,8 +1001,12 @@ test('a failed avatar replacement shows the same photo the form will save', asyn
 
 test('an image ratio mismatch opens `FileUpload` editing before transfer and retries the applied crop unchanged', async (context) => {
     const { page, pick, next, requests, save, submit } = await render(context, {
-        acceptedMimeTypes: ['image/png'],
-        image: { ...photos.props.image, resizeWidth: 40 },
+        acceptedFileTypes: ['image/png'],
+        image: {
+            ...photos.props.image,
+            automaticallyOpenImageEditorForAspectRatio: true,
+            automaticallyResizeImagesToWidth: 40,
+        },
     })
     await pick(await landscape(page))
     const dialog = page.getByRole('dialog')
@@ -1023,7 +1030,15 @@ test('an image ratio mismatch opens `FileUpload` editing before transfer and ret
 test('editing a gallery photo keeps one preview and replaces the reference only after acceptance', async (context) => {
     const { page, pick, next, requests, submit } = await render(
         context,
-        { ...photos.props, name: 'cover', maxBytes: 100000 },
+        {
+            ...photos.props,
+            name: 'cover',
+            maxSize: 100,
+            image: {
+                ...photos.props.image,
+                automaticallyOpenImageEditorForAspectRatio: true,
+            },
+        },
         [],
     )
     const image = await landscape(page)
@@ -1076,9 +1091,13 @@ test('an earlier image that loads late waits for the active crop', async (contex
         {
             ...photos.props,
             name: 'cover',
-            maxBytes: 100000,
+            maxSize: 100,
             maxParallelUploads: 2,
             previewable: false,
+            image: {
+                ...photos.props.image,
+                automaticallyOpenImageEditorForAspectRatio: true,
+            },
         },
         [existing],
     )
@@ -1133,7 +1152,7 @@ test('SVG import asks before sending PNG bytes and saving the converted name', a
         ),
     }
     const settings = {
-        acceptedMimeTypes: ['image/png'],
+        acceptedFileTypes: ['image/png'],
         withFileNames: true,
         image: photos.props.image,
     }
@@ -1146,7 +1165,11 @@ test('SVG import asks before sending PNG bytes and saving the converted name', a
 
     const { page, pick, next, requests, submit } = await render(context, {
         ...settings,
-        image: { ...settings.image, importSvg: true, resizeWidth: 40 },
+        image: {
+            ...settings.image,
+            editableSvgs: true,
+            automaticallyResizeImagesToWidth: 40,
+        },
     })
     await pick(vector)
     const dialog = page.getByRole('dialog')
@@ -1179,11 +1202,15 @@ test('SVG import asks before sending PNG bytes and saving the converted name', a
     })
 })
 
-test('`orientFromExif` controls the pixels used for automatic processing and editing', async (context) => {
-    for (const orientFromExif of [true, false]) {
+test('`orientImagesFromExif` controls the pixels used for automatic processing and editing', async (context) => {
+    for (const orientImagesFromExif of [true, false]) {
         const { page, pick, next } = await render(context, {
-            acceptedMimeTypes: ['image/jpeg'],
-            image: { ...photos.props.image, aspectRatio: null, orientFromExif },
+            acceptedFileTypes: ['image/jpeg'],
+            image: {
+                ...photos.props.image,
+                imageAspectRatio: null,
+                orientImagesFromExif,
+            },
         })
         const photo = await landscape(page, 'image/jpeg')
         // An APP1 segment containing just orientation 6 (90 degrees clockwise).
@@ -1197,7 +1224,7 @@ test('`orientFromExif` controls the pixels used for automatic processing and edi
         ])
         await pick(photo)
         await accept(await next(), 'tmp:photo')
-        const [width, height] = orientFromExif ? [80, 160] : [160, 80]
+        const [width, height] = orientImagesFromExif ? [80, 160] : [160, 80]
         const preview = page.getByRole('listitem').locator('img')
         await expect(preview).toHaveJSProperty('naturalWidth', width)
         await expect(preview).toHaveJSProperty('naturalHeight', height)
@@ -1208,10 +1235,10 @@ test('`orientFromExif` controls the pixels used for automatic processing and edi
     }
 })
 
-test('`validateOnly` leaves a mismatched image untouched for server validation', async (context) => {
+test('without `image`, a mismatched image is sent untouched for server validation', async (context) => {
     const { page, pick, next, submit } = await render(context, {
-        acceptedMimeTypes: ['image/jpeg'],
-        image: { ...photos.props.image, editor: false, validateOnly: true },
+        acceptedFileTypes: ['image/jpeg'],
+        image: null,
     })
     const image = await landscape(page, 'image/jpeg')
     await pick(image)
@@ -1223,8 +1250,12 @@ test('`validateOnly` leaves a mismatched image untouched for server validation',
 
 test('an opted-in WebP stays WebP after cropping and resizing', async (context) => {
     const { page, pick, next } = await render(context, {
-        acceptedMimeTypes: ['image/webp'],
-        image: { ...photos.props.image, resizeWidth: 40 },
+        acceptedFileTypes: ['image/webp'],
+        image: {
+            ...photos.props.image,
+            automaticallyOpenImageEditorForAspectRatio: true,
+            automaticallyResizeImagesToWidth: 40,
+        },
     })
     await pick(await landscape(page, 'image/webp'))
     await page.getByRole('button', { name: 'Apply' }).click()
@@ -1240,47 +1271,65 @@ test('an opted-in WebP stays WebP after cropping and resizing', async (context) 
 
 test('`FileUpload` crops and resizes before uploading without an editor', async (context) => {
     const { page, pick, next, submit } = await render(context, {
-        acceptedMimeTypes: ['image/png'],
-        layout: 'avatar',
+        acceptedFileTypes: ['image/png'],
+        avatar: true,
         image: {
             ...photos.props.image,
-            editor: false,
-            circle: true,
-            resizeHeight: 32,
+            imageEditor: false,
+            circleCropper: true,
+            automaticallyCropImagesToAspectRatio: true,
+            automaticallyResizeImagesToHeight: 32,
         },
     })
     await pick(await landscape(page))
     const file = await accept(await next(), 'tmp:avatar')
     const bytes = Buffer.from(await file.arrayBuffer())
     assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [32, 32])
+    // The circle mask applies only in the editor.
+    assert.deepEqual(
+        await page.evaluate(async (bytes) => {
+            const bitmap = await createImageBitmap(new Blob([bytes]))
+            const drawing = new OffscreenCanvas(32, 32).getContext('2d')
+            drawing.drawImage(bitmap, 0, 0)
+            return [...drawing.getImageData(0, 0, 1, 1).data]
+        }, new Uint8Array(bytes)),
+        [0, 0, 255, 255],
+    )
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(0)
     assert.deepEqual((await submit()).cover, 'tmp:avatar')
 })
 
-test('`FileUpload` checks the minimum and sends local files in one POST', async (context) => {
+test('`FileUpload` checks the minimum in kilobytes and sends local files in one POST', async (context) => {
     const { page, requests, pick, next, submit } = await render(context, {
-        minBytes: 3,
+        minSize: 1,
     })
-    await pick(text('ab'))
-    await expect(page.getByRole('alert').filter({ hasText: /3/ })).toBeVisible()
+    const sized = (length) => ({
+        ...text('notes.txt'),
+        buffer: Buffer.alloc(length),
+    })
+    await pick(sized(1023))
+    await expect(
+        page.getByRole('alert').filter({ hasText: /at least 1/ }),
+    ).toBeVisible()
     assert.equal(requests.length, 0)
 
-    await pick(text('abc'))
+    await pick(sized(1024))
     await accept(await next(), 'tmp:whole')
     assert.equal((await submit()).cover, 'tmp:whole')
     assert.equal(requests.length, 0)
 })
 
 async function multipartField(context) {
-    const chunkBytes = 5 * 1024 * 1024
+    const chunkSize = 5 * 1024
+    const chunkBytes = chunkSize * 1024
     const size = chunkBytes + 1
     const { page, next, save, submit } = await render(
         context,
         {
             direct: true,
-            chunkBytes,
-            maxBytes: size,
+            chunkSize,
+            maxSize: chunkSize + 1,
             fetchFileInformation: false,
         },
         'saved',
@@ -1460,7 +1509,7 @@ test('dragging a gallery item reorders saved references without requesting disab
     const { page, requests, submit } = await render(
         context,
         {
-            layout: 'grid',
+            panelLayout: 'grid',
             multiple: true,
             withFileNames: true,
             maxFiles: 3,
@@ -1550,7 +1599,7 @@ test('an editable image can refresh a broken original independently of its worki
         {
             openable: false,
             downloadable: false,
-            acceptedMimeTypes: ['image/png'],
+            acceptedFileTypes: ['image/png'],
             image: photos.props.image,
         },
         'cover-1',
@@ -1602,7 +1651,7 @@ for (const cancel of [false, true]) {
             {
                 openable: true,
                 previewable: false,
-                acceptedMimeTypes: ['image/png'],
+                acceptedFileTypes: ['image/png'],
                 image: photos.props.image,
             },
             'cover-1',
@@ -1655,7 +1704,7 @@ test('a failed thumbnail refreshes once and editing uses the full image without 
         context,
         {
             openable: true,
-            acceptedMimeTypes: ['image/png'],
+            acceptedFileTypes: ['image/png'],
             image: photos.props.image,
         },
         'cover-1',

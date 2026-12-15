@@ -173,7 +173,7 @@ class Action extends ActionTrigger
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
-    public function requiresConfirmation(bool | Closure | Expression $condition = true): static
+    public function requiresConfirmation(bool | Expression | Closure $condition = true): static
     {
         $this->requiresConfirmation = $condition;
 

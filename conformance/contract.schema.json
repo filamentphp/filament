@@ -2552,7 +2552,7 @@
                 "direct": {
                     "type": "boolean"
                 },
-                "acceptedMimeTypes": {
+                "acceptedFileTypes": {
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -2564,16 +2564,24 @@
                         "type": "string"
                     }
                 },
-                "minBytes": {
-                    "type": "number"
-                },
-                "maxBytes": {
-                    "type": "number"
-                },
-                "chunkBytes": {
+                "minSize": {
                     "anyOf": [
                         {
-                            "$ref": "#/definitions/UploadChunkBytes"
+                            "$ref": "#/definitions/UploadFileSize"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "Without a minimum, any nonempty file passes."
+                },
+                "maxSize": {
+                    "$ref": "#/definitions/UploadFileSize"
+                },
+                "chunkSize": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/UploadChunkSize"
                         },
                         {
                             "type": "null"
@@ -2598,13 +2606,10 @@
                 "withFileNames": {
                     "type": "boolean"
                 },
-                "appendFiles": {
-                    "type": "boolean"
-                },
                 "reorderable": {
                     "type": "boolean"
                 },
-                "removable": {
+                "deletable": {
                     "type": "boolean"
                 },
                 "pasteable": {
@@ -2619,13 +2624,20 @@
                 "downloadable": {
                     "type": "boolean"
                 },
-                "layout": {
-                    "type": "string",
+                "panelLayout": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
                     "enum": [
-                        "list",
                         "grid",
-                        "avatar"
-                    ]
+                        null
+                    ],
+                    "description": "Lists files in rows by default."
+                },
+                "avatar": {
+                    "type": "boolean",
+                    "description": "Shows one file as a compact circle."
                 },
                 "placeholder": {
                     "type": [
@@ -2653,13 +2665,15 @@
                         {
                             "type": "null"
                         }
-                    ]
+                    ],
+                    "description": "The browser processes images only when this is set."
                 }
             },
             "required": [
-                "acceptedMimeTypes",
-                "appendFiles",
-                "chunkBytes",
+                "acceptedFileTypes",
+                "avatar",
+                "chunkSize",
+                "deletable",
                 "direct",
                 "disabled",
                 "downloadable",
@@ -2667,21 +2681,20 @@
                 "helperText",
                 "image",
                 "label",
-                "layout",
                 "live",
-                "maxBytes",
                 "maxFiles",
                 "maxParallelUploads",
+                "maxSize",
                 "mimeTypeMap",
-                "minBytes",
                 "minFiles",
+                "minSize",
                 "multiple",
                 "name",
                 "openable",
+                "panelLayout",
                 "pasteable",
                 "placeholder",
                 "previewable",
-                "removable",
                 "reorderable",
                 "required",
                 "uploadFailedMessage",
@@ -2691,62 +2704,59 @@
             "additionalProperties": false,
             "description": "The `props` of a `file-upload` component. Only references and optional display names enter form state."
         },
-        "UploadChunkBytes": {
+        "UploadFileSize": {
             "type": "integer",
-            "description": "S3 multipart part size in bytes, only for direct uploads.",
-            "minimum": 5242880,
-            "maximum": 5368709120
+            "description": "A file size in kilobytes.",
+            "minimum": 1
+        },
+        "UploadChunkSize": {
+            "type": "integer",
+            "description": "S3 multipart part size in kilobytes, only for direct uploads.",
+            "minimum": 5120,
+            "maximum": 5242880
         },
         "FileUploadImage": {
             "type": "object",
             "properties": {
-                "editor": {
+                "imageEditor": {
                     "type": "boolean"
                 },
-                "orientFromExif": {
+                "circleCropper": {
                     "type": "boolean",
-                    "description": "Apply EXIF orientation before cropping or resizing."
+                    "description": "Masks the editor's crop as a circle, cropping 1:1."
                 },
-                "importSvg": {
+                "editableSvgs": {
                     "type": "boolean",
-                    "description": "Convert a local SVG to PNG in the editor before uploading."
+                    "description": "Lets the editor convert a local SVG to PNG before uploading."
                 },
-                "cropOnly": {
+                "orientImagesFromExif": {
                     "type": "boolean",
-                    "description": "Ask for a crop on a ratio mismatch without enabling the full editor."
+                    "description": "Applies EXIF orientation before cropping or resizing."
                 },
-                "validateOnly": {
-                    "type": "boolean",
-                    "description": "Keep the original bytes and validate the stored image dimensions on submission."
-                },
-                "circle": {
-                    "type": "boolean"
-                },
-                "aspectRatio": {
+                "imageAspectRatio": {
                     "type": [
                         "number",
                         "null"
-                    ]
+                    ],
+                    "description": "The ratio the browser crops to or prompts for, and the editor's first ratio."
                 },
-                "aspectRatioOptions": {
+                "automaticallyCropImagesToAspectRatio": {
+                    "type": "boolean"
+                },
+                "automaticallyOpenImageEditorForAspectRatio": {
+                    "type": "boolean"
+                },
+                "imageEditorAspectRatioOptions": {
                     "type": "array",
                     "items": {
-                        "type": "number"
-                    }
+                        "type": [
+                            "number",
+                            "null"
+                        ]
+                    },
+                    "description": "Ratios the editor offers; `null` offers a free crop."
                 },
-                "resizeWidth": {
-                    "type": [
-                        "number",
-                        "null"
-                    ]
-                },
-                "resizeHeight": {
-                    "type": [
-                        "number",
-                        "null"
-                    ]
-                },
-                "resizeMode": {
+                "automaticallyResizeImagesMode": {
                     "type": "string",
                     "enum": [
                         "contain",
@@ -2754,16 +2764,28 @@
                         "force"
                     ]
                 },
-                "upscale": {
+                "automaticallyResizeImagesToWidth": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "automaticallyResizeImagesToHeight": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "automaticallyUpscaleImagesWhenResizing": {
                     "type": "boolean"
                 },
-                "viewportWidth": {
+                "imageEditorViewportWidth": {
                     "type": "number"
                 },
-                "viewportHeight": {
+                "imageEditorViewportHeight": {
                     "type": "number"
                 },
-                "fillColor": {
+                "imageEditorEmptyFillColor": {
                     "type": [
                         "string",
                         "null"
@@ -2771,21 +2793,21 @@
                 }
             },
             "required": [
-                "editor",
-                "orientFromExif",
-                "importSvg",
-                "cropOnly",
-                "validateOnly",
-                "circle",
-                "aspectRatio",
-                "aspectRatioOptions",
-                "resizeWidth",
-                "resizeHeight",
-                "resizeMode",
-                "upscale",
-                "viewportWidth",
-                "viewportHeight",
-                "fillColor"
+                "imageEditor",
+                "circleCropper",
+                "editableSvgs",
+                "orientImagesFromExif",
+                "imageAspectRatio",
+                "automaticallyCropImagesToAspectRatio",
+                "automaticallyOpenImageEditorForAspectRatio",
+                "imageEditorAspectRatioOptions",
+                "automaticallyResizeImagesMode",
+                "automaticallyResizeImagesToWidth",
+                "automaticallyResizeImagesToHeight",
+                "automaticallyUpscaleImagesWhenResizing",
+                "imageEditorViewportWidth",
+                "imageEditorViewportHeight",
+                "imageEditorEmptyFillColor"
             ],
             "additionalProperties": false,
             "description": "Image transforms run before transfer. Ratios are width divided by height."

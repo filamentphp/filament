@@ -148,6 +148,7 @@ type ResolvedField struct {
 	hidden     bool
 	attribute  string
 	messages   map[string]string
+	rules      []validation.Rule
 }
 
 // StatePath returns the field's state path in its form, such as
@@ -156,6 +157,11 @@ func (r ResolvedField) StatePath() string { return r.path }
 
 // Label returns the field's label.
 func (r ResolvedField) Label() string { return r.label }
+
+// Rules returns the field's [FieldBase.Rules] worked out for the submission,
+// so its ValidateState can apply a rule it recognises to what the value
+// refers to, such as a file upload's image dimensions.
+func (r ResolvedField) Rules() []validation.Rule { return slices.Clone(r.rules) }
 
 // IsRequired reports whether the field needs a value.
 func (r ResolvedField) IsRequired() bool { return r.required }

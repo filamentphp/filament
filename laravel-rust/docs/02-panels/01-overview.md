@@ -63,7 +63,7 @@ The path gets a leading `/` and loses any trailing one, so `"app/"` serves the p
 
 ## Calling component methods
 
-Each page has `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the page; the `POST` calls a component method and returns JSON. Requests with the `X-Filament-Upload` header instead perform [upload operations](../forms/uploads#sending-upload-requests) on that same `POST` route.
+Each page has `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the page; the `POST` calls a component method and returns JSON. Requests with the `X-Filament-Upload` header instead perform [upload operations](../forms/uploads#understanding-request-and-validation-limits) on that same `POST` route.
 
 The shared frontend uses `page.methodsUrl` for method requests. If you build your own integration, use this URL rather than deriving it from `window.location` or appending a suffix. It preserves the page's query string. Query selectors remain untrusted: resolve and authorize records on every request. Send form values, method arguments and changed fields in the JSON body, not the URL.
 

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/gabriel-vasile/mimetype"
+	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/crypt"
 	"go.laravel.com/date"
@@ -37,16 +38,17 @@ type UploadComponent interface {
 
 type uploadStorage interface {
 	UploadComponent
-	FileStorage() (bool, func(*Context, string) (string, error))
+	FileStorage(ctx *Context) (store, move bool, save func(*Context, string) (string, error), err error)
 }
 
 // Upload is a reusable policy for a forms.FileUpload, custom field or editor.
+// Sizes are in kilobytes.
 type Upload struct {
 	name              string
 	authorize         func(*Context) (string, error)
-	minBytes          int64
-	maxBytes          int64
-	chunkBytes        *int64
+	minSize           int64
+	maxSize           int64
+	chunkSize         int64
 	accepted          []string
 	accept            func(*Context, []byte, string) (bool, error)
 	temporaryDisk     string
@@ -56,7 +58,6 @@ type Upload struct {
 	expiresAfter      time.Duration
 	disk              Prop[string]
 	directory         Prop[string]
-	namePrefix        Prop[string]
 	fileName          func(*Context, UploadFile) (string, error)
 	resolveExisting   func(*Context, string, string) (string, error)
 	previewURL        func(*Context, UploadFile) (string, error)
@@ -65,14 +66,15 @@ type Upload struct {
 	downloadURL       func(*Context, UploadFile) (string, error)
 }
 
-// UploadTransferSettings is a snapshot of the browser-facing upload policy.
-// ChunkBytes is nil when the browser should transfer whole files.
+// UploadTransferSettings is a snapshot of the browser-facing upload policy,
+// with sizes in kilobytes. MinSize is nil when any nonempty file passes, and
+// ChunkSize is nil when the browser should transfer whole files.
 type UploadTransferSettings struct {
 	Direct            bool     `json:"direct"`
-	AcceptedMIMETypes []string `json:"acceptedMimeTypes"`
-	MinBytes          int64    `json:"minBytes"`
-	MaxBytes          int64    `json:"maxBytes"`
-	ChunkBytes        *int64   `json:"chunkBytes"`
+	AcceptedFileTypes []string `json:"acceptedFileTypes"`
+	MinSize           *int64   `json:"minSize"`
+	MaxSize           int64    `json:"maxSize"`
+	ChunkSize         *int64   `json:"chunkSize"`
 }
 
 // UploadFile describes an authorized file. Disk, Path and ExpiresAt are for
@@ -90,50 +92,57 @@ type UploadFile struct {
 	ExpiresAt    time.Time     `json:"-"`
 }
 
-// NewUpload accepts JPEG and PNG files by default. Set [Upload.ScopeUsing]
-// and [Upload.MaxBytes] before attaching it to a component. The policy name
-// identifies its rate limits and is part of every ticket and reference.
+// NewUpload accepts JPEG and PNG files up to 12 MB by default, for signed-in
+// users only. The policy name identifies its rate limits and is part of every
+// ticket and reference.
 func NewUpload(name string) *Upload {
 	return &Upload{
 		name: name, temporaryDisk: "local", expiresAfter: time.Hour,
-		minBytes: 1, accepted: []string{"image/jpeg", "image/png"},
+		maxSize: 12288, accepted: []string{"image/jpeg", "image/png"},
 		rateLimit: 60, metadataRateLimit: 60,
-		disk: fixed("local"), directory: fixed("uploads"),
+		disk: fixed("local"),
 	}
 }
 
 // ScopeUsing checks access on every operation. Return an owner-specific scope,
 // including any tenant, record and row, or an empty string to deny access.
-func (u *Upload) ScopeUsing(authorize func(*Context) (string, error)) *Upload {
+// By default, or with nil, the scope is "user:" followed by the signed-in
+// user's ID, and guests are denied.
+func (u *Upload) ScopeUsing(authorize func(ctx *Context) (string, error)) *Upload {
 	u.authorize = authorize
 
 	return u
 }
 
-// MinBytes sets the minimum size of a complete file, one byte by default.
-func (u *Upload) MinBytes(minimum int64) *Upload {
-	u.minBytes = minimum
+// MinSize sets the minimum size of a complete file in kilobytes. Zero, the
+// default, allows any nonempty file.
+func (u *Upload) MinSize(kilobytes int64) *Upload {
+	u.minSize = kilobytes
 
 	return u
 }
 
-// MaxBytes limits each file, excluding multipart framing.
-func (u *Upload) MaxBytes(limit int64) *Upload {
-	u.maxBytes = limit
+// MaxSize limits each file in kilobytes, excluding multipart framing, by
+// default 12288 (12 MB).
+func (u *Upload) MaxSize(kilobytes int64) *Upload {
+	u.maxSize = kilobytes
 
 	return u
 }
 
-// ChunkBytes enables native multipart transfers for larger [Upload.Direct]
-// uploads. Choose 5 MiB to 5 GiB below [Upload.MaxBytes], for at most 1000 parts.
-func (u *Upload) ChunkBytes(size int64) *Upload {
-	u.chunkBytes = &size
+// ChunkSize enables native multipart transfers for larger [Upload.Direct]
+// uploads, with parts of this many kilobytes. Choose 5120 (5 MB) to 5242880
+// (5 GB) below [Upload.MaxSize], for at most 1000 parts. Zero, the default,
+// transfers whole files.
+func (u *Upload) ChunkSize(kilobytes int64) *Upload {
+	u.chunkSize = kilobytes
 
 	return u
 }
 
-// AcceptedMIMETypes replaces the exact MIME types allowed for the file bytes.
-func (u *Upload) AcceptedMIMETypes(types ...string) *Upload {
+// AcceptedFileTypes replaces the exact MIME types allowed for the file bytes,
+// by default image/jpeg and image/png.
+func (u *Upload) AcceptedFileTypes(types ...string) *Upload {
 	u.accepted = slices.Clone(types)
 
 	return u
@@ -196,25 +205,18 @@ func (u *Upload) Disk[V string | func(ctx *Context) (string, error)](name V) *Up
 }
 
 // Directory sets the directory for new files relative to the permanent disk,
-// by default "uploads".
+// by default its root.
 func (u *Upload) Directory[V string | func(ctx *Context) (string, error)](directory V) *Upload {
 	u.directory = NewProp[string](directory)
 
 	return u
 }
 
-// NamePrefix prepends a label to each new permanent filename. Only the
-// detected MIME type determines whether the name has an extension.
-func (u *Upload) NamePrefix[V string | func(ctx *Context) (string, error)](prefix V) *Upload {
-	u.namePrefix = NewProp[string](prefix)
-
-	return u
-}
-
-// FileNameUsing supplies a unique stem for each new permanent copy, before
-// the prefix and detected extension. Pass nil to restore random names.
-// The destination check and write aren't atomic.
-func (u *Upload) FileNameUsing(name func(*Context, UploadFile) (string, error)) *Upload {
+// GetUploadedFileNameForStorageUsing supplies a unique name for each new
+// permanent copy: 1 to 128 ASCII letters, digits, `-` and `_`. Filament
+// appends the extension of the detected MIME type. Pass nil to restore random
+// names. The destination check and write aren't atomic.
+func (u *Upload) GetUploadedFileNameForStorageUsing(name func(ctx *Context, file UploadFile) (string, error)) *Upload {
 	u.fileName = name
 
 	return u
@@ -229,14 +231,15 @@ func (u *Upload) ResolveExistingUsing(resolve func(ctx *Context, reference, scop
 }
 
 // PreviewURLUsing supplies a full-size link to preview or edit an authorized file.
-func (u *Upload) PreviewURLUsing(link func(*Context, UploadFile) (string, error)) *Upload {
+func (u *Upload) PreviewURLUsing(link func(ctx *Context, file UploadFile) (string, error)) *Upload {
 	u.previewURL = link
 
 	return u
 }
 
-// OpenURLUsing supplies a link to open an authorized file separately from its preview.
-func (u *Upload) OpenURLUsing(link func(*Context, UploadFile) (string, error)) *Upload {
+// GetOpenableFileURLUsing supplies a link to open an authorized file
+// separately from its preview.
+func (u *Upload) GetOpenableFileURLUsing(link func(ctx *Context, file UploadFile) (string, error)) *Upload {
 	u.openURL = link
 
 	return u
@@ -244,14 +247,14 @@ func (u *Upload) OpenURLUsing(link func(*Context, UploadFile) (string, error)) *
 
 // ThumbnailURLUsing supplies a display-only image for an authorized file.
 // Without it the field displays the full-size preview.
-func (u *Upload) ThumbnailURLUsing(link func(*Context, UploadFile) (string, error)) *Upload {
+func (u *Upload) ThumbnailURLUsing(link func(ctx *Context, file UploadFile) (string, error)) *Upload {
 	u.thumbnailURL = link
 
 	return u
 }
 
-// DownloadURLUsing supplies a download link only for authorized files.
-func (u *Upload) DownloadURLUsing(link func(*Context, UploadFile) (string, error)) *Upload {
+// GetDownloadableFileURLUsing supplies a download link only for authorized files.
+func (u *Upload) GetDownloadableFileURLUsing(link func(ctx *Context, file UploadFile) (string, error)) *Upload {
 	u.downloadURL = link
 
 	return u
@@ -260,15 +263,21 @@ func (u *Upload) DownloadURLUsing(link func(*Context, UploadFile) (string, error
 // TransferSettings returns a detached copy for custom fields and editors.
 func (u *Upload) TransferSettings() UploadTransferSettings {
 	settings := UploadTransferSettings{
-		Direct: u.direct, AcceptedMIMETypes: slices.Clone(u.accepted),
-		MinBytes: u.minBytes, MaxBytes: u.maxBytes,
+		Direct: u.direct, AcceptedFileTypes: slices.Clone(u.accepted), MaxSize: u.maxSize,
 	}
-	if u.chunkBytes != nil {
-		settings.ChunkBytes = new(*u.chunkBytes)
+	if u.minSize != 0 {
+		settings.MinSize = new(u.minSize)
+	}
+	if u.chunkSize != 0 {
+		settings.ChunkSize = new(u.chunkSize)
 	}
 
 	return settings
 }
+
+func (u *Upload) minBytes() int64   { return max(1, u.minSize<<10) }
+func (u *Upload) maxBytes() int64   { return u.maxSize << 10 }
+func (u *Upload) chunkBytes() int64 { return u.chunkSize << 10 }
 
 // BoundUpload uses the policy and context of one resolved component. Its
 // operations reauthorize each reference, including after validation.
@@ -390,7 +399,7 @@ func (b BoundUpload) Move(reference string) (string, error) {
 
 // Validation has already checked every reference, including existing IDs.
 // Only replace references in the submitted copy, never in the browser draft.
-func (b BoundUpload) storeSubmitted(value any, custom func(*Context, string) (string, error)) (any, error) {
+func (b BoundUpload) storeSubmitted(value any, move bool, custom func(*Context, string) (string, error)) (any, error) {
 	if value == nil {
 		return nil, nil
 	}
@@ -408,14 +417,17 @@ func (b BoundUpload) storeSubmitted(value any, custom func(*Context, string) (st
 			return nil, errors.New("filament: expected a file reference")
 		}
 
+		// Validation authorized existing IDs; submit them unchanged without
+		// a write check, so a disabled field can still submit what it holds.
+		if !strings.HasPrefix(reference, "tmp:") {
+			continue
+		}
+
 		var stored string
 		var err error
 		if custom == nil {
-			stored, err = b.Store(reference)
+			stored, err = b.store(reference, move)
 		} else {
-			if !strings.HasPrefix(reference, "tmp:") {
-				continue
-			}
 			if err := b.check("store"); err != nil {
 				return nil, err
 			}
@@ -425,7 +437,7 @@ func (b BoundUpload) storeSubmitted(value any, custom func(*Context, string) (st
 			return nil, err
 		}
 		if strings.TrimSpace(stored) == "" || strings.HasPrefix(stored, "tmp:") || strings.HasPrefix(stored, "stage:") {
-			return nil, errors.New("filament: StoreFileUsing must return a durable file ID")
+			return nil, errors.New("filament: SaveUploadedFileUsing must return a durable file ID")
 		}
 		if named != nil {
 			named["reference"] = stored
@@ -480,15 +492,8 @@ func (b BoundUpload) store(reference string, move bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !permanentPath(directory) {
+	if directory != "" && !permanentPath(directory) {
 		return "", location{"upload", u.name}.problem(invalidUploadDirectory)
-	}
-	prefix, err := u.namePrefix.resolve(ctx, ctx.State)
-	if err != nil {
-		return "", err
-	}
-	if prefix != "" && !uploadName.MatchString(prefix) {
-		return "", location{"upload", u.name}.problem(invalidUploadPrefix)
 	}
 
 	var stem string
@@ -500,12 +505,12 @@ func (b BoundUpload) store(reference string, move bool) (string, error) {
 			return "", err
 		}
 		if !uploadName.MatchString(stem) {
-			return "", location{"upload", u.name}.problem("FileNameUsing must return a simple name without an extension")
+			return "", location{"upload", u.name}.problem("GetUploadedFileNameForStorageUsing must return a simple name without an extension")
 		}
 	}
 
 	// Native disk writes replace files. This check cannot exclude concurrent writers.
-	destination := path.Join(directory, prefix+stem+uploadExtensions[file.MIMEType])
+	destination := path.Join(directory, stem+uploadExtensions[file.MIMEType])
 	exists, err := disk.Exists(ctx, destination)
 	if err != nil {
 		return "", &web.Error{Status: http.StatusInternalServerError, Err: err}
@@ -537,7 +542,6 @@ const (
 	maxSinglePutBytes      = 5 << 30
 	maxUploadParts         = 1000
 	invalidUploadDirectory = "Directory must be relative and outside filament-uploads"
-	invalidUploadPrefix    = "NamePrefix must be a simple name without an extension"
 )
 
 var (
@@ -575,25 +579,21 @@ func (u *Upload) check(at location, filesystems config.Filesystems) []error {
 	if !uploadName.MatchString(u.name) {
 		problems = append(problems, at.problem("use a simple upload name"))
 	}
-	if u.authorize == nil {
-		problems = append(problems, at.problem("it needs ScopeUsing"))
+	if u.maxSize <= 0 || u.maxSize > (math.MaxInt64-uploadOverhead-maxMethodBody)>>10 {
+		problems = append(problems, at.problem("it needs a positive MaxSize with room for multipart framing"))
 	}
-	if u.maxBytes <= 0 || u.maxBytes > math.MaxInt64-uploadOverhead-maxMethodBody {
-		problems = append(problems, at.problem("it needs a positive MaxBytes with room for multipart framing"))
+	if u.minSize < 0 || u.minSize > u.maxSize {
+		problems = append(problems, at.problem("MinSize must be zero or positive and no greater than MaxSize"))
 	}
-	if u.minBytes <= 0 || u.minBytes > u.maxBytes {
-		problems = append(problems, at.problem("MinBytes must be positive and no greater than MaxBytes"))
-	}
-	if u.chunkBytes != nil {
-		size := *u.chunkBytes
-		if !u.direct || size < 5<<20 || size > maxSinglePutBytes || size >= u.maxBytes || u.maxBytes > size*maxUploadParts {
-			problems = append(problems, at.problem("ChunkBytes requires Direct, 5 MiB to 5 GiB below MaxBytes and at most 1000 parts"))
+	if size := u.chunkSize; size != 0 {
+		if !u.direct || size < 5<<10 || size > maxSinglePutBytes>>10 || size >= u.maxSize || u.maxSize > size*maxUploadParts {
+			problems = append(problems, at.problem("ChunkSize requires Direct, 5120 to 5242880 kilobytes below MaxSize and at most 1000 parts"))
 		}
-	} else if u.direct && u.maxBytes > maxSinglePutBytes {
-		problems = append(problems, at.problem("Direct requires ChunkBytes when MaxBytes exceeds 5 GiB"))
+	} else if u.direct && u.maxBytes() > maxSinglePutBytes {
+		problems = append(problems, at.problem("Direct requires ChunkSize when MaxSize exceeds 5 GB"))
 	}
 	if len(u.accepted) == 0 || slices.ContainsFunc(u.accepted, func(value string) bool { return !uploadMIME.MatchString(value) }) {
-		problems = append(problems, at.problem("AcceptedMIMETypes must contain at least one exact MIME type and no wildcards"))
+		problems = append(problems, at.problem("AcceptedFileTypes must contain at least one exact MIME type and no wildcards"))
 	}
 	disk := filesystems.Disks[u.temporaryDisk]
 	local, isLocal := disk.(config.LocalDisk)
@@ -618,11 +618,8 @@ func (u *Upload) check(at location, filesystems config.Filesystems) []error {
 			problems = append(problems, at.problem(problem))
 		}
 	}
-	if directory, ok := u.directory.Value(); ok && !permanentPath(directory) {
+	if directory, ok := u.directory.Value(); ok && directory != "" && !permanentPath(directory) {
 		problems = append(problems, at.problem(invalidUploadDirectory))
-	}
-	if prefix, ok := u.namePrefix.Value(); ok && prefix != "" && !uploadName.MatchString(prefix) {
-		problems = append(problems, at.problem(invalidUploadPrefix))
 	}
 
 	return problems
@@ -732,7 +729,7 @@ func (p *Page) handleUpload(ctx context.Context, operations []string) *web.Respo
 		return uploadFailure(request, err)
 	}
 	upload := bound.policy
-	if operation == "upload" && request.ContentLength-int64(stateBytes) > upload.maxBytes+uploadOverhead {
+	if operation == "upload" && request.ContentLength-int64(stateBytes) > upload.maxBytes()+uploadOverhead {
 		return web.Abort(http.StatusRequestEntityTooLarge)
 	}
 
@@ -852,7 +849,7 @@ func (b BoundUpload) handle(operation string) *web.Response {
 		handle, bucket = u.sign, "sign"
 	case operation == "finish":
 		handle = u.finish
-	case u.chunkBytes == nil:
+	case u.chunkSize == 0:
 		return web.Abort(http.StatusNotFound)
 	case operation == "start":
 		handle, bucket = u.sign, "sign"
@@ -911,10 +908,10 @@ func (u *Upload) panelUpload(ctx *Context) (*web.Response, error) {
 	if err != nil {
 		return invalidUploadBody(err), nil
 	}
-	if body.File != nil && body.File.Size > u.maxBytes+uploadOverhead {
+	if body.File != nil && body.File.Size > u.maxBytes()+uploadOverhead {
 		return web.Abort(http.StatusRequestEntityTooLarge), nil
 	}
-	if body.File == nil || body.File.Size < u.minBytes || body.File.Size > u.maxBytes {
+	if body.File == nil || body.File.Size < u.minBytes() || body.File.Size > u.maxBytes() {
 		return web.Abort(http.StatusUnprocessableEntity), nil
 	}
 	contents, err := os.ReadFile(body.File.Path())
@@ -937,10 +934,10 @@ func (u *Upload) sign(ctx *Context) (*web.Response, error) {
 		return invalidUploadBody(err), nil
 	}
 	start := ctx.Request().Header.Get("X-Filament-Upload") == "start"
-	if body.Size > u.maxBytes || !start && body.Size > maxSinglePutBytes {
+	if body.Size > u.maxBytes() || !start && body.Size > maxSinglePutBytes {
 		return web.Abort(http.StatusRequestEntityTooLarge), nil
 	}
-	if body.Size < u.minBytes {
+	if body.Size < u.minBytes() {
 		return web.Abort(http.StatusUnprocessableEntity), nil
 	}
 	if start {
@@ -987,7 +984,7 @@ func (u *Upload) finish(ctx *Context) (*web.Response, error) {
 	if !ok || ticket.UploadID != "" {
 		return web.Abort(http.StatusNotFound), nil
 	}
-	contents, err := storage.Use(u.temporaryDisk).GetWithLimit(ctx, ticket.Key, min(u.maxBytes, maxSinglePutBytes))
+	contents, err := storage.Use(u.temporaryDisk).GetWithLimit(ctx, ticket.Key, min(u.maxBytes(), maxSinglePutBytes))
 	if errors.Is(err, storage.ErrTooLarge) {
 		return web.Abort(http.StatusRequestEntityTooLarge), nil
 	}
@@ -1055,9 +1052,16 @@ func invalidUploadBody(err error) *web.Response {
 }
 
 func (u *Upload) scope(ctx *Context) (string, error) {
-	scope, err := u.authorize(ctx.Clone())
-	if err != nil {
-		return "", err
+	var scope string
+	if u.authorize == nil {
+		if user := auth.ID(ctx.Request()); user != "" {
+			scope = "user:" + user
+		}
+	} else {
+		var err error
+		if scope, err = u.authorize(ctx.Clone()); err != nil {
+			return "", err
+		}
 	}
 	if strings.TrimSpace(scope) == "" {
 		return "", web.Errorf(http.StatusForbidden, "Upload access denied.")
@@ -1067,7 +1071,7 @@ func (u *Upload) scope(ctx *Context) (string, error) {
 }
 
 func (u *Upload) acceptedMIME(ctx *Context, contents []byte) (string, error) {
-	if int64(len(contents)) < u.minBytes || int64(len(contents)) > u.maxBytes {
+	if int64(len(contents)) < u.minBytes() || int64(len(contents)) > u.maxBytes() {
 		return "", nil
 	}
 
@@ -1126,7 +1130,7 @@ func (u *Upload) open(ctx *Context, scope, purpose, value string) (uploadToken, 
 	token, err := crypt.Decrypt[uploadToken](ctx, sealed)
 
 	return token, err == nil && token.Binding == u.binding(ctx, scope, purpose) && token.Expires > date.Now(ctx).Unix() &&
-		token.Size >= u.minBytes && token.Size <= u.maxBytes
+		token.Size >= u.minBytes() && token.Size <= u.maxBytes()
 }
 
 func (u *Upload) resolve(ctx *Context, reference string, temporaryOnly, needsContents bool) (UploadFile, []byte, error) {
@@ -1209,7 +1213,7 @@ func (u *Upload) inspect(ctx *Context, file *UploadFile, needsContents bool, sna
 	}
 	limit := file.Size
 	if limit == 0 {
-		limit = u.maxBytes
+		limit = u.maxBytes()
 	}
 	if stream.Size > limit {
 		return nil, rejected
@@ -1245,7 +1249,7 @@ func (u *Upload) inspect(ctx *Context, file *UploadFile, needsContents bool, sna
 		}
 		size := limit + 1 - reader.N
 		mimeType, _, _ = strings.Cut(detected.String(), ";")
-		if size < u.minBytes || size > u.maxBytes || (file.Size != 0 && size != file.Size) || !slices.Contains(u.accepted, mimeType) {
+		if size < u.minBytes() || size > u.maxBytes() || (file.Size != 0 && size != file.Size) || !slices.Contains(u.accepted, mimeType) {
 			return nil, rejected
 		}
 		file.Size = size

@@ -1241,7 +1241,12 @@ class Form extends Component
                 $data = $entry->container === '' ? $validationValues->all() : $validationValues->get($entry->container);
                 $data = is_array($data) ? $data : [];
                 Arr::set($data, $name, $value);
-                $validator = Validator::make($data, [$name => ['bail', ...$submissionRules, ...$field->getRules($here)]], $field->getValidationMessages($here), [$name => $field->getValidationAttribute($here)]);
+                $validator = Validator::make(
+                    $data,
+                    [$name => ['bail', ...$submissionRules, ...$field->getRules($here)]],
+                    Arr::prependKeysWith($field->getValidationMessages($here), $name . '.'),
+                    [$name => $field->getValidationAttribute($here)],
+                );
 
                 // Let Laravel expand conditional rules before moving exclusions ahead of required/type checks.
                 $exclusions = [];

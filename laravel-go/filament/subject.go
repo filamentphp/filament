@@ -34,9 +34,9 @@ func NewMapSubject(values map[string]any) *Subject {
 // perform a scoped lookup and authorize the action before returning it.
 // Errors reach the host unchanged; a nil instance is a configuration error,
 // never a request to create an instance instead.
-func (subject *Subject) ResolveUsing[T any](resolve func(*Context) (*T, error)) *Subject {
-	subject.resolverType = reflect.TypeFor[T]()
-	subject.resolve = func(ctx *Context) (any, error) {
+func (s *Subject) ResolveUsing[T any](resolve func(ctx *Context) (*T, error)) *Subject {
+	s.resolverType = reflect.TypeFor[T]()
+	s.resolve = func(ctx *Context) (any, error) {
 		instance, err := resolve(ctx)
 		if err != nil {
 			return nil, err
@@ -48,7 +48,7 @@ func (subject *Subject) ResolveUsing[T any](resolve func(*Context) (*T, error)) 
 		return instance, nil
 	}
 
-	return subject
+	return s
 }
 
 type subjectSetting struct {
@@ -75,18 +75,18 @@ type resolvedSubject struct {
 	state            *FormState
 }
 
-func (setting subjectSetting) context(ctx *Context, address string) (*Context, error) {
-	if !setting.set {
+func (s subjectSetting) context(ctx *Context, address string) (*Context, error) {
+	if !s.set {
 		return ctx, nil
 	}
 
 	here := *ctx
 	here.subject = nil
-	if setting.value == nil {
+	if s.value == nil {
 		return &here, nil
 	}
 
-	configuration := setting.value
+	configuration := s.value
 	if configuration.resolve != nil && configuration.subjectType != configuration.resolverType {
 		return nil, errors.New("filament: the instance resolver's type does not match the subject")
 	}

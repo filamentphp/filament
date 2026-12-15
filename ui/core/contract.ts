@@ -552,62 +552,74 @@ export type LiveDebounce = number
 export type TextInputMaxLength = number
 
 /**
- * S3 multipart part size in bytes, only for direct uploads.
- * @minimum 5242880
- * @maximum 5368709120
+ * S3 multipart part size in kilobytes, only for direct uploads.
+ * @minimum 5120
+ * @maximum 5242880
  * @asType integer
  */
-export type UploadChunkBytes = number
+export type UploadChunkSize = number
+
+/**
+ * A file size in kilobytes.
+ * @minimum 1
+ * @asType integer
+ */
+export type UploadFileSize = number
 
 /** The `props` of a `file-upload` component. Only references and optional display names enter form state. */
 export interface FileUploadFieldProps extends FieldProps {
     direct: boolean
-    acceptedMimeTypes: string[]
+    acceptedFileTypes: string[]
     mimeTypeMap: Record<string, string>
-    minBytes: number
-    maxBytes: number
-    chunkBytes: UploadChunkBytes | null
+    /** Without a minimum, any nonempty file passes. */
+    minSize: UploadFileSize | null
+    maxSize: UploadFileSize
+    chunkSize: UploadChunkSize | null
     fetchFileInformation: boolean
     multiple: boolean
     minFiles: number
     maxFiles: number
     maxParallelUploads: number
     withFileNames: boolean
-    appendFiles: boolean
     reorderable: boolean
-    removable: boolean
+    deletable: boolean
     pasteable: boolean
     previewable: boolean
     openable: boolean
     downloadable: boolean
-    layout: 'list' | 'grid' | 'avatar'
+    /** Lists files in rows by default. */
+    panelLayout: 'grid' | null
+    /** Shows one file as a compact circle. */
+    avatar: boolean
     placeholder: string | null
     uploadingMessage: string | null
     uploadFailedMessage: string | null
+    /** The browser processes images only when this is set. */
     image: FileUploadImage | null
 }
 
 /** Image transforms run before transfer. Ratios are width divided by height. */
 export interface FileUploadImage {
-    editor: boolean
-    /** Apply EXIF orientation before cropping or resizing. */
-    orientFromExif: boolean
-    /** Convert a local SVG to PNG in the editor before uploading. */
-    importSvg: boolean
-    /** Ask for a crop on a ratio mismatch without enabling the full editor. */
-    cropOnly: boolean
-    /** Keep the original bytes and validate the stored image dimensions on submission. */
-    validateOnly: boolean
-    circle: boolean
-    aspectRatio: number | null
-    aspectRatioOptions: number[]
-    resizeWidth: number | null
-    resizeHeight: number | null
-    resizeMode: 'contain' | 'cover' | 'force'
-    upscale: boolean
-    viewportWidth: number
-    viewportHeight: number
-    fillColor: string | null
+    imageEditor: boolean
+    /** Masks the editor's crop as a circle, cropping 1:1. */
+    circleCropper: boolean
+    /** Lets the editor convert a local SVG to PNG before uploading. */
+    editableSvgs: boolean
+    /** Applies EXIF orientation before cropping or resizing. */
+    orientImagesFromExif: boolean
+    /** The ratio the browser crops to or prompts for, and the editor's first ratio. */
+    imageAspectRatio: number | null
+    automaticallyCropImagesToAspectRatio: boolean
+    automaticallyOpenImageEditorForAspectRatio: boolean
+    /** Ratios the editor offers; `null` offers a free crop. */
+    imageEditorAspectRatioOptions: (number | null)[]
+    automaticallyResizeImagesMode: 'contain' | 'cover' | 'force'
+    automaticallyResizeImagesToWidth: number | null
+    automaticallyResizeImagesToHeight: number | null
+    automaticallyUpscaleImagesWhenResizing: boolean
+    imageEditorViewportWidth: number
+    imageEditorViewportHeight: number
+    imageEditorEmptyFillColor: string | null
 }
 
 /** The `props` of a `text-input` component. */

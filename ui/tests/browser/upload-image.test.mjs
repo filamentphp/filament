@@ -11,8 +11,8 @@ async function uploadImage(context, width, height, options = {}, limits = {}) {
     const requests = []
     const image = {
         ...photos.props.image,
-        aspectRatioOptions: [4 / 3, 16 / 9],
-        resizeWidth: 480,
+        imageEditorAspectRatioOptions: [1, 4 / 3, 16 / 9],
+        automaticallyResizeImagesToWidth: 480,
         ...options,
     }
     const page = await schemaPage(context, [
@@ -25,7 +25,7 @@ async function uploadImage(context, width, height, options = {}, limits = {}) {
                     ...photos,
                     props: {
                         ...photos.props,
-                        maxBytes: 1000000,
+                        maxSize: 1000,
                         ...limits,
                         image,
                     },
@@ -110,9 +110,9 @@ async function uploadImage(context, width, height, options = {}, limits = {}) {
 
 test('`cover` scales the whole image when the crop ratio is free', async (context) => {
     const { uploaded } = await uploadImage(context, 1200, 600, {
-        aspectRatio: null,
-        resizeMode: 'cover',
-        resizeHeight: 360,
+        imageAspectRatio: null,
+        automaticallyResizeImagesMode: 'cover',
+        automaticallyResizeImagesToHeight: 360,
     })
     assert.deepEqual(await uploaded(), {
         width: 720,
@@ -128,11 +128,15 @@ test('crop-only fields allow zoom but prevent rotation and later editing', async
         160,
         80,
         {
-            editor: false,
-            cropOnly: true,
-            aspectRatioOptions: [],
+            imageEditor: false,
+            automaticallyOpenImageEditorForAspectRatio: true,
+            imageEditorAspectRatioOptions: [],
+            automaticallyResizeImagesToWidth: null,
         },
     )
+    await expect(dialog).toHaveClass(/fi-fo-file-upload-editor-crop-only/)
+    await expect(dialog.getByRole('heading')).toHaveText('Crop image')
+    await expect(dialog.getByRole('radio')).toHaveCount(0)
     const selection = dialog.getByRole('slider', { name: 'Crop selection' })
     await button('Zoom in').click()
     await expect(dialog.getByRole('slider', { name: 'Zoom' })).toHaveAttribute(
@@ -169,6 +173,7 @@ test('the image editor resets pan, zoom and crop mode, applies transformations a
         context,
         2400,
         1200,
+        { automaticallyOpenImageEditorForAspectRatio: true },
     )
     const zoom = dialog.getByRole('slider', { name: 'Zoom' })
     const selection = dialog.getByRole('slider', { name: 'Crop selection' })
@@ -216,8 +221,8 @@ test('an oversized image and an undersized crop can be corrected from the origin
         context,
         1000,
         1000,
-        { resizeWidth: null },
-        { minBytes: 1000, maxBytes: 8000 },
+        { automaticallyResizeImagesToWidth: null },
+        { minSize: 1, maxSize: 8 },
     )
 
     const item = page.getByRole('listitem')
@@ -242,7 +247,11 @@ test('a free crop can be resized by keyboard after switching out of a fixed rati
         context,
         800,
         400,
-        { aspectRatio: null, resizeWidth: null },
+        {
+            imageAspectRatio: null,
+            imageEditorAspectRatioOptions: [null, 4 / 3, 16 / 9],
+            automaticallyResizeImagesToWidth: null,
+        },
     )
     await uploaded()
     await page.getByRole('button', { name: 'Edit sunset.png' }).click()
@@ -269,9 +278,10 @@ test('precision coordinates crop the same rotated pixels shown in the preview', 
         800,
         400,
         {
-            aspectRatio: null,
-            resizeWidth: null,
-            fillColor: '#00ff00',
+            imageAspectRatio: null,
+            imageEditorAspectRatioOptions: [null, 4 / 3, 16 / 9],
+            automaticallyResizeImagesToWidth: null,
+            imageEditorEmptyFillColor: '#00ff00',
         },
     )
     await uploaded()
@@ -305,4 +315,48 @@ test('precision coordinates crop the same rotated pixels shown in the preview', 
         topLeft: [0, 255, 0, 255],
         bottomRight: [255, 0, 0, 255],
     })
+})
+
+test('`imageAspectRatio` alone uploads a mismatched image without cropping or opening the editor', async (context) => {
+    const { dialog, uploaded } = await uploadImage(context, 160, 80, {
+        automaticallyResizeImagesToWidth: null,
+    })
+    assert.deepEqual(await uploaded(), {
+        width: 160,
+        height: 80,
+        topLeft: [255, 0, 0, 255],
+        bottomRight: [0, 0, 255, 255],
+    })
+    await expect(dialog).toHaveCount(0)
+})
+
+test('`automaticallyCropImagesToAspectRatio` crops from the center without a circle mask', async (context) => {
+    const { dialog, uploaded } = await uploadImage(context, 160, 80, {
+        imageEditor: false,
+        circleCropper: true,
+        automaticallyCropImagesToAspectRatio: true,
+        automaticallyResizeImagesToWidth: null,
+    })
+    assert.deepEqual(await uploaded(), {
+        width: 80,
+        height: 80,
+        topLeft: [255, 0, 0, 255],
+        bottomRight: [0, 0, 255, 255],
+    })
+    await expect(dialog).toHaveCount(0)
+})
+
+test('`circleCropper` masks the editor crop as a 1:1 circle', async (context) => {
+    const { dialog, button, uploaded } = await uploadImage(context, 160, 80, {
+        circleCropper: true,
+        automaticallyOpenImageEditorForAspectRatio: true,
+        automaticallyResizeImagesToWidth: null,
+    })
+    await expect(dialog).toHaveClass(/fi-fo-file-upload-editor-circle-cropper/)
+    await expect(dialog.getByRole('heading')).toHaveText('Edit image')
+    await expect(dialog.getByRole('radio', { name: '4:3' })).toHaveCount(0)
+    await button('Apply').click()
+    const { width, height, topLeft } = await uploaded()
+    assert.deepEqual([width, height], [80, 80])
+    assert.equal(topLeft[3], 0)
 })

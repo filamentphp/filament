@@ -173,54 +173,6 @@ forms.NewRepeater("members").
 
 <DynamicSetting language="go" methods="AddActionLabel()" expressions="browser" />
 
-## Customizing repeater buttons
-
-Use `ModifyDeleteActionUsing()` to customize the existing delete button. For example, ask for [confirmation](../schemas/actions#asking-for-confirmation) before removing an item from the draft:
-
-```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
-)
-
-forms.NewRepeater("members").
-	ModifyDeleteActionUsing(func(action *schemas.Action) *schemas.Action {
-		return action.RequiresConfirmation(true)
-	}).
-	Schema([]filament.Component{forms.NewTextInput("name")})
-```
-
-Confirming removes the item from the draft. It doesn't submit the form or immediately delete a related record.
-
-You can also customize the other buttons with `ModifyAddActionUsing()`, `ModifyAddBetweenActionUsing()`, `ModifyMoveUpActionUsing()`, `ModifyMoveDownActionUsing()` and `ModifyDuplicateActionUsing()`. Each callback receives a fresh [action](../schemas/actions) with its operation configured. Here the add button gets a new label and icon, and the delete button opens a custom confirmation naming the member:
-
-```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
-)
-
-forms.NewRepeater("members").
-	ModifyAddActionUsing(func(action *schemas.Action) *schemas.Action {
-		return action.
-			Label("Invite member").
-			Icon(filament.HeroiconPlus)
-	}).
-	ModifyDeleteActionUsing(func(ctx *filament.Context, action *schemas.Action) (filament.Component, error) {
-		return action.
-			Label("Remove").
-			Modal(schemas.NewModal().
-				Heading("Remove " + ctx.String("name") + "?")), nil
-	}).
-	Schema([]filament.Component{forms.NewTextInput("name")})
-```
-
-The contextual callback reads the current item's fields, its schema's subject, `ctx.ItemKey()` and `ctx.ItemIndex()`. The add action runs in the repeater's scope instead. Keep customization callbacks read-only: they run while resolving the schema, not just on click. Return `nil` to keep the supplied action or return another component to replace it. Replacing the component or its `Action()` also replaces the default operation. Calling a customization method again replaces its callback; pass a typed nil function to restore the default.
-
-The repeater's capability settings still control which buttons appear. Default operations check those settings and limits again on the server. Adding a confirmation or a required action form only controls that interaction. Validate the final collection when submitting or persisting the surrounding form.
-
 ## Preventing changes to the items
 
 The user adds, deletes, duplicates and reorders items until you prevent it using the `Addable()`, `Deletable()`, `Duplicable()` and `Reorderable()` methods. The fields inside the items stay editable, so a list whose items come from elsewhere can still have its values changed:
