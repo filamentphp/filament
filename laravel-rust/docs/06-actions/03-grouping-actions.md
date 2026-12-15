@@ -4,19 +4,26 @@ title: Grouping actions
 
 ## Introduction
 
-Use `ActionGroup` to show several actions in a dropdown:
+Use `ActionGroup` to display several actions in a dropdown. Give the group a unique key and pass its actions to `actions()`:
 
 ```rust
 use filament::actions::{Action, ActionGroup};
 
-ActionGroup::new("more")
-    .actions([Action::new("home")
-        .url("/")])
+ActionGroup::new("tools")
+    .label("Team tools")
+    .actions([
+        Action::new("help")
+            .url("/help"),
+        Action::new("home")
+            .url("/"),
+    ])
 ```
 
-## Grouping and styling actions
+You may nest groups inside other groups. The group key prefixes each action's key, such as `tools.help`.
 
-Use `ActionGroup` for a dropdown. Its key prefixes each child's address. Its `actions()` accepts only actions and groups. For a mixed list, convert the first item using `ActionGroupItem::from()` and the rest using `.into()`:
+## Displaying a group of buttons
+
+Use `button_group(true)` to display adjacent buttons instead of a dropdown. Each action keeps its own trigger:
 
 ```rust
 use filament::actions::{Action, ActionGroup, ActionGroupItem};
@@ -42,20 +49,35 @@ let more = ActionGroup::new("more")
 
 ActionGroup::new("tools")
     .label("Team tools")
+    .button_group(true)
     .actions([ActionGroupItem::from(help), more.into()])
 ```
 
-The trigger types in `filament::schemas` hold the settings that only change how an action is drawn. `Button` takes `size()`, `outlined()`, `hidden_label()`, `icon_size()`, `icon_position()`, `labeled_from()`, `tooltip()`, `badge()` and `badge_color()`. `Link` takes the same except `outlined()` and `labeled_from()`. `IconButton` takes `size()`, `icon_size()`, `tooltip()`, `badge()` and `badge_color()`, `Badge` takes `size()`, `icon_size()`, `icon_position()` and `tooltip()`, and `DropdownItem` takes `icon_size()`, `tooltip()`, `badge()` and `badge_color()`.
+For a mix of actions and groups, convert the first item using `ActionGroupItem::from()` and the others using `.into()`.
 
-`size()` takes a `Size` from `ExtraSmall` to `ExtraLarge`. `icon_size()` takes `IconSize::Small`, `Medium` or `Large`, and `icon_position()` places the icon `Before` or `After` the label. `labeled_from()` shows the label from a `Breakpoint`, `Sm` to `TwoXl`, and `hidden_label(true)` hides it at every width. Either way the label stays the button's accessible name, so keep it meaningful. `badge_color()` colors the badge.
+## Customizing the group trigger style
 
-Use `button_group(true)` for adjacent buttons instead. `hidden()` and `disabled()` apply to the group and its children. On individual actions, use `key_bindings(["mod+i"])` for shortcuts and `extra_attributes([("data-testid", "invite")])` for additional attributes. Use `post_to_url(true)` for a POST destination instead of following a link. Authorize the destination itself.
+By default, the dropdown opens from an icon button with a vertical ellipsis. Use `button()`, `link()` or `trigger()` to [change the trigger](overview#choosing-a-trigger-style).
 
-Actions in a group's dropdown are always drawn as dropdown items. `button()` or `link()` on such an action has no effect, and a `trigger()` callback receives its `DropdownItem`. In a `button_group(true)`, actions keep their own triggers.
+Actions inside a dropdown always use `DropdownItem`. To customize an item, pass a callback to the action's `trigger()` method.
 
-A group's own trigger is an `IconButton` with a vertical ellipsis by default. `button()`, `link()` or `trigger()` change it the same way as an action's. Groups also take `label()`, `icon()`, `color()`, `hidden()` and `disabled()`.
+### Choosing trigger settings
 
-Configure the dropdown with a `Dropdown`, or a closure that customizes the current one. Place it with `placement()`, using a `DropdownPlacement` side and optional alignment such as `TopStart` or `BottomEnd`, or let it choose the side with more room with `auto_placement()`. `width()` takes a `Width`, `offset()` the gap from the trigger in pixels and `max_height()` one CSS length such as `"20rem"`. `extra_attributes()` adds attributes to the menu, and `merge_extra_attributes()` adds to those set before.
+| Trigger | Settings |
+| --- | --- |
+| `Button` | `size()`, `outlined()`, `hidden_label()`, `icon_size()`, `icon_position()`, `labeled_from()`, `tooltip()`, `badge()`, `badge_color()` |
+| `Link` | `size()`, `hidden_label()`, `icon_size()`, `icon_position()`, `tooltip()`, `badge()`, `badge_color()` |
+| `IconButton` | `size()`, `icon_size()`, `tooltip()`, `badge()`, `badge_color()` |
+| `Badge` | `size()`, `icon_size()`, `icon_position()`, `tooltip()` |
+| `DropdownItem` | `icon_size()`, `tooltip()`, `badge()`, `badge_color()` |
+
+Use `labeled_from(Breakpoint::Md)` to show the label from the medium breakpoint, or `hidden_label(true)` to hide it at every width. The label remains the button's accessible name.
+
+`badge()` on an action selects the badge trigger. On a button, `badge("New")` adds a badge beside the label. Use `badge_color()` to set its color.
+
+## Setting the placement of the dropdown
+
+Pass a `Dropdown` to `dropdown()` or use a callback to customize the current dropdown. Use `placement()` to choose a side and alignment, or `auto_placement()` to choose the side with more room:
 
 ```rust
 use filament::Width;
@@ -82,6 +104,14 @@ ActionGroup::new("more")
     ])
 ```
 
-A nested group with `without_dropdown()` shows its actions in the parent menu as a section between dividers, instead of a submenu.
+## Adding dividers between actions
+
+Use `without_dropdown()` on a nested group to display its actions between dividers instead of in a submenu.
+
+## Setting the width of the dropdown
+
+Pass a `Width` to `width()` on the dropdown. `offset()` sets the gap from the trigger in pixels, and `max_height()` accepts a CSS length such as `20rem`.
+
+Use `extra_attributes()` on the dropdown to add HTML attributes to the menu. Use `merge_extra_attributes()` to keep existing attributes.
 
 <DynamicSetting language="rust" methods="placement() width() size() outlined() hidden_label() badge() badge_color() icon_size() icon_position() labeled_from() tooltip() open_url_in_new_tab() post_to_url() key_bindings() extra_attributes()" expressions="browser" />

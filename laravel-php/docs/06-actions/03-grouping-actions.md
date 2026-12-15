@@ -4,7 +4,7 @@ title: Grouping actions
 
 ## Introduction
 
-Use a keyed `ActionGroup` to show several actions together in a dropdown:
+Use `ActionGroup` to display several actions in a dropdown. Give the group a unique key and pass its actions to `actions()`:
 
 ```php
 use Filament\Actions\Action;
@@ -20,9 +20,11 @@ ActionGroup::make('tools')
     ]);
 ```
 
-## Grouping and styling actions
+You may nest groups inside other groups. The group key prefixes each action's key, such as `tools.help`.
 
-Use a keyed `ActionGroup` for a dropdown, or call `buttonGroup()` to display the actions together. Its `actions()` can contain only actions and other action groups. The group key becomes part of each child's address, not its state path.
+## Displaying a group of buttons
+
+Use `buttonGroup()` to display adjacent buttons instead of a dropdown. Each action keeps its own trigger:
 
 ```php
 use Filament\Actions\Action;
@@ -52,15 +54,29 @@ ActionGroup::make('tools')
     ]);
 ```
 
-The trigger objects in `Filament\Schemas\Components` hold the settings that only change how an action is drawn. `Button` takes `size()`, `outlined()`, `hiddenLabel()`, `iconSize()`, `iconPosition()`, `labeledFrom()`, `tooltip()`, `badge()` and `badgeColor()`. `Link` takes the same except `outlined()` and `labeledFrom()`. `IconButton` takes `size()`, `iconSize()`, `tooltip()`, `badge()` and `badgeColor()`, `Badge` takes `size()`, `iconSize()`, `iconPosition()` and `tooltip()`, and `DropdownItem` takes `iconSize()`, `tooltip()`, `badge()` and `badgeColor()`.
+## Customizing the group trigger style
 
-`size()` takes a `Filament\Size` case from `ExtraSmall` to `ExtraLarge`. `iconSize()` takes `IconSize::Small`, `Medium` or `Large`, and `iconPosition()` places the icon `Before` or `After` the label. `labeledFrom()` shows the label from a breakpoint, `'sm'` to `'2xl'`, and `hiddenLabel()` hides it at every width. Either way the label stays the button's accessible name, so keep it meaningful. `badgeColor()` colors the badge, which accepts numbers as well as text. Use `keyBindings(['ctrl+i'])` on the action for shortcuts and `extraAttributes(['data-testid' => 'invite'])` for additional attributes. The frontend filters attributes; don't rely on arbitrary HTML being applied.
+By default, the dropdown opens from an icon button with a vertical ellipsis. Use `button()`, `link()` or `trigger()` to [change the trigger](overview#choosing-a-trigger-style).
 
-Actions in a group's dropdown are always drawn as dropdown items. `button()` or `link()` on such an action has no effect, and a `trigger()` callback receives its `DropdownItem`. In a `buttonGroup()`, actions keep their own triggers.
+Actions inside a dropdown always use `DropdownItem`. To customize an item, pass a callback to the action's `trigger()` method.
 
-A group's own trigger is an `IconButton` with a vertical ellipsis by default. `button()`, `link()` or `trigger()` change it the same way as an action's. Groups also take `label()`, `icon()`, `color()`, `hidden()` and `disabled()`.
+### Choosing trigger settings
 
-Configure the dropdown with a `Dropdown` object, or a callback that customizes the current one. Place it with `placement()`, using a side and optional alignment such as `'top-start'` or `'bottom-end'`, or let it choose the side with more room with `autoPlacement()`. `width()` takes a `Filament\Width` case, `offset()` the gap from the trigger in pixels and `maxHeight()` one CSS length such as `'20rem'`. `extraAttributes()` adds attributes to the menu.
+| Trigger | Settings |
+| --- | --- |
+| `Button` | `size()`, `outlined()`, `hiddenLabel()`, `iconSize()`, `iconPosition()`, `labeledFrom()`, `tooltip()`, `badge()`, `badgeColor()` |
+| `Link` | `size()`, `hiddenLabel()`, `iconSize()`, `iconPosition()`, `tooltip()`, `badge()`, `badgeColor()` |
+| `IconButton` | `size()`, `iconSize()`, `tooltip()`, `badge()`, `badgeColor()` |
+| `Badge` | `size()`, `iconSize()`, `iconPosition()`, `tooltip()` |
+| `DropdownItem` | `iconSize()`, `tooltip()`, `badge()`, `badgeColor()` |
+
+Use `labeledFrom('md')` to show the label from the medium breakpoint, or `hiddenLabel()` to hide it at every width. The label remains the button's accessible name.
+
+`badge()` on an action selects the badge trigger. On a button, `badge('New')` adds a badge beside the label. Use `badgeColor()` to set its color.
+
+## Setting the placement of the dropdown
+
+Pass a `Dropdown` to `dropdown()` or use a callback to customize the current dropdown. Use `placement()` to choose a side and alignment, or `autoPlacement()` to choose the side with more room:
 
 ```php
 use Filament\Actions\Action;
@@ -88,8 +104,14 @@ ActionGroup::make('more')
     ]);
 ```
 
-A nested group with `dropdown(false)` shows its actions in the parent menu as a section between dividers, instead of a submenu.
+## Adding dividers between actions
+
+Use `dropdown(false)` on a nested group to display its actions between dividers instead of in a submenu.
+
+## Setting the width of the dropdown
+
+Pass a `Width` to `width()` on the dropdown. `offset()` sets the gap from the trigger in pixels, and `maxHeight()` accepts a CSS length such as `20rem`.
+
+Use `extraAttributes()` on the dropdown to add HTML attributes to the menu.
 
 <DynamicSetting language="php" methods="placement() width() size() outlined() hiddenLabel() iconSize() iconPosition() labeledFrom() badge() badgeColor() tooltip() openUrlInNewTab()" expressions="browser" />
-
-Use `postToUrl()` for same-origin POST navigation instead of a GET link. Provide a `csrf-token` meta tag in your root view for Laravel's CSRF check. Authorize the destination route independently.

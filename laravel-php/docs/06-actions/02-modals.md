@@ -4,21 +4,7 @@ title: Modals
 
 ## Introduction
 
-An action can open a modal to ask for confirmation, show content or edit a draft. Pass a `Modal` to `modal()` to customize it:
-
-```php
-use Filament\Actions\Action;
-use Filament\Schemas\Components\Text;
-use Filament\Schemas\Components\Modal;
-
-Action::make('view-terms')
-    ->modal(Modal::make()->heading('Terms'))
-    ->schema([Text::make('Invoices are due within 30 days.')]);
-```
-
-## Customizing a modal
-
-Keep the operation and its input on `Action`. Pass a `Modal` to change the dialog's appearance or buttons. Configuring a modal already opens it before the operation, so you only need `requiresConfirmation()` alongside it for a condition:
+An action can open a modal to ask for confirmation, display content or edit a draft. Pass a `Modal` to `modal()` to customize it:
 
 ```php
 use Filament\Actions\Action;
@@ -34,7 +20,11 @@ Action::make('leaveEditor')
         ->cancelActionLabel('Keep editing'));
 ```
 
-To customize an existing action, pass a callback instead. Each call builds on the previous one. Here the second callback changes the submit label without losing the heading:
+To edit data in a modal, give a [writing action](overview#collecting-input-before-running-an-action) a `schema()`. For multiple forms or persistence, [define the forms on the modal](#editing-an-isolated-draft-in-a-modal) instead.
+
+## Customizing a modal
+
+Pass a callback to `modal()` to change the current modal without replacing its other settings. The callback runs when you configure the action:
 
 ```php
 use Filament\Actions\Action;
@@ -50,23 +40,33 @@ $action->modal(static function (Modal $modal): void {
 $action->modal(static fn (Modal $modal) => $modal->submitActionLabel('Leave'));
 ```
 
-Each callback runs immediately with a copy of the current modal or a default one. Modify it without returning anything, return it fluently, or return a new `Modal` to replace it. Passing a `Modal` directly also replaces the previous one. `modal(null)` clears the customization. The action keeps its operation, confirmation condition, schema and initial values, so in this example it would show the default confirmation again.
+Passing a new modal replaces the previous one. Use `modal(null)` to clear the customization without removing the action's confirmation condition or form.
 
-For text that depends on the opening action's draft, pass a callback or expression to `heading()`, `description()` or a label method. PHP evaluates these callbacks when rendering the schema. Expressions follow edits in the browser. The browser receives the text even while the dialog is closed, so don't use a closed dialog to conceal protected information.
+The browser receives the heading, description and labels even when the modal is closed. Don't include sensitive information in them.
 
 <DynamicSetting language="php" methods="requiresConfirmation() heading() description() submitActionLabel() cancelActionLabel()" expressions="browser" />
 
-The default Confirm or Submit button inherits the action's color. If you [replace the footer](#customizing-the-footer), set the color on each footer action separately.
+### Changing the modal layout
 
-On `Modal`, use `width()` (`sm`, `md`, `lg`, `xl`, `2xl`, `4xl` or `full`), `alignment()` (`Alignment::Start`, `Alignment::Center` or `Alignment::End`), `icon()` and `eyebrow()` to customize the presentation. `slideOverPosition('start')` changes the edge of a slideover. Use `stickyHeader()` or `stickyFooter()` for long content. `closeButton()`, `closeByClickingAway(false)`, `closeByEscaping(false)` and `autofocus(false)` control dismissal and initial focus. Always provide a keyboard-accessible way to dismiss the dialog.
+Use `width()` and `alignment()` to set the modal's width and alignment. You may add an icon or text above the heading using `icon()` or `eyebrow()`.
+
+For long content, use `stickyHeader()` and `stickyFooter()` to keep the header and footer visible while scrolling.
+
+### Closing the modal
+
+Use `closeButton(false)`, `closeByClickingAway(false)` or `closeByEscaping(false)` to disable a dismissal method. Always provide a keyboard-accessible way to close the modal.
+
+Use `autofocus(false)` to prevent the modal from focusing the first input.
 
 <DynamicSetting language="php" methods="alignment() icon() eyebrow() stickyHeader() stickyFooter() closeButton() closeByClickingAway() closeByEscaping() autofocus()" expressions="browser" />
 
-Call `openFromUrl()` on the opening action to allow a query such as `?action=tools.invite` to open its dialog by absolute key. This does not run the action. Never put draft values or sensitive data in the URL.
+### Opening an action from a URL
+
+Use `openFromUrl()` on the action to open its modal by its full key, such as `?action=tools.invite`. Never put sensitive values in the URL.
 
 ## Adding content to a confirmation
 
-Use `Modal::schema()` to add read-only content before running the original operation. A modal with a body normally loads it when opened. Use `lazy(false)` to [preload the content](#preloading-modal-content) instead. A modal without a body opens without a preparation request unless you set `lazy(true)`.
+Use `schema()` on the modal to display read-only content before running the action. Filament loads the content when the modal opens unless you [preload it](#preloading-modal-content):
 
 ```php
 use Filament\Alignment;
@@ -90,11 +90,13 @@ Action::make('reset-title')
         ]));
 ```
 
-In the body of a form, `submit()` submits the enclosing form. In a modal footer, `submit()` runs the opening operation for a confirmation or submits the primary form configured by `Action::schema()` or `Modal::applyUsing()` for an editor. It never guesses which of several forms to submit. Custom React views can use the shared frontend's [Confirmation or Modal components](../../../ui/docs/06-actions-and-modals.md#using-modals-in-custom-views).
+In a confirmation footer, `submit()` runs the original action. In an editor, it submits the primary form.
 
 ## Editing an isolated draft in a modal
 
-For a single set of inputs, start with [the action's schema](01-overview.md#collecting-input-before-running-an-action). Use `Modal::schema()` instead when you need multiple forms or a form with its own persistence. Place fields inside a `Form`. To pass a form's validated data back to the owner, use `Modal::applyUsing()` instead of setting an operation on the opening action. This example captures the owner's unsaved title when PHP resolves the content:
+Use `schema()` on the modal to add one or more independent forms. Give each form a unique key and place its fields inside it.
+
+To copy a form's validated data back to the surrounding draft, use `applyUsing()` with the form's key instead of setting an operation on the opening action:
 
 ```php
 use Filament\Forms\Components\Form;
@@ -126,31 +128,33 @@ Action::make('edit-title')
         }));
 ```
 
-Place this button inside a form with a `title` field. Opening prepares the schema in a read-only owner context using current parent draft state, without flushing pending parent hooks. The schema callback receives captured mount `$arguments`. Capture any owner values or subject needed by the explicit form here: its fill and submit callbacks run in its own context, not the owner's. `fillUsing()` receives the mount arguments. In the [form's `submitUsing()` callback](../04-forms/01-overview.md#submitting-a-form), submission arguments override matching mount arguments, including when submitting a secondary form. Fields use their normal fill transformations and browser conversions. Keep schema and fill callbacks read-only; they can run again when requests reconstruct the surface. Authorize access before returning protected data, and treat all browser arguments as untrusted.
+Place this action inside a form with a `title` field. The `editor` form has its own state and subject. Its callbacks can't read the surrounding form's fields directly.
 
-`applyUsing()` targets the exact local key of an explicit form. Apply runs that form's pending hooks and validation, then its optional `submitUsing()` or persistence in the form's own context. Finally, the handoff callback receives validated `$data`, the form's `$result` and mount `$arguments`. Its `Get`, `Set` and subject refer to the immediate owner. Applying neither submits nor validates the surrounding form. A nested surface updates only its immediate owner's draft; reaching the original form requires another explicit handoff.
+Keep schema and fill callbacks read-only, since they may run again on later requests. Authorize access before loading records and validate opening arguments from the browser.
 
-Returning `false` is a valid application result, not a rejection. Throw Laravel's `ValidationException::withMessages()` to reject a draft with field errors. If the form has no `submitUsing()` or persistence, you can reject the handoff this way and let the user correct the draft and try again.
+### Applying a form's data
 
-There is no automatic transaction spanning a form's write and the owner handoff. Once `submitUsing()` returns normally or persistence succeeds, Filament treats the form as saved, even if `applyUsing()` then fails validation, halts, cancels or throws. Filament reports the save on the submitted form without refreshing it and blocks another submission. Reload the page instead of repeating the write. Check any conditions that should prevent the write **before** saving. Authorize each server operation and enforce record versions or another conflict policy when concurrent editing matters.
+Filament validates the selected form and runs its `submitUsing()` callback or [model persistence](../forms/persistence) before calling `applyUsing()`. The callback updates only the immediate parent draft, without submitting it.
 
-Successful submission closes the surface by default. If you select a primary form with `applyUsing()`, only that form closes the surface. Submitting another form leaves the editor open. Use `closeAfterSubmit(false)` to keep the surface open after any submission.
+Request `$data`, `$result` and `$arguments` for the validated data, submission result and opening arguments. Return only results that are safe to send to the browser.
 
-Without `ModelPersistence`, the normalized browser draft becomes its clean baseline without running `fillUsing()` again. With `ModelPersistence`, Filament reloads the saved record and its relationships, including the identifiers of newly created rows. To continue editing, [resolve the same root record on subsequent requests](../04-forms/08-persistence.md#continuing-after-a-save).
+To reject a draft with [field errors](../forms/overview#returning-validation-errors-from-the-submit-handler), throw `ValidationException::withMessages()` before saving it.
 
-Validation and transport failures keep the draft open. Return a JSON-serializable result from your action or handoff. If the callback succeeds but Filament cannot render or encode the response, it also reports the save without refreshing the form.
+**Saving the form and applying its data are separate operations.** If applying the data fails after a successful save, reload the page instead of repeating the write.
 
-Preparation has loading, error and retry states. Closed lazy surfaces have neither form DOM nor serialized content; their configured presentation text is still exposed to the browser.
+### Keeping the modal open
 
-Cancel, Escape and outside dismissal discard the draft; reopening creates a fresh instance. Use `unsavedChangesAlert()` to ask before discarding dirty form drafts, including nested drafts. Queued or running descendant writes block dismissal. Removing the owner or navigating away can abort browser work, but cannot roll back server side effects. Late responses cannot update a replacement instance. Ordinary owner rerenders preserve the open draft; changing the modal's explicit `key('version')` invalidates old instances.
+Use `closeAfterSubmit(false)` to keep the modal open after submission. If you select a primary form using `applyUsing()`, submitting another form always leaves the modal open.
+
+With model persistence, Filament reloads the saved record and its relationships. Otherwise, it keeps the submitted draft without running `fillUsing()` again.
+
+Use `unsavedChangesAlert()` to ask before discarding edits. Closing the modal discards its draft, and changing the modal's `key()` replaces open instances.
 
 ### Customizing the footer
 
-The default footer reserves the `submit` key for the primary action, even if you remove it. Give extra actions distinct keys so pressing Enter never triggers an alternative submission.
+The default footer shows Cancel and Confirm for a confirmation, Cancel and Submit for a primary form, or Close for read-only content. Use `cancelActionLabel()` and `submitActionLabel()` to change the labels.
 
-The default footer contains Cancel and Confirm for a confirmation, Cancel and Submit with an action form or `applyUsing()`, otherwise Close. On `Modal`, `submitActionLabel()` and `cancelActionLabel()` customize these labels in the opening component's state scope. Pass `null` to restore the default.
-
-Use `cancelAction()` and `submitAction()` to customize the default actions. `extraFooterActions()` inserts actions after Cancel or Close and before any submit action:
+Use `cancelAction()` and `submitAction()` to customize the buttons, or pass `false` to remove one. `extraFooterActions()` inserts actions between them. This example also requires a form named `previewForm`:
 
 ```php
 use Filament\Actions\Action;
@@ -165,9 +169,11 @@ Modal::make()
     ->submitAction(static fn (Action $action): Action => $action->color('success'));
 ```
 
-Use this example with a primary form and a separate `previewForm` in the same modal. Each callback receives a fresh `Action`. Modify it without returning anything, return it fluently or return a replacement `Action`. The keys stay `cancel` and `submit`. Calling `label()` on the action overrides the modal's label. A replacement action supplies its own operation. Pass `false` to remove the action, or `null` to restore the default. These callbacks can run during schema validation and again when mounting, so keep them free of side effects. A modal without a submit action skips its callback.
+Each callback receives a fresh action. Setting `label()` on the action overrides the modal's label. The default footer reserves the `submit` key, even if you remove the submit button.
 
-To keep an editor open for another submission, call `resetFormAfterSubmit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, or `null` to disable the reset. For example, keep the selected role for the next invitation:
+### Resetting the form after submission
+
+Use `resetFormAfterSubmit()` on a submit action to restore the form's initial values after a successful submission. You may specify fields to retain, such as the selected role:
 
 ```php
 use Filament\Actions\Action;
@@ -179,7 +185,11 @@ Action::make('another')
     ->resetFormAfterSubmit(retain: ['role']);
 ```
 
-To replace the whole footer, pass an array or `Schema` to `footerActions()`. This skips the default action callbacks and ignores extra footer actions, regardless of call order:
+The submit action's `arguments()` override matching opening arguments for that submission. Treat them as untrusted input, separate from validated form data.
+
+### Replacing the footer
+
+Use `footerActions()` to replace the entire footer, including any extra actions. The default action callbacks no longer run:
 
 ```php
 use Filament\Actions\Action;
@@ -196,15 +206,13 @@ Modal::make()
     ]);
 ```
 
-`requiresConfirmation()` opens a second modal before submitting `editor`. Cancelling the confirmation returns to the untouched draft. Confirming submits the editor and, by default, success closes both modals. A footer action with its own `action()` runs without submitting the editor: success closes its confirmation and leaves the editor open.
+`submit('editor')` targets the form named `editor` in this modal. Cancelling the confirmation leaves the draft open. `close()` dismisses only the current modal.
 
-Add this footer to a modal containing the explicit `editor` form above. `submit('editor')` targets that exact local form key, not an ancestor or another open surface; `close()` dismisses only the current surface and follows its discard guard.
-
-If you hide the form's built-in Save button with `Form::submitActionLabel(null)`, name a submitting action directly in your replacement footer `submit` to run it when the user presses Enter in that form. Filament doesn't infer an Enter target from other action names. A custom footer owns its own labels, so the modal's `submitActionLabel()` and `cancelActionLabel()` no longer apply to it. Use `applyUsing()` for a validated owner handoff; a button's `action()` does not implicitly receive the nested form's data.
+If you hide the form's Save button with `submitActionLabel(null)`, give the replacement submit action the key `submit` so pressing Enter submits that form.
 
 ### Working with the parent draft
 
-An action or group placed directly in the footer uses the modal's primary form. That's the form created by `schema()` on a writing action, or the form you select with `applyUsing()`. You can use `Get` and `Set` on that draft without submitting the editor:
+Actions and groups in the footer can edit the primary form's draft without submitting it. Use `validateParentForm()` if the action requires valid input:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -226,19 +234,13 @@ Action::make('editTitle')
     });
 ```
 
-Place this editor inside a form with a `title` field. Trimming changes only the editor draft. Applying copies the title back to the surrounding form. A footer action can also open its own `schema()`; its `$data` then holds the child submission, while `Get` and `Set` still address the editor.
+Use `parentForm('details.editor')` to select another form by its full local key, including any layout prefix. Use `parentForm(false)` to run independently or `parentForm()` to restore the default.
 
-Use `parentForm('details.editor')` to select a local form by its absolute key, or `parentForm(false)` to run independently of the draft. `parentForm()` restores automatic selection. Choose the form on the group for a whole menu. Without a primary form, footer actions run independently unless you name one. Actions inside a custom layout follow that layout's scope. `submit()` and `close()` keep their own targets.
-
-Reserve the `modalFooter` key in forms with footer actions. The example above uses `form.modalFooter.trimTitle` on the server. To open a footer dialog from the browser, use its [footer key](../../../ui/docs/06-actions-and-modals.md#opening-an-action-by-its-key), such as `footer.rename`.
-
-Draft access does not validate the parent. Add `validateParentForm()` only when the child needs a valid parent. This adds a request before opening even a preloaded confirmation. Leave it off for actions such as discarding an incomplete draft.
+For a group, select the form on the group itself. Without a primary form, footer actions are independent unless you select one. Reserve the `modalFooter` key in forms with footer actions.
 
 ### Cancelling parent actions
 
-Call `cancelParentActions()` on a nested action to close all ancestor action modals after success. **This discards their drafts without asking for confirmation**, even with `unsavedChangesAlert()`. It does not undo completed server work. To stop at a particular editor, use its local action key, for example `cancelParentActions('editTitle')`.
-
-For example, add a Delete button to an editor for a draft stored in the session. Cancelling the confirmation leaves the editor untouched. Deleting the draft closes both dialogs without running the editor's save handler:
+Use `cancelParentActions()` on a nested action to close all parent modals after it succeeds. **This discards their drafts without asking for confirmation**, even when unsaved changes alerts are enabled.
 
 ```php
 use Filament\Actions\Action;
@@ -257,15 +259,13 @@ Modal::make()
     ]);
 ```
 
-Put `cancelParentActions()` on the action that performs the work. You cannot combine it with `submit()`, `close()` or `url()`. A submit button delegates to another operation, which may still fail validation.
+To stop at a particular parent, pass its local action key instead. Filament closes parents up to and including the nearest match. If the key doesn't match, all parents stay open.
 
-Use `cancelParentActionsOnClose()` separately to cancel ancestors only when the user explicitly dismisses the nested modal, for example with Cancel or Escape. Closing after success does not trigger this setting.
-
-Both methods accept `true` (the default) for all ancestors, `false` to disable the setting or a non-empty local action key. Filament cancels ancestors up to and including the nearest matching action. If no action matches, all ancestors stay open.
+Use `cancelParentActionsOnClose()` to cancel parents only when the user dismisses the nested modal. Set these options on the action that performs the work, rather than a submit, close or URL button.
 
 ### Showing read-only content
 
-With no operation, `schema()` opens a read-only modal without a submit action:
+Use `schema()` on an action without an operation to open a read-only modal with a Close button:
 
 ```php
 use Filament\Actions\Action;
@@ -281,15 +281,13 @@ $action->modal(static fn (Modal $modal) => $modal->lazy(false));
 
 ### Preloading modal content
 
-Use `lazy(false)` when you already know what to show, including the fields in an editor. You can set it directly on `Modal::make()` or pass a callback to `modal()` as above to keep the existing heading and other settings.
+Use `lazy(false)` to load the content with the page instead of requesting it when the modal opens. The browser can read preloaded content even while the modal is closed.
 
-PHP prepares the content when it renders the owner, without opening arguments. The browser receives the content immediately but renders it only when the user opens the modal. This saves the preparation request. `validateParentForm()`, live fields, searches and submissions still make their usual requests.
-
-Keep the default lazy loading when opening arguments select a record or determine the schema, or when you need fresh server data. Preloading increases the page size, especially for actions repeated on every row. The browser can read preloaded data even while the modal is closed.
+Keep lazy loading enabled if you need fresh data or opening arguments. Preloading doesn't skip parent validation, live updates or submission requests.
 
 ### Initializing from the current owner draft
 
-Use `fill()` on a surface to copy selected current owner values into an isolated form when it opens. This works with lazy or serialized content. Expressions read one captured snapshot of the owner's browser values; changes after opening do not refill an editor, including while lazy preparation or retry is pending.
+Use `fill()` on the modal to copy values from the surrounding draft when the modal opens. Specify the form's full local key and map its field paths to expressions or literal values:
 
 ```php
 use Filament\Expression;
@@ -314,13 +312,13 @@ Action::make('edit-title')
         }));
 ```
 
-The outer keys address exact local form component keys, including any keyed layout prefix. Inner keys are destination field state paths. Values accept expressions or literal JSON, including explicit `null`. Unmapped fields retain the ordinary PHP-prepared baseline. Expressions resolve relative to the owning component's state container, so a repeater item can copy its own fields without constructing absolute paths.
+Expressions read the surrounding draft once, relative to the action's container. Pass values in the format the fields use in the browser. Filament doesn't rerun server-side fill transformations.
 
-Bindings overlay **browser representations** after normal PHP preparation. They do not rerun PHP fill callbacks, representation conversions, hooks or schema callbacks. Unmapped fields still use the normal browser conversion when an overlay changes their effective input type; explicitly supplied values are already in the destination representation and are not converted again. Bindings can target existing editable leaf fields, including prepared collection descendants, but cannot create rows, replace collections, change item identities or populate protected fields. A binding that makes a destination hidden or disabled rejects opening instead of silently changing a protected value. Use lazy preparation and `Form::fillUsing()` when initialization needs PHP transformations or argument-dependent schema. These bindings initialize untrusted input, not authorization; submission still validates and restores protected data on the server. Opening and local editing can be request-free; submissions, live fields and remote searches retain their ordinary requests.
+Target existing, editable fields only. Bindings can't create repeater items, replace collections or change item keys. A binding that hides or disables a target prevents the modal from opening.
 
 ### Presenting a slideover
 
-Call `slideOver()` on the modal to present it on the right in left-to-right layouts and on the left in right-to-left layouts:
+Use `slideOver()` to slide the modal in from the right in left-to-right layouts or the left in right-to-left layouts. Use `slideOverPosition('start')` to open it from the opposite side:
 
 ```php
 use Filament\Actions\Action;
@@ -333,8 +331,6 @@ Action::make('delivery-details')
     ->schema([Text::make('Delivery takes 3–5 working days.')]);
 ```
 
-A slideover works with the same confirmations, action forms and nested actions as a centered modal. It covers the available width on narrow screens, contains focus and blocks the page behind it. Pass `false` to restore the centered presentation, or a callback or expression to select it dynamically.
-
 <DynamicSetting language="php" methods="slideOver()" expressions="browser" />
 
-An open surface has its own lifetime; a slot places content in a component. [Any keyed component can own a surface](../03-schemas/05-custom-components.md#owning-separately-mounted-content). You can present its content as a modal or slideover. Opening one does not change the URL or browser history.
+You may also [open a modal or slideover from a custom component](../schemas/custom-components#owning-separately-mounted-content).

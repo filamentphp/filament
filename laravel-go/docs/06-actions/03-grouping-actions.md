@@ -4,24 +4,7 @@ title: Grouping actions
 
 ## Introduction
 
-You may group actions into a dropdown or a row of adjacent buttons:
-
-```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/actions"
-)
-
-actions.NewActionGroup("tools").
-	Actions([]filament.Component{
-		actions.NewAction("help").
-			URL("/help"),
-	})
-```
-
-## Grouping and styling actions
-
-Give each group a local key. Its `Actions()` accepts only actions and other action groups. The following dropdown contains `tools.help` and `tools.home`:
+Use `ActionGroup` to display several actions in a dropdown. Give the group a unique key and pass its actions to `Actions()`:
 
 ```go
 import (
@@ -40,9 +23,11 @@ actions.NewActionGroup("tools").
 	})
 ```
 
-Set `ButtonGroup(true)` to show adjacent buttons instead.
+You may nest groups inside other groups. The group key prefixes each action's key, such as `tools.help`.
 
-The trigger objects from the `schemas` package hold the settings that only change how an action is drawn. `schemas.NewButton()` takes `Size()`, `Outlined()`, `HiddenLabel()`, `IconSize()`, `IconPosition()`, `LabeledFrom()`, `Tooltip()`, `Badge()` and `BadgeColor()`. `NewLink()` takes the same except `Outlined()` and `LabeledFrom()`. `NewIconButton()` takes `Size()`, `IconSize()`, `Tooltip()`, `Badge()` and `BadgeColor()`, `NewBadge()` takes `Size()`, `IconSize()`, `IconPosition()` and `Tooltip()`, and `NewDropdownItem()` takes `IconSize()`, `Tooltip()`, `Badge()` and `BadgeColor()`:
+## Displaying a group of buttons
+
+Use `ButtonGroup(true)` to display adjacent buttons instead of a dropdown. Each action keeps its own trigger:
 
 ```go
 import (
@@ -71,7 +56,11 @@ actions.NewActionGroup("tools").
 	})
 ```
 
-Actions in a group's dropdown are always drawn as dropdown items. `Button()` or `Link()` on such an action has no effect, and a `Trigger()` callback receives its `*schemas.DropdownItem`. In a `ButtonGroup(true)` or a top-level group with `WithoutDropdown()`, actions keep their own triggers:
+## Customizing the group trigger style
+
+By default, the dropdown opens from an icon button with a vertical ellipsis. Use `Button()`, `Link()` or `Trigger()` to [change the trigger](overview#choosing-a-trigger-style).
+
+Actions inside a dropdown always use `DropdownItem`. To customize an item, pass a callback to the action's `Trigger()` method:
 
 ```go
 import (
@@ -91,9 +80,23 @@ actions.NewActionGroup("more").
 	})
 ```
 
-A group's own trigger is an icon button with a vertical ellipsis by default. `Button()`, `Link()` or `Trigger()` change it the same way as an action's. Groups also take `Label()`, `Icon()`, `Color()`, `Hidden()` and `Disabled()`.
+### Choosing trigger settings
 
-Configure the dropdown with `schemas.NewDropdown()`, or a callback that customizes a copy of the current one. Place it with `Placement()`, using a side and optional alignment such as `"top-start"` or `"bottom-end"`, or let it choose the side with more room with `AutoPlacement()`. `Width()` takes a `filament.Width`, `Offset()` the gap from the trigger in pixels and `MaxHeight()` one CSS length such as `"20rem"`. `ExtraAttributes()` replaces the menu's attributes and `MergeExtraAttributes()` adds to them.
+| Trigger | Settings |
+| --- | --- |
+| `Button` | `Size()`, `Outlined()`, `HiddenLabel()`, `IconSize()`, `IconPosition()`, `LabeledFrom()`, `Tooltip()`, `Badge()`, `BadgeColor()` |
+| `Link` | `Size()`, `HiddenLabel()`, `IconSize()`, `IconPosition()`, `Tooltip()`, `Badge()`, `BadgeColor()` |
+| `IconButton` | `Size()`, `IconSize()`, `Tooltip()`, `Badge()`, `BadgeColor()` |
+| `Badge` | `Size()`, `IconSize()`, `IconPosition()`, `Tooltip()` |
+| `DropdownItem` | `IconSize()`, `Tooltip()`, `Badge()`, `BadgeColor()` |
+
+Use `LabeledFrom("md")` to show the label from the medium breakpoint, or `HiddenLabel(true)` to hide it at every width. The label remains the button's accessible name.
+
+`Badge()` on an action selects the badge trigger. On a button, `Badge("New")` adds a badge beside the label. Use `BadgeColor()` to set its color.
+
+## Setting the placement of the dropdown
+
+Pass a `Dropdown` to `Dropdown()` or use a callback to customize the current dropdown. Use `Placement()` to choose a side and alignment, or `AutoPlacement()` to choose the side with more room:
 
 ```go
 import (
@@ -121,6 +124,14 @@ actions.NewActionGroup("more").
 	})
 ```
 
-A nested group with `WithoutDropdown()` shows its actions in the parent menu as a section between dividers, instead of a submenu.
+## Adding dividers between actions
+
+Use `WithoutDropdown()` on a nested group to display its actions between dividers instead of in a submenu.
+
+## Setting the width of the dropdown
+
+Pass a `filament.Width` to `Width()` on the dropdown. `Offset()` sets the gap from the trigger in pixels, and `MaxHeight()` accepts a CSS length such as `20rem`.
+
+Use `ExtraAttributes()` on the dropdown to add HTML attributes to the menu. Use `MergeExtraAttributes()` to keep existing attributes.
 
 <DynamicSetting language="go" methods="Label() Placement() Width() Icon() Color() Size() Outlined() HiddenLabel() IconSize() IconPosition() LabeledFrom() Tooltip() Badge() BadgeColor() Hidden() Disabled()" expressions="browser" />

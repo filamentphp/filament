@@ -4,42 +4,75 @@ title: Modals
 
 ## Introduction
 
-An action can open a modal to ask for confirmation, show content or edit a draft. Pass a modal to the action's `Modal()` to customize it:
+An action can open a modal to ask for confirmation, display content or edit a draft. Pass a `Modal` to `Modal()` to customize it:
 
 ```go
 import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+actions.NewAction("leaveEditor").
+	Color(filament.ColorDanger).
+	URL("/admin/projects").
+	Modal(schemas.NewModal().
+		Heading("Leave the editor?").
+		Description("Your unsaved changes will be lost.").
+		SubmitActionLabel("Leave").
+		CancelActionLabel("Keep editing"))
+```
+
+To edit data in a modal, give a [writing action](overview#collecting-input-before-running-an-action) a `Schema()`. For multiple forms or persistence, [define the forms on the modal](#editing-an-isolated-draft-in-a-modal) instead.
+
+## Customizing a modal
+
+Pass a callback to `Modal()` to change the current modal without replacing its other settings. The callback runs when you configure the action:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 actions.NewAction("leaveEditor").
 	URL("/admin/projects").
-	Modal(schemas.NewModal().
-		Heading("Leave the editor?").
-		Description("Your unsaved changes will be lost."))
+	RequiresConfirmation(filament.State("status").Is("draft")).
+	Modal(func(modal *schemas.Modal) *schemas.Modal {
+		return modal.Heading("Leave this draft?")
+	})
 ```
 
-## Customizing a modal
+Passing a new modal replaces the previous one. Use `WithoutModal()` to clear the customization without removing the action's confirmation condition or form.
 
-Each `Modal()` callback runs once, immediately as you build the action. It receives a copy of the current modal or a default modal if you haven't configured one. Repeated calls run in order and preserve settings you don't change, without affecting other actions sharing the modal.
+The browser receives the heading, description and labels even when the modal is closed. Don't include sensitive information in them.
 
-You can also use `func(modal *schemas.Modal) { modal.SlideOver(true) }` to edit in place. Returning `nil` keeps your edits. Returning a new modal or passing one directly replaces all previous modal settings.
+<DynamicSetting language="go" methods="RequiresConfirmation() Heading() Description() SubmitActionLabel() CancelActionLabel()" expressions="browser" />
 
-`WithoutModal()` clears the modal settings. Neither clearing nor replacing the modal changes the action's `RequiresConfirmation()`, `Schema()`, `FillForm()` or operation. For example, if you keep `RequiresConfirmation(true)`, clearing the modal restores the default confirmation.
+### Changing the modal layout
 
-On the modal, set `Width()` to `"sm"`, `"md"`, `"lg"`, `"xl"`, `"2xl"`, `"4xl"` or `"full"`. Use `Alignment()` with `filament.AlignmentStart`, `filament.AlignmentCenter` or `filament.AlignmentEnd`. Add an `Icon()` or `Eyebrow()` to the header. `SlideOverPosition("start")` changes the edge of a [slideover](#presenting-a-slideover).
+Use `Width()` and `Alignment()` to set the modal's width and alignment. You may add an icon or text above the heading using `Icon()` or `Eyebrow()`.
 
-Use `StickyHeader(true)` and `StickyFooter(true)` for long content. `CloseButton()`, `CloseByClickingAway()` and `CloseByEscaping()` control dismissal. Keep a keyboard-accessible way to close the dialog, especially when customizing the footer. `Autofocus()` controls initial focus.
+For long content, use `StickyHeader(true)` and `StickyFooter(true)` to keep the header and footer visible while scrolling.
+
+### Closing the modal
+
+Use `CloseButton(false)`, `CloseByClickingAway(false)` or `CloseByEscaping(false)` to disable a dismissal method. Always provide a keyboard-accessible way to close the modal.
+
+Use `Autofocus(false)` to prevent the modal from focusing the first input.
 
 <DynamicSetting language="go" methods="Width() Alignment() SlideOverPosition() Icon() Eyebrow() StickyHeader() StickyFooter() CloseButton() CloseByClickingAway() CloseByEscaping() Autofocus()" expressions="browser" />
 
-Set `OpenFromURL(true)` on the opening action to let `?action=tools.invite` open the dialog with that absolute key. This doesn't run a direct action. Never include form data in the URL.
+### Opening an action from a URL
+
+Use `OpenFromURL(true)` on the action to open its modal by its full key, such as `?action=tools.invite`. Never put sensitive values in the URL.
 
 <DynamicSetting language="go" methods="OpenFromURL()" expressions="browser" />
 
 ## Adding content to a confirmation
 
-Use the modal's `Schema()` to add read-only content before running the action's operation. A modal with a body normally prepares it when opened. Use `Lazy(false)` to [preload the content](#preloading-modal-content) instead. A modal without a body opens without a preparation request unless you set `Lazy(true)`.
+Use `Schema()` on the modal to display read-only content before running the action. Filament loads the content when the modal opens unless you [preload it](#preloading-modal-content):
 
 ```go
 import (
@@ -69,13 +102,13 @@ actions.NewAction("reset-title").
 		}))
 ```
 
-In a form body, `Submit()` targets the enclosing form. In a modal footer, `Submit()` runs the opening operation for a confirmation or submits the primary form configured by the action's `Schema()` or the modal's `ApplyUsing()` for an editor. It never guesses which of several forms to submit.
+In a confirmation footer, `Submit()` runs the original action. In an editor, it submits the primary form.
 
 ## Editing an isolated draft in a modal
 
-For dynamic layouts, independent submissions or persistence, put `Schema()` on the modal instead of the action. Wrap fields in `forms.NewForm()`. To pass a form's submission to the owner, use `ApplyUsing()` on the modal instead of setting an operation on the opening action.
+Use `Schema()` on the modal to add one or more independent forms. Give each form a unique key and place its fields inside it.
 
-The modal's `Schema()` callback reads a copy of the owner draft, without running pending owner hooks during preparation. Capture any owner values you need here:
+To copy a form's validated data back to the surrounding draft, use `ApplyUsing()` with the form's key instead of setting an operation on the opening action:
 
 ```go
 import (
@@ -110,25 +143,33 @@ actions.NewAction("edit-title").
 		}))
 ```
 
-`ApplyUsing()` addresses one exact local form key. Filament runs that form's pending hooks, validation and optional submission or persistence before handing the validated data and result to the immediate owner. Use `SubmitResultUsing()` instead of `SubmitUsing()` to return a result alongside an error. An inner editor never writes through multiple owners: each level needs its own handoff. There is no transaction spanning persistence and the handoff. Authorize each operation and handle concurrent edits in your application.
+Place this action inside a form with a `title` field. The `editor` form has its own state and subject. Its callbacks can't read the surrounding form's fields directly.
 
-To reject a draft and let the user try again, return [validation errors](../forms/overview#returning-validation-errors-from-the-submit-handler) from `ApplyUsing()` without saving the form first. You can also return `filament.ErrHalt` to keep the editor open or `filament.ErrCancel` to dismiss it. Neither applies the draft to the owner.
+Keep schema and fill callbacks read-only, since they may run again on later requests. Authorize access before loading records and validate opening arguments from the browser.
 
-Once persistence, `SubmitUsing()` or `SubmitResultUsing()` succeeds, a rejected handoff returns `savedWithoutReload: true` on the submitted form instead of retryable errors. This also applies if the handoff halts, is cancelled or exceeds the owner's item limit. Reload the page rather than repeating the write.
+### Applying a form's data
 
-Form callbacks use their own state and subject. `ctx.MountArguments()` returns a copy of the opening arguments separately from validated data. When applying the primary form, the browser merges the submitter's arguments into the opening arguments for that request, including the handoff. For independent forms, only the [submit handler](../forms/overview#submitting-a-form) receives the overrides. Treat them as untrusted selectors. Keep schema and fill callbacks read-only and authorize before exposing data: requests reconstruct the surface and can run these callbacks again.
+Filament validates the selected form and runs its `SubmitUsing()` callback or [model persistence](../forms/persistence) before calling `ApplyUsing()`. The callback updates only the immediate parent draft, without submitting it.
 
-Successful submission closes the surface unless you set `CloseAfterSubmit(false)`. If you configure `ApplyUsing()`, only the primary form can close the surface on submission. Submitting another form leaves the editor open.
+Use `SubmitResultUsing()` to pass a result to `ApplyUsing()` alongside the validated data. Return only results that are safe to send to the browser.
 
-A form without persistence keeps its normalized draft without rerunning `FillUsing()`. A form using [model persistence](../forms/persistence) reloads the saved record and related rows, including their new record selectors. To keep editing a newly created record, make sure the form's `Subject()` can resolve it on the next request.
+To reject a draft with [field errors](../forms/overview#returning-validation-errors-from-the-submit-handler), return a validation error before saving it.
 
-If an action form's handler, `ApplyUsing()`, `SubmitUsing()` or persistence succeeds but a later step fails unexpectedly, Filament reports the save on the submitted form. Reload the page instead of repeating the write. For draft-only edits, an owner item limit rejects the change and leaves the editor open with a form error.
+**Saving the form and applying its data are separate operations.** If applying the data fails after a successful save, reload the page instead of repeating the write.
 
-Dismissal discards the draft; `UnsavedChangesAlert(true)` prompts before discarding dirty edits. Ordinary owner rerenders preserve an open instance, but changing the modal's `Key()` invalidates it. Dismissal or navigation cannot roll back server effects.
+### Keeping the modal open
+
+Use `CloseAfterSubmit(false)` to keep the modal open after submission. If you select a primary form using `ApplyUsing()`, submitting another form always leaves the modal open.
+
+With model persistence, Filament reloads the saved record and its relationships. Otherwise, it keeps the submitted draft without running `FillUsing()` again.
+
+Use `UnsavedChangesAlert(true)` to ask before discarding edits. Closing the modal discards its draft, and changing the modal's `Key()` replaces open instances.
 
 ### Customizing the footer
 
-The default footer offers Cancel and Confirm for a confirmation, Cancel and Submit for an editor with a handoff, otherwise Close. Use `CancelAction()` and `SubmitAction()` to customize the default actions. `ExtraFooterActions()` places additional actions and action groups between them. For example, add these settings to the title editor's modal:
+The default footer shows Cancel and Confirm for a confirmation, Cancel and Submit for a primary form, or Close for read-only content. Use `CancelActionLabel()` and `SubmitActionLabel()` to change the labels.
+
+Use `CancelAction()` and `SubmitAction()` to customize the buttons, or pass `false` to remove one. `ExtraFooterActions()` inserts actions between them:
 
 ```go
 import (
@@ -147,11 +188,11 @@ schemas.NewModal().
 	})
 ```
 
-Each callback receives a fresh action. Modify it and return it, return `nil` to keep the modified action or return a replacement. Pass `false` to remove the action. Filament keeps the local keys `cancel` and `submit`. The default footer reserves `submit` even if you remove the primary action. Give extra actions distinct keys so pressing Enter never triggers an alternative submission.
+Each callback receives a fresh action. Setting `Label()` on the action overrides the modal's label. The default footer reserves the `submit` key, even if you remove the submit button.
 
-An explicit `Label()` overrides the corresponding modal label; otherwise the label follows the opening action's state. The submit callback only runs if the modal has an operation or a primary form. Keep these callbacks free of side effects: they run when Filament checks or builds the schema, not on click.
+### Resetting the form after submission
 
-To keep an editor open for another submission, call `ResetFormAfterSubmit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, or none to reset every field. The submitter's arguments override matching opening arguments on apply, separately from validated form data:
+Use `ResetFormAfterSubmit()` on a submit action to restore the form's initial values after a successful submission. You may specify fields to retain, such as the selected role:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/actions"
@@ -163,7 +204,11 @@ actions.NewAction("another").
 	ResetFormAfterSubmit("role")
 ```
 
-`FooterActions()` replaces the entire footer with a component slice or `*Schema` whose actions own their labels. It takes precedence over the extra actions and skips both customization callbacks:
+The submit action's `Arguments()` override matching opening arguments for that submission. Treat them as untrusted input, separate from validated form data.
+
+### Replacing the footer
+
+Use `FooterActions()` to replace the entire footer, including any extra actions. The default action callbacks no longer run:
 
 ```go
 import (
@@ -183,15 +228,13 @@ schemas.NewModal().
 	})
 ```
 
-`RequiresConfirmation(true)` opens a second modal before submitting `editor`. Cancelling the confirmation returns to the untouched draft. Confirming submits the editor and, by default, success closes both modals.
+`SubmitForm("editor")` targets the form named `editor` in this modal. Cancelling the confirmation leaves the draft open. `Close()` dismisses only the current modal.
 
-Add this footer to the explicit editor above. `SubmitForm("editor")` targets that exact local key. `Close()` dismisses only the current surface and honors `UnsavedChangesAlert(true)`.
-
-If the form hides its built-in Save button with `SubmitActionLabel("")`, give the submitting action directly in `FooterActions()` the key `submit` to make it the Enter key target for that form. Filament doesn't infer an Enter target from other action names.
+If you hide the form's Save button with `SubmitActionLabel("")`, give the replacement submit action the key `submit` so pressing Enter submits that form.
 
 ### Working with the parent draft
 
-Each action or action group you place directly in `ExtraFooterActions()` or `FooterActions()` inherits the modal's primary form, except `Submit()` and `Close()` commands. A footer action with its own handler can change that draft without submitting it or closing the editor. For example, add this action to the title editor to validate the title before asking for confirmation:
+Actions and groups in the footer can edit the primary form's draft without submitting it. Use `ValidateParentForm(true)` if the action requires valid input:
 
 ```go
 import (
@@ -212,23 +255,21 @@ actions.NewAction("capitalize").
 	}))
 ```
 
-Use `ParentForm("other")` to choose a form by its exact local key, including any keyed layout prefix. Set it on the group to select the form for all its children. `ParentForm(false)` keeps an action or group independent, and `ParentForm(true)` restores inheritance. Without a primary form, Filament doesn't infer one, even if the modal contains just one form. A body action outside a form doesn't inherit a sibling draft.
+Use `ParentForm("details.editor")` to select another form by its full local key, including any layout prefix. Use `ParentForm(false)` to run independently or `ParentForm(true)` to restore the default.
 
-Reserve the `modalFooter` key in forms with footer actions. For example, the action above has the absolute key `editor.modalFooter.capitalize` in the explicit editor, but reads and writes `title` without a prefix.
+For a group, select the form on the group itself. Without a primary form, footer actions are independent unless you select one. Reserve the `modalFooter` key in forms with footer actions.
 
 ### Cancelling parent actions
 
-Use `CancelParentActions("edit-title")` on a nested action to close its parent actions after success, for example when deleting the record being edited. **This discards the affected ancestor drafts without asking for confirmation**, even with `UnsavedChangesAlert(true)`. It doesn't undo saved changes.
+Use `CancelParentActions(true)` on a nested action to close all parent modals after it succeeds. **This discards their drafts without asking for confirmation**, even when unsaved changes alerts are enabled.
 
-Put `CancelParentActions()` on the independent action that performs the work. You cannot combine it with `Submit()`, `Close()` or `URL()`. A submit button delegates to another operation, which may still fail validation.
+To stop at a particular parent, pass its local action key instead. Filament closes parents up to and including the nearest match. If the key doesn't match, all parents stay open.
 
-Use `CancelParentActionsOnClose()` separately to cancel parents only when the user explicitly dismisses the nested action's modal, not when it closes after success.
-
-Both methods accept `true` for all ancestors, `false` to clear that setting, or a nonempty local action key. A key cancels parents up to and including the nearest matching action. If no ancestor matches, all ancestors stay open.
+Use `CancelParentActionsOnClose(true)` to cancel parents only when the user dismisses the nested modal. Set these options on the action that performs the work, rather than a submit, close or URL button.
 
 ### Showing read-only content
 
-With no operation, pass a fixed component slice or `*filament.Schema` to the action's `Schema()` to open a read-only modal with a Close button:
+Use `Schema()` on an action without an operation to open a read-only modal with a Close button:
 
 ```go
 import (
@@ -248,13 +289,13 @@ actions.NewAction("publishingGuide").
 
 ### Preloading modal content
 
-A body schema or callback defaults to lazy preparation. Use `Lazy(false)` when you already know what to show, including the fields in an editor. You can set it directly on `schemas.NewModal()` or pass a callback to `Modal()` to keep the existing heading and other settings.
+Use `Lazy(false)` to load the content with the page instead of requesting it when the modal opens. The browser can read preloaded content even while the modal is closed.
 
-`Lazy(false)` includes the content in the owner's response, with no opening arguments, so opening skips the preparation request. It doesn't skip parent validation. Preloading increases the payload and exposes content even while closed. Use lazy preparation for argument-dependent schemas, fresh server reads or fill transformations.
+Keep lazy loading enabled if you need fresh data or opening arguments. Preloading doesn't skip parent validation, live updates or submission requests.
 
 ### Initializing from the current owner draft
 
-Use the modal's `Fill()` to copy selected current owner values into an isolated form when it opens. The first argument is the exact local form key, including any keyed layout prefix. The map works like the map passed to `FillForm()`: destination state paths map to expressions or literal JSON values, including `nil`. Expressions read a snapshot at opening relative to the owner's state container, including within repeater items.
+Use `Fill()` on the modal to copy values from the surrounding draft when the modal opens. Specify the form's full local key and map its field paths to expressions or literal values:
 
 ```go
 import (
@@ -284,11 +325,13 @@ actions.NewAction("edit-title").
 		}))
 ```
 
-These bindings overlay browser values after normal preparation. They don't rerun server conversions, hooks or fill callbacks. Supply the destination's browser representation. Bind only existing editable leaf fields, not collections, item identities or protected fields. A binding that hides or disables a destination rejects opening. Bindings don't authorize or replace server validation.
+Expressions read the surrounding draft once, relative to the action's container. Pass values in the format the fields use in the browser. Filament doesn't rerun server-side fill transformations.
+
+Target existing, editable fields only. Bindings can't create repeater items, replace collections or change item keys. A binding that hides or disables a target prevents the modal from opening.
 
 ### Presenting a slideover
 
-Call `SlideOver(true)` on the modal to present it at the end edge of the screen: on the right in left-to-right layouts and on the left in right-to-left layouts.
+Use `SlideOver(true)` to slide the modal in from the right in left-to-right layouts or the left in right-to-left layouts. Use `SlideOverPosition("start")` to open it from the opposite side:
 
 ```go
 import (
@@ -307,25 +350,6 @@ actions.NewAction("delivery-details").
 	})
 ```
 
-A slideover works with the same confirmations, action forms and nested actions as a centered modal. Pass `false` to restore the centered presentation, or a callback or expression to select it dynamically.
-
 <DynamicSetting language="go" methods="SlideOver()" expressions="browser" />
 
-An open surface has its own lifetime and independent forms; a slot places content in a component. `Surface()` attaches a named modal to any keyed component, field or form, and you can present its content as a modal or slideover. An action's `Modal()` configures the surface named `modal` and provides a built-in trigger. For other owners, [open the surface from your React component](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component):
-
-```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
-)
-
-schemas.NewSection("History").
-	Key("history").
-	Surface("details", schemas.NewModal().
-		Heading("Revision details").
-		Schema([]filament.Component{schemas.NewText("No changes recorded.")}))
-```
-
-Start a surface name with a letter and use ASCII letters, digits, underscores and hyphens. Passing `nil` removes it. The modal's key defaults to the surface name. If you set `Key()`, use a nonempty string. Reserve `footer` for the modal's footer slot, even when using the default controls.
-
-Owners reserve `prepareSurface`, `readSurface`, `surface` and `applySurface` for transport.
+You may also [open a modal or slideover from a custom component](../schemas/custom-components#owning-separately-mounted-content).

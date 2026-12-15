@@ -141,8 +141,6 @@ NewCard().
 
 Its React renderer opens the surface with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). A name starts with an ASCII letter and contains only ASCII letters, digits, underscores and hyphens. Pass `nil` to remove a surface. Its owner can't register methods named `prepareSurface`, `readSurface`, `surface` or `applySurface`.
 
-To edit data in a modal, give a [writing action](../actions/overview#collecting-input-before-running-an-action) a `Schema()` instead. For more control, give the surface a `Schema()` with its own forms, as [editing an isolated draft in a modal](../actions/modals#editing-an-isolated-draft-in-a-modal) explains.
-
 Open surfaces stay open when the page renders again. To replace open instances when the content changes, change the surface's `Key()`. `Lazy(false)` sends the content, including its forms' values, with the page instead of loading it when the surface opens.
 
 ### Validating custom configuration
