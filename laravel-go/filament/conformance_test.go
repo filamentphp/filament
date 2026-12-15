@@ -585,6 +585,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceSections(),
 		conformanceSectionCollapse(),
 		conformanceUnorderedList(),
+		conformanceTextPresentation(),
 		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
@@ -1854,6 +1855,22 @@ func conformanceSections() *filament.Page {
 					return schemas.HeadingLevelH2, nil
 				}).
 				Aside(func(ctx *filament.Context) (bool, error) { return ctx.String("layout") == "aside", nil }),
+		}),
+	})
+}
+
+func conformanceTextPresentation() *filament.Page {
+	return filament.NewPage("text-presentation").Content([]filament.Component{
+		schemas.NewText("28o.-AK%D").FontFamily(filament.FontFamilyMono).Tooltip("Your secret recovery code").
+			Copyable(true).CopyMessage("Code copied").CopyMessageDuration(1500),
+		schemas.NewText("Warning").Color(filament.ColorWarning).Badge(true).
+			Icon(filament.HeroiconExclamationTriangle).IconPosition(filament.IconPositionAfter).IconSize(filament.IconSizeMedium),
+		schemas.NewText("Plain").
+			Tooltip(func(*filament.Context) (string, error) { return "Draft", nil }).
+			Copyable(func(*filament.Context) (bool, error) { return false, nil }),
+		schemas.NewUnorderedList().Schema([]filament.Component{
+			schemas.NewText("Tables"),
+			schemas.NewText("Schemas").FontFamily(filament.FontFamilyMono),
 		}),
 	})
 }

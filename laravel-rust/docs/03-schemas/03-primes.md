@@ -126,6 +126,20 @@ Sizes are `TextSize::ExtraSmall`, `Small`, `Medium`, `Large`, and `ExtraLarge`. 
 
 <DynamicSetting language="rust" methods="size() weight()" expressions="browser" />
 
+## Changing the font family
+
+Text uses the panel's font by default. You may change it to `FontFamily::Sans`, `FontFamily::Serif` or `FontFamily::Mono`:
+
+```rust
+use filament::FontFamily;
+use filament::schemas::Text;
+
+Text::new("28o.-AK%D~xh*.:[4\"3)zPiC")
+    .font_family(FontFamily::Mono)
+```
+
+<DynamicSetting language="rust" methods="font_family()" expressions="browser" />
+
 ## Showing text as a badge
 
 You may present text as a noninteractive badge:
@@ -144,6 +158,61 @@ The badge uses the theme's badge typography unless you set `size()` or `weight()
 The `badge()` setting defaults to `false`. Pass `false` to return to ordinary text.
 
 <DynamicSetting language="rust" methods="badge()" expressions="browser" />
+
+### Adding an icon to the badge
+
+You may add an [icon](../../../ui/docs/10-icons.md) to the badge. It appears before the text by default, and you may move it after the text using `icon_position()`:
+
+```rust
+use filament::schemas::Text;
+use filament::{Color, Heroicon, IconPosition};
+
+Text::new("Warning")
+    .color(Color::Warning)
+    .badge(true)
+    .icon(Heroicon::ExclamationTriangle)
+    .icon_position(IconPosition::After)
+```
+
+The icon uses the badge's color. Its size defaults to `IconSize::Small`, and you may change it to `IconSize::Medium` or `IconSize::Large` using `icon_size()`. Text that isn't a badge doesn't show the icon.
+
+<DynamicSetting language="rust" methods="icon() icon_position() icon_size()" expressions="browser" />
+
+## Adding a tooltip to the text
+
+You may add a tooltip to the text using `tooltip()`:
+
+```rust
+use filament::schemas::Text;
+
+Text::new("28o.-AK%D~xh*.:[4\"3)zPiC")
+    .tooltip("Your secret recovery code")
+```
+
+The tooltip appears when the user hovers over or focuses the text. Don't put information only in a tooltip that the user needs to complete a task.
+
+<DynamicSetting language="rust" methods="tooltip()" expressions="browser" />
+
+## Allowing the text to be copied to the clipboard
+
+You may make the text copyable, so clicking it copies the text to the clipboard. Optionally specify a confirmation message and its duration in milliseconds:
+
+```rust
+use filament::FontFamily;
+use filament::schemas::Text;
+
+Text::new("28o.-AK%D~xh*.:[4\"3)zPiC")
+    .font_family(FontFamily::Mono)
+    .copyable(true)
+    .copy_message("Code copied")
+    .copy_message_duration(1500)
+```
+
+The message defaults to “Copied” and shows for 2000 milliseconds, and is announced to assistive technology. Copying needs a secure (HTTPS) connection.
+
+<DynamicSetting language="rust" methods="copyable() copy_message()" expressions="browser" />
+
+<DynamicSetting language="rust" methods="copy_message_duration()" expressions="none" />
 
 ## Showing an unordered list
 

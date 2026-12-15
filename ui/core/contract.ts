@@ -481,6 +481,16 @@ export interface TextProps {
     size: TextSize | null
     weight: FontWeight | null
     badge: boolean
+    fontFamily?: 'sans' | 'serif' | 'mono' | null
+    /** An icon inside the badge. Plain text shows no icon, as in Classic. */
+    icon?: string | null
+    iconPosition?: 'before' | 'after' | null
+    iconSize?: 'sm' | 'md' | 'lg' | null
+    tooltip?: string | null
+    /** Sent once copying is configured, with the message and its duration. */
+    copyable?: boolean
+    copyMessage?: string | null
+    copyMessageDuration?: number
 }
 
 /** The label and empty state shared by scalar and collection entries. */

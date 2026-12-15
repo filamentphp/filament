@@ -45,6 +45,47 @@ const schema: SchemaComponent[] = [
         props: { state: { status: 'draft' }, submitActionLabel: 'Save' },
         schema: [
             {
+                type: 'text',
+                props: {
+                    ...defaults,
+                    content: 'Recovery code',
+                    fontFamily: 'mono',
+                    tooltip: 'Your secret recovery code',
+                    copyable: true,
+                    copyMessage: 'Code copied',
+                    copyMessageDuration: 1500,
+                },
+                expressions: {
+                    fontFamily: {
+                        if: [
+                            { eq: [{ state: 'status' }, { value: 'invalid' }] },
+                            { value: 'mono fi-injected-family' },
+                            { value: 'mono' },
+                        ],
+                    },
+                },
+            },
+            {
+                type: 'text',
+                props: {
+                    ...defaults,
+                    content: 'Needs review',
+                    color: 'warning',
+                    badge: true,
+                    icon: 'heroicon-exclamation-triangle',
+                    iconPosition: 'after',
+                    iconSize: 'md',
+                },
+            },
+            {
+                type: 'text',
+                props: {
+                    ...defaults,
+                    content: 'Ordinary with icon',
+                    icon: 'heroicon-exclamation-triangle',
+                },
+            },
+            {
                 type: 'text-input',
                 key: 'publication.status',
                 props: {

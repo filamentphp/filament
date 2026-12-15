@@ -86,6 +86,22 @@ Sizes are `filament.TextSizeExtraSmall`, `filament.TextSizeSmall`, `filament.Tex
 
 <DynamicSetting language="go" methods="Size() Weight()" expressions="browser" />
 
+## Changing the font family
+
+Text uses the panel's font by default. You may change it to `filament.FontFamilySans`, `filament.FontFamilySerif` or `filament.FontFamilyMono`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewText(`28o.-AK%D~xh*.:[4"3)zPiC`).
+	FontFamily(filament.FontFamilyMono)
+```
+
+<DynamicSetting language="go" methods="FontFamily()" expressions="browser" />
+
 ## Showing text as a badge
 
 You may present text as a noninteractive badge:
@@ -106,6 +122,65 @@ Badges use the theme's badge typography unless you set `Size()` or `Weight()`. T
 The `Badge()` setting defaults to `false`. Pass `false` to return to ordinary text.
 
 <DynamicSetting language="go" methods="Badge()" expressions="browser" />
+
+### Adding an icon to the badge
+
+You may add an [icon](../../../ui/docs/10-icons.md) to the badge. It appears before the text by default, and you may move it after the text using `IconPosition()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewText("Warning").
+	Color(filament.ColorWarning).
+	Badge(true).
+	Icon(filament.HeroiconExclamationTriangle).
+	IconPosition(filament.IconPositionAfter)
+```
+
+The icon uses the badge's color. Its size defaults to `filament.IconSizeSmall`, and you may change it to `filament.IconSizeMedium` or `filament.IconSizeLarge` using `IconSize()`. Text that isn't a badge doesn't show the icon.
+
+<DynamicSetting language="go" methods="Icon() IconPosition() IconSize()" expressions="browser" />
+
+## Adding a tooltip to the text
+
+You may add a tooltip to the text using `Tooltip()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewText(`28o.-AK%D~xh*.:[4"3)zPiC`).
+	Tooltip("Your secret recovery code")
+```
+
+The tooltip appears when the user hovers over or focuses the text. Don't put information only in a tooltip that the user needs to complete a task.
+
+<DynamicSetting language="go" methods="Tooltip()" expressions="browser" />
+
+## Allowing the text to be copied to the clipboard
+
+You may make the text copyable, so clicking it copies the text to the clipboard. Optionally specify a confirmation message and its duration in milliseconds:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewText(`28o.-AK%D~xh*.:[4"3)zPiC`).
+	FontFamily(filament.FontFamilyMono).
+	Copyable(true).
+	CopyMessage("Code copied").
+	CopyMessageDuration(1500)
+```
+
+The message defaults to “Copied” and shows for 2000 milliseconds, and is announced to assistive technology. Copying needs a secure (HTTPS) connection.
+
+<DynamicSetting language="go" methods="Copyable() CopyMessage()" expressions="browser" />
+
+<DynamicSetting language="go" methods="CopyMessageDuration()" expressions="none" />
 
 ## Showing an unordered list
 

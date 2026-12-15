@@ -39,8 +39,8 @@ use filament::schemas::{
     UnorderedList,
 };
 use filament::{
-    Alignment, Color, Context, FontWeight, Heroicon, IconSize, Page, Panel, Schema, TextSize,
-    Upload,
+    Alignment, Color, Context, FontFamily, FontWeight, Heroicon, IconPosition, IconSize, Page,
+    Panel, Schema, TextSize, Upload,
 };
 use laravel::http::client::Attachment;
 use laravel::storage;
@@ -246,6 +246,7 @@ fn fixture() -> Panel {
         sections(),
         section_collapse(),
         unordered_list(),
+        text_presentation(),
         Page::new("repeater-simple-invalid").content([Form::new("form").schema([Section::new(
             "Dynamic",
         )
@@ -2109,6 +2110,30 @@ fn sections() -> Page {
                     Ok(context.get_string("layout").as_deref() == Some("aside"))
                 }),
         )),
+    ))
+}
+
+fn text_presentation() -> Page {
+    Page::new("text-presentation").content((
+        Text::new("28o.-AK%D")
+            .font_family(FontFamily::Mono)
+            .tooltip("Your secret recovery code")
+            .copyable(true)
+            .copy_message("Code copied")
+            .copy_message_duration(1500),
+        Text::new("Warning")
+            .color(Color::Warning)
+            .badge(true)
+            .icon(Heroicon::ExclamationTriangle)
+            .icon_position(IconPosition::After)
+            .icon_size(IconSize::Medium),
+        Text::new("Plain")
+            .tooltip(|_: Context| async { Ok("Draft".to_owned()) })
+            .copyable(|_: Context| async { Ok(false) }),
+        UnorderedList::new().schema([
+            Text::new("Tables"),
+            Text::new("Schemas").font_family(FontFamily::Mono),
+        ]),
     ))
 }
 

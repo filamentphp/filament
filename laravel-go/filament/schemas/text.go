@@ -1,17 +1,30 @@
 package schemas
 
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"fmt"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
+)
 
 // Text shows a paragraph of text. It embeds [filament.ComponentBase] for its key and
 // whether it's hidden or disabled.
 type Text struct {
 	filament.ComponentBase[*Text]
 
-	content filament.Prop[string]
-	color   filament.Prop[filament.Color]
-	size    *filament.Prop[filament.TextSize]
-	weight  *filament.Prop[filament.FontWeight]
-	badge   filament.Prop[bool]
+	content             filament.Prop[string]
+	color               filament.Prop[filament.Color]
+	size                *filament.Prop[filament.TextSize]
+	weight              *filament.Prop[filament.FontWeight]
+	fontFamily          *filament.Prop[filament.FontFamily]
+	badge               filament.Prop[bool]
+	icon                filament.Prop[string]
+	iconPosition        *filament.Prop[filament.IconPosition]
+	iconSize            *filament.Prop[filament.IconSize]
+	tooltip             *filament.Prop[string]
+	copyable            filament.Prop[bool]
+	copyMessage         filament.Prop[string]
+	copyMessageDuration *filament.Prop[int]
 }
 
 // NewText returns text with this content: a string, a callback or an
@@ -61,9 +74,80 @@ func (t *Text) Weight[V filament.FontWeight | func(ctx *filament.Context) (filam
 	return t
 }
 
+// FontFamily sets the font family: a [filament.FontFamily], a callback, or an expression.
+// Without a font family, the text uses the panel's font.
+func (t *Text) FontFamily[V filament.FontFamily | func(ctx *filament.Context) (filament.FontFamily, error) | filament.Expression[filament.FontFamily]](family V) *Text {
+	setting := filament.NewProp[filament.FontFamily](family)
+	t.fontFamily = &setting
+
+	return t
+}
+
 // Badge sets whether the text appears as a noninteractive badge. Defaults to false.
 func (t *Text) Badge[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](badge V) *Text {
 	t.badge = filament.NewProp[bool](badge)
+
+	return t
+}
+
+// Icon sets an icon inside the badge: an icon name, a callback, or an
+// expression. Only a [Text.Badge] shows it; plain text shows no icon. Empty
+// text removes it.
+func (t *Text) Icon[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](icon V) *Text {
+	t.icon = filament.NewProp[string](icon)
+
+	return t
+}
+
+// IconPosition places the badge's icon before its content, as by default, or
+// after it: a [filament.IconPosition], a callback, or an expression.
+func (t *Text) IconPosition[V filament.IconPosition | func(ctx *filament.Context) (filament.IconPosition, error) | filament.Expression[filament.IconPosition]](position V) *Text {
+	setting := filament.NewProp[filament.IconPosition](position)
+	t.iconPosition = &setting
+
+	return t
+}
+
+// IconSize sets the size of the badge's icon, [filament.IconSizeSmall],
+// [filament.IconSizeMedium] or [filament.IconSizeLarge]: a size, a callback,
+// or an expression. Without a size, the badge uses its default.
+func (t *Text) IconSize[V filament.IconSize | func(ctx *filament.Context) (filament.IconSize, error) | filament.Expression[filament.IconSize]](size V) *Text {
+	setting := filament.NewProp[filament.IconSize](size)
+	t.iconSize = &setting
+
+	return t
+}
+
+// Tooltip sets supplementary text shown when the user hovers over the text:
+// a string, a callback, or an expression.
+func (t *Text) Tooltip[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](tooltip V) *Text {
+	setting := filament.NewProp[string](tooltip)
+	t.tooltip = &setting
+
+	return t
+}
+
+// Copyable sets whether the user can copy the content to the clipboard: a
+// bool, a callback, or an expression. Defaults to false.
+func (t *Text) Copyable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](copyable V) *Text {
+	t.copyable = filament.NewProp[bool](copyable)
+
+	return t
+}
+
+// CopyMessage sets the message shown after copying: a string, a callback, or
+// an expression. Without one, the browser shows its default message.
+func (t *Text) CopyMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *Text {
+	t.copyMessage = filament.NewProp[string](message)
+
+	return t
+}
+
+// CopyMessageDuration sets how many milliseconds the copy message shows: a
+// positive number or a callback. Defaults to 2000.
+func (t *Text) CopyMessageDuration[V int | func(ctx *filament.Context) (int, error)](milliseconds V) *Text {
+	setting := filament.NewProp[int](milliseconds)
+	t.copyMessageDuration = &setting
 
 	return t
 }
@@ -97,6 +181,49 @@ func (t *Text) Render(ctx *filament.Context) (filament.Node, error) {
 			return filament.Node{}, err
 		}
 		props["weight"] = weight
+	}
+	if t.fontFamily != nil {
+		fontFamily, err := filament.OptionalChoiceProp(ctx, *t.fontFamily, "", "font family", filament.FontFamilySans, filament.FontFamilySerif, filament.FontFamilyMono)
+		if err != nil {
+			return filament.Node{}, err
+		}
+		props["fontFamily"] = fontFamily
+	}
+	// A blank icon is no icon, as Classic renders nothing for it.
+	if icon, isFixed := t.icon.Value(); !isFixed || icon != "" {
+		props["icon"] = filament.MapProp(t.icon, wire.TextOrNull)
+	}
+	if t.iconPosition != nil {
+		iconPosition, err := filament.OptionalChoiceProp(ctx, *t.iconPosition, "", "icon position", filament.IconPositionBefore, filament.IconPositionAfter)
+		if err != nil {
+			return filament.Node{}, err
+		}
+		props["iconPosition"] = iconPosition
+	}
+	if t.iconSize != nil {
+		iconSize, err := filament.IconSizeProp(ctx, *t.iconSize, "text", filament.IconSizeSmall, filament.IconSizeMedium, filament.IconSizeLarge)
+		if err != nil {
+			return filament.Node{}, err
+		}
+		props["iconSize"] = iconSize
+	}
+	if t.tooltip != nil {
+		props["tooltip"] = filament.MapProp(*t.tooltip, wire.TextOrNull)
+	}
+	if copyable, isFixed := t.copyable.Value(); !isFixed || copyable {
+		duration := 2000
+		if t.copyMessageDuration != nil {
+			var err error
+			if duration, err = t.copyMessageDuration.Resolve(ctx); err != nil {
+				return filament.Node{}, err
+			}
+			if duration < 1 {
+				return filament.Node{}, fmt.Errorf("filament: a text's copy message duration must be a positive number of milliseconds, got %d", duration)
+			}
+		}
+		props["copyable"] = t.copyable
+		props["copyMessage"] = filament.MapProp(t.copyMessage, wire.TextOrNull)
+		props["copyMessageDuration"] = duration
 	}
 
 	return filament.Node{Type: "text", Props: props}, nil

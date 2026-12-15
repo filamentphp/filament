@@ -26,6 +26,36 @@
         line-height: var(--fi-line-height-xl);
     }
 
+    &.fi-font-sans {
+        font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+    }
+
+    &.fi-font-serif {
+        font-family: var(
+            --font-serif,
+            ui-serif,
+            Georgia,
+            Cambria,
+            'Times New Roman',
+            Times,
+            serif
+        );
+    }
+
+    &.fi-font-mono {
+        font-family: var(
+            --font-mono,
+            ui-monospace,
+            SFMono-Regular,
+            Menlo,
+            Monaco,
+            Consolas,
+            'Liberation Mono',
+            'Courier New',
+            monospace
+        );
+    }
+
     &.fi-font-thin {
         font-weight: var(--font-weight-thin, 100);
     }
@@ -82,4 +112,9 @@
         .fi-badge {
         font-weight: inherit;
     }
+}
+
+/* Anchors the copy feedback above the copied text. */
+.fi-sc-text-copyable {
+    @apply relative inline-block max-w-full align-top;
 }
