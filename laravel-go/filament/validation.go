@@ -478,20 +478,17 @@ func (f *FieldBase[Self]) UniqueValidationIgnoresRecordByDefault[V bool | func(c
 }
 
 // Exists requires a value that a row of T's table holds in the column
-// ExistsColumn sets, or in its ID column, as model.Exists[T] does. Calling
-// it again replaces the model.
+// ExistsColumn sets, or in the column of the field's [FieldBase.Attribute],
+// or one named after the field. Calling it again replaces the model.
 func (f *FieldBase[Self]) Exists[T any]() Self {
 	settings := &f.fieldSettings
 
 	settings.setRules(&settings.database.exists, func(ctx *Context) ([]validation.Rule, error) {
 		database := &settings.database
 
-		columns := []string{}
-		if database.existsColumn != "" {
-			columns = []string{database.existsColumn}
-		}
+		column := cmp.Or(database.existsColumn, settings.attribute, settings.name)
 
-		existsRule := model.Exists[T](columns...)
+		existsRule := model.Exists[T](column)
 
 		if database.existsModifyRuleUsing != nil {
 			modifyRuleUsing, ok := database.existsModifyRuleUsing.(func(ctx *Context, rule model.ExistsRule[T]) (model.ExistsRule[T], error))

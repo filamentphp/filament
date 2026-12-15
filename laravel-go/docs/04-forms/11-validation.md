@@ -226,7 +226,7 @@ forms.NewTextInput("username").
 
 The field value must exist in the database. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-exists)
 
-Pass the model to search. By default, the rule searches the model's ID column:
+Pass the model to search. By default, the rule searches the column with the field's name:
 
 ```go
 import (
@@ -235,7 +235,7 @@ import (
 	"app/models"
 )
 
-forms.NewTextInput("post_id").
+forms.NewTextInput("title").
 	Exists[models.Post]()
 ```
 
@@ -248,9 +248,9 @@ import (
 	"app/models"
 )
 
-forms.NewTextInput("post").
+forms.NewTextInput("post_id").
 	Exists[models.Post]().
-	ExistsColumn("title")
+	ExistsColumn("id")
 ```
 
 You may further customize the rule by passing a callback to `ExistsModifyRuleUsing()`, which receives the [context](overview#field-callbacks) and Laravel Go's `model.ExistsRule`:
@@ -266,6 +266,7 @@ import (
 
 forms.NewTextInput("post_id").
 	Exists[models.Post]().
+	ExistsColumn("id").
 	ExistsModifyRuleUsing(func(ctx *filament.Context, rule model.ExistsRule[models.Post]) (model.ExistsRule[models.Post], error) {
 		return rule.Where("is_active", true), nil
 	})

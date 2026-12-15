@@ -550,6 +550,32 @@ func TestUniqueIgnoresTheRecordThatItsSettingsChoose(t *testing.T) {
 	}
 }
 
+func TestExistsSearchesTheColumnItsSettingsChoose(t *testing.T) {
+	client := newRawInputPage(t, forms.NewForm("form").
+		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
+		Schema([]filament.Component{
+			forms.NewTextInput("title").Exists[persistedArticle](),
+			forms.NewTextInput("author").Exists[persistedArticle]().ExistsColumn("owner").
+				ExistsModifyRuleUsing(func(ctx *filament.Context, rule model.ExistsRule[persistedArticle]) (model.ExistsRule[persistedArticle], error) {
+					return rule.Where("title", "Mine"), nil
+				}),
+		}))
+
+	articles := []persistedArticle{{Title: "Mine", Owner: "ada"}, {Title: "Theirs", Owner: "grace"}}
+	for index := range articles {
+		if err := model.Create(client.Context(), &articles[index]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	assertSubmitted(t, submit(client, map[string]any{"title": "Theirs", "author": "ada"}))
+
+	// The title column, not the ID, and only rows the modified rule keeps.
+	errors := assertErrors(t, submit(client, map[string]any{"title": "1", "author": "grace"}), "title", "author")
+	assertJSONEqual(t, errors["title"], "The selected title is invalid.")
+	assertJSONEqual(t, errors["author"], "The selected author is invalid.")
+}
+
 func TestUniqueRejectsAModifyRuleUsingOfAnotherModel(t *testing.T) {
 	client := newRawInputPage(t, forms.NewForm("form").
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
