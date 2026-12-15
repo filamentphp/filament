@@ -121,7 +121,13 @@ export function InputWrapper({
             <>
                 {hasPrefix && (
                     <div
-                        className={`fi-input-wrp-prefix fi-input-wrp-prefix-has-content${inlinePrefix ? 'fi-inline' : ''}${prefix ? 'fi-input-wrp-prefix-has-label' : ''}`}
+                        className={[
+                            'fi-input-wrp-prefix fi-input-wrp-prefix-has-content',
+                            inlinePrefix && 'fi-inline',
+                            prefix && 'fi-input-wrp-prefix-has-label',
+                        ]
+                            .filter(Boolean)
+                            .join(' ')}
                         onClick={focusInput}
                     >
                         {prefixActions && (
@@ -143,7 +149,13 @@ export function InputWrapper({
                 <div className="fi-input-wrp-content-ctn">{children}</div>
                 {hasSuffix && (
                     <div
-                        className={`fi-input-wrp-suffix${inlineSuffix ? 'fi-inline' : ''}${suffix ? 'fi-input-wrp-suffix-has-label' : ''}`}
+                        className={[
+                            'fi-input-wrp-suffix',
+                            inlineSuffix && 'fi-inline',
+                            suffix && 'fi-input-wrp-suffix-has-label',
+                        ]
+                            .filter(Boolean)
+                            .join(' ')}
                         onClick={focusInput}
                     >
                         {suffix && (
