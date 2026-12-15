@@ -19,22 +19,18 @@ use common::{METHODS, PAGE, Submission, Submitted};
 
 fn app() -> Application {
     common::form_app(
-        Form::new("settings").schema([
-            Component::from(
-                Select::new("country")
-                    .required(true)
-                    .options([("fr", "France"), ("us", "United States")]),
-            ),
-            Select::new("city")
-                .options(|context: Context| async move {
-                    Ok(match context.state().get_string("country").as_deref() {
-                        Some(country) => {
-                            vec![SelectOption::new(format!("{country}-capital"), "Capital")]
-                        }
-                        None => vec![SelectOption::new("none", "Choose a country first")],
-                    })
+        Form::new("settings").schema((
+            Select::new("country")
+                .required(true)
+                .options([("fr", "France"), ("us", "United States")]),
+            Select::new("city").options(|context: Context| async move {
+                Ok(match context.state().get_string("country").as_deref() {
+                    Some(country) => {
+                        vec![SelectOption::new(format!("{country}-capital"), "Capital")]
+                    }
+                    None => vec![SelectOption::new("none", "Choose a country first")],
                 })
-                .into(),
+            }),
             Select::new("owner")
                 .get_search_results_using(|context: Context, search: String| async move {
                     Ok(vec![SelectOption::new(
@@ -54,10 +50,9 @@ fn app() -> Application {
                         .into_iter()
                         .map(|value| SelectOption::new(value.clone(), value))
                         .collect())
-                })
-                .into(),
-            TextInput::new("name").into(),
-        ]),
+                }),
+            TextInput::new("name"),
+        )),
     )
 }
 
@@ -141,15 +136,13 @@ fn greeter() -> Component {
 
 #[laravel::test]
 async fn a_custom_components_method_gets_its_arguments_and_its_forms_state() {
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content((
         greeter(),
-        Form::new("settings")
-            .schema([
-                Component::from(TextInput::new("name")),
-                Section::new("Inside").schema([greeter()]).into(),
-            ])
-            .into(),
-    ])])]);
+        Form::new("settings").schema((
+            TextInput::new("name"),
+            Section::new("Inside").schema([greeter()]),
+        )),
+    ))])]);
 
     app.get(PAGE)
         .await
@@ -428,30 +421,27 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "locked": "kept" })) })
-            .schema([
-                Component::from(TextInput::new("title").after_state_updated(
-                    |context: Context| async move {
-                        let state = context.state();
-                        let title = state.get_string("title").unwrap_or_default();
+            .schema((
+                TextInput::new("title").after_state_updated(|context: Context| async move {
+                    let state = context.state();
+                    let title = state.get_string("title").unwrap_or_default();
 
-                        state.set("title", title.clone());
-                        state.set("slug", title.to_lowercase().replace(' ', "-"));
-                        state.set("owner_id", 5);
-                        state.set("locked", "changed");
-                        state.set("is_admin", true);
-                        // Later reads see the values set before them.
-                        assert_eq!(state.get("owner_id"), json!(5));
+                    state.set("title", title.clone());
+                    state.set("slug", title.to_lowercase().replace(' ', "-"));
+                    state.set("owner_id", 5);
+                    state.set("locked", "changed");
+                    state.set("is_admin", true);
+                    // Later reads see the values set before them.
+                    assert_eq!(state.get("owner_id"), json!(5));
 
-                        Ok(())
-                    },
-                )),
-                TextInput::new("slug").into(),
-                Select::new("owner_id").options([("5", "Five")]).into(),
+                    Ok(())
+                }),
+                TextInput::new("slug"),
+                Select::new("owner_id").options([("5", "Five")]),
                 TextInput::new("locked")
                     .disabled(true)
-                    .after_state_updated(|_| async { panic!("the hook of a disabled field ran") })
-                    .into(),
-            ]),
+                    .after_state_updated(|_| async { panic!("the hook of a disabled field ran") }),
+            )),
     );
 
     app.get(PAGE)
@@ -501,34 +491,28 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
     let runs = Arc::clone(&title_runs);
     let panics = |_: Context| async { panic!("the hook of a disabled or hidden field ran") };
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("title").after_state_updated(
-                move |context: Context| {
-                    runs.fetch_add(1, Ordering::SeqCst);
-                    async move {
-                        let title = context.state().get_string("title").unwrap_or_default();
-                        context.state().set("slug", title.to_lowercase());
-                        Ok(())
-                    }
-                },
-            )),
-            // Sees the slug the title's hook set before it.
-            TextInput::new("slug")
-                .after_state_updated(|context: Context| async move {
-                    let slug = context.state().get_string("slug").unwrap_or_default();
-                    context.state().set("path", format!("/{slug}"));
+        Form::new("settings").schema((
+            TextInput::new("title").after_state_updated(move |context: Context| {
+                runs.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    let title = context.state().get_string("title").unwrap_or_default();
+                    context.state().set("slug", title.to_lowercase());
                     Ok(())
-                })
-                .into(),
-            TextInput::new("path").into(),
+                }
+            }),
+            // Sees the slug the title's hook set before it.
+            TextInput::new("slug").after_state_updated(|context: Context| async move {
+                let slug = context.state().get_string("slug").unwrap_or_default();
+                context.state().set("path", format!("/{slug}"));
+                Ok(())
+            }),
+            TextInput::new("path"),
             TextInput::new("locked")
                 .disabled(true)
-                .after_state_updated(panics)
-                .into(),
+                .after_state_updated(panics),
             TextInput::new("secret")
                 .hidden(true)
-                .after_state_updated(panics)
-                .into(),
+                .after_state_updated(panics),
             Select::new("owner")
                 .get_search_results_using(|context: Context, _: String| async move {
                     let path = context.state().get_string("path").unwrap_or_default();
@@ -536,9 +520,8 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
                     context.state().set("title", "changed");
                     Ok(vec![SelectOption::new("1", path)])
                 })
-                .get_option_labels_using(|_, _| async { Ok(Vec::new()) })
-                .into(),
-        ]),
+                .get_option_labels_using(|_, _| async { Ok(Vec::new()) }),
+        )),
     );
 
     // The hooks run in the order the browser sends, whichever field's address it calls.
@@ -586,34 +569,29 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
 
 fn addressed_app(submitted: &Submitted) -> Application {
     common::form_app(
-        submitted.form().schema([
+        submitted.form().schema((
             // A key nests keys, and a state path nests state, each on its own.
-            Component::from(
-                Section::new("Billing")
-                    .key("billing")
-                    .state_path("address")
-                    .schema([TextInput::new("city").required(true).after_state_updated(
-                        |context: Context| async move {
-                            let city = context
-                                .state()
-                                .get_string("address.city")
-                                .unwrap_or_default();
-                            context
-                                .state()
-                                .set("address.postcode", format!("{}1", &city[..1]));
-                            Ok(())
-                        },
-                    )]),
-            ),
-            Section::new("Contact")
-                .state_path("contact")
-                .schema([
-                    TextInput::new("email").required(true),
-                    TextInput::new("address.postcode").key("postcode"),
-                ])
-                .into(),
-            TextInput::new("address.postcode").into(),
-        ]),
+            Section::new("Billing")
+                .key("billing")
+                .state_path("address")
+                .schema([TextInput::new("city").required(true).after_state_updated(
+                    |context: Context| async move {
+                        let city = context
+                            .state()
+                            .get_string("address.city")
+                            .unwrap_or_default();
+                        context
+                            .state()
+                            .set("address.postcode", format!("{}1", &city[..1]));
+                        Ok(())
+                    },
+                )]),
+            Section::new("Contact").state_path("contact").schema([
+                TextInput::new("email").required(true),
+                TextInput::new("address.postcode").key("postcode"),
+            ]),
+            TextInput::new("address.postcode"),
+        )),
     )
 }
 
@@ -805,13 +783,13 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "plan": "free", "price": "0" })) })
-            .schema([
-                Component::from(Select::new("plan").options([("free", "Free"), ("paid", "Paid")])),
+            .schema((
+                Select::new("plan").options([("free", "Free"), ("paid", "Paid")]),
                 // The free plan shows its price, which the user can't change.
-                price("free_price", "free").disabled(true).into(),
-                price("paid_price", "paid").required(true).into(),
-                TextInput::new("note").into(),
-            ]),
+                price("free_price", "free").disabled(true),
+                price("paid_price", "paid").required(true),
+                TextInput::new("note"),
+            )),
     );
 
     // On the paid plan, the price the user typed is kept, and only the shown field's hook runs,
@@ -864,21 +842,19 @@ async fn a_hook_that_hides_another_field_at_its_state_path_skips_that_fields_hoo
         }
     };
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("plan")),
+        Form::new("settings").schema((
+            TextInput::new("plan"),
             TextInput::new("price")
                 .key("first")
                 .disabled(|_| async { Ok(false) })
-                .after_state_updated(hook("first", Some("free")))
-                .into(),
+                .after_state_updated(hook("first", Some("free"))),
             TextInput::new("price")
                 .key("second")
                 .visible(|context: Context| async move {
                     Ok(context.state().get_string("plan").as_deref() == Some("paid"))
                 })
-                .after_state_updated(hook("second", None))
-                .into(),
-        ]),
+                .after_state_updated(hook("second", None)),
+        )),
     );
 
     let response = app

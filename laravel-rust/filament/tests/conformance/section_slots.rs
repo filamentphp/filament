@@ -63,13 +63,10 @@ pub(super) fn page() -> Page {
                     };
                     Ok(Schema::new(children).columns(2))
                 })
-                .footer([
-                    TextInput::new("note")
-                        .default("Footer")
-                        .required(true)
-                        .into(),
+                .footer((
+                    TextInput::new("note").default("Footer").required(true),
                     tool(),
-                ])
+                ))
                 .schema([TextInput::new("mode")
                     .default("monthly")
                     .live(true)
@@ -79,7 +76,7 @@ pub(super) fn page() -> Page {
             Repeater::new("rows")
                 .schema([Section::new("Row")
                     .key("card")
-                    .after_header([TextInput::new("note").default("Row").into(), tool()])
+                    .after_header((TextInput::new("note").default("Row"), tool()))
                     .footer([Text::new(|context: Context| async move {
                         Ok(context.get_string("../label").unwrap_or_default())
                     })])

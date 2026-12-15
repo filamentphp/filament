@@ -4,7 +4,7 @@ mod common;
 
 use filament::forms::{Form, Select, TextInput};
 use filament::navigation::NavigationGroup;
-use filament::schemas::{Component, Text};
+use filament::schemas::Text;
 use filament::{Context, Heroicon, Page, Panel, Subject};
 use laravel::cookie::EncryptCookies;
 use laravel::http::middleware::PreventRequestForgery;
@@ -280,17 +280,16 @@ async fn a_panel_preserves_page_query_inputs_for_method_record_resolution() {
     let app = common::app([Panel::new("admin")
         .path("staff")
         .pages([
-            Page::new("edit").content([Form::new("form").subject(subject).schema([
-                Component::from(TextInput::new("title")),
+            Page::new("edit").content([Form::new("form").subject(subject).schema((
+                TextInput::new("title"),
                 Text::new(|context: Context| async move {
                     Ok(context
                         .subject::<RoutedRecord>()?
                         .expect("record")
                         .id
                         .clone())
-                })
-                .into(),
-            ])]),
+                }),
+            ))]),
         ])]);
     let url = "/staff/edit?record=project%2F42&filters%5B%5D=open&filters%5B%5D=mine";
     app.get(url)

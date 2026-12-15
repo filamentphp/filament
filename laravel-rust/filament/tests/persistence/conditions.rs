@@ -82,24 +82,22 @@ async fn duplicate_relationship_paths_are_rejected_independently_of_schema_order
 #[laravel::test]
 async fn hidden_relationship_alternates_fail_before_creating_any_records() {
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
-        Form::new("create").persistence(mapping()).schema([
-            Component::from(TextInput::new(Article::title)),
-            TextInput::new("mode").submitted(false).into(),
+        Form::new("create").persistence(mapping()).schema((
+            TextInput::new(Article::title),
+            TextInput::new("mode").submitted(false),
             Section::new("First")
                 .key("first")
                 .state_path("details")
                 .relationship(Article::details)
                 .hidden(state("mode").is_not("a"))
-                .schema([TextInput::new(Details::summary)])
-                .into(),
+                .schema([TextInput::new(Details::summary)]),
             Section::new("Second")
                 .key("second")
                 .state_path("details")
                 .relationship(Article::details)
                 .hidden(state("mode").is_not("b"))
-                .schema([TextInput::new(Details::summary)])
-                .into(),
-        ]),
+                .schema([TextInput::new(Details::summary)]),
+        )),
     ])])])
     .with_migrations(migrations())
     .create();
@@ -122,8 +120,8 @@ async fn hidden_relationship_alternates_fail_before_creating_any_records() {
 #[laravel::test]
 async fn singular_conditions_accept_fixed_values_and_expressions_on_public_components() {
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
-        Form::new("fixed").persistence(mapping()).schema([
-            Component::from(TextInput::new(Article::title)),
+        Form::new("fixed").persistence(mapping()).schema((
+            TextInput::new(Article::title),
             CustomComponent::new("section", ())
                 .state_path("details")
                 .relationship_condition(|_: Context| async { Err(laravel::abort(500)) })
@@ -134,20 +132,18 @@ async fn singular_conditions_accept_fixed_values_and_expressions_on_public_compo
                             .authorize_using(|_, _| async { Err(laravel::abort(403)) }),
                     ),
                 )
-                .schema([TextInput::new(Details::summary)])
-                .into(),
-        ]),
-        Form::new("expression").persistence(mapping()).schema([
-            Component::from(TextInput::new(Article::title)),
-            TextInput::new("keep").submitted(false).into(),
+                .schema([TextInput::new(Details::summary)]),
+        )),
+        Form::new("expression").persistence(mapping()).schema((
+            TextInput::new(Article::title),
+            TextInput::new("keep").submitted(false),
             Section::new("Details")
                 .state_path("details")
                 .relationship(Article::details)
                 .relationship_condition(false)
                 .relationship_condition(state("keep").is("yes"))
-                .schema([TextInput::new(Details::summary)])
-                .into(),
-        ]),
+                .schema([TextInput::new(Details::summary)]),
+        )),
     ])])])
     .with_migrations(migrations())
     .create();
@@ -198,13 +194,12 @@ async fn condition_callbacks_read_server_only_helpers_before_new_owners_exist_bu
         ("expression", state("driver").is("yes").into()),
     ]
     .map(|(key, condition)| {
-        Form::new(key).persistence(mapping()).schema([
-            Component::from(TextInput::new(Article::title)),
+        Form::new(key).persistence(mapping()).schema((
+            TextInput::new(Article::title),
             TextInput::new("driver")
                 .default("yes")
                 .hidden(true)
-                .submitted(false)
-                .into(),
+                .submitted(false),
             Section::new("Details")
                 .state_path("details")
                 .relationship(Relationship::new(Article::details).persistence(
@@ -222,9 +217,8 @@ async fn condition_callbacks_read_server_only_helpers_before_new_owners_exist_bu
                     ),
                 ))
                 .relationship_condition(condition)
-                .schema([TextInput::new(Details::summary)])
-                .into(),
-        ])
+                .schema([TextInput::new(Details::summary)]),
+        ))
     });
     let app =
         common::configure([Panel::new("admin").pages([Page::new("settings").content(forms)])])
@@ -275,17 +269,12 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
                 async move { Article::find_or_fail(selected).await }
             }))
             .persistence(mapping())
-            .schema([
-                Component::from(
-                    TextInput::new(Article::title).submit_using(move |_, _: Value| {
-                        transforming.store(true, Ordering::SeqCst);
-                        async { Ok(json!("Transformed")) }
-                    }),
-                ),
-                TextInput::new("mode")
-                    .default("drop")
-                    .submitted(false)
-                    .into(),
+            .schema((
+                TextInput::new(Article::title).submit_using(move |_, _: Value| {
+                    transforming.store(true, Ordering::SeqCst);
+                    async { Ok(json!("Transformed")) }
+                }),
+                TextInput::new("mode").default("drop").submitted(false),
                 Section::new("Details")
                     .state_path("details")
                     .relationship(Article::details)
@@ -332,9 +321,8 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
                                     .into(),
                             ])
                         }
-                    })
-                    .into(),
-            ]),
+                    }),
+            )),
     ])])])
     .with_migrations(migrations())
     .create();
@@ -449,8 +437,8 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
                 async move { Article::find_or_fail(selected).await }
             }))
             .persistence(mapping())
-            .schema([
-                Component::from(TextInput::new(Article::title)),
+            .schema((
+                TextInput::new(Article::title),
                 Section::new("Featured note")
                     .state_path("featured")
                     .relationship(Relationship::new(Article::featured_note).persistence(
@@ -470,8 +458,8 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
                         ),
                     ))
                     .relationship_condition(false)
-                    .schema([
-                        Component::from(TextInput::new(Note::body)),
+                    .schema((
+                        TextInput::new(Note::body),
                         Section::new("Annotation")
                             .state_path("annotation")
                             .relationship(Relationship::new(Note::annotation).persistence(
@@ -489,11 +477,9 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
                                 ),
                             ))
                             .relationship_condition(|_: Context| async { Err(laravel::abort(500)) })
-                            .schema([TextInput::new(Annotation::content)])
-                            .into(),
-                    ])
-                    .into(),
-            ]),
+                            .schema([TextInput::new(Annotation::content)]),
+                    )),
+            )),
     ])])])
     .with_migrations(migrations())
     .create();
@@ -557,8 +543,8 @@ async fn deleting_a_nested_singular_record_resolves_its_schema_beside_its_own_si
                     .resolve_using(|_| async { Article::query().first_or_fail().await }),
             )
             .persistence(mapping())
-            .schema([Section::new("Editor").state_path("editor").schema([
-                Component::from(TextInput::new("mode").submitted(false)),
+            .schema([Section::new("Editor").state_path("editor").schema((
+                TextInput::new("mode").submitted(false),
                 Section::new("Featured note")
                     .state_path("featured")
                     .relationship(Article::featured_note)
@@ -575,9 +561,8 @@ async fn deleting_a_nested_singular_record_resolves_its_schema_beside_its_own_si
                             );
                         }
                         Ok(fields)
-                    })
-                    .into(),
-            ])]),
+                    }),
+            ))]),
     ])])])
     .with_migrations(migrations())
     .create();
@@ -628,14 +613,14 @@ async fn singular_conditions_keep_item_scopes_and_identity_across_collection_tra
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
             })).persistence(mapping())
-            .schema([
-                Component::from(TextInput::new("mode").default("allow").submitted(false)),
+            .schema((
+                TextInput::new("mode").default("allow").submitted(false),
                 Repeater::new("notes")
                     .relationship(Article::notes)
-                    .schema([
-                        Component::from(TextInput::new(Note::body)),
-                        TextInput::new(Note::article_id).submitted(false).into(),
-                        TextInput::new("keep").default("no").submitted(false).into(),
+                    .schema((
+                        TextInput::new(Note::body),
+                        TextInput::new(Note::article_id).submitted(false),
+                        TextInput::new("keep").default("no").submitted(false),
                         Repeater::new("excluded_annotations")
                             .relationship(Relationship::new(Note::annotations).persistence(
                                 ModelPersistence::<Annotation>::new().authorize_using(|_, operation| async move {
@@ -646,8 +631,7 @@ async fn singular_conditions_keep_item_scopes_and_identity_across_collection_tra
                                 }),
                             ))
                             .submitted(false)
-                            .schema([TextInput::new(Annotation::content)])
-                            .into(),
+                            .schema([TextInput::new(Annotation::content)]),
                         Section::new("Annotation")
                             .state_path("annotation")
                             .relationship(Note::annotation)
@@ -671,9 +655,8 @@ async fn singular_conditions_keep_item_scopes_and_identity_across_collection_tra
                                 TextInput::new(Annotation::content).submitted(|context: Context| async move {
                                     Ok(context.get_string("../body").as_deref() != Some("Added excluded"))
                                 }),
-                            ])
-                            .into(),
-                    ])
+                            ]),
+                    ))
                     .submit_using(|_, mut value: Value| async move {
                         let items = value.as_array_mut().expect("submitted items");
                         items.reverse();
@@ -692,9 +675,8 @@ async fn singular_conditions_keep_item_scopes_and_identity_across_collection_tra
                             json!({"_record": null, "body": "Added excluded", "annotation": {"content": "Excluded"}}),
                         );
                         Ok(value)
-                    })
-                    .into(),
-            ])])]),
+                    }),
+            ))])]),
     ])
     .with_migrations(migrations())
     .create();

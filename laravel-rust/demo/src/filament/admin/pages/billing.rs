@@ -1,7 +1,7 @@
 use filament::Page;
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, TextInput};
-use filament::schemas::{Component, Section, Text};
+use filament::schemas::{Section, Text};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {
@@ -33,22 +33,18 @@ pub fn page() -> Page {
                 ))
                 .key("summary")
                 .visible(state("../plan").is_in(["monthly", "annual"]))])
-                .schema([
-                    Component::from(
-                        Select::new("plan")
-                            .options([("monthly", "Monthly"), ("annual", "Annual")])
-                            .required(true),
-                    ),
+                .schema((
+                    Select::new("plan")
+                        .options([("monthly", "Monthly"), ("annual", "Annual")])
+                        .required(true),
                     TextInput::new("company")
                         .label("Company name")
-                        .required(true)
-                        .into(),
+                        .required(true),
                     TextInput::new("email")
                         .label("Billing email")
                         .email()
-                        .required(true)
-                        .into(),
-                ])
+                        .required(true),
+                ))
                 .footer([Text::new(
                     "Prices exclude tax. Your invoice will show the final total.",
                 )])])])

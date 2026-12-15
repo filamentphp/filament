@@ -367,10 +367,11 @@ async fn the_current_schema_sets_type_size_count_and_ratio_limits_for_intake_and
                 Vec::new()
             })]))
     });
-    let app = common::form_app(submitted.form().schema([
-        Component::from(TextInput::new("kind").live(true)),
-        attachments.into(),
-    ]));
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema((TextInput::new("kind").live(true), attachments)),
+    );
     app.get(PAGE)
         .await
         .assert_inertia()
@@ -918,12 +919,12 @@ async fn only_a_successful_validation_for_submission_stores_paths_and_processes_
         .action(Method::write(|context, _: Value| async move {
             Ok(context.parent_data().cloned())
         }));
-    let app = common::form_app(submitted.form().schema([
-        Component::from(cover),
-        photos.into(),
-        TextInput::new("title").required(true).into(),
-        preview.into(),
-    ]));
+    let app = common::form_app(submitted.form().schema((
+        cover,
+        photos,
+        TextInput::new("title").required(true),
+        preview,
+    )));
     app.scope(async || {
         let disk = storage::fake("local").expect("disk");
         let bytes = image(4, 4, ImageFormat::Png);
@@ -979,24 +980,20 @@ async fn automatic_storage_preserves_names_order_and_empty_values_and_never_trus
         })
         .get_uploaded_file_name_for_storage_using(|_, _| async { Ok("fresh".to_owned()) });
     let app = common::form_app(
-        submitted.form().schema([
-            Component::from(
-                FileUpload::new("photos")
-                    .upload(policy.clone())
-                    .store_files(true)
-                    .multiple(true)
-                    .with_file_names(true),
-            ),
+        submitted.form().schema((
+            FileUpload::new("photos")
+                .upload(policy.clone())
+                .store_files(true)
+                .multiple(true)
+                .with_file_names(true),
             FileUpload::new("cover")
                 .upload(documents())
-                .store_files(true)
-                .into(),
+                .store_files(true),
             FileUpload::new("original")
                 .upload(policy)
                 .save_uploaded_file_using(|_, _| async { panic!("disabled processor") })
-                .store_files(false)
-                .into(),
-        ]),
+                .store_files(false),
+        )),
     );
     app.scope(async || {
         let disk = storage::fake("local").expect("disk");
@@ -1082,17 +1079,13 @@ async fn filled_files_show_and_submit_without_a_policy_in_any_repeater_item_but_
                 "groups": [{ "items": [{ "photo": "groups/d.png" }] }]
             }))
         })
-        .schema([
-            Component::from(FileUpload::new("cover").upload(documents())),
-            Repeater::new("rows")
-                .schema([FileUpload::new("photo").upload(documents())])
-                .into(),
-            Repeater::new("groups")
-                .schema([
-                    Repeater::new("items").schema([FileUpload::new("photo").upload(documents())])
-                ])
-                .into(),
-        ]);
+        .schema((
+            FileUpload::new("cover").upload(documents()),
+            Repeater::new("rows").schema([FileUpload::new("photo").upload(documents())]),
+            Repeater::new("groups").schema([
+                Repeater::new("items").schema([FileUpload::new("photo").upload(documents())])
+            ]),
+        ));
     let app = common::form_app(form);
     app.scope(async || {
         let disk = storage::fake("local").expect("disk");
@@ -1363,18 +1356,16 @@ async fn storing_submits_existing_values_unchanged_even_from_a_disabled_field() 
     let form = submitted
         .form()
         .fill_using(|_| async { Ok(json!({ "locked": "saved" })) })
-        .schema([
-            Component::from(FileUpload::new("cover").upload(policy.clone())),
+        .schema((
+            FileUpload::new("cover").upload(policy.clone()),
             FileUpload::new("photo")
                 .upload(policy.clone())
-                .move_files(true)
-                .into(),
+                .move_files(true),
             FileUpload::new("locked")
                 .upload(policy)
                 .disabled(true)
-                .submitted_when_disabled(true)
-                .into(),
-        ]);
+                .submitted_when_disabled(true),
+        ));
     let app = common::form_app(form);
     app.scope(async || {
         let disk = storage::fake("local").expect("disk");
@@ -1434,23 +1425,19 @@ async fn dimension_rules_fail_non_images_and_keep_each_fields_results_apart() {
     let upload = documents()
         .accepted_file_types(["image/png", "application/pdf"])
         .resolve_existing_using(|_, reference| async move { Ok(Some(reference)) });
-    let form = submitted.form().schema([
-        Component::from(
-            FileUpload::new("wide")
-                .upload(upload.clone())
-                .rules([Rule::from(Dimensions::new().min_width(8))])
-                .validation_messages([("dimensions", "Too narrow.")]),
-        ),
+    let form = submitted.form().schema((
+        FileUpload::new("wide")
+            .upload(upload.clone())
+            .rules([Rule::from(Dimensions::new().min_width(8))])
+            .validation_messages([("dimensions", "Too narrow.")]),
         FileUpload::new("narrow")
             .upload(upload.clone())
             .rules([Rule::from(Dimensions::new().max_width(4))])
-            .validation_messages([("dimensions", "Too wide.")])
-            .into(),
+            .validation_messages([("dimensions", "Too wide.")]),
         FileUpload::new("inverted")
             .upload(upload)
-            .rules([Rule::from(Dimensions::new().min_height(5).max_height(4))])
-            .into(),
-    ]);
+            .rules([Rule::from(Dimensions::new().min_height(5).max_height(4))]),
+    ));
     let app = common::form_app(form);
     app.scope(async || {
         let disk = storage::fake("local").expect("disk");
@@ -1716,18 +1703,14 @@ async fn dimension_rules_apply_to_existing_files_and_pass_on_other_fields() {
         .max_width(12)
         .min_height(8)
         .max_height(10);
-    let form = submitted.form().schema([
-        Component::from(
-            FileUpload::new("cover")
-                .upload(upload)
-                .image_editor(true)
-                .rules([Rule::from(dimensions)])
-                .validation_messages([("dimensions", "Choose another size.")]),
-        ),
-        TextInput::new("title")
-            .rules([Rule::from(Dimensions::new().min_width(1000))])
-            .into(),
-    ]);
+    let form = submitted.form().schema((
+        FileUpload::new("cover")
+            .upload(upload)
+            .image_editor(true)
+            .rules([Rule::from(dimensions)])
+            .validation_messages([("dimensions", "Choose another size.")]),
+        TextInput::new("title").rules([Rule::from(Dimensions::new().min_width(1000))]),
+    ));
     let app = common::form_app(form);
     app.scope(async || {
         let disk = storage::fake("local").expect("disk");

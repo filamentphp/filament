@@ -40,23 +40,22 @@ Use `subject()` on a schema to share a JSON value across its components. Use `st
 ```rust
 use filament::Schema;
 use filament::infolists::TextEntry;
-use filament::schemas::{Component, Section};
+use filament::schemas::Section;
 use serde_json::json;
 
 Schema::new([
     Section::new("Account")
         .state_path("account")
-        .schema([
-            Component::from(TextEntry::new("name")),
+        .schema((
+            TextEntry::new("name"),
             Section::new("Primary contact")
                 .state_path("contacts.0")
                 .schema([
                     TextEntry::new("name"),
                     TextEntry::new("city")
                         .inline_label(false),
-                ])
-                .into(),
-        ]),
+                ]),
+        )),
 ])
     .subject(json!({
         "account": { "name": "Acme", "contacts": [{ "name": "Ada", "city": "Bath" }] }
@@ -179,8 +178,8 @@ let visibility = plan.clone();
 let support = plan.clone();
 let prompt = plan.clone();
 
-Schema::new([
-    Component::from(plan
+Schema::new((
+    plan
         .visible(move |context: Context| {
             let visibility = visibility.clone();
 
@@ -196,15 +195,14 @@ Schema::new([
 
                 Ok(Vec::new())
             }
-        })),
+        }),
     Text::new("Choose a plan to continue.")
         .visible(move |context: Context| {
             let prompt = prompt.clone();
 
             async move { Ok(prompt.resolve_state(&context).await?.is_null()) }
-        })
-        .into(),
-])
+        }),
+))
     .subject(json!({ "plan": "Enterprise" }))
 ```
 
@@ -242,7 +240,7 @@ An entry does not create form state, validate, submit or save a value. Use `from
 ```rust
 use filament::forms::{Form, TextInput};
 use filament::infolists::TextEntry;
-use filament::schemas::{Component, Section};
+use filament::schemas::Section;
 use filament::{Context, Schema};
 use serde_json::{Value, json};
 
@@ -260,14 +258,13 @@ Form::new("edit")
     .schema([
         Section::new("Address")
             .state_path("address")
-            .schema([
-                Component::from(TextEntry::new("city")
-                    .label("Original city")),
-                TextInput::new("city").into(),
+            .schema((
+                TextEntry::new("city")
+                    .label("Original city"),
+                TextInput::new("city"),
                 Section::new("Preview")
-                    .schema(preview)
-                    .into(),
-            ]),
+                    .schema(preview),
+            )),
     ])
 ```
 
@@ -297,22 +294,20 @@ use filament::Context;
 use filament::expression::{state, when};
 use filament::forms::{Form, TextInput};
 use filament::infolists::TextEntry;
-use filament::schemas::Component;
 use serde_json::json;
 
 Form::new("edit")
-    .schema([
-        Component::from(TextInput::new("city")
-            .live(true)),
+    .schema((
+        TextInput::new("city")
+            .live(true),
         TextEntry::new("summary")
             .state(|context: Context| async move {
                 let city = context.get_string("city").unwrap_or_default();
 
                 Ok(json!(format!("City: {city}")))
             })
-            .label(when(state("city").is("York"), "Office", "Location"))
-            .into(),
-    ])
+            .label(when(state("city").is("York"), "Office", "Location")),
+    ))
 ```
 
 ## Adding extra content to an entry

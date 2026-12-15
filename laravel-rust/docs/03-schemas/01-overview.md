@@ -133,30 +133,28 @@ A section can nest its fields' state without changing their keys, or have a key 
 
 ### Sharing a state path between fields
 
-Two fields may share a state path when their keys differ, such as variants of a field shown one at a time. A list of components of different types needs `Component::from()`, or `.into()`, on each:
+Two fields may share a state path when their keys differ, such as variants of a field shown one at a time. Components of different types share a schema as a tuple:
 
 ```rust
+use filament::Schema;
 use filament::expression::state;
 use filament::forms::{Select, TextInput};
-use filament::schemas::Component;
 
-[
-    Component::from(
-        TextInput::new("contact")
-            .key("contact_email")
-            .email()
-            .visible(state("method").is("email")),
-    ),
-    Component::from(
-        Select::new("contact")
-            .key("contact_team")
-            .options([("sales", "Sales"), ("support", "Support")])
-            .visible(state("method").is("team")),
-    ),
-]
+Schema::new((
+    TextInput::new("contact")
+        .key("contact_email")
+        .email()
+        .visible(state("method").is("email")),
+    Select::new("contact")
+        .key("contact_team")
+        .options([("sales", "Sales"), ("support", "Support")])
+        .visible(state("method").is("team")),
+))
 ```
 
 Each field runs its own hook.
+
+Anything that takes a schema accepts a tuple of up to 16 components. For a longer list, or one you build up in a `Vec`, convert each component with `Component::from()` or `.into()`.
 
 ## Hiding components
 
@@ -207,7 +205,7 @@ Its fields keep their values, and their writing methods, such as a repeater's `a
 
 ## Working out components from the form's state
 
-The same `schema()` method on a section, unordered list or custom component accepts an array, a vector, a `Schema`, or a closure that returns a `Vec<Component>` or a `Schema`. It doesn't accept expressions. Use a closure to work out the components from the form's state, such as different fields for each type of account:
+The same `schema()` method on a section, unordered list or custom component accepts an array, a vector, a tuple, a `Schema`, or a closure that returns a `Vec<Component>` or a `Schema`. It doesn't accept expressions. Use a closure to work out the components from the form's state, such as different fields for each type of account:
 
 ```rust
 use filament::Context;

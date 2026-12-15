@@ -91,14 +91,13 @@ fn owned_fields(details: ModelPersistence<Details>) -> Vec<Component> {
         TextInput::new(Article::title).into(),
         Repeater::new("notes")
             .relationship(Article::notes)
-            .schema([
-                Component::from(TextInput::new(Note::body)),
+            .schema((
+                TextInput::new(Note::body),
                 Section::new("")
                     .state_path("annotation")
                     .relationship(Note::annotation)
-                    .schema([TextInput::new(Annotation::content)])
-                    .into(),
-            ])
+                    .schema([TextInput::new(Annotation::content)]),
+            ))
             .into(),
         Section::new("")
             .state_path("details")

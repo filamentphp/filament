@@ -115,8 +115,8 @@ impl Page {
         self
     }
 
-    /// Sets the components that make up the page's content. Components of different types need
-    /// `.into()`.
+    /// Sets the components that make up the page's content. Components of different types go in a
+    /// tuple.
     #[must_use]
     pub fn content(mut self, content: impl Into<Schema>) -> Self {
         self.schema = content.into();

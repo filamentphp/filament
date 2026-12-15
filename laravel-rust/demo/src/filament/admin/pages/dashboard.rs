@@ -1,18 +1,16 @@
 use filament::expression::{state, when};
 use filament::forms::{Form, Select};
-use filament::schemas::{Component, Section, Text};
+use filament::schemas::{Section, Text};
 use filament::{Color, FontWeight, Page, TextSize};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {
     Page::new("dashboard").title("Dashboard").content([
-        Component::from(
-            Section::new("Welcome")
-                .description("Your workspace, built with Laravel Rust.")
-                .schema([Text::new(
-                    "Choose a page from the navigation to get started.",
-                )]),
-        ),
+        Section::new("Welcome")
+            .description("Your workspace, built with Laravel Rust.")
+            .schema([Text::new(
+                "Choose a page from the navigation to get started.",
+            )]),
         Section::new("Publication status")
             .description("Text styling follows form values without a server request.")
             .schema([Form::new("publication")
@@ -30,16 +28,14 @@ pub fn page() -> Page {
                         .put("dashboard-publication", data);
                     Ok(())
                 })
-                .schema([
-                    Component::from(
-                        Select::new("status")
-                            .options([
-                                ("draft", "Draft"),
-                                ("published", "Published"),
-                                ("hidden", "Hidden"),
-                            ])
-                            .default("draft"),
-                    ),
+                .schema((
+                    Select::new("status")
+                        .options([
+                            ("draft", "Draft"),
+                            ("published", "Published"),
+                            ("hidden", "Hidden"),
+                        ])
+                        .default("draft"),
                     Text::new(when(
                         state("status").is("published"),
                         "Ready for readers",
@@ -61,10 +57,8 @@ pub fn page() -> Page {
                         FontWeight::Normal,
                     ))
                     .badge(state("status").is("published"))
-                    .hidden(state("status").is("hidden"))
-                    .into(),
-                ])])
-            .into(),
+                    .hidden(state("status").is("hidden")),
+                ))]),
         Section::new("Text presentation")
             .description("Semantic colors work for ordinary text and passive badges.")
             .schema([
@@ -92,7 +86,6 @@ pub fn page() -> Page {
                 )
                 .color(Color::Warning)
                 .badge(true),
-            ])
-            .into(),
+            ]),
     ])
 }

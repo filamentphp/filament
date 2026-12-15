@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schemas::{Component, CustomComponent};
+use filament::schemas::CustomComponent;
 use filament::{Color, Context};
 use laravel::testing::prelude::*;
 
@@ -112,18 +112,16 @@ async fn a_selects_multiple_searchable_and_default_can_come_from_callbacks() {
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "plan": "team", "tags": "a" })) })
-            .schema([
-                Component::from(TextInput::new("plan").live(true)),
+            .schema((
+                TextInput::new("plan").live(true),
                 Select::new("tags")
                     .options([("a", "A"), ("b", "B")])
                     .multiple(team)
-                    .searchable(team)
-                    .into(),
+                    .searchable(team),
                 Select::new("role")
                     .options([("editor", "Editor"), ("viewer", "Viewer")])
-                    .default(|_| async { Ok("editor".to_owned()) })
-                    .into(),
-            ]),
+                    .default(|_| async { Ok("editor".to_owned()) }),
+            )),
     );
 
     // A filled value of the other shape becomes this one's.
@@ -221,11 +219,7 @@ async fn a_selects_conversion_and_default_read_earlier_fields_as_converted_or_de
 
     // A default the plan gets is what the features see.
     let submitted = Submitted::default();
-    let app = common::form_app(
-        submitted
-            .form()
-            .schema([plan().default("1").into(), Component::from(features())]),
-    );
+    let app = common::form_app(submitted.form().schema((plan().default("1"), features())));
     app.get(PAGE)
         .await
         .assert_inertia()
@@ -246,7 +240,7 @@ async fn a_selects_conversion_and_default_read_earlier_fields_as_converted_or_de
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "plan": 1, "features": ["a", "b"] })) })
-            .schema([plan().into(), Component::from(features())]),
+            .schema((plan(), features())),
     );
     app.get(PAGE)
         .await
@@ -282,30 +276,21 @@ async fn a_select_accepts_only_its_enabled_options() {
 async fn a_select_sends_option_groups_and_validates_their_options_like_any_other() {
     let submitted = Submitted::default();
     let app = common::form_app(
-        submitted.form().schema([
-            Component::from(
-                Select::new("nested")
-                    .options([
-                        SelectOption::new("top", "Top"),
-                        SelectOption::group(
-                            "In process",
-                            [("draft", "Draft"), ("review", "Review")],
-                        ),
-                    ])
-                    .disable_option_when(
-                        |_, value: String, _| async move { Ok(value == "review") },
-                    ),
-            ),
-            Select::new("grouped")
-                .options([SelectOption::group(
-                    "Reviewed",
-                    [
-                        SelectOption::new("published", "Published"),
-                        SelectOption::new("rejected", "Rejected").disabled(true),
-                    ],
-                )])
-                .into(),
-        ]),
+        submitted.form().schema((
+            Select::new("nested")
+                .options([
+                    SelectOption::new("top", "Top"),
+                    SelectOption::group("In process", [("draft", "Draft"), ("review", "Review")]),
+                ])
+                .disable_option_when(|_, value: String, _| async move { Ok(value == "review") }),
+            Select::new("grouped").options([SelectOption::group(
+                "Reviewed",
+                [
+                    SelectOption::new("published", "Published"),
+                    SelectOption::new("rejected", "Rejected").disabled(true),
+                ],
+            )]),
+        )),
     );
 
     app.get(PAGE)
@@ -393,15 +378,10 @@ async fn a_select_fails_to_render_options_from_a_closure_with_a_group_inside_a_g
 
 #[laravel::test]
 async fn a_select_rejects_values_of_the_wrong_shape() {
-    let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(Select::new("status").options([("1", "One")])),
-            Select::new("tags")
-                .multiple(true)
-                .options([("1", "One")])
-                .into(),
-        ]),
-    );
+    let app = common::form_app(Form::new("settings").schema((
+        Select::new("status").options([("1", "One")]),
+        Select::new("tags").multiple(true).options([("1", "One")]),
+    )));
 
     for (status, tags, invalid, valid) in [
         (json!(1), json!([]), "status", "tags"),
@@ -420,14 +400,13 @@ async fn a_select_rejects_values_of_the_wrong_shape() {
 #[laravel::test]
 async fn a_required_select_needs_a_choice() {
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(Select::new("status").required(true).options([("1", "One")])),
+        Form::new("settings").schema((
+            Select::new("status").required(true).options([("1", "One")]),
             Select::new("tags")
                 .required(true)
                 .multiple(true)
-                .options([("1", "One")])
-                .into(),
-        ]),
+                .options([("1", "One")]),
+        )),
     );
 
     app.post(METHODS)
@@ -449,16 +428,13 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "country": "fr" })) })
-            .schema([
-                Component::from(
-                    Select::new("country")
-                        .options([("fr", "France"), ("us", "United States")])
-                        .disabled(true),
-                ),
+            .schema((
+                Select::new("country")
+                    .options([("fr", "France"), ("us", "United States")])
+                    .disabled(true),
                 Select::new("city")
-                    .options(|context: Context| async move { Ok(common::cities(&context)) })
-                    .into(),
-            ]),
+                    .options(|context: Context| async move { Ok(common::cities(&context)) }),
+            )),
     );
 
     app.get(PAGE).await.assert_inertia().equals(
@@ -635,20 +611,15 @@ async fn each_callback_gets_its_own_copy_of_the_state() {
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "country": "fr", "first": "a", "second": "a" })) })
-            .schema([
-                Component::from(TextInput::new("country")),
+            .schema((
+                TextInput::new("country"),
                 CustomComponent::new("vandal", |context: Context| async move {
                     context.set("country", "changed");
                     Ok(())
-                })
-                .into(),
-                Select::new("first")
-                    .options(vandal(Arc::clone(&seen)))
-                    .into(),
-                Select::new("second")
-                    .options(vandal(Arc::clone(&seen)))
-                    .into(),
-            ]),
+                }),
+                Select::new("first").options(vandal(Arc::clone(&seen))),
+                Select::new("second").options(vandal(Arc::clone(&seen))),
+            )),
     );
 
     app.get(PAGE)

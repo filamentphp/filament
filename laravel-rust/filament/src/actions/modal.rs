@@ -359,7 +359,8 @@ impl Modal {
                 .into_iter()
                 .map(Component::from)
                 .chain(self.extra_footer_actions.iter().cloned())
-                .chain(submit.map(Component::from)),
+                .chain(submit.map(Component::from))
+                .collect::<Vec<_>>(),
         )
     }
 

@@ -62,41 +62,35 @@ fn title_editor() -> Action {
                 ]),
         )
         .fill_form([("title", state("title"))])
-        .schema([
-            Component::from(
-                Section::new("Details")
-                    .schema(
-                        Schema::new([
-                            Component::from(TextInput::new("title").required(true).label(
-                                |context: Context| async move {
-                                    if context.get("title") == "Unrenderable" {
-                                        return Err(laravel::abort(403));
-                                    }
-                                    Ok("Title".to_owned())
-                                },
-                            )),
-                            TextEntry::new("title").into(),
-                            Section::new("Organization")
-                                .schema(|context: Context| async move {
-                                    if context.get("title") == "Business" {
-                                        return Ok(vec![Component::from(
-                                            TextInput::new("company")
-                                                .required(true)
-                                                .default("Acme"),
-                                        )]);
-                                    }
-                                    Ok(Vec::new())
-                                })
-                                .into(),
-                        ])
-                        .from_state(true),
-                    )
-                    .after_state_updated(|context| async move {
-                        let title = context.get_string("title").unwrap_or_default();
-                        context.set("title", title.trim_start_matches('#'));
-                        Ok(())
-                    }),
-            ),
+        .schema((
+            Section::new("Details")
+                .schema(
+                    Schema::new((
+                        TextInput::new("title").required(true).label(
+                            |context: Context| async move {
+                                if context.get("title") == "Unrenderable" {
+                                    return Err(laravel::abort(403));
+                                }
+                                Ok("Title".to_owned())
+                            },
+                        ),
+                        TextEntry::new("title"),
+                        Section::new("Organization").schema(|context: Context| async move {
+                            if context.get("title") == "Business" {
+                                return Ok(vec![Component::from(
+                                    TextInput::new("company").required(true).default("Acme"),
+                                )]);
+                            }
+                            Ok(Vec::new())
+                        }),
+                    ))
+                    .from_state(true),
+                )
+                .after_state_updated(|context| async move {
+                    let title = context.get_string("title").unwrap_or_default();
+                    context.set("title", title.trim_start_matches('#'));
+                    Ok(())
+                }),
             Action::new("rename")
                 .schema([TextInput::new("title").required(true)])
                 .action(Method::write(|context: Context, data: Rename| async move {
@@ -106,9 +100,8 @@ fn title_editor() -> Action {
                         return Err(InvalidInput::new().with("title", "Unavailable").into());
                     }
                     Ok(json!({"previous": previous, "mount": context.arguments()}))
-                }))
-                .into(),
-        ])
+                })),
+        ))
         .modal(|modal: Modal| modal.width(ModalWidth::Lg))
         .action(rename)
 }
@@ -141,11 +134,11 @@ fn reset_action() -> Action {
 
 fn settings() -> Form {
     Form::new("settings")
-        .schema([
-            Component::from(TextInput::new("title")),
-            TextInput::new("other").required(true).into(),
-            reset_action().into(),
-            title_editor().into(),
+        .schema((
+            TextInput::new("title"),
+            TextInput::new("other").required(true),
+            reset_action(),
+            title_editor(),
             Repeater::new("members")
                 .schema([TextInput::new("name")])
                 .after_state_updated(|context: Context| async move {
@@ -161,14 +154,12 @@ fn settings() -> Form {
                 })
                 .modify_delete_action_using(|_, action| async move {
                     Ok(action.label("Remove").requires_confirmation(true))
-                })
-                .into(),
+                }),
             Section::new("Locked")
                 .disabled(true)
                 .schema([Action::new("visit")
                     .url("/admin")
-                    .disabled(state("title").is("locked"))])
-                .into(),
+                    .disabled(state("title").is("locked"))]),
             Section::new("Draft")
                 .schema(|context: Context| async move {
                     if context.get("title") == "Done" {
@@ -184,8 +175,7 @@ fn settings() -> Form {
                 .after_state_updated(|context: Context| async move {
                     context.set("other", "Finished");
                     Ok(())
-                })
-                .into(),
+                }),
             ActionGroup::new("tools")
                 .icon("heroicon-plus")
                 .color(Color::Warning)
@@ -205,9 +195,8 @@ fn settings() -> Form {
                                 Ok(format.clone())
                             }),
                         )],
-                    )])
-                .into(),
-        ])
+                    )]),
+        ))
         .submit_using(|context: Context, data: serde_json::Value| async move {
             if context.arguments().get("publish") == Some(&json!(true)) && data["title"] == "Draft"
             {
@@ -230,39 +219,31 @@ pub(super) fn page() -> Page {
                     .get("title")
                     .and_then(|value| value.as_str())
                     .unwrap_or("Unknown");
-                Ok(Schema::new([
-                    Component::from(Text::new(title)),
-                    TextEntry::new("title").into(),
-                    Action::new("peek")
-                        .action(Method::new(|_: Context, _: IgnoredAny| async {
-                            Ok("Read")
-                        }))
-                        .into(),
-                    Action::new("archive")
-                        .action(Method::write(|_: Context, _: IgnoredAny| async {
-                            Ok("Archived")
-                        }))
-                        .into(),
-                ])
+                Ok(Schema::new((
+                    Text::new(title),
+                    TextEntry::new("title"),
+                    Action::new("peek").action(Method::new(|_: Context, _: IgnoredAny| async {
+                        Ok("Read")
+                    })),
+                    Action::new("archive").action(Method::write(
+                        |_: Context, _: IgnoredAny| async { Ok("Archived") },
+                    )),
+                ))
                 .subject(json!({"title": title}))
                 .inline_label(true))
             }),
     );
 
-    Page::new("actions").content([
-        Component::from(
-            Action::new("viewProjects")
-                .link()
-                .color(|_: Context| async { Ok(Color::named("navy")) })
-                .url("/admin/projects"),
-        ),
-        settings().into(),
-        history.into(),
-        Action::new("settings.preview")
-            .action(Method::new(|_: Context, _: IgnoredAny| async {
-                Ok("Preview")
-            }))
-            .into(),
+    Page::new("actions").content((
+        Action::new("viewProjects")
+            .link()
+            .color(|_: Context| async { Ok(Color::named("navy")) })
+            .url("/admin/projects"),
+        settings(),
+        history,
+        Action::new("settings.preview").action(Method::new(|_: Context, _: IgnoredAny| async {
+            Ok("Preview")
+        })),
         Action::new("filter")
             .icon("heroicon-funnel")
             .hidden_label(true)
@@ -274,7 +255,6 @@ pub(super) fn page() -> Page {
             .badge_color(Color::Success)
             .url("/admin/filters")
             .open_url_in_new_tab(true)
-            .failure_redirect_url("/admin/failed")
-            .into(),
-    ])
+            .failure_redirect_url("/admin/failed"),
+    ))
 }

@@ -6,7 +6,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::forms::{Form, Repeater, Select, TextInput};
-use filament::schemas::Component;
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde::Serialize;
@@ -16,19 +15,17 @@ use common::{METHODS, PAGE, Submission, Submitted};
 #[laravel::test]
 async fn fields_without_a_filled_value_use_their_defaults() {
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("name")),
-            TextInput::new("site").default("Acme").into(),
+        Form::new("settings").schema((
+            TextInput::new("name"),
+            TextInput::new("site").default("Acme"),
             Select::new("country")
                 .options([("fr", "France")])
-                .default("fr")
-                .into(),
-            Select::new("city").options([("paris", "Paris")]).into(),
+                .default("fr"),
+            Select::new("city").options([("paris", "Paris")]),
             Select::new("tags")
                 .multiple(true)
-                .options([("news", "News")])
-                .into(),
-        ]),
+                .options([("news", "News")]),
+        )),
     );
 
     app.get(PAGE).await.assert_inertia().equals(
@@ -45,13 +42,12 @@ async fn a_null_fill_uses_the_defaults_and_a_null_value_stays_null_except_for_a_
             .schema([TextInput::new("site").default("Acme")])]),
         Page::new("profile").content([Form::new("profile")
             .fill_using(|_| async { Ok(json!({ "site": null, "tags": null, "other": 1 })) })
-            .schema([
-                Component::from(TextInput::new("site").default("Acme")),
+            .schema((
+                TextInput::new("site").default("Acme"),
                 Select::new("tags")
                     .multiple(true)
-                    .options([("news", "News")])
-                    .into(),
-            ])]),
+                    .options([("news", "News")]),
+            ))]),
     ])]);
 
     app.get(PAGE)
@@ -97,13 +93,13 @@ async fn filled_numbers_and_booleans_become_the_strings_the_browser_sends() {
                     "shape": { "nested": 1 },
                 }))
             })
-            .schema([
-                Component::from(TextInput::new("age")),
-                TextInput::new("public").into(),
-                Select::new("flag").options([("true", "Yes")]).into(),
-                Select::new("ids").multiple(true).into(),
-                Select::new("shape").into(),
-            ]),
+            .schema((
+                TextInput::new("age"),
+                TextInput::new("public"),
+                Select::new("flag").options([("true", "Yes")]),
+                Select::new("ids").multiple(true),
+                Select::new("shape"),
+            )),
     );
 
     app.get(PAGE).await.assert_inertia().equals(
@@ -174,14 +170,12 @@ async fn a_request_fills_the_form_once_however_many_times_it_needs_the_initial_v
                 counted.fetch_add(1, Ordering::SeqCst);
                 async { Ok(json!({ "locked": "kept" })) }
             })
-            .schema([
-                Component::from(
-                    TextInput::new("title")
-                        .live(true)
-                        .after_state_updated(|_| async { Ok(()) }),
-                ),
-                Component::from(TextInput::new("locked").disabled(true)),
-            ]),
+            .schema((
+                TextInput::new("title")
+                    .live(true)
+                    .after_state_updated(|_| async { Ok(()) }),
+                TextInput::new("locked").disabled(true),
+            )),
     );
 
     app.post(METHODS)
@@ -201,45 +195,36 @@ async fn a_protected_default_reads_editable_defaults_from_restored_values_not_fo
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "plan": "real" })) })
-            .schema([
-                Component::from(
-                    TextInput::new("plan")
-                        .hidden(true)
-                        .submitted_when_hidden(true),
-                ),
-                Repeater::new("items")
-                    .schema([
-                        Component::from(TextInput::new("label").default(
-                            |context: Context| async move {
-                                Ok(format!(
-                                    "label-{}",
-                                    context.get_string("../../plan").unwrap_or_default()
-                                ))
-                            },
-                        )),
-                        TextInput::new("code")
-                            .disabled(true)
-                            .submitted_when_disabled(true)
-                            .default(|context: Context| async move {
-                                Ok(format!(
-                                    "code-{}",
-                                    context.get_string("label").unwrap_or_default()
-                                ))
-                            })
-                            .into(),
-                    ])
-                    .into(),
-                TextInput::new("trigger")
-                    .after_state_updated(|context: Context| async move {
-                        context.set(
-                            "seen",
-                            context.get_string("items.n1.code").unwrap_or_default(),
-                        );
-                        Ok(())
-                    })
-                    .into(),
-                TextInput::new("seen").into(),
-            ]),
+            .schema((
+                TextInput::new("plan")
+                    .hidden(true)
+                    .submitted_when_hidden(true),
+                Repeater::new("items").schema((
+                    TextInput::new("label").default(|context: Context| async move {
+                        Ok(format!(
+                            "label-{}",
+                            context.get_string("../../plan").unwrap_or_default()
+                        ))
+                    }),
+                    TextInput::new("code")
+                        .disabled(true)
+                        .submitted_when_disabled(true)
+                        .default(|context: Context| async move {
+                            Ok(format!(
+                                "code-{}",
+                                context.get_string("label").unwrap_or_default()
+                            ))
+                        }),
+                )),
+                TextInput::new("trigger").after_state_updated(|context: Context| async move {
+                    context.set(
+                        "seen",
+                        context.get_string("items.n1.code").unwrap_or_default(),
+                    );
+                    Ok(())
+                }),
+                TextInput::new("seen"),
+            )),
     );
     // The browser forges `plan` and omits `label`, so the pass's first `label` default reads the forgery.
     let forged = json!({ "plan": "forged", "items": ["n1"], "trigger": "go" });
@@ -280,20 +265,18 @@ async fn filled_numbers_booleans_and_repeats_become_what_the_browser_submits_unc
                     "tags": [1, 1, 2],
                 }))
             })
-            .schema([
-                Component::from(TextInput::new("active")),
-                Component::from(TextInput::new("price")),
-                Component::from(TextInput::new("ratio")),
-                Component::from(TextInput::new("huge")),
-                Component::from(TextInput::new("tiny")),
-                Component::from(TextInput::new("count")),
-                Component::from(Select::new("plan").options([("1000", "Pro")])),
-                Component::from(
-                    Select::new("tags")
-                        .multiple(true)
-                        .options([("1", "One"), ("2", "Two")]),
-                ),
-            ]),
+            .schema((
+                TextInput::new("active"),
+                TextInput::new("price"),
+                TextInput::new("ratio"),
+                TextInput::new("huge"),
+                TextInput::new("tiny"),
+                TextInput::new("count"),
+                Select::new("plan").options([("1000", "Pro")]),
+                Select::new("tags")
+                    .multiple(true)
+                    .options([("1", "One"), ("2", "Two")]),
+            )),
     );
     let held = json!({
         "active": "true",

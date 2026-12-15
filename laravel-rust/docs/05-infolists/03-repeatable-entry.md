@@ -174,7 +174,7 @@ Use `from_state(true)` on the preview schema to follow the rows of a repeater in
 use filament::Schema;
 use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
-use filament::schemas::{Component, Section};
+use filament::schemas::Section;
 
 let preview = Schema::new([
     RepeatableEntry::new("members")
@@ -184,13 +184,12 @@ let preview = Schema::new([
     .from_state(true);
 
 Form::new("directory")
-    .schema([
-        Component::from(Repeater::new("members")
-            .schema([TextInput::new("name")])),
+    .schema((
+        Repeater::new("members")
+            .schema([TextInput::new("name")]),
         Section::new("Preview")
-            .schema(preview)
-            .into(),
-    ])
+            .schema(preview),
+    ))
 ```
 
 The preview follows the repeater's item keys, including nested repeaters. When you [edit items without a request](../forms/repeater#editing-items-without-a-request), the browser updates the preview rows too. Keep the preview schema fixed and its item limit high enough for the repeater. Otherwise, changing the rows refreshes the preview on the server. Direct [text previews](overview#showing-entries-alongside-fields) follow edits in the browser without `live()`. Only declared fields sent to the browser provide preview values. The preview adds nothing to the submission.

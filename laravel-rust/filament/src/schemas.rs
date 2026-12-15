@@ -84,9 +84,14 @@ pub struct Schema {
 }
 
 impl Schema {
-    /// Creates a one-column schema. Components of different types need `.into()`.
+    /// Creates a one-column schema from an array or `Vec` of components, or a tuple of up to 16
+    /// components of different types.
     #[must_use]
-    pub fn new(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
+    pub fn new(components: impl Into<Self>) -> Self {
+        components.into()
+    }
+
+    fn from_components(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
         Self {
             components: Arc::new(components.into_iter().map(Into::into).collect()),
             layout: SchemaLayout::default(),
@@ -173,21 +178,48 @@ impl Schema {
 
 impl Default for Schema {
     fn default() -> Self {
-        Self::new(Vec::<Component>::new())
+        Self::from_components(Vec::<Component>::new())
     }
 }
 
 impl<ComponentType: Into<Component>> From<Vec<ComponentType>> for Schema {
     fn from(components: Vec<ComponentType>) -> Self {
-        Self::new(components)
+        Self::from_components(components)
     }
 }
 
 impl<ComponentType: Into<Component>, const N: usize> From<[ComponentType; N]> for Schema {
     fn from(components: [ComponentType; N]) -> Self {
-        Self::new(components)
+        Self::from_components(components)
     }
 }
+
+macro_rules! schema_from_tuple {
+    ($($component:ident $index:tt),+) => {
+        impl<$($component: Into<Component>),+> From<($($component,)+)> for Schema {
+            fn from(components: ($($component,)+)) -> Self {
+                Self::from_components([$(components.$index.into()),+] as [Component; _])
+            }
+        }
+    };
+}
+
+schema_from_tuple!(A 0);
+schema_from_tuple!(A 0, B 1);
+schema_from_tuple!(A 0, B 1, C 2);
+schema_from_tuple!(A 0, B 1, C 2, D 3);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, M 12);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, M 12, N 13);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, M 12, N 13, O 14);
+schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, M 12, N 13, O 14, P 15);
 
 /// A fixed schema or a server callback accepted by component `schema()` builders.
 /// `Kind` is inferred; browser expressions aren't accepted.
@@ -924,10 +956,10 @@ impl CustomComponent {
         self
     }
 
-    /// Sets the components inside this one: an array, a vector, a [`Schema`], or a closure that returns
-    /// `Vec<Component>` or [`Schema`] from the [`Context`] each time the form renders, submits or runs a
-    /// method, such as different fields for each type of account. Components of different
-    /// types need `.into()`. Make the fields the closure reads `live()` to show the change at once.
+    /// Sets the components inside this one: an array, a vector, a tuple of up to 16 components of
+    /// different types, a [`Schema`], or a closure that returns `Vec<Component>` or [`Schema`] from the
+    /// [`Context`] each time the form renders, submits or runs a method, such as different fields for
+    /// each type of account. Make the fields the closure reads `live()` to show the change at once.
     ///
     /// A field that appears starts with its default, and one that disappears leaves the form's
     /// state, validation and submission. A closure's components' keys can't be checked when the

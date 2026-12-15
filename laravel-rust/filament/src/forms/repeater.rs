@@ -154,7 +154,7 @@ impl Repeater {
     }
 
     /// Sets each item's components, fixed or resolved inside that item from its current state.
-    /// Components of different types need `.into()`. Callbacks never run during startup checks.
+    /// Components of different types go in a tuple. Callbacks never run during startup checks.
     /// It replaces [`Repeater::simple`].
     #[must_use]
     pub fn schema<Kind>(mut self, schema: impl Into<ComponentSchema<Kind>>) -> Self {

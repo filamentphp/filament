@@ -160,8 +160,8 @@ impl Form {
         }
     }
 
-    /// Sets the fields and other components inside the form. Components of different types need
-    /// `.into()`.
+    /// Sets the fields and other components inside the form. Components of different types go in
+    /// a tuple.
     #[must_use]
     pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
         self.schema = schema.into();

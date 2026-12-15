@@ -20,21 +20,19 @@ Page::new("dashboard")
 
 You do not need to create a React page for each Rust page. Filament renders the content using its shared `filament/Page` frontend page.
 
-`content()` accepts a list, which uses the default one-column layout, or a `Schema`, such as `Schema::new([...]).columns(2)`. See [configuring the layout](../schemas/overview#setting-columns). Components of different types, such as a text and a [form](../forms/overview), need `Component::from()` or `.into()` to [share one list](../schemas/overview#sharing-a-state-path-between-fields):
+`content()` accepts a list, which uses the default one-column layout, or a `Schema`, such as `Schema::new([...]).columns(2)`. See [configuring the layout](../schemas/overview#setting-columns). Components of different types, such as a text and a [form](../forms/overview), [share it as a tuple](../schemas/overview#sharing-a-state-path-between-fields):
 
 ```rust
 use filament::Page;
 use filament::forms::{Form, TextInput};
-use filament::schemas::{Component, Text};
+use filament::schemas::Text;
 
 Page::new("settings")
-    .content([
-        Component::from(Text::new("These settings apply to the whole site.")),
-        Component::from(
-            Form::new("settings")
-                .schema([TextInput::new("site_name")]),
-        ),
-    ])
+    .content((
+        Text::new("These settings apply to the whole site."),
+        Form::new("settings")
+            .schema([TextInput::new("site_name")]),
+    ))
 ```
 
 The page has no component key or methods. Its content is the root for its components' [keys](../schemas/overview#setting-component-keys).

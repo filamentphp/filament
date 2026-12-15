@@ -32,22 +32,17 @@ async fn a_well_configured_panel_boots() {
     common::configure([
         Panel::new("admin").pages(
             [
-                Page::new("settings").content([Form::new("settings").schema([
-                    Component::from(
-                        Select::new("country")
-                            .options([("fr", "France")])
-                            .live(true)
-                            .partially_render_components_after_state_updated(["city", "preview"]),
-                    ),
-                    Select::new("city").into(),
-                    CustomComponent::new("preview", json!({}))
-                        .key("preview")
-                        .into(),
+                Page::new("settings").content([Form::new("settings").schema((
+                    Select::new("country")
+                        .options([("fr", "France")])
+                        .live(true)
+                        .partially_render_components_after_state_updated(["city", "preview"]),
+                    Select::new("city"),
+                    CustomComponent::new("preview", json!({})).key("preview"),
                     Select::new("owner")
                         .get_search_results_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })
-                        .get_option_labels_using(|_, _| async { Ok(Vec::new()) })
-                        .into(),
-                ])]),
+                        .get_option_labels_using(|_, _| async { Ok(Vec::new()) }),
+                ))]),
             ],
         ),
     ])
@@ -122,14 +117,12 @@ async fn partial_render_targets_inside_dynamic_items_are_deferred_without_runnin
         ),
     ] {
         common::configure([Panel::new("admin").pages([Page::new("settings").content([
-            Form::new("settings").schema([
-                Component::from(
-                    TextInput::new("trigger")
-                        .live(true)
-                        .partially_render_components_after_state_updated([target]),
-                ),
-                repeater.into(),
-            ]),
+            Form::new("settings").schema((
+                TextInput::new("trigger")
+                    .live(true)
+                    .partially_render_components_after_state_updated([target]),
+                repeater,
+            )),
         ])])])
         .create()
         .boot()
@@ -147,20 +140,18 @@ async fn dynamic_items_do_not_allow_partial_render_targets_outside_their_scope()
     ] {
         let error = boot_error(
             Panel::new("admin").pages([Page::new("settings").content([Form::new("settings")
-                .schema([
-                    Component::from(
-                        TextInput::new("trigger")
-                            .live(true)
-                            .partially_render_components_after_state_updated([target]),
-                    ),
-                    Repeater::new("rows")
-                        .simple(Repeater::new("cells").schema(|_: Context| async {
+                .schema((
+                    TextInput::new("trigger")
+                        .live(true)
+                        .partially_render_components_after_state_updated([target]),
+                    Repeater::new("rows").simple(Repeater::new("cells").schema(
+                        |_: Context| async {
                             Err::<Schema, _>(laravel::Error::msg(
                                 "item schemas must not run at startup",
                             ))
-                        }))
-                        .into(),
-                ])])]),
+                        },
+                    )),
+                ))])]),
         )
         .await;
 
@@ -291,24 +282,21 @@ async fn schema_values_and_typed_shorthand_boot_without_running_schema_callbacks
     });
     common::configure([Panel::new("admin").pages([
         Page::new("settings").content(
-            Schema::new([
-                Component::from(Form::new("first").schema(fields.clone())),
-                Form::new("second")
-                    .schema(vec![
-                        Component::from(Repeater::new("items").schema(fields)),
-                        dynamic.into(),
-                        vector_dynamic.into(),
-                        Section::new("Fixed again")
-                            .schema(|_: Context| async {
-                                Err::<Schema, _>(laravel::Error::msg(
-                                    "replaced callbacks must not execute",
-                                ))
-                            })
-                            .schema(vec![TextInput::new("fixed")])
-                            .into(),
-                    ])
-                    .into(),
-            ])
+            Schema::new((
+                Form::new("first").schema(fields.clone()),
+                Form::new("second").schema((
+                    Repeater::new("items").schema(fields),
+                    dynamic,
+                    vector_dynamic,
+                    Section::new("Fixed again")
+                        .schema(|_: Context| async {
+                            Err::<Schema, _>(laravel::Error::msg(
+                                "replaced callbacks must not execute",
+                            ))
+                        })
+                        .schema(vec![TextInput::new("fixed")]),
+                )),
+            ))
             .columns(2),
         ),
         Page::new("vector").content(vec![Form::new("third").schema([TextInput::new("name")])]),
@@ -473,20 +461,16 @@ async fn a_component_with_methods_needs_a_key_that_addresses_only_it() {
             .method("greet", |_, _: IgnoredAny| async { Ok(()) })
             .into()
     };
-    let error = boot_error(
-        Panel::new("admin").pages([Page::new("settings").content([
-            greeter(""),
-            // Outside the form, `city` doesn't clash with the form's city.
-            greeter("city"),
-            Form::new("settings")
-                .schema([
-                    Component::from(Select::new("city")),
-                    Section::new("Inside").schema([greeter("city")]).into(),
-                ])
-                .into(),
-            greeter("settings.city"),
-        ])]),
-    )
+    let error = boot_error(Panel::new("admin").pages([Page::new("settings").content((
+        greeter(""),
+        // Outside the form, `city` doesn't clash with the form's city.
+        greeter("city"),
+        Form::new("settings").schema((
+            Select::new("city"),
+            Section::new("Inside").schema([greeter("city")]),
+        )),
+        greeter("settings.city"),
+    ))]))
     .await;
 
     assert_eq!(
@@ -504,19 +488,18 @@ async fn a_field_cant_hold_the_state_of_another() {
     let error =
         boot_error(
             Panel::new("admin").pages([Page::new("settings").content([Form::new("settings")
-                .schema([
-                    Component::from(TextInput::new("address")),
+                .schema((
+                    TextInput::new("address"),
                     Section::new("Address")
                         .key("billing")
                         .state_path("address")
-                        .schema([TextInput::new("city")])
-                        .into(),
+                        .schema([TextInput::new("city")]),
                     // Fields with different keys may share a state path, and a path that only starts
                     // with another's text is its own.
-                    TextInput::new("address_line").into(),
-                    TextInput::new("city").key("other_city").into(),
-                    TextInput::new("city").into(),
-                ])])]),
+                    TextInput::new("address_line"),
+                    TextInput::new("city").key("other_city"),
+                    TextInput::new("city"),
+                ))])]),
         )
         .await;
 

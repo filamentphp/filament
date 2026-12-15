@@ -28,15 +28,13 @@ fn items() -> Form {
                     "parts": [{"_record": 9, "name": "Nested"}]
                 }}))
             })
-            .schema([
-                Component::from(
-                    TextInput::new("name").fill_using(|context, value| async move {
-                        assert!(context.get("/injected").is_null());
-                        assert_eq!(value, json!(42));
-                        Ok(json!(43))
-                    }),
-                ),
-                TextInput::new("removed").default("Default").into(),
+            .schema((
+                TextInput::new("name").fill_using(|context, value| async move {
+                    assert!(context.get("/injected").is_null());
+                    assert_eq!(value, json!(42));
+                    Ok(json!(43))
+                }),
+                TextInput::new("removed").default("Default"),
                 Repeater::new("parts")
                     .record_identity(true)
                     .fill_using(|_, value| async move {
@@ -48,9 +46,8 @@ fn items() -> Form {
                             assert_eq!(context.get("../../name"), json!("43"));
                             Ok(json!(format!("filled:{}", value.as_str().expect("name"))))
                         }),
-                    ])
-                    .into(),
-            ])])
+                    ]),
+            ))])
         .submit_using(reject_rows)
 }
 
@@ -87,35 +84,32 @@ async fn reject_rows(_: Context, values: Value) -> laravel::Result<()> {
 fn restored() -> Form {
     Form::new("restored")
         .fill_using(|_| async { Ok(json!({"outer": [{"name": "Ada"}]})) })
-        .schema([
-            Component::from(TextInput::new("mode").default("off")),
+        .schema((
+            TextInput::new("mode").default("off"),
             Repeater::new("outer")
                 .disabled(true)
                 .submitted_when_disabled(true)
-                .schema([
-                    Component::from(TextInput::new("name")),
-                    Section::new("Details")
-                        .schema(|context: Context| async move {
-                            Ok(if context.get_string("/mode").as_deref() == Some("on") {
-                                vec![
-                                    TextInput::new("t")
-                                        .default("D")
-                                        .fill_using(|_, value| async move {
-                                            Ok(json!(format!(
-                                                "filled:{}",
-                                                value.as_str().expect("text")
-                                            )))
-                                        })
-                                        .into(),
-                                ]
-                            } else {
-                                Vec::<Component>::new()
-                            })
+                .schema((
+                    TextInput::new("name"),
+                    Section::new("Details").schema(|context: Context| async move {
+                        Ok(if context.get_string("/mode").as_deref() == Some("on") {
+                            vec![
+                                TextInput::new("t")
+                                    .default("D")
+                                    .fill_using(|_, value| async move {
+                                        Ok(json!(format!(
+                                            "filled:{}",
+                                            value.as_str().expect("text")
+                                        )))
+                                    })
+                                    .into(),
+                            ]
+                        } else {
+                            Vec::<Component>::new()
                         })
-                        .into(),
-                ])
-                .into(),
-        ])
+                    }),
+                )),
+        ))
         .submit_using(|_, data: Value| async move {
             Err(InvalidInput::new()
                 .with("outer", data["outer"].to_string())

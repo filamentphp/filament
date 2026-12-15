@@ -6,7 +6,7 @@ use filament::Context;
 use filament::expression::{Expression, all, any, case, state, switch, value, when};
 use filament::forms::{Form, TextInput};
 use filament::props::{Prop, Props};
-use filament::schemas::{Component, CustomComponent};
+use filament::schemas::CustomComponent;
 use laravel::Application;
 use laravel::testing::prelude::*;
 use serde::Serialize;
@@ -20,11 +20,11 @@ fn app(expressions: Vec<(&'static str, Expression<bool>)>) -> Application {
             .fill_using(|_| async {
                 Ok(json!({ "first": "pro", "second": "pro", "other": "free" }))
             })
-            .schema([
-                TextInput::new("first").into(),
-                TextInput::new("second").into(),
-                TextInput::new("other").into(),
-                Component::from(CustomComponent::new("results", move |context: Context| {
+            .schema((
+                TextInput::new("first"),
+                TextInput::new("second"),
+                TextInput::new("other"),
+                CustomComponent::new("results", move |context: Context| {
                     let expressions = expressions.clone();
 
                     async move {
@@ -35,8 +35,8 @@ fn app(expressions: Vec<(&'static str, Expression<bool>)>) -> Application {
                         }
                         Ok(props)
                     }
-                })),
-            ]),
+                }),
+            )),
     )
 }
 

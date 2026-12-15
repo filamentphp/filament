@@ -1,6 +1,6 @@
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::ModelPersistence;
-use filament::schemas::{Component, Section, Text};
+use filament::schemas::{Section, Text};
 use filament::{Context, Page, Subject};
 use laravel::OrAbort;
 use laravel::auth::Authorizable;
@@ -56,29 +56,25 @@ pub fn page() -> Page {
                         .subject(subject)
                         .persistence(persistence)
                         .submit_action_label("Save post")
-                        .schema([
-                            Component::from(
-                                TextInput::new("headline")
-                                    .attribute(Post::title)
-                                    .required(true)
-                                    .max_length(255),
-                            ),
-                            TextInput::new(Post::body).into(),
+                        .schema((
+                            TextInput::new("headline")
+                                .attribute(Post::title)
+                                .required(true)
+                                .max_length(255),
+                            TextInput::new(Post::body),
                             Text::new(|context: Context| async move {
                                 Ok(context.subject::<Post>()?.map_or_else(
                                     || "No post has been created yet.".to_owned(),
                                     |post| format!("Editing post {}", post.id),
                                 ))
-                            })
-                            .into(),
+                            }),
                             Repeater::new("notes")
                                 .relationship(Post::notes)
                                 .order_column(PostNote::position)
                                 .schema([TextInput::new(PostNote::body)
                                     .label("Note")
-                                    .required(true)])
-                                .into(),
-                        ])
+                                    .required(true)]),
+                        ))
                         .into(),
                 ])
             }),

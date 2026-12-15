@@ -3,7 +3,6 @@
 mod common;
 
 use filament::forms::{Form, InputType, TextInput};
-use filament::schemas::Component;
 use filament::{Color, Context, Heroicon};
 use laravel::testing::prelude::*;
 
@@ -12,28 +11,25 @@ use common::{METHODS, PAGE, Submission, Submitted};
 #[laravel::test]
 async fn a_text_input_sends_its_props() {
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(
-                TextInput::new("website")
-                    .label("Website")
-                    .placeholder("example.com")
-                    .helper_text("Your homepage.")
-                    .prefix("https://")
-                    .suffix("/")
-                    .suffix_icon(Heroicon::GlobeAlt)
-                    .suffix_icon_color(Color::Success)
-                    .inline_suffix(true)
-                    .required(true)
-                    .max_length(255)
-                    .datalist(["example.com", "example.org"]),
-            ),
+        Form::new("settings").schema((
+            TextInput::new("website")
+                .label("Website")
+                .placeholder("example.com")
+                .helper_text("Your homepage.")
+                .prefix("https://")
+                .suffix("/")
+                .suffix_icon(Heroicon::GlobeAlt)
+                .suffix_icon_color(Color::Success)
+                .inline_suffix(true)
+                .required(true)
+                .max_length(255)
+                .datalist(["example.com", "example.org"]),
             TextInput::new("siteName")
                 .email()
                 .placeholder("")
                 .max_length(0)
-                .disabled(true)
-                .into(),
-        ]),
+                .disabled(true),
+        )),
     );
 
     app.get(PAGE)
@@ -181,11 +177,11 @@ async fn a_text_input_limits_its_length_in_characters() {
 
 #[laravel::test]
 async fn a_number_input_limits_its_length_in_digits() {
-    let app = common::form_app(Form::new("settings").schema([
-        Component::from(TextInput::new("pin").integer().length(4)),
-        TextInput::new("amount").numeric().max_length(3).into(),
-        TextInput::new("count").integer().min_length(2).into(),
-    ]));
+    let app = common::form_app(Form::new("settings").schema((
+        TextInput::new("pin").integer().length(4),
+        TextInput::new("amount").numeric().max_length(3),
+        TextInput::new("count").integer().min_length(2),
+    )));
 
     app.post(METHODS)
         .json(common::submit(
@@ -250,11 +246,11 @@ async fn an_email_text_input_accepts_only_email_addresses() {
 
 #[laravel::test]
 async fn tel_and_url_text_inputs_send_their_type_and_validate_their_values() {
-    let app = common::form_app(Form::new("settings").schema([
-        Component::from(TextInput::new("phone").tel()),
-        TextInput::new("website").url().into(),
-        TextInput::new("secret").password().revealable(true).into(),
-    ]));
+    let app = common::form_app(Form::new("settings").schema((
+        TextInput::new("phone").tel(),
+        TextInput::new("website").url(),
+        TextInput::new("secret").password().revealable(true),
+    )));
 
     app.get(PAGE)
         .await
@@ -302,8 +298,8 @@ async fn tel_and_url_text_inputs_send_their_type_and_validate_their_values() {
 #[laravel::test]
 async fn a_text_inputs_type_and_default_can_come_from_a_callback() {
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("method")),
+        Form::new("settings").schema((
+            TextInput::new("method"),
             TextInput::new("contact")
                 .default(|context: Context| async move {
                     Ok(format!("from {}", context.request().path()))
@@ -314,9 +310,8 @@ async fn a_text_inputs_type_and_default_can_come_from_a_callback() {
                         Some("phone") => InputType::Tel,
                         _ => InputType::Text,
                     })
-                })
-                .into(),
-        ]),
+                }),
+        )),
     );
 
     app.get(PAGE)
@@ -349,10 +344,11 @@ async fn a_text_inputs_type_and_default_can_come_from_a_callback() {
 #[laravel::test]
 async fn an_empty_text_input_submits_null() {
     let submitted = Submitted::default();
-    let app = common::form_app(submitted.form().schema([
-        Component::from(TextInput::new("name")),
-        TextInput::new("bio").into(),
-    ]));
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema((TextInput::new("name"), TextInput::new("bio"))),
+    );
 
     app.post(METHODS)
         .json(common::submit(json!({ "name": "Ada", "bio": "" })))
@@ -368,10 +364,10 @@ async fn a_disabled_text_input_is_left_out_of_the_submitted_values() {
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "slug": "acme" })) })
-            .schema([
-                Component::from(TextInput::new("name")),
-                TextInput::new("slug").required(true).disabled(true).into(),
-            ]),
+            .schema((
+                TextInput::new("name"),
+                TextInput::new("slug").required(true).disabled(true),
+            )),
     );
 
     app.post(METHODS)

@@ -8,16 +8,15 @@ The repeater holds a list of items which the user can add, delete, duplicate and
 
 ```rust
 use filament::forms::{Repeater, Select, TextInput};
-use filament::schemas::Component;
 
 Repeater::new("members")
     .columns(2)
-    .schema([
-        Component::from(TextInput::new("name")
-            .required(true)),
-        Component::from(Select::new("role")
-            .options([("admin", "Admin"), ("editor", "Editor")])),
-    ])
+    .schema((
+        TextInput::new("name")
+            .required(true),
+        Select::new("role")
+            .options([("admin", "Admin"), ("editor", "Editor")]),
+    ))
 ```
 
 Use [`columns()` and `gap()`](../schemas/overview#setting-columns) to arrange the fields inside each item, not the list of items. To display a collection without editing it or to [preview the repeater](../infolists/repeatable-entry#previewing-a-repeater), use `RepeatableEntry`.
@@ -127,7 +126,7 @@ Use `table()` to display one row per item. Pass one `TableColumn` per immediate 
 
 ```rust
 use filament::forms::{Repeater, Select, TextInput};
-use filament::schemas::{Component, TableColumn};
+use filament::schemas::TableColumn;
 
 Repeater::new("members")
     .table([
@@ -136,13 +135,13 @@ Repeater::new("members")
         TableColumn::new("Role")
             .width("12rem"),
     ])
-    .schema([
-        Component::from(TextInput::new("name")
+    .schema((
+        TextInput::new("name")
             .label("Member")
-            .required(true)),
-        Component::from(Select::new("role")
-            .options([("admin", "Admin"), ("editor", "Editor")])),
-    ])
+            .required(true),
+        Select::new("role")
+            .options([("admin", "Admin"), ("editor", "Editor")]),
+    ))
 ```
 
 `mark_as_required(true)` marks the header only. Use `required(true)` on the field for validation. Keep field labels meaningful when the items stack in narrow containers. The [header settings](../infolists/repeatable-entry#displaying-items-in-a-table) are shared with read-only tables.

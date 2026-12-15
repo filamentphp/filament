@@ -1,6 +1,6 @@
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
-use filament::schemas::{Component, Section};
+use filament::schemas::Section;
 use filament::{Context, Page};
 use serde_json::json;
 
@@ -65,52 +65,43 @@ fn fill() -> Form {
                 "rows": [{"tags": null}, {}, {"tags": []}]
             }))
         })
-        .schema([
-            Component::from(
-                Select::new("implicit")
-                    .multiple(true)
-                    .fill_using(fill_empty_list),
-            ),
+        .schema((
+            Select::new("implicit")
+                .multiple(true)
+                .fill_using(fill_empty_list),
             Select::new("null")
                 .multiple(true)
                 .default(["b"])
-                .fill_using(fill_empty_list)
-                .into(),
-            Select::new("empty").multiple(true).default(["b"]).into(),
-            Select::new("filled").multiple(true).default(["b"]).into(),
-            Select::new("blank").default(["", "b"]).into(),
-            Select::new("scalar").multiple(true).default("b").into(),
-            Repeater::new("rows")
-                .schema([
-                    Component::from(TextInput::new("name").default("b")),
-                    Select::new("tags")
-                        .multiple(true)
-                        .options(OPTIONS)
-                        .default(|context: Context| async move {
-                            Ok(vec![
-                                context.get_string("name").unwrap_or_default(),
-                                "a".to_owned(),
-                            ])
-                        })
-                        .into(),
-                ])
-                .into(),
-        ])
+                .fill_using(fill_empty_list),
+            Select::new("empty").multiple(true).default(["b"]),
+            Select::new("filled").multiple(true).default(["b"]),
+            Select::new("blank").default(["", "b"]),
+            Select::new("scalar").multiple(true).default("b"),
+            Repeater::new("rows").schema((
+                TextInput::new("name").default("b"),
+                Select::new("tags").multiple(true).options(OPTIONS).default(
+                    |context: Context| async move {
+                        Ok(vec![
+                            context.get_string("name").unwrap_or_default(),
+                            "a".to_owned(),
+                        ])
+                    },
+                ),
+            )),
+        ))
 }
 
 fn reactive() -> Form {
     let multiple = state("mode").is("multiple");
-    Form::new("reactive").schema([
-        Component::from(TextInput::new("mode").default("multiple").live(true)),
+    Form::new("reactive").schema((
+        TextInput::new("mode").default("multiple").live(true),
         Select::new("first")
             .options(OPTIONS)
-            .default(when(multiple.clone(), "b", "a"))
-            .into(),
+            .default(when(multiple.clone(), "b", "a")),
         Select::new("choice")
             .options(OPTIONS)
             .multiple(state("mode").is_not("single"))
-            .default(when(multiple, vec!["b", "a"], vec!["b"]))
-            .into(),
+            .default(when(multiple, vec!["b", "a"], vec!["b"])),
         Section::new("Extra")
             .key("extra")
             .schema(|context: Context| async move {
@@ -129,9 +120,8 @@ fn reactive() -> Form {
                         })
                         .into(),
                 ])
-            })
-            .into(),
-    ])
+            }),
+    ))
 }
 
 fn invalid() -> Form {

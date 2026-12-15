@@ -1,5 +1,5 @@
 use filament::forms::{Form, Repeater, TextInput};
-use filament::schemas::{Component, CustomComponent, Section};
+use filament::schemas::{CustomComponent, Section};
 use filament::{Context, Page, Panel, Subject};
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -85,19 +85,17 @@ fn editor() -> Application {
                 .resolve_using(|_| async { Article::query().first_or_fail().await }),
         )
         .persistence(mapping())
-        .schema([
-            Component::from(
-                TextInput::new("mode")
-                    .default("hide")
-                    .submitted(false)
-                    .live(true),
-            ),
-            trigger.into(),
-            visibility.into(),
-            fields.into(),
-            notes.into(),
-            tool.into(),
-        ]);
+        .schema((
+            TextInput::new("mode")
+                .default("hide")
+                .submitted(false)
+                .live(true),
+            trigger,
+            visibility,
+            fields,
+            notes,
+            tool,
+        ));
     common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
         .with_migrations(migrations())
         .create()

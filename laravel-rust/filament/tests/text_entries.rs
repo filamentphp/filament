@@ -6,14 +6,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use filament::expression::state;
 use filament::infolists::{RepeatableEntry, TextEntry};
-use filament::schemas::{Component, Responsive};
+use filament::schemas::Responsive;
 use filament::{Color, Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
 use common::PAGE;
 
-async fn render(entries: Vec<Component>) -> Value {
+async fn render(entries: impl Into<Schema>) -> Value {
     let page = Page::new("settings").content(Schema::new(entries));
     common::app([Panel::new("admin").pages([page])])
         .get(PAGE)
@@ -25,7 +25,7 @@ async fn render(entries: Vec<Component>) -> Value {
 }
 
 async fn texts(entries: Vec<TextEntry>) -> Vec<Value> {
-    render(entries.into_iter().map(Component::from).collect())
+    render(entries)
         .await
         .as_array()
         .expect("entries")
@@ -168,22 +168,19 @@ async fn character_and_word_limits_trim_whitespace_and_skip_html() {
 #[laravel::test]
 async fn the_last_format_or_tooltip_replaces_earlier_ones() {
     let entry = || TextEntry::new("at").state("2026-03-04 05:06:07");
-    let schema = render(vec![
+    let schema = render((
         entry()
             .format_state_using(|_, _| async { Ok("Custom") })
-            .date()
-            .into(),
+            .date(),
         entry()
             .date()
-            .format_state_using(|_, _| async { Ok("Custom") })
-            .into(),
-        entry().date_tooltip().tooltip("Fixed").into(),
+            .format_state_using(|_, _| async { Ok("Custom") }),
+        entry().date_tooltip().tooltip("Fixed"),
         entry()
             .tooltip("Fixed")
             .date_tooltip()
-            .date_tooltip_format("%Y")
-            .into(),
-    ])
+            .date_tooltip_format("%Y"),
+    ))
     .await;
 
     assert_eq!(schema[0]["props"]["items"][0]["text"], "Mar 4, 2026");
@@ -197,8 +194,9 @@ async fn lists_drop_blank_values_and_reject_keyed_objects_and_nested_lists() {
     let schema = render(vec![
         TextEntry::new("tags")
             .state(json!(["red", "  ", "blue"]))
-            .tooltip(|context: Context| async move { Ok(format!("Tag {}", context.entry_state())) })
-            .into(),
+            .tooltip(
+                |context: Context| async move { Ok(format!("Tag {}", context.entry_state())) },
+            ),
     ])
     .await;
     let items = &schema[0]["props"]["items"];
@@ -225,8 +223,7 @@ async fn shortcuts_align_entries_and_fill_named_slots() {
             .state("Ada")
             .align_end()
             .below_label([TextEntry::new("role").state("Admin")])
-            .prefix_actions([TextEntry::new("edit").state("Edit")])
-            .into(),
+            .prefix_actions([TextEntry::new("edit").state("Edit")]),
     ])
     .await;
 
@@ -248,8 +245,7 @@ async fn grid_callbacks_read_the_collection_and_reject_zero_columns() {
         RepeatableEntry::new("teams")
             .state(json!({"north": {"name": "North"}, "south": {"name": "South"}}))
             .grid(grid)
-            .schema([TextEntry::new("name")])
-            .into(),
+            .schema([TextEntry::new("name")]),
     ])
     .await;
     assert_eq!(schema[0]["schemaLayout"], json!({"columns": {"lg": 3}}));
@@ -274,8 +270,7 @@ async fn a_single_formatted_value_takes_its_decorations_from_the_entry() {
             .url("/totals")
             .tooltip(
                 |context: Context| async move { Ok(format!("Total {}", context.entry_state())) },
-            )
-            .into(),
+            ),
     ])
     .await;
     let props = &schema[0]["props"];
@@ -291,11 +286,11 @@ async fn a_single_formatted_value_takes_its_decorations_from_the_entry() {
 #[laravel::test]
 async fn copy_messages_default_to_copied_and_only_show_while_copying_can_be_on() {
     let entry = || TextEntry::new("code").state("A1");
-    let schema = render(vec![
-        entry().copyable(true).copy_message("  ").into(),
-        entry().copyable(state("copy").is_true()).into(),
-        entry().copy_message("Done").into(),
-    ])
+    let schema = render((
+        entry().copyable(true).copy_message("  "),
+        entry().copyable(state("copy").is_true()),
+        entry().copy_message("Done"),
+    ))
     .await;
 
     assert_eq!(schema[0]["props"]["copyMessage"], "Copied");

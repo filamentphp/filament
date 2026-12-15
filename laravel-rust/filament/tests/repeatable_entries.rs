@@ -106,13 +106,11 @@ async fn nested_previews_follow_visible_fields_by_key_without_submitting_display
     ])]);
     let app = common::form_app(
         submitted.form().schema(
-            Schema::new([
-                Component::from(fields),
-                preview.into(),
-                RepeatableEntry::new("extra")
-                    .schema([TextEntry::new("name")])
-                    .into(),
-            ])
+            Schema::new((
+                fields,
+                preview,
+                RepeatableEntry::new("extra").schema([TextEntry::new("name")]),
+            ))
             .from_state(true),
         ),
     );
@@ -188,13 +186,12 @@ async fn empty_nested_previews_bind_only_the_template_to_the_example_rows() {
     let members = Repeater::new("members")
         .max_items_for_processing(8)
         .table([TableColumn::new("Member"), TableColumn::new("Role")])
-        .schema([
-            Component::from(TextInput::new("name").required(state("role").is("lead"))),
+        .schema((
+            TextInput::new("name").required(state("role").is("lead")),
             Select::new("role")
                 .options([("lead", "Team lead"), ("member", "Member")])
-                .default("member")
-                .into(),
-        ]);
+                .default("member"),
+        ));
     let preview = RepeatableEntry::new("teams").schema([RepeatableEntry::new("members")
         .table([TableColumn::new("Member"), TableColumn::new("Role")])
         .schema([
@@ -205,14 +202,10 @@ async fn empty_nested_previews_bind_only_the_template_to_the_example_rows() {
                 [case("member", "Member")],
             )),
         ])]);
-    let app = common::form_app(
-        Form::new("settings").max_items_for_processing(25).schema([
-            Component::from(Repeater::new("teams").schema([members])),
-            Section::new("Directory")
-                .schema(Schema::new([preview]).from_state(true))
-                .into(),
-        ]),
-    );
+    let app = common::form_app(Form::new("settings").max_items_for_processing(25).schema((
+        Repeater::new("teams").schema([members]),
+        Section::new("Directory").schema(Schema::new([preview]).from_state(true)),
+    )));
     let response = app
         .get(PAGE)
         .header("X-Inertia", "true")
@@ -271,17 +264,13 @@ async fn empty_nested_previews_bind_only_the_template_to_the_example_rows() {
 async fn local_previews_bind_to_external_scalar_paths_without_copying_their_values() {
     let app = common::form_app(
         Form::new("settings").schema(
-            Schema::new([
-                Component::from(
-                    TextInput::new("title")
-                        .disabled(true)
-                        .default("Actual title"),
-                ),
-                Repeater::new("teams").into(),
-                RepeatableEntry::new("teams")
-                    .schema([TextEntry::new("/title")])
-                    .into(),
-            ])
+            Schema::new((
+                TextInput::new("title")
+                    .disabled(true)
+                    .default("Actual title"),
+                Repeater::new("teams"),
+                RepeatableEntry::new("teams").schema([TextEntry::new("/title")]),
+            ))
             .from_state(true),
         ),
     );
@@ -315,11 +304,11 @@ async fn unsupported_previews_keep_structural_edits_on_the_server() {
     ] {
         let app = common::form_app(
             Form::new("settings").schema(
-                Schema::new([
-                    Component::from(TextInput::new("title")),
-                    Component::from(Repeater::new("teams").schema([TextInput::new("name")])),
-                    preview.into(),
-                ])
+                Schema::new((
+                    TextInput::new("title"),
+                    Repeater::new("teams").schema([TextInput::new("name")]),
+                    preview,
+                ))
                 .from_state(true),
             ),
         );
@@ -391,11 +380,11 @@ async fn explicit_collections_and_defaults_replace_the_preview_source_and_reach_
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({"teams": [{"name": "Editable"}]})) })
             .schema(
-                Schema::new([
-                    Component::from(Repeater::new("teams").schema([TextInput::new("name")])),
-                    table.into(),
-                    fixed.into(),
-                ])
+                Schema::new((
+                    Repeater::new("teams").schema([TextInput::new("name")]),
+                    table,
+                    fixed,
+                ))
                 .from_state(true)
                 .inline_label(true),
             ),
@@ -419,13 +408,12 @@ async fn hidden_entries_and_startup_checks_do_not_load_collections_or_resolve_ro
         .state(|_: Context| async { Err::<Value, _>(laravel::Error::msg("hidden source")) })
         .schema(|_: Context| async { Err::<Schema, _>(laravel::Error::msg("hidden schema")) });
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(entry.clone().hidden(true)),
+        Form::new("settings").schema((
+            entry.clone().hidden(true),
             Section::new("Hidden")
                 .hidden(|_: Context| async { Ok(true) })
-                .schema([entry])
-                .into(),
-        ]),
+                .schema([entry]),
+        )),
     );
     app.get(PAGE)
         .await
@@ -450,16 +438,13 @@ async fn limits_apply_before_item_resolution_independently_of_other_entries_and_
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 
     let app = common::form_app(
-        Form::new("settings").max_items_for_processing(1).schema([
-            Component::from(Repeater::new("teams").max_items_for_processing(1)),
-            teams
-                .max_items_for_processing(|_: Context| async { Ok(101) })
-                .into(),
+        Form::new("settings").max_items_for_processing(1).schema((
+            Repeater::new("teams").max_items_for_processing(1),
+            teams.max_items_for_processing(|_: Context| async { Ok(101) }),
             RepeatableEntry::new("teams")
                 .max_items_for_processing(1)
-                .state([json!({})])
-                .into(),
-        ]),
+                .state([json!({})]),
+        )),
     );
     app.get(PAGE)
         .await
@@ -495,10 +480,9 @@ async fn an_empty_display_table_in_a_dynamic_section_checks_its_schema_after_def
                 TableColumn::new("Role"),
             ])]))
     });
-    let app = common::form_app(Form::new("settings").schema([
-        Component::from(TextInput::new("mode").default("full").live(true)),
-        section.into(),
-    ]));
+    let app = common::form_app(
+        Form::new("settings").schema((TextInput::new("mode").default("full").live(true), section)),
+    );
     app.get(PAGE).await.assert_ok().assert_inertia().equals(
         "page.schema.0.schema.1.schema.0.props.table.1.label",
         "Role",

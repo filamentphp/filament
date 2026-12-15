@@ -1,7 +1,7 @@
 use filament::expression::{state, when};
 use filament::forms::{Form, TextInput};
 use filament::infolists::TextEntry;
-use filament::schemas::{Component, Section};
+use filament::schemas::Section;
 use filament::{Page, Schema};
 use laravel::prelude::Str;
 use laravel::validation::{InvalidInput, Rule};
@@ -35,29 +35,26 @@ pub fn page() -> Page {
         })
         .columns(2)
         .schema(
-            Schema::new([
-                Component::from(
-                    TextInput::new("site_name")
-                        .required(true)
-                        .max_length(80)
-                        .live_on_blur(true)
-                        .helper_text("The name your customers see.")
-                        .after_state_updated(|context| async move {
-                            let old_slug =
-                                context.old().as_str().unwrap_or_default().ascii().slug();
-                            if context.get_string("slug") == Some(old_slug) {
-                                context.set(
-                                    "slug",
-                                    context
-                                        .get_string("site_name")
-                                        .unwrap_or_default()
-                                        .ascii()
-                                        .slug(),
-                                );
-                            }
-                            Ok(())
-                        }),
-                ),
+            Schema::new((
+                TextInput::new("site_name")
+                    .required(true)
+                    .max_length(80)
+                    .live_on_blur(true)
+                    .helper_text("The name your customers see.")
+                    .after_state_updated(|context| async move {
+                        let old_slug = context.old().as_str().unwrap_or_default().ascii().slug();
+                        if context.get_string("slug") == Some(old_slug) {
+                            context.set(
+                                "slug",
+                                context
+                                    .get_string("site_name")
+                                    .unwrap_or_default()
+                                    .ascii()
+                                    .slug(),
+                            );
+                        }
+                        Ok(())
+                    }),
                 TextInput::new("slug")
                     .label("Site address")
                     .required(true)
@@ -65,17 +62,14 @@ pub fn page() -> Page {
                         .expect("valid slug pattern")
                         .message("Use lowercase letters, numbers and single dashes.")])
                     .prefix("https://")
-                    .suffix(".example.com")
-                    .into(),
+                    .suffix(".example.com"),
                 TextInput::new("support_email")
                     .email()
                     .label("Support email")
-                    .helper_text("Leave empty to use a support phone number.")
-                    .into(),
+                    .helper_text("Leave empty to use a support phone number."),
                 TextEntry::new("site_name")
                     .label("Preview")
-                    .placeholder("Your site")
-                    .into(),
+                    .placeholder("Your site"),
                 TextEntry::new("contact_method")
                     .hidden_label(true)
                     .state(when(
@@ -87,15 +81,13 @@ pub fn page() -> Page {
                         state("support_phone").is_filled(),
                         "Customers can contact you by phone.",
                         "Add a phone number so customers can reach you.",
-                    ))
-                    .into(),
+                    )),
                 TextInput::new("support_phone")
                     .tel()
                     .label("Support phone")
                     .required(true)
-                    .visible(state("support_email").is_blank())
-                    .into(),
-            ])
+                    .visible(state("support_email").is_blank()),
+            ))
             .from_state(true),
         );
 

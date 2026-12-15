@@ -4,7 +4,7 @@ mod common;
 
 use filament::Context;
 use filament::forms::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Repeater, TextInput};
-use filament::schemas::{Component, Section};
+use filament::schemas::Section;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -12,15 +12,13 @@ use common::{METHODS, PAGE, Submission, Submitted};
 
 fn limited() -> Application {
     common::form_app(
-        Submitted::default().form().schema([
-            Component::from(TextInput::new("title")),
-            Component::from(
-                Repeater::new("members")
-                    .max_items_for_processing(2)
-                    .schema([TextInput::new("name")]),
-            ),
-            Component::from(Repeater::new("notes").schema([TextInput::new("text")])),
-        ]),
+        Submitted::default().form().schema((
+            TextInput::new("title"),
+            Repeater::new("members")
+                .max_items_for_processing(2)
+                .schema([TextInput::new("name")]),
+            Repeater::new("notes").schema([TextInput::new("text")]),
+        )),
     )
 }
 
@@ -159,14 +157,13 @@ async fn submitting_a_mode_that_adds_a_stricter_repeater_limits_the_shared_rows(
         })
     });
     let app = common::form_app(
-        submitted.form().schema([
-            Component::from(TextInput::new("mode")),
+        submitted.form().schema((
+            TextInput::new("mode"),
             Repeater::new("members")
                 .key("wide")
-                .max_items_for_processing(4)
-                .into(),
-            strict.into(),
-        ]),
+                .max_items_for_processing(4),
+            strict,
+        )),
     );
     let submit = |mode: &str| common::submit(json!({ "mode": mode, "members": ["a", "b", "c"] }));
 
@@ -191,10 +188,10 @@ async fn adding_or_duplicating_an_item_at_the_forms_max_items_for_processing_cha
         Submitted::default()
             .form()
             .max_items_for_processing(4)
-            .schema([
-                Component::from(Repeater::new("a").schema([TextInput::new("x")])),
-                Component::from(Repeater::new("b").schema([TextInput::new("x")])),
-            ]),
+            .schema((
+                Repeater::new("a").schema([TextInput::new("x")]),
+                Repeater::new("b").schema([TextInput::new("x")]),
+            )),
     );
     let state = json!({
         "a": ["a1", "a2"],
@@ -233,14 +230,12 @@ async fn a_max_items_for_processing_closure_reads_no_form_state_so_the_browser_c
         Submitted::default()
             .form()
             .max_items_for_processing(plan_limit)
-            .schema([
-                Component::from(TextInput::new("plan")),
-                Component::from(
-                    Repeater::new("members")
-                        .max_items_for_processing(plan_limit)
-                        .schema([TextInput::new("name")]),
-                ),
-            ]),
+            .schema((
+                TextInput::new("plan"),
+                Repeater::new("members")
+                    .max_items_for_processing(plan_limit)
+                    .schema([TextInput::new("name")]),
+            )),
     );
 
     app.post(METHODS)
@@ -311,11 +306,11 @@ async fn a_forms_fields_with_items_hold_at_most_its_max_items_for_processing_tog
             .form()
             .max_items_for_processing(5)
             .fill_using(|_| async { Ok(json!({ "outer": [{}] })) })
-            .schema([
-                Component::from(TextInput::new("mode")),
-                Repeater::new("notes").into(),
-                Repeater::new("outer").disabled(true).schema([inner]).into(),
-            ]),
+            .schema((
+                TextInput::new("mode"),
+                Repeater::new("notes"),
+                Repeater::new("outer").disabled(true).schema([inner]),
+            )),
     );
     let update = |notes: Value| {
         common::update(
@@ -348,15 +343,13 @@ async fn too_many_items_from_the_server_fail_with_an_error_naming_the_field() {
     .assert_status(500);
 
     // So is a hook that sets them.
-    let app = common::form_app(Submitted::default().form().schema([
-        Component::from(TextInput::new("seed").after_state_updated(
-            |context: Context| async move {
-                context.set("members", json!([{}, {}, {}]));
-                Ok(())
-            },
-        )),
-        Component::from(Repeater::new("members").max_items_for_processing(2)),
-    ]));
+    let app = common::form_app(Submitted::default().form().schema((
+        TextInput::new("seed").after_state_updated(|context: Context| async move {
+            context.set("members", json!([{}, {}, {}]));
+            Ok(())
+        }),
+        Repeater::new("members").max_items_for_processing(2),
+    )));
 
     app.post(METHODS)
         .json(common::update(
@@ -374,10 +367,10 @@ async fn a_locked_repeaters_server_items_count_towards_the_forms_max_items_for_p
             .form()
             .max_items_for_processing(4)
             .fill_using(|_| async { Ok(json!({ "locked": [{}, {}, {}] })) })
-            .schema([
-                Component::from(Repeater::new("notes")),
-                Component::from(Repeater::new("locked").disabled(true)),
-            ]),
+            .schema((
+                Repeater::new("notes"),
+                Repeater::new("locked").disabled(true),
+            )),
     );
     // The browser can't change the locked items, whatever it sends for them.
     let state = |notes: Value| json!({ "notes": notes, "locked": [] });

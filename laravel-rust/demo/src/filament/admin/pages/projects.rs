@@ -61,13 +61,11 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
             .subject(subject)
             .persistence(persistence)
             .submit_action_label("Save project")
-            .schema([
-                Component::from(
-                    TextInput::new(Project::name)
-                        .label("Project name")
-                        .required(true)
-                        .max_length(100),
-                ),
+            .schema((
+                TextInput::new(Project::name)
+                    .label("Project name")
+                    .required(true)
+                    .max_length(100),
                 Repeater::new("tasks")
                     .relationship(Project::tasks)
                     .order_column(Task::position)
@@ -76,17 +74,15 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
                     .schema([TextInput::new(Task::name)
                         .label("Task name")
                         .required(true)
-                        .max_length(100)])
-                    .into(),
-                project_brief().into(),
+                        .max_length(100)]),
+                project_brief(),
                 Text::new(|context: Context| async move {
                     Ok(context.subject::<Project>()?.map_or_else(
                         || "No project saved yet.".to_owned(),
                         |project| format!("Editing project {}", project.id),
                     ))
-                })
-                .into(),
-            ])
+                }),
+            ))
             .into(),
     ])
 }
@@ -110,12 +106,10 @@ fn project_brief() -> Section {
         .state_path("brief")
         .relationship(Relationship::new(Project::brief).persistence(persistence))
         .relationship_condition(state("brief.summary").is_filled())
-        .schema([
-            Component::from(
-                TextInput::new(ProjectBrief::summary)
-                    .label("Brief summary")
-                    .max_length(255),
-            ),
+        .schema((
+            TextInput::new(ProjectBrief::summary)
+                .label("Brief summary")
+                .max_length(255),
             Text::new(|context: Context| async move {
                 Ok(if context
                     .subject::<ProjectBrief>()?
@@ -126,7 +120,6 @@ fn project_brief() -> Section {
                     "Only your project can load or change this brief."
                 }
                 .to_owned())
-            })
-            .into(),
-        ])
+            }),
+        ))
 }

@@ -13,7 +13,7 @@ use filament::forms::{
     BoxFuture, Field, FieldBase, Form, Repeater, ResolvedField, Select, TextInput,
 };
 use filament::props::Props;
-use filament::schemas::{Component, Section};
+use filament::schemas::Section;
 use laravel::testing::prelude::*;
 use laravel::time::civil::date;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
@@ -78,32 +78,27 @@ async fn a_rule_runs_after_the_built_in_validation_passes() {
 #[laravel::test]
 async fn validation_messages_replace_built_in_messages_without_changing_the_label() {
     let form = || {
-        Submitted::default().form().schema([
-            Component::from(
-                TextInput::new("nickname")
-                    .required(true)
-                    .max_length(3)
-                    .validation_attribute("handle")
-                    .validation_messages([
-                        ("required", "We need your :attribute."),
-                        ("max", "Keep your :attribute to :max characters."),
-                    ]),
-            ),
+        Submitted::default().form().schema((
+            TextInput::new("nickname")
+                .required(true)
+                .max_length(3)
+                .validation_attribute("handle")
+                .validation_messages([
+                    ("required", "We need your :attribute."),
+                    ("max", "Keep your :attribute to :max characters."),
+                ]),
             Select::new("country")
                 .options([("fr", "France")])
-                .validation_attribute("home country")
-                .into(),
+                .validation_attribute("home country"),
             TextInput::new("website")
                 .url()
-                .validation_messages([("url", "Link to a website.")])
-                .into(),
+                .validation_messages([("url", "Link to a website.")]),
             TextInput::new("price")
                 .numeric()
                 .min_value(5)
                 .step(0.5)
-                .validation_messages([("multiple_of", "Charge :min plus steps of :step.")])
-                .into(),
-        ])
+                .validation_messages([("multiple_of", "Charge :min plus steps of :step.")]),
+        ))
     };
 
     assert_eq!(
@@ -160,10 +155,10 @@ async fn a_rules_callback_reads_the_forms_state() {
 #[laravel::test]
 async fn shortcut_paths_resolve_relative_to_the_container_up_a_level_and_from_the_form() {
     let form = || {
-        Submitted::default().form().schema([
-            Component::from(TextInput::new("type")),
-            TextInput::new("email").into(),
-            TextInput::new("backupEmail").into(),
+        Submitted::default().form().schema((
+            TextInput::new("type"),
+            TextInput::new("email"),
+            TextInput::new("backupEmail"),
             Section::new("Billing")
                 .key("billing")
                 .state_path("billing")
@@ -173,9 +168,8 @@ async fn shortcut_paths_resolve_relative_to_the_container_up_a_level_and_from_th
                     TextInput::new("contact_email").different("/email"),
                     TextInput::new("confirmation").same("email"),
                     TextInput::new("reply_to").same("../backupEmail"),
-                ])
-                .into(),
-        ])
+                ]),
+        ))
     };
 
     // The root's and the section's emails differ, so each rule fails only when it reads the
@@ -403,28 +397,23 @@ async fn one_of_and_regex_replace_earlier_calls_and_run_before_other_rules() {
 #[laravel::test]
 async fn distinct_compares_the_same_field_in_the_repeaters_other_items() {
     let form = || {
-        Submitted::default().form().schema([
-            Component::from(TextInput::new("email").distinct()),
-            Repeater::new("members")
-                .schema([
-                    Component::from(
-                        Section::new("Contact")
-                            .state_path("contact")
-                            .schema([TextInput::new("email").distinct()]),
-                    ),
-                    Select::new("roles")
-                        .multiple(true)
-                        .options([
-                            ("admin", "Admin"),
-                            ("editor", "Editor"),
-                            ("viewer", "Viewer"),
-                        ])
-                        .distinct()
-                        .validation_messages([("distinct", "Each role belongs to one member.")])
-                        .into(),
-                ])
-                .into(),
-        ])
+        Submitted::default().form().schema((
+            TextInput::new("email").distinct(),
+            Repeater::new("members").schema((
+                Section::new("Contact")
+                    .state_path("contact")
+                    .schema([TextInput::new("email").distinct()]),
+                Select::new("roles")
+                    .multiple(true)
+                    .options([
+                        ("admin", "Admin"),
+                        ("editor", "Editor"),
+                        ("viewer", "Viewer"),
+                    ])
+                    .distinct()
+                    .validation_messages([("distinct", "Each role belongs to one member.")]),
+            )),
+        ))
     };
 
     assert_eq!(
@@ -464,16 +453,14 @@ async fn distinct_compares_the_same_field_in_the_repeaters_other_items() {
 #[laravel::test]
 async fn a_rule_inside_a_repeater_item_reads_the_items_siblings() {
     let form = || {
-        Submitted::default().form().schema([
-            Component::from(TextInput::new("email")),
-            Repeater::new("members")
-                .schema([
-                    TextInput::new("email"),
-                    TextInput::new("confirm_email")
-                        .rules([Rule::same("email").message("The emails must match.")]),
-                ])
-                .into(),
-        ])
+        Submitted::default().form().schema((
+            TextInput::new("email"),
+            Repeater::new("members").schema([
+                TextInput::new("email"),
+                TextInput::new("confirm_email")
+                    .rules([Rule::same("email").message("The emails must match.")]),
+            ]),
+        ))
     };
 
     // The root's email differs from both items', so a rule reading the root would fail both.

@@ -22,14 +22,13 @@ fn owned_fields() -> Vec<Component> {
             .into(),
         Repeater::new("notes")
             .relationship(Article::notes)
-            .schema([
-                Component::from(TextInput::new(Note::body)),
+            .schema((
+                TextInput::new(Note::body),
                 Section::new("Annotation")
                     .state_path("annotation")
                     .relationship(Note::annotation)
-                    .schema([TextInput::new(Annotation::content)])
-                    .into(),
-            ])
+                    .schema([TextInput::new(Annotation::content)]),
+            ))
             .into(),
     ]
 }
@@ -306,13 +305,12 @@ async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied
                 async move { Article::find_or_fail(selected).await }
             }))
             .persistence(mapping())
-            .schema([
-                Component::from(TextInput::new(Article::title)),
+            .schema((
+                TextInput::new(Article::title),
                 Section::new("Details")
                     .state_path("details")
                     .relationship(Article::details)
-                    .schema([TextInput::new(Details::summary)])
-                    .into(),
+                    .schema([TextInput::new(Details::summary)]),
                 Repeater::new("notes")
                     .relationship(Relationship::new(Article::notes).persistence(
                         ModelPersistence::<Note>::new().authorize_using(
@@ -330,9 +328,8 @@ async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied
                             },
                         ),
                     ))
-                    .schema([TextInput::new(Note::body)])
-                    .into(),
-            ]),
+                    .schema([TextInput::new(Note::body)]),
+            )),
     ])])])
     .with_migrations(migrations())
     .create();
@@ -400,12 +397,11 @@ async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standal
                     Some("standalone") => Form::new("settings")
                         .persistence(ModelPersistence::<Article>::new())
                         .schema([TextInput::new(Article::title)]),
-                    _ => Form::new("settings").persistence(mapping()).schema([
-                        Component::from(TextInput::new(Article::title)),
+                    _ => Form::new("settings").persistence(mapping()).schema((
+                        TextInput::new(Article::title),
                         Repeater::new("notes")
                             .relationship(Relationship::new(Article::notes).persistence(child))
-                            .schema([TextInput::new(Note::body)])
-                            .into(),
+                            .schema([TextInput::new(Note::body)]),
                         Section::new("Details")
                             .state_path("details")
                             .relationship(
@@ -414,9 +410,8 @@ async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standal
                                         .value(Details::summary, "Server summary".to_owned()),
                                 ),
                             )
-                            .schema([TextInput::new(Details::summary)])
-                            .into(),
-                    ]),
+                            .schema([TextInput::new(Details::summary)]),
+                    )),
                 };
                 Ok(vec![form.into()])
             }
@@ -471,8 +466,8 @@ fn passive_relationship_app(editing: Arc<AtomicU64>) -> Application {
                     .expect("application-resolved root");
                 Ok(())
             })
-            .schema([
-                Component::from(TextInput::new(Article::title)),
+            .schema((
+                TextInput::new(Article::title),
                 Section::new("Ordinary")
                     .key("ordinary")
                     .state_path("ordinary")
@@ -488,8 +483,7 @@ fn passive_relationship_app(editing: Arc<AtomicU64>) -> Application {
                             assert_eq!(record.article_id, parent.id);
                             Ok(record.summary.clone())
                         },
-                    )])
-                    .into(),
+                    )]),
                 Section::new("Checked")
                     .key("checked")
                     .state_path("checked")
@@ -504,9 +498,8 @@ fn passive_relationship_app(editing: Arc<AtomicU64>) -> Application {
                             },
                         ),
                     ))
-                    .schema([TextInput::new(Details::summary)])
-                    .into(),
-            ])])]),
+                    .schema([TextInput::new(Details::summary)]),
+            ))])]),
     ])
     .with_migrations(migrations())
     .create()

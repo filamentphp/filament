@@ -64,37 +64,29 @@ fn fixture() -> Panel {
             let values = filled.lock().expect("lock").clone();
             async move { Ok(values) }
         })
-        .schema([
-            Component::from(
-                Section::new("Profile")
-                    .description("Who you are")
-                    .schema(|_| async {
-                        Err::<Vec<Component>, _>(laravel::Error::msg(
-                            "the replaced schema callback ran",
-                        ))
-                    })
-                    .schema([
-                        Component::from(
-                            TextInput::new("name")
-                                .required(true)
-                                .max_length(10)
-                                .placeholder("Your name"),
-                        ),
-                        TextInput::new("email").email().into(),
-                    ]),
-            ),
-            Select::new("country")
-                .required(true)
-                .options([
-                    SelectOption::new("fr", "France"),
-                    SelectOption::new("us", "United States"),
-                    SelectOption::new("de", "Germany").disabled(true),
-                ])
-                .into(),
+        .schema((
+            Section::new("Profile")
+                .description("Who you are")
+                .schema(|_| async {
+                    Err::<Vec<Component>, _>(laravel::Error::msg(
+                        "the replaced schema callback ran",
+                    ))
+                })
+                .schema((
+                    TextInput::new("name")
+                        .required(true)
+                        .max_length(10)
+                        .placeholder("Your name"),
+                    TextInput::new("email").email(),
+                )),
+            Select::new("country").required(true).options([
+                SelectOption::new("fr", "France"),
+                SelectOption::new("us", "United States"),
+                SelectOption::new("de", "Germany").disabled(true),
+            ]),
             Select::new("tags")
                 .multiple(true)
-                .options([("a", "A"), ("b", "B")])
-                .into(),
+                .options([("a", "A"), ("b", "B")]),
             Select::new("owner")
                 .get_search_results_using(|context: Context, search: String| async move {
                     let country = context
@@ -112,8 +104,7 @@ fn fixture() -> Panel {
                         .into_iter()
                         .map(|value| SelectOption::new(value.clone(), format!("User {value}")))
                         .collect())
-                })
-                .into(),
+                }),
             Select::new("reviewers")
                 .multiple(true)
                 .get_search_results_using(|_, _: String| async { Ok(Vec::new()) })
@@ -122,8 +113,7 @@ fn fixture() -> Panel {
                         .into_iter()
                         .map(|value| SelectOption::new(value.clone(), format!("User {value}")))
                         .collect())
-                })
-                .into(),
+                }),
             Select::new("secret")
                 .hidden(true)
                 .get_search_results_using(|_, _: String| async {
@@ -134,8 +124,7 @@ fn fixture() -> Panel {
                         .into_iter()
                         .map(|value| SelectOption::new(value.clone(), value))
                         .collect())
-                })
-                .into(),
+                }),
             TextInput::new("city")
                 .live(true)
                 .after_state_updated(|context: Context| async move {
@@ -143,20 +132,14 @@ fn fixture() -> Panel {
                     context.state().set("summary", format!("Lives in {city}"));
 
                     Ok(())
-                })
-                .into(),
-            TextInput::new("summary").into(),
-            Repeater::new("members")
-                .schema([Component::from(TextInput::new("name").required(true))])
-                .into(),
+                }),
+            TextInput::new("summary"),
+            Repeater::new("members").schema([TextInput::new("name").required(true)]),
             Section::new("Locked")
                 .key("locked")
                 .disabled(true)
-                .schema([Component::from(
-                    Repeater::new("archived").schema([Component::from(TextInput::new("name"))]),
-                )])
-                .into(),
-        ])
+                .schema([Repeater::new("archived").schema([TextInput::new("name")])]),
+        ))
         .submit_using(move |_, values: Value| {
             *submitted.lock().expect("lock") = values;
             async { Ok(()) }
@@ -184,18 +167,17 @@ fn fixture() -> Panel {
         .scope_using(|_| async { Ok(None) });
 
     Panel::new("admin").pages([
-        Page::new("conformance")
-            .title("Conformance")
-            .content(Schema::new(
-                [
-                    Component::from(Text::new("Fill in the form.")),
-                    form.into(),
-                    edges.into(),
-                    expressions.into(),
-                ]
-                .into_iter()
-                .chain(area_forms()),
-            )),
+        Page::new("conformance").title("Conformance").content(
+            [
+                Component::from(Text::new("Fill in the form.")),
+                form.into(),
+                edges.into(),
+                expressions.into(),
+            ]
+            .into_iter()
+            .chain(area_forms())
+            .collect::<Vec<_>>(),
+        ),
         combinations(),
         schema_layout(),
         dynamic_items(),
@@ -218,22 +200,31 @@ fn fixture() -> Panel {
         text_inputs(),
         field_bases(),
         Page::new("upload-access").content([
-            Form::new("files").schema([
-                Component::from(FileUpload::new("documents").upload(documents.clone())),
-                FileUpload::new("receipts").upload(receipts).into(),
-                FileUpload::new("restricted").upload(restricted).into(),
-                FileUpload::new("hidden").upload(documents.clone()).hidden(true).into(),
-                FileUpload::new("disabled").upload(documents.clone()).disabled(true).into(),
-                TextInput::new("ordinary").into(),
-                FileUpload::new("sibling").upload(documents.clone()).into(),
-                FileUpload::new("photo").key("archive.photo").upload(documents.clone()).into(),
-                Repeater::new("rows").key("archive.rows").into(),
-            ]),
-            Form::new("files.archive").schema([FileUpload::new("documents").upload(documents.clone())]),
+            Form::new("files").schema((
+                FileUpload::new("documents").upload(documents.clone()),
+                FileUpload::new("receipts").upload(receipts),
+                FileUpload::new("restricted").upload(restricted),
+                FileUpload::new("hidden")
+                    .upload(documents.clone())
+                    .hidden(true),
+                FileUpload::new("disabled")
+                    .upload(documents.clone())
+                    .disabled(true),
+                TextInput::new("ordinary"),
+                FileUpload::new("sibling").upload(documents.clone()),
+                FileUpload::new("photo")
+                    .key("archive.photo")
+                    .upload(documents.clone()),
+                Repeater::new("rows").key("archive.rows"),
+            )),
+            Form::new("files.archive")
+                .schema([FileUpload::new("documents").upload(documents.clone())]),
         ]),
         Page::new("file-upload").content([Form::new("files")
             .schema([
-                FileUpload::new("cover").upload(documents.clone()).required(true),
+                FileUpload::new("cover")
+                    .upload(documents.clone())
+                    .required(true),
                 FileUpload::new("photos")
                     .upload(documents)
                     .multiple(true)
@@ -270,18 +261,16 @@ fn fixture() -> Panel {
         expression_reads(),
         regressions_page(),
         select_defaults::page(),
-        Page::new("protected-defaults").content([
-            Component::from(recording(
+        Page::new("protected-defaults").content((
+            recording(
                 "form",
                 vec![
                     Repeater::new("items")
-                        .schema([
-                            Component::from(
-                                TextInput::new("kind")
-                                    .disabled(true)
-                                    .default("K")
-                                    .submitted_when_disabled(true),
-                            ),
+                        .schema((
+                            TextInput::new("kind")
+                                .disabled(true)
+                                .default("K")
+                                .submitted_when_disabled(true),
                             TextInput::new("code")
                                 .disabled(true)
                                 .default(|context: Context| async move {
@@ -290,9 +279,8 @@ fn fixture() -> Panel {
                                         context.get_string("kind").unwrap_or_default()
                                     ))
                                 })
-                                .submitted_when_disabled(true)
-                                .into(),
-                        ])
+                                .submitted_when_disabled(true),
+                        ))
                         .into(),
                     TextInput::new("plan")
                         .disabled(true)
@@ -310,28 +298,22 @@ fn fixture() -> Panel {
                         .submitted_when_disabled(true)
                         .into(),
                 ],
+            ),
+            Form::new("hooks").schema((
+                TextInput::new("category").after_state_updated(|context: Context| async move {
+                    context.set("category", "hooked");
+                    Ok(())
+                }),
+                Repeater::new("items").schema([TextInput::new("code").disabled(true).default(
+                    |context: Context| async move {
+                        Ok(format!(
+                            "from-{}",
+                            context.get_string("/category").unwrap_or_default()
+                        ))
+                    },
+                )]),
             )),
-            Form::new("hooks")
-                .schema([
-                    Component::from(TextInput::new("category").after_state_updated(
-                        |context: Context| async move {
-                            context.set("category", "hooked");
-                            Ok(())
-                        },
-                    )),
-                    Repeater::new("items")
-                        .schema([TextInput::new("code").disabled(true).default(
-                            |context: Context| async move {
-                                Ok(format!(
-                                    "from-{}",
-                                    context.get_string("/category").unwrap_or_default()
-                                ))
-                            },
-                        )])
-                        .into(),
-                ])
-                .into(),
-            Component::from(recording(
+            recording(
                 "editable",
                 vec![
                     TextInput::new("plan").disabled(true).default("free").into(),
@@ -353,380 +335,382 @@ fn fixture() -> Panel {
                         })
                         .into(),
                 ],
-            )),
-            Component::from(settled_defaults("settled-sibling", true, false)),
-            Component::from(settled_defaults("settled-alone", false, false)),
-            Component::from(settled_defaults("settled-helper", false, true)),
-            Component::from(
-                recording(
-                    "settled-label",
-                    vec![
-                        TextInput::new("plan")
-                            .hidden(true)
-                            .submitted_when_hidden(true)
-                            .into(),
-                        Repeater::new("items")
-                            .schema([
-                                Component::from(TextInput::new("label").default(
-                                    |context: Context| async move {
-                                        Ok(format!(
-                                            "label-{}",
-                                            context.get_string("../../plan").unwrap_or_default()
-                                        ))
-                                    },
-                                )),
-                                TextInput::new("code")
-                                    .disabled(true)
-                                    .submitted_when_disabled(true)
+            ),
+            settled_defaults("settled-sibling", true, false),
+            settled_defaults("settled-alone", false, false),
+            settled_defaults("settled-helper", false, true),
+            recording(
+                "settled-label",
+                vec![
+                    TextInput::new("plan")
+                        .hidden(true)
+                        .submitted_when_hidden(true)
+                        .into(),
+                    Repeater::new("items")
+                        .schema((
+                            TextInput::new("label").default(|context: Context| async move {
+                                Ok(format!(
+                                    "label-{}",
+                                    context.get_string("../../plan").unwrap_or_default()
+                                ))
+                            }),
+                            TextInput::new("code")
+                                .disabled(true)
+                                .submitted_when_disabled(true)
+                                .default(|context: Context| async move {
+                                    Ok(format!(
+                                        "code-{}",
+                                        context.get_string("label").unwrap_or_default()
+                                    ))
+                                }),
+                        ))
+                        .into(),
+                    TextInput::new("trigger")
+                        .after_state_updated(|context: Context| async move {
+                            let seen = context.get_string("items.n1.code").unwrap_or_default();
+                            context.set("seen", seen);
+                            Ok(())
+                        })
+                        .into(),
+                    TextInput::new("seen").into(),
+                ],
+            )
+            .fill_using(|_| async { Ok(json!({ "plan": "real" })) }),
+            recording(
+                "new-defaults",
+                vec![
+                    TextInput::new("source")
+                        .disabled(
+                            |context: Context| async move { Ok(context.get("phase") == "review") },
+                        )
+                        .submitted_when_disabled(true)
+                        .into(),
+                    TextInput::new("secondary_source")
+                        .disabled(
+                            |context: Context| async move { Ok(context.get("choice") == "b") },
+                        )
+                        .submitted_when_disabled(true)
+                        .into(),
+                    TextInput::new("phase")
+                        .submitted(false)
+                        .after_state_updated(|context: Context| async move {
+                            if context.get("phase") == "clear" {
+                                context.set("choice", Value::Null);
+                            } else if context.get("phase") == "assign" {
+                                context.set("choice", "a");
+                                context.set("pick", 7);
+                            }
+
+                            context.set("phase", "review");
+                            Ok(())
+                        })
+                        .into(),
+                    Section::new("Details")
+                        .schema(|context: Context| async move {
+                            if context.get("phase") != "review" {
+                                return Ok(Vec::new());
+                            }
+
+                            Ok(vec![
+                                TextInput::new("secondary_choice")
                                     .default(|context: Context| async move {
-                                        Ok(format!(
-                                            "code-{}",
-                                            context.get_string("label").unwrap_or_default()
-                                        ))
+                                        Ok(context
+                                            .get_string("secondary_source")
+                                            .unwrap_or_default())
                                     })
                                     .into(),
+                                Section::new("Choice")
+                                    .schema(|context: Context| async move {
+                                        if context.get("secondary_choice").is_null() {
+                                            return Ok(Vec::new());
+                                        }
+                                        Ok(vec![
+                                            TextInput::new("choice")
+                                                .default(|context: Context| async move {
+                                                    Ok(context
+                                                        .get_string("source")
+                                                        .unwrap_or_default())
+                                                })
+                                                .into(),
+                                        ])
+                                    })
+                                    .into(),
+                                Select::new("pick")
+                                    .multiple(|context: Context| async move {
+                                        Ok(context.get("secondary_choice") == "c")
+                                    })
+                                    .options([("7", "Seven")])
+                                    .into(),
                             ])
-                            .into(),
-                        TextInput::new("trigger")
-                            .after_state_updated(|context: Context| async move {
-                                let seen = context.get_string("items.n1.code").unwrap_or_default();
-                                context.set("seen", seen);
-                                Ok(())
-                            })
-                            .into(),
-                        TextInput::new("seen").into(),
-                    ],
-                )
-                .fill_using(|_| async { Ok(json!({ "plan": "real" })) }),
-            ),
-            Component::from(
-                recording(
-                    "new-defaults",
-                    vec![
-                        TextInput::new("source")
-                            .disabled(|context: Context| async move {
-                                Ok(context.get("phase") == "review")
-                            })
-                            .submitted_when_disabled(true)
-                            .into(),
-                        TextInput::new("secondary_source")
-                            .disabled(
-                                |context: Context| async move { Ok(context.get("choice") == "b") },
-                            )
-                            .submitted_when_disabled(true)
-                            .into(),
-                        TextInput::new("phase")
-                            .submitted(false)
-                            .after_state_updated(|context: Context| async move {
-                                if context.get("phase") == "clear" {
-                                    context.set("choice", Value::Null);
-                                } else if context.get("phase") == "assign" {
-                                    context.set("choice", "a");
-                                    context.set("pick", 7);
-                                }
-
-                                context.set("phase", "review");
-                                Ok(())
-                            })
-                            .into(),
-                        Section::new("Details")
-                            .schema(|context: Context| async move {
-                                if context.get("phase") != "review" {
-                                    return Ok(Vec::new());
-                                }
-
-                                Ok(vec![
-                                    TextInput::new("secondary_choice")
-                                        .default(|context: Context| async move {
-                                            Ok(context
-                                                .get_string("secondary_source")
-                                                .unwrap_or_default())
-                                        })
-                                        .into(),
-                                    Section::new("Choice")
-                                        .schema(|context: Context| async move {
-                                            if context.get("secondary_choice").is_null() {
-                                                return Ok(Vec::new());
-                                            }
-                                            Ok(vec![
-                                                TextInput::new("choice")
-                                                    .default(|context: Context| async move {
-                                                        Ok(context
-                                                            .get_string("source")
-                                                            .unwrap_or_default())
-                                                    })
-                                                    .into(),
-                                            ])
-                                        })
-                                        .into(),
-                                    Select::new("pick")
-                                        .multiple(|context: Context| async move {
-                                            Ok(context.get("secondary_choice") == "c")
-                                        })
-                                        .options([("7", "Seven")])
-                                        .into(),
-                                ])
-                            })
-                            .into(),
-                    ],
-                )
-                .fill_using(|_| async {
-                    Ok(json!({ "source": "b", "secondary_source": "d", "phase": "draft" }))
-                }),
-            ),
-            Component::from(
-                recording(
-                    "converted-defaults",
-                    vec![
-                        TextInput::new("mode").into(),
-                        TextInput::new("source")
-                            .disabled(|context: Context| async move { Ok(context.get("mode") == "7") })
-                            .submitted_when_disabled(true)
-                            .into(),
-                        TextInput::new("phase")
-                            .submitted(false)
-                            .after_state_updated(|context: Context| async move {
-                                if context.get("phase") == "assign" || context.get("phase") == "invalid" {
-                                    context.set("pick", 7);
-                                    context.set("cleared", Value::Null);
-                                    context.set("switching", json!([7, 8]));
-                                    context.set("rows", json!([{ "name": "written", "clear": null }]));
-                                }
-                                if context.get("phase") == "invalid" {
-                                    context.set("confirmation", Value::Null);
-                                }
-                                context.set("mode", 7);
-                                context.set("phase", "review");
-                                Ok(())
-                            })
-                            .into(),
-                        Section::new("Details")
-                            .schema(|context: Context| async move {
-                                if context.get("phase") != "review" {
-                                    return Ok(Vec::new());
-                                }
-                                Ok(vec![
-                                    TextInput::new("choice")
-                                        .default(|context: Context| async move {
-                                            Ok(context.get_string("source").unwrap_or_default())
-                                        })
-                                        .into(),
-                                    Select::new("switching")
-                                        .multiple(|context: Context| async move { Ok(context.get("choice") == "b") })
-                                        .options([("7", "Seven"), ("8", "Eight")])
-                                        .into(),
-                                    Section::new("Converted")
-                                        .schema(|context: Context| async move {
-                                            if context.get("mode") != "7" {
-                                                return Ok(Vec::new());
-                                            }
-                                            Ok(vec![
-                                                TextInput::new("after_conversion")
-                                                    .required(true)
-                                                    .default(|context: Context| async move {
-                                                        Ok(context.get_string("source").unwrap_or_default())
-                                                    })
-                                                    .into(),
-                                                Select::new("pick").options([("7", "Seven")]).default("7").into(),
-                                                EmptyList::new("cleared").into(),
-                                                TextInput::new("confirmation")
-                                                    .required(true)
-                                                    .default("confirmed")
-                                                    .into(),
-                                                Repeater::new("rows")
-                                                    .schema([
-                                                        TextInput::new("name").default("fallback").fill_using(
+                        })
+                        .into(),
+                ],
+            )
+            .fill_using(|_| async {
+                Ok(json!({ "source": "b", "secondary_source": "d", "phase": "draft" }))
+            }),
+            recording(
+                "converted-defaults",
+                vec![
+                    TextInput::new("mode").into(),
+                    TextInput::new("source")
+                        .disabled(|context: Context| async move { Ok(context.get("mode") == "7") })
+                        .submitted_when_disabled(true)
+                        .into(),
+                    TextInput::new("phase")
+                        .submitted(false)
+                        .after_state_updated(|context: Context| async move {
+                            if context.get("phase") == "assign" || context.get("phase") == "invalid"
+                            {
+                                context.set("pick", 7);
+                                context.set("cleared", Value::Null);
+                                context.set("switching", json!([7, 8]));
+                                context.set("rows", json!([{ "name": "written", "clear": null }]));
+                            }
+                            if context.get("phase") == "invalid" {
+                                context.set("confirmation", Value::Null);
+                            }
+                            context.set("mode", 7);
+                            context.set("phase", "review");
+                            Ok(())
+                        })
+                        .into(),
+                    Section::new("Details")
+                        .schema(|context: Context| async move {
+                            if context.get("phase") != "review" {
+                                return Ok(Vec::new());
+                            }
+                            Ok(vec![
+                                TextInput::new("choice")
+                                    .default(|context: Context| async move {
+                                        Ok(context.get_string("source").unwrap_or_default())
+                                    })
+                                    .into(),
+                                Select::new("switching")
+                                    .multiple(|context: Context| async move {
+                                        Ok(context.get("choice") == "b")
+                                    })
+                                    .options([("7", "Seven"), ("8", "Eight")])
+                                    .into(),
+                                Section::new("Converted")
+                                    .schema(|context: Context| async move {
+                                        if context.get("mode") != "7" {
+                                            return Ok(Vec::new());
+                                        }
+                                        Ok(vec![
+                                            TextInput::new("after_conversion")
+                                                .required(true)
+                                                .default(|context: Context| async move {
+                                                    Ok(context
+                                                        .get_string("source")
+                                                        .unwrap_or_default())
+                                                })
+                                                .into(),
+                                            Select::new("pick")
+                                                .options([("7", "Seven")])
+                                                .default("7")
+                                                .into(),
+                                            EmptyList::new("cleared").into(),
+                                            TextInput::new("confirmation")
+                                                .required(true)
+                                                .default("confirmed")
+                                                .into(),
+                                            Repeater::new("rows")
+                                                .schema([
+                                                    TextInput::new("name")
+                                                        .default("fallback")
+                                                        .fill_using(
                                                             |_: Context, value: Value| async move {
                                                                 Ok(Value::String(format!(
                                                                     "filled:{}",
-                                                                    value.as_str().unwrap_or_default()
+                                                                    value
+                                                                        .as_str()
+                                                                        .unwrap_or_default()
                                                                 )))
                                                             },
                                                         ),
-                                                        TextInput::new("clear").default("fallback"),
-                                                        TextInput::new("derived").default(
-                                                            |context: Context| async move {
-                                                                Ok(context
-                                                                    .get_string("../../source")
-                                                                    .unwrap_or_default())
-                                                            },
-                                                        ),
-                                                    ])
-                                                    .into(),
-                                            ])
-                                        })
-                                        .into(),
-                                ])
-                            })
-                            .into(),
-                    ],
-                )
-                .fill_using(|_| async { Ok(json!({ "mode": "draft", "source": "b", "phase": "draft" })) }),
-            ),
-            Component::from(
-                recording(
-                    "protected-numbers",
-                    vec![
-                        TextInput::new("mode").submitted(false).into(),
-                        TextInput::new("phase")
-                            .submitted(false)
-                            .after_state_updated(|context: Context| async move {
-                                context.set("mode", "review");
+                                                    TextInput::new("clear").default("fallback"),
+                                                    TextInput::new("derived").default(
+                                                        |context: Context| async move {
+                                                            Ok(context
+                                                                .get_string("../../source")
+                                                                .unwrap_or_default())
+                                                        },
+                                                    ),
+                                                ])
+                                                .into(),
+                                        ])
+                                    })
+                                    .into(),
+                            ])
+                        })
+                        .into(),
+                ],
+            )
+            .fill_using(|_| async {
+                Ok(json!({ "mode": "draft", "source": "b", "phase": "draft" }))
+            }),
+            recording(
+                "protected-numbers",
+                vec![
+                    TextInput::new("mode").submitted(false).into(),
+                    TextInput::new("phase")
+                        .submitted(false)
+                        .after_state_updated(|context: Context| async move {
+                            context.set("mode", "review");
 
-                                Ok(())
-                            })
-                            .into(),
-                        TextInput::new("source")
-                            .input_type(|context: Context| async move {
-                                Ok(if context.get("mode") == "review"
+                            Ok(())
+                        })
+                        .into(),
+                    TextInput::new("source")
+                        .input_type(|context: Context| async move {
+                            Ok(
+                                if context.get("mode") == "review"
                                     && context.get("trigger") == json!(7)
                                 {
                                     InputType::Integer
                                 } else {
                                     InputType::Text
-                                })
-                            })
-                            .disabled(|context: Context| async move {
-                                Ok(context.get("mode") == "review")
-                            })
-                            .submitted_when_disabled(true)
-                            .fill_using(|_: Context, value: Value| async move {
-                                let number = value
-                                    .as_str()
-                                    .and_then(|text| text.parse::<i64>().ok())
-                                    .or_else(|| value.as_i64())
-                                    .unwrap_or_default();
-
-                                Ok(Value::from(number + 1))
-                            })
-                            .into(),
-                        Select::new("choices")
-                            .options([("7", "Seven"), ("8", "Eight")])
-                            .multiple(|context: Context| async move {
-                                Ok(context.get("mode") != "review"
-                                    || context.get("trigger") == json!(7))
-                            })
-                            .disabled(|context: Context| async move {
-                                Ok(context.get("mode") == "review")
-                            })
-                            .submitted_when_disabled(true)
-                            .into(),
-                        TextInput::new("trigger")
-                            .input_type(|context: Context| async move {
-                                Ok(if context.get("mode") == "review" {
-                                    InputType::Integer
-                                } else {
-                                    InputType::Text
-                                })
-                            })
-                            .disabled(|context: Context| async move {
-                                Ok(context.get("mode") == "review")
-                            })
-                            .submitted(false)
-                            .into(),
-                        TextInput::new("reverse")
-                            .input_type(|context: Context| async move {
-                                Ok(if context.get("mode") == "review" {
-                                    InputType::Text
-                                } else {
-                                    InputType::Integer
-                                })
-                            })
-                            .hidden(|context: Context| async move {
-                                Ok(context.get("mode") == "review")
-                            })
-                            .submitted_when_hidden(true)
-                            .into(),
-                        Repeater::new("rows")
-                            .disabled(|context: Context| async move {
-                                Ok(context.get("mode") == "review")
-                            })
-                            .submitted_when_disabled(true)
-                            .schema([TextInput::new("quantity").input_type(
-                                |context: Context| async move {
-                                    Ok(if context.get("../../mode") == "review" {
-                                        InputType::Integer
-                                    } else {
-                                        InputType::Text
-                                    })
                                 },
-                            )])
-                            .into(),
-                        Section::new("Details")
-                            .schema(|context: Context| async move {
-                                if context.get("mode") != "review" {
-                                    return Ok(Vec::new());
-                                }
+                            )
+                        })
+                        .disabled(
+                            |context: Context| async move { Ok(context.get("mode") == "review") },
+                        )
+                        .submitted_when_disabled(true)
+                        .fill_using(|_: Context, value: Value| async move {
+                            let number = value
+                                .as_str()
+                                .and_then(|text| text.parse::<i64>().ok())
+                                .or_else(|| value.as_i64())
+                                .unwrap_or_default();
 
-                                Ok(vec![
-                                    TextInput::new("derived")
-                                        .default(|context: Context| async move {
-                                            Ok(if context.get("source") == json!(7)
-                                                && context.get("reverse") == "23"
-                                                && context.get("rows.0.quantity") == json!(11)
-                                            {
-                                                "converted"
-                                            } else {
-                                                "stale"
-                                            }
-                                            .to_owned())
-                                        })
-                                        .into(),
-                                    TextInput::new("protected_derived")
-                                        .disabled(true)
-                                        .submitted_when_disabled(true)
-                                        .default(|context: Context| async move {
-                                            Ok(if context.get("source") == json!(7) {
-                                                "converted"
-                                            } else {
-                                                "stale"
-                                            }
-                                            .to_owned())
-                                        })
-                                        .into(),
-                                    TextInput::new("confirmation").required(true).into(),
-                                ])
+                            Ok(Value::from(number + 1))
+                        })
+                        .into(),
+                    Select::new("choices")
+                        .options([("7", "Seven"), ("8", "Eight")])
+                        .multiple(|context: Context| async move {
+                            Ok(context.get("mode") != "review"
+                                || context.get("trigger") == json!(7))
+                        })
+                        .disabled(
+                            |context: Context| async move { Ok(context.get("mode") == "review") },
+                        )
+                        .submitted_when_disabled(true)
+                        .into(),
+                    TextInput::new("trigger")
+                        .input_type(|context: Context| async move {
+                            Ok(if context.get("mode") == "review" {
+                                InputType::Integer
+                            } else {
+                                InputType::Text
                             })
-                            .into(),
-                    ],
-                )
-                .fill_using(|_| async {
-                    Ok(json!({
-                        "mode": "draft",
-                        "source": "6",
-                        "choices": [7, 8],
-                        "trigger": "7",
-                        "reverse": 23,
-                        "rows": [{ "quantity": "11" }],
-                    }))
-                }),
-            ),
-        ]),
+                        })
+                        .disabled(
+                            |context: Context| async move { Ok(context.get("mode") == "review") },
+                        )
+                        .submitted(false)
+                        .into(),
+                    TextInput::new("reverse")
+                        .input_type(|context: Context| async move {
+                            Ok(if context.get("mode") == "review" {
+                                InputType::Text
+                            } else {
+                                InputType::Integer
+                            })
+                        })
+                        .hidden(
+                            |context: Context| async move { Ok(context.get("mode") == "review") },
+                        )
+                        .submitted_when_hidden(true)
+                        .into(),
+                    Repeater::new("rows")
+                        .disabled(
+                            |context: Context| async move { Ok(context.get("mode") == "review") },
+                        )
+                        .submitted_when_disabled(true)
+                        .schema([TextInput::new("quantity").input_type(
+                            |context: Context| async move {
+                                Ok(if context.get("../../mode") == "review" {
+                                    InputType::Integer
+                                } else {
+                                    InputType::Text
+                                })
+                            },
+                        )])
+                        .into(),
+                    Section::new("Details")
+                        .schema(|context: Context| async move {
+                            if context.get("mode") != "review" {
+                                return Ok(Vec::new());
+                            }
+
+                            Ok(vec![
+                                TextInput::new("derived")
+                                    .default(|context: Context| async move {
+                                        Ok(if context.get("source") == json!(7)
+                                            && context.get("reverse") == "23"
+                                            && context.get("rows.0.quantity") == json!(11)
+                                        {
+                                            "converted"
+                                        } else {
+                                            "stale"
+                                        }
+                                        .to_owned())
+                                    })
+                                    .into(),
+                                TextInput::new("protected_derived")
+                                    .disabled(true)
+                                    .submitted_when_disabled(true)
+                                    .default(|context: Context| async move {
+                                        Ok(if context.get("source") == json!(7) {
+                                            "converted"
+                                        } else {
+                                            "stale"
+                                        }
+                                        .to_owned())
+                                    })
+                                    .into(),
+                                TextInput::new("confirmation").required(true).into(),
+                            ])
+                        })
+                        .into(),
+                ],
+            )
+            .fill_using(|_| async {
+                Ok(json!({
+                    "mode": "draft",
+                    "source": "6",
+                    "choices": [7, 8],
+                    "trigger": "7",
+                    "reverse": 23,
+                    "rows": [{ "quantity": "11" }],
+                }))
+            }),
+        )),
     ])
 }
 
 fn schema_layout() -> Page {
     Page::new("schema-layout").content(
-        Schema::new([
-            Component::from(Section::new("Empty").key("empty").columns(4)),
+        Schema::new((
+            Section::new("Empty").key("empty").columns(4),
             Section::new("Hidden")
                 .key("hidden")
                 .column_span_full()
                 .hidden(true)
-                .schema(Schema::new([Text::new("Never sent")]).columns(4))
-                .into(),
+                .schema(Schema::new([Text::new("Never sent")]).columns(4)),
             Form::new("layout")
                 .column_span_full()
                 .fill_using(|_| async { Ok(json!({ "contacts": { "i1": {} } })) })
                 .columns([(Breakpoint::Md, 2)])
                 .gap(false)
-                .schema([
-                    Component::from(
-                        TextInput::new("mode")
-                            .default("wide")
-                            .live(true)
-                            .partially_render_components_after_state_updated(["details"]),
-                    ),
+                .schema((
+                    TextInput::new("mode")
+                        .default("wide")
+                        .live(true)
+                        .partially_render_components_after_state_updated(["details"]),
                     Section::new("Details")
                         .key("details")
                         .column_span([
@@ -744,21 +728,14 @@ fn schema_layout() -> Page {
                             } else {
                                 schema
                             })
-                        })
-                        .into(),
-                    Repeater::new("contacts")
-                        .columns(2)
-                        .schema([
-                            TextInput::new("city").default("York"),
-                            TextInput::new("country").default("GB"),
-                        ])
-                        .into(),
-                ])
-                .into(),
-            Form::new("other")
-                .schema([TextInput::new("first").default("Separate")])
-                .into(),
-        ])
+                        }),
+                    Repeater::new("contacts").columns(2).schema([
+                        TextInput::new("city").default("York"),
+                        TextInput::new("country").default("GB"),
+                    ]),
+                )),
+            Form::new("other").schema([TextInput::new("first").default("Separate")]),
+        ))
         .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
         .dense(true),
     )
@@ -780,14 +757,13 @@ fn select_counts() -> Page {
 
     Page::new("select-counts").content([accepting(
         "counts",
-        vec![
-            Component::from(TextInput::new("mode")),
+        (
+            TextInput::new("mode"),
             Select::new("tags")
                 .multiple(true)
                 .options(options())
                 .min_items(1)
-                .max_items(3)
-                .into(),
+                .max_items(3),
             Select::new("worded")
                 .multiple(true)
                 .searchable(true)
@@ -798,8 +774,7 @@ fn select_counts() -> Page {
                 .validation_messages([
                     ("min", "Pick at least :min."),
                     ("max", "Pick at most :max."),
-                ])
-                .into(),
+                ]),
             Select::new("following")
                 .multiple(true)
                 .options(options())
@@ -807,9 +782,8 @@ fn select_counts() -> Page {
                     Ok((context.get_string("mode").as_deref() == Some("strict")).then_some(1))
                 })
                 .max_items(when(strict(), Some(1), Some(3)))
-                .max_items_message(when(strict(), "Strict mode allows one.", ""))
-                .into(),
-            Select::new("single").options(options()).min_items(2).into(),
+                .max_items_message(when(strict(), "Strict mode allows one.", "")),
+            Select::new("single").options(options()).min_items(2),
             Select::new("remote")
                 .multiple(true)
                 .max_items(200)
@@ -820,9 +794,8 @@ fn select_counts() -> Page {
                         .into_iter()
                         .map(|value| SelectOption::new(value.clone(), value))
                         .collect())
-                })
-                .into(),
-        ],
+                }),
+        ),
     )])
 }
 
@@ -865,20 +838,13 @@ fn select_siblings() -> Page {
 fn select_groups() -> Page {
     Page::new("select-groups").content([accepting(
         "groups",
-        vec![
-            Component::from(
-                Select::new("nested")
-                    .options([
-                        SelectOption::new("top", "Top"),
-                        SelectOption::group(
-                            "In process",
-                            [("draft", "Draft"), ("review", "Review")],
-                        ),
-                    ])
-                    .disable_option_when(
-                        |_, value: String, _| async move { Ok(value == "review") },
-                    ),
-            ),
+        (
+            Select::new("nested")
+                .options([
+                    SelectOption::new("top", "Top"),
+                    SelectOption::group("In process", [("draft", "Draft"), ("review", "Review")]),
+                ])
+                .disable_option_when(|_, value: String, _| async move { Ok(value == "review") }),
             Select::new("grouped")
                 .multiple(true)
                 .options([SelectOption::group(
@@ -887,8 +853,7 @@ fn select_groups() -> Page {
                         SelectOption::new("published", "Published"),
                         SelectOption::new("rejected", "Rejected").disabled(true),
                     ],
-                )])
-                .into(),
+                )]),
             Select::new("remote")
                 .get_search_results_using(|_, search: String| async move {
                     Ok(vec![SelectOption::group(
@@ -898,9 +863,8 @@ fn select_groups() -> Page {
                 })
                 .get_option_labels_using(|_, _| async {
                     Ok(vec![SelectOption::group("People", [("1", "Ada")])])
-                })
-                .into(),
-        ],
+                }),
+        ),
     )])
 }
 
@@ -910,7 +874,7 @@ fn selects() -> Page {
 
     let tuning = accepting(
         "tuning",
-        vec![
+        (
             Select::new("initial")
                 .options_limit(when(state("limited").is("b"), 5_u32, 2_u32))
                 .search_debounce(|context: Context| async move {
@@ -935,31 +899,28 @@ fn selects() -> Page {
                         .into_iter()
                         .map(|value| SelectOption::new(value.clone(), format!("User {value}")))
                         .collect())
-                })
-                .into(),
+                }),
             Select::new("limited")
                 .searchable(true)
                 .options_limit(1)
                 .search_values(state("initial").is("7"))
-                .options([("a", "Alpha"), ("b", "Beta")])
-                .into(),
-        ],
+                .options([("a", "Alpha"), ("b", "Beta")]),
+        ),
     )
     .fill_using(|_| async { Ok(json!({ "initial": "7", "limited": "b" })) });
 
-    Page::new("selects").content([
-        Component::from(accepting(
+    Page::new("selects").content((
+        accepting(
             "messages",
-            vec![
-                Component::from(TextInput::new("mode")),
-                Select::new("plain").options([("a", "A")]).into(),
+            (
+                TextInput::new("mode"),
+                Select::new("plain").options([("a", "A")]),
                 Select::new("worded")
                     .selectable_placeholder(false)
                     .no_options_message("No statuses yet.")
                     .no_search_results_message("No matching statuses.")
                     .search_prompt("Type a status.")
-                    .searching_message("Looking for statuses…")
-                    .into(),
+                    .searching_message("Looking for statuses…"),
                 Select::new("computed")
                     .selectable_placeholder(|context: Context| async move {
                         Ok(context.get_string("mode").as_deref() != Some("pt"))
@@ -971,16 +932,14 @@ fn selects() -> Page {
                             "No options."
                         }
                         .to_owned())
-                    })
-                    .into(),
+                    }),
                 Select::new("following")
                     .selectable_placeholder(portuguese())
-                    .no_search_results_message(when(portuguese(), "Nenhuma opção.", ""))
-                    .into(),
-            ],
-        )),
-        Component::from(tuning),
-    ])
+                    .no_search_results_message(when(portuguese(), "Nenhuma opção.", "")),
+            ),
+        ),
+        tuning,
+    ))
 }
 
 fn option_predicates() -> Page {
@@ -1070,14 +1029,13 @@ fn option_predicates() -> Page {
             remote("remote").into(),
             remote("remotes").multiple(true).into(),
             Repeater::new("rows")
-                .schema([
-                    Component::from(TextInput::new("mode").live(true)),
+                .schema((
+                    TextInput::new("mode").live(true),
                     Select::new("local")
                         .options(options())
-                        .disable_option_when(disable)
-                        .into(),
-                    remote("remote").into(),
-                ])
+                        .disable_option_when(disable),
+                    remote("remote"),
+                ))
                 .into(),
         ],
     )])
@@ -1106,12 +1064,11 @@ fn regressions_page() -> Page {
                     .visible(move |context: Context| async move {
                         Ok(context.get_string("/mode").as_deref() == Some(owner))
                     })
-                    .schema([
-                        Component::from(TextInput::new("value")),
+                    .schema((
+                        TextInput::new("value"),
                         Repeater::new("groups")
-                            .schema([Repeater::new("members").schema([TextInput::new("value")])])
-                            .into(),
-                    ])
+                            .schema([Repeater::new("members").schema([TextInput::new("value")])]),
+                    ))
                     .into(),
             );
         }
@@ -1133,52 +1090,51 @@ fn regressions_page() -> Page {
                 Repeater::new("groups")
                     .key(owner)
                     .submitted(owner == "kept")
-                    .schema([
-                        Component::from(TextInput::new(name).rules([Rule::min_length(3)])),
+                    .schema((
+                        TextInput::new(name).rules([Rule::min_length(3)]),
                         Repeater::new("members")
-                            .schema([TextInput::new(name).rules([Rule::min_length(3)])])
-                            .into(),
-                    ])
+                            .schema([TextInput::new(name).rules([Rule::min_length(3)])]),
+                    ))
                     .into(),
             );
         }
         recording(key, schema)
     };
 
-    Page::new("regressions").content([
-        Component::from(Form::new("partial").schema([
-            Component::from(TextInput::new("mode").default("on").live(true)
+    Page::new("regressions").content((
+        Form::new("partial").schema((
+            TextInput::new("mode").default("on").live(true)
                 .partially_render_components_after_state_updated(["vault.secret", "vault.rows", "control"])
                 .after_state_updated(|context: Context| async move {
                     context.set("secret", "changed-secret");
                     context.set("rows.0.secret", "changed-row");
                     context.set("control", "checked");
                     Ok(())
-                })),
+                }),
             Section::new("Vault").key("vault")
                 .hidden(|context: Context| async move { Ok(context.get_string("mode").as_deref() != Some("on")) })
-                .schema([
-                    Component::from(TextInput::new("secret").default("server-secret")),
-                    Repeater::new("rows").schema([TextInput::new("secret")]).into(),
-                ]).into(),
-            TextInput::new("control").default("control").into(),
-        ]).fill_using(|_| async { Ok(json!({"rows": [{"secret": "server-row"}]})) })),
-        owners("owners", ["a", "b"]).into(),
-        owners("reversed", ["b", "a"]).into(),
+                .schema((
+                    TextInput::new("secret").default("server-secret"),
+                    Repeater::new("rows").schema([TextInput::new("secret")]),
+                )),
+            TextInput::new("control").default("control"),
+        )).fill_using(|_| async { Ok(json!({"rows": [{"secret": "server-row"}]})) }),
+        owners("owners", ["a", "b"]),
+        owners("reversed", ["b", "a"]),
         recording("identities", vec![
             Select::new("single").options(options()).live(true).into(),
             Select::new("multiple").multiple(true).options(options()).into(),
             Select::new("remote").get_search_results_using(move |_, _: String| async move { Ok(options()) }).get_option_labels_using(resolve).into(),
             Select::new("remotes").multiple(true).get_search_results_using(move |_, _: String| async move { Ok(options()) }).get_option_labels_using(resolve).into(),
-        ]).fill_using(|_| async { Ok(json!({"single": "0", "multiple": ["0", "00", "01", "1"], "remote": "00", "remotes": ["0", "00", "01", "1"]})) }).into(),
-        submission_owners("excluded", ["omitted", "kept"]).into(),
-        submission_owners("excluded_reversed", ["kept", "omitted"]).into(),
-        Form::new("account").into(),
-        Form::new("account.profile").schema([TextInput::new("name").default("Ada")]).into(),
-        dynamic_writer().into(),
-        reload_failure().into(),
-        reject_rows().into(),
-    ])
+        ]).fill_using(|_| async { Ok(json!({"single": "0", "multiple": ["0", "00", "01", "1"], "remote": "00", "remotes": ["0", "00", "01", "1"]})) }),
+        submission_owners("excluded", ["omitted", "kept"]),
+        submission_owners("excluded_reversed", ["kept", "omitted"]),
+        Form::new("account"),
+        Form::new("account.profile").schema([TextInput::new("name").default("Ada")]),
+        dynamic_writer(),
+        reload_failure(),
+        reject_rows(),
+    ))
 }
 
 fn reject_rows() -> Form {
@@ -1213,36 +1169,32 @@ fn reload_failure() -> Form {
 }
 
 fn dynamic_writer() -> Form {
-    Form::new("writer").schema([
-        Component::from(TextInput::new("trigger").after_state_updated(
-            |context: Context| async move {
-                context.set("mode", context.get("trigger"));
-                Ok(())
-            },
-        )),
-        TextInput::new("mode").into(),
-        TextInput::new("marker").into(),
-        Section::new("Tools")
-            .schema(|context: Context| async move {
-                let mode = context.get_string("mode").unwrap_or_default();
-                let tool = CustomComponent::new("tool", json!({}))
-                    .key("tool")
-                    .disabled(mode == "disabled");
-                let tool = match mode.as_str() {
-                    "missing" => tool,
-                    "read" => tool.method("run", |_, _: IgnoredAny| async { Ok("read") }),
-                    _ => tool.write_method("run", move |context: Context, _: IgnoredAny| {
-                        let mode = mode.clone();
-                        async move {
-                            context.set("marker", mode.as_str());
-                            Ok(mode)
-                        }
-                    }),
-                };
-                Ok(vec![tool.into()])
-            })
-            .into(),
-    ])
+    Form::new("writer").schema((
+        TextInput::new("trigger").after_state_updated(|context: Context| async move {
+            context.set("mode", context.get("trigger"));
+            Ok(())
+        }),
+        TextInput::new("mode"),
+        TextInput::new("marker"),
+        Section::new("Tools").schema(|context: Context| async move {
+            let mode = context.get_string("mode").unwrap_or_default();
+            let tool = CustomComponent::new("tool", json!({}))
+                .key("tool")
+                .disabled(mode == "disabled");
+            let tool = match mode.as_str() {
+                "missing" => tool,
+                "read" => tool.method("run", |_, _: IgnoredAny| async { Ok("read") }),
+                _ => tool.write_method("run", move |context: Context, _: IgnoredAny| {
+                    let mode = mode.clone();
+                    async move {
+                        context.set("marker", mode.as_str());
+                        Ok(mode)
+                    }
+                }),
+            };
+            Ok(vec![tool.into()])
+        }),
+    ))
 }
 
 fn expression_basics() -> Page {
@@ -1269,69 +1221,58 @@ fn expression_basics() -> Page {
 }
 
 fn expression_reads() -> Page {
-    Page::new("expression-reads").content([Form::new("form").schema([
-        Component::from(
-            Section::new("Vault")
-                .state_path("vault")
-                .hidden(true)
-                .schema([TextInput::new("pin").default("4321")]),
-        ),
+    Page::new("expression-reads").content([Form::new("form").schema((
+        Section::new("Vault")
+            .state_path("vault")
+            .hidden(true)
+            .schema([TextInput::new("pin").default("4321")]),
         TextInput::new("email")
             .email()
             .required(true)
-            .hidden(state("vault").is(json!({"pin": "4321"})))
-            .into(),
+            .hidden(state("vault").is(json!({"pin": "4321"}))),
         Text::new(when(
             state("vault").is(json!({"pin": "4321"})),
             "exposed",
             "withheld",
         ))
-        .key("audit")
-        .into(),
+        .key("audit"),
         Section::new("Address")
             .state_path("address")
-            .schema([TextInput::new("city").default("Paris")])
-            .into(),
+            .schema([TextInput::new("city").default("Paris")]),
         Text::new(when(
             state("address").is_filled(),
             "container",
             "not a field",
         ))
-        .key("container")
-        .into(),
-        Text::new(when(state("address.city").is("Paris"), "Paris", "other"))
-            .key("city-report")
-            .into(),
-    ])])
+        .key("container"),
+        Text::new(when(state("address.city").is("Paris"), "Paris", "other")).key("city-report"),
+    ))])
 }
 
 /// A text input's affixes, fixed, from a closure and from an expression.
 fn affixes_form() -> Component {
     Form::new("affixes")
-        .schema([
-            Component::from(TextInput::new("mode").live(true)),
+        .schema((
+            TextInput::new("mode").live(true),
             TextInput::new("fixed")
                 .prefix("https://")
                 .suffix(".com")
                 .inline_suffix(true)
                 .prefix_icon(filament::Heroicon::GlobeAlt)
-                .prefix_icon_color(filament::Color::Success)
-                .into(),
-            TextInput::new("callback")
-                .inline_suffix(true)
-                .suffix_icon(|context: Context| async move {
+                .prefix_icon_color(filament::Color::Success),
+            TextInput::new("callback").inline_suffix(true).suffix_icon(
+                |context: Context| async move {
                     Ok(if context.get_string("mode").as_deref() == Some("on") {
                         "heroicon-check-circle".to_owned()
                     } else {
                         String::new()
                     })
-                })
-                .into(),
+                },
+            ),
             TextInput::new("expression")
                 .prefix(when(state("mode").is("on"), "€", ""))
-                .inline_prefix(state("mode").is("on"))
-                .into(),
-        ])
+                .inline_prefix(state("mode").is("on")),
+        ))
         .into()
 }
 
@@ -1390,71 +1331,64 @@ fn text_inputs() -> Page {
         })
     };
 
-    Page::new("text-inputs").content([
-        Form::new("clipboard")
-            .schema([
-                Component::from(TextInput::new("mode").live(true)),
-                TextInput::new("defaults").into(),
-                TextInput::new("fixed")
-                    .copyable(true)
-                    .copy_message("Reference copied")
-                    .copy_message_duration(3500)
-                    .into(),
-                TextInput::new("callback")
-                    .copyable(|context: Context| async move {
-                        Ok(context.get_string("mode").as_deref() == Some("enabled"))
-                    })
-                    .copy_message(|context: Context| async move {
-                        Ok(
-                            if context.get_string("mode").as_deref() == Some("enabled") {
-                                "Ready"
-                            } else {
-                                "Waiting"
-                            }
-                            .to_owned(),
-                        )
-                    })
-                    .copy_message_duration(|context: Context| async move {
-                        Ok(
-                            if context.get_string("mode").as_deref() == Some("enabled") {
-                                3000
-                            } else {
-                                1000
-                            },
-                        )
-                    })
-                    .into(),
-                TextInput::new("expression")
-                    .copyable(state("mode").is("enabled"))
-                    .copy_message(when(state("mode").is("enabled"), "Ready", "Waiting"))
-                    .copy_message_duration(when(state("mode").is("enabled"), 3000_usize, 1000))
-                    .into(),
-                TextInput::new("reset")
-                    .copyable(|_: Context| async {
-                        Err(laravel::Error::msg("replaced clipboard callback ran"))
-                    })
-                    .copy_message(|_: Context| async {
-                        Err(laravel::Error::msg("replaced message callback ran"))
-                    })
-                    .copy_message_duration(|_: Context| async {
-                        Err(laravel::Error::msg("replaced duration callback ran"))
-                    })
-                    .copyable(true)
-                    .copy_message("")
-                    .copy_message_duration(2000)
-                    .into(),
-                TextInput::new("disabled")
-                    .copyable(true)
-                    .copy_message("Kept")
-                    .copy_message_duration(4000)
-                    .copyable(false)
-                    .disabled(true)
-                    .into(),
-            ])
-            .into(),
+    Page::new("text-inputs").content((
+        Form::new("clipboard").schema((
+            TextInput::new("mode").live(true),
+            TextInput::new("defaults"),
+            TextInput::new("fixed")
+                .copyable(true)
+                .copy_message("Reference copied")
+                .copy_message_duration(3500),
+            TextInput::new("callback")
+                .copyable(|context: Context| async move {
+                    Ok(context.get_string("mode").as_deref() == Some("enabled"))
+                })
+                .copy_message(|context: Context| async move {
+                    Ok(
+                        if context.get_string("mode").as_deref() == Some("enabled") {
+                            "Ready"
+                        } else {
+                            "Waiting"
+                        }
+                        .to_owned(),
+                    )
+                })
+                .copy_message_duration(|context: Context| async move {
+                    Ok(
+                        if context.get_string("mode").as_deref() == Some("enabled") {
+                            3000
+                        } else {
+                            1000
+                        },
+                    )
+                }),
+            TextInput::new("expression")
+                .copyable(state("mode").is("enabled"))
+                .copy_message(when(state("mode").is("enabled"), "Ready", "Waiting"))
+                .copy_message_duration(when(state("mode").is("enabled"), 3000_usize, 1000)),
+            TextInput::new("reset")
+                .copyable(|_: Context| async {
+                    Err(laravel::Error::msg("replaced clipboard callback ran"))
+                })
+                .copy_message(|_: Context| async {
+                    Err(laravel::Error::msg("replaced message callback ran"))
+                })
+                .copy_message_duration(|_: Context| async {
+                    Err(laravel::Error::msg("replaced duration callback ran"))
+                })
+                .copyable(true)
+                .copy_message("")
+                .copy_message_duration(2000),
+            TextInput::new("disabled")
+                .copyable(true)
+                .copy_message("Kept")
+                .copy_message_duration(4000)
+                .copyable(false)
+                .disabled(true),
+        )),
         affixes_form(),
         text_input_settings_form(),
-        Component::from(recording(
+        recording(
             "suggestions",
             vec![
                 TextInput::new("manufacturer")
@@ -1464,20 +1398,14 @@ fn text_inputs() -> Page {
                 models().into(),
                 TextInput::new("notes").into(),
             ],
-        )),
+        ),
         accepting(
             "vehicles",
             vec![
-                Repeater::new("cars")
-                    .schema([
-                        Component::from(TextInput::new("manufacturer").live(true)),
-                        models().into(),
-                    ])
-                    .into(),
+                Repeater::new("cars").schema((TextInput::new("manufacturer").live(true), models())),
             ],
-        )
-        .into(),
-    ])
+        ),
+    ))
 }
 
 /// Repeaters whose operations are restricted, decided for each item, or insert between items.
@@ -1486,18 +1414,12 @@ fn repeater_operations() -> Page {
     let fixed_rows = rows(&["Ada", "Grace"]);
     let between_rows = rows(&["A", "B", "C"]);
 
-    Page::new("repeater-operations").content([
-        Component::from(
-            accepting(
-                "defaults",
-                vec![
-                    Repeater::new("rows")
-                        .schema([Component::from(TextInput::new("name"))])
-                        .into(),
-                ],
-            )
-            .fill_using(|_| async { Ok(json!({ "rows": [{ "name": "Ada" }] })) }),
-        ),
+    Page::new("repeater-operations").content((
+        accepting(
+            "defaults",
+            vec![Repeater::new("rows").schema([TextInput::new("name")])],
+        )
+        .fill_using(|_| async { Ok(json!({ "rows": [{ "name": "Ada" }] })) }),
         recording(
             "fixed",
             vec![
@@ -1507,19 +1429,18 @@ fn repeater_operations() -> Page {
                     .duplicable(false)
                     .reorderable(false)
                     .add_action_alignment(Alignment::End)
-                    .schema([Component::from(TextInput::new("name"))])
+                    .schema([TextInput::new("name")])
                     .into(),
             ],
         )
         .fill_using(move |_| {
             let rows = fixed_rows.clone();
             async move { Ok(rows) }
-        })
-        .into(),
+        }),
         accepting(
             "per_item",
-            vec![
-                TextInput::new("mode").into(),
+            (
+                TextInput::new("mode"),
                 Repeater::new("rows")
                     .addable(|context: Context| async move {
                         Ok(context.get_string("mode").as_deref() != Some("closed"))
@@ -1528,17 +1449,15 @@ fn repeater_operations() -> Page {
                         Ok(context.get_string("status").as_deref() != Some("locked"))
                     })
                     .duplicable(state("status").is_not("locked"))
-                    .schema([Component::from(TextInput::new("status"))])
-                    .into(),
-            ],
+                    .schema([TextInput::new("status")]),
+            ),
         )
         .fill_using(|_| async {
             Ok(json!({ "rows": [{ "status": "open" }, { "status": "locked" }] }))
-        })
-        .into(),
+        }),
         accepting(
             "between",
-            vec![
+            (
                 Repeater::new("rows")
                     .add_between(true)
                     .add_between_action_label("Add a row here")
@@ -1547,17 +1466,15 @@ fn repeater_operations() -> Page {
                         context.set("touched", "yes");
                         Ok(())
                     })
-                    .schema([Component::from(TextInput::new("name").default("New"))])
-                    .into(),
-                TextInput::new("touched").into(),
-            ],
+                    .schema([TextInput::new("name").default("New")]),
+                TextInput::new("touched"),
+            ),
         )
         .fill_using(move |_| {
             let rows = between_rows.clone();
             async move { Ok(rows) }
-        })
-        .into(),
-    ])
+        }),
+    ))
 }
 
 /// Simple repeaters, each item holding one field: a text input, simple repeaters inside one, a
@@ -1636,56 +1553,49 @@ fn repeater_simple() -> Page {
 }
 
 fn custom_colors() -> Form {
-    Form::new("styling").schema([
-        Component::from(TextInput::new("mode")),
+    Form::new("styling").schema((
+        TextInput::new("mode"),
         Text::new("Fixed")
             .color(Color::named("navy"))
             .size(TextSize::Large)
             .weight(FontWeight::Bold)
-            .badge(true)
-            .into(),
-        Text::new("Callback")
-            .color(|context: Context| async move {
-                Ok(if context.get_string("mode").as_deref() == Some("brand") {
-                    Color::named("brand")
-                } else {
-                    Color::Indigo
-                })
+            .badge(true),
+        Text::new("Callback").color(|context: Context| async move {
+            Ok(if context.get_string("mode").as_deref() == Some("brand") {
+                Color::named("brand")
+            } else {
+                Color::Indigo
             })
-            .into(),
-        Text::new("Expression")
-            .color(when(
-                state("mode").is("brand"),
-                Color::named("brand"),
-                Color::named("navy"),
-            ))
-            .into(),
+        }),
+        Text::new("Expression").color(when(
+            state("mode").is("brand"),
+            Color::named("brand"),
+            Color::named("navy"),
+        )),
         Text::new("Reset")
             .color(|_: Context| async {
                 Err(laravel::Error::msg("the replaced color callback ran"))
             })
             .color(Color::Gray)
             .badge(true)
-            .badge(false)
-            .into(),
-    ])
+            .badge(false),
+    ))
 }
 
 fn text_colors() -> Form {
-    Form::new("styling").schema([
-        Component::from(TextInput::new("status")),
+    Form::new("styling").schema((
+        TextInput::new("status"),
         Section::new("Publication")
             .key("article")
             .state_path("article")
-            .schema([
-                Component::from(TextInput::new("status")),
-                Text::new("Default").into(),
+            .schema((
+                TextInput::new("status"),
+                Text::new("Default"),
                 Text::new("Published")
                     .color(Color::Success)
                     .size(TextSize::Large)
                     .weight(FontWeight::Bold)
-                    .badge(true)
-                    .into(),
+                    .badge(true),
                 Text::new(when(state("status").is("published"), "Published", "Draft"))
                     .color(when(
                         state("status").is("published"),
@@ -1703,20 +1613,17 @@ fn text_colors() -> Form {
                         FontWeight::Medium,
                     ))
                     .badge(state("status").is("published"))
-                    .hidden(state("status").is("hidden"))
-                    .into(),
-                Text::new("Server color")
-                    .color(|context: Context| async move {
-                        Ok(
-                            if context.get_string("status").as_deref() == Some("published") {
-                                Color::Success
-                            } else {
-                                Color::Danger
-                            },
-                        )
-                    })
-                    .into(),
-                Text::new("Secret").color(Color::Danger).hidden(true).into(),
+                    .hidden(state("status").is("hidden")),
+                Text::new("Server color").color(|context: Context| async move {
+                    Ok(
+                        if context.get_string("status").as_deref() == Some("published") {
+                            Color::Success
+                        } else {
+                            Color::Danger
+                        },
+                    )
+                }),
+                Text::new("Secret").color(Color::Danger).hidden(true),
                 Text::new("Server typography")
                     .size(|context: Context| async move {
                         Ok(
@@ -1738,8 +1645,7 @@ fn text_colors() -> Form {
                     })
                     .badge(|context: Context| async move {
                         Ok(context.get_string("status").as_deref() == Some("published"))
-                    })
-                    .into(),
+                    }),
                 Text::new("Reset")
                     .color(|_: Context| async {
                         Err(laravel::Error::msg("replaced color evaluated"))
@@ -1756,11 +1662,9 @@ fn text_colors() -> Form {
                     .badge(|_: Context| async {
                         Err(laravel::Error::msg("replaced badge evaluated"))
                     })
-                    .badge(false)
-                    .into(),
-            ])
-            .into(),
-    ])
+                    .badge(false),
+            )),
+    ))
 }
 
 fn record_items() -> Page {
@@ -1783,13 +1687,11 @@ fn record_items() -> Page {
                     Ok(context.request().header("x-record-items-locked") == Some("true"))
                 })
                 .submitted_when_disabled(true)
-                .schema([
-                    Component::from(
-                        TextInput::new("body")
+                .schema((
+                    TextInput::new("body")
                             .required(true)
                             .disabled(protected_items)
                             .submitted_when_disabled(true),
-                    ),
                     Repeater::new("parts")
                         .record_identity(true)
                         .disabled(|context: Context| async move {
@@ -1798,12 +1700,10 @@ fn record_items() -> Page {
                         .submitted_when_disabled(true)
                         .schema([TextInput::new("body")
                             .disabled(protected_items)
-                            .submitted_when_disabled(true)])
-                        .into(),
+                            .submitted_when_disabled(true)]),
                     TextEntry::new("status")
-                        .state(when(state("_record").is_filled(), "Existing", "New"))
-                        .into(),
-                ])
+                        .state(when(state("_record").is_filled(), "Existing", "New")),
+                ))
                 .into(),
         ],
     )
@@ -2125,19 +2025,17 @@ fn settled_defaults(key: &str, hidden_sibling: bool, via_helper: bool) -> Form {
 }
 
 fn sections() -> Page {
-    Page::new("sections").content([
-        Component::from(Section::new("Default")),
-        Section::new("").description("Description only").into(),
+    Page::new("sections").content((
+        Section::new("Default"),
+        Section::new("").description("Description only"),
         Section::new("Billing")
             .heading_level(HeadingLevel::H3)
-            .aside(true)
-            .into(),
+            .aside(true),
         Section::new("Reset")
             .heading_level(|_| async { Err(laravel::Error::msg("replaced heading level ran")) })
             .heading_level(HeadingLevel::H2)
             .aside(|_| async { Err(laravel::Error::msg("replaced aside ran")) })
-            .aside(false)
-            .into(),
+            .aside(false),
         Section::new("Styled")
             .label("Account")
             .icon(Heroicon::CreditCard)
@@ -2148,8 +2046,7 @@ fn sections() -> Page {
             .compact(true)
             .secondary(true)
             .divided(true)
-            .contained(false)
-            .into(),
+            .contained(false),
         Section::new("Unstyled")
             .label(|_| async { Err(laravel::Error::msg("replaced label ran")) })
             .label("")
@@ -2164,18 +2061,14 @@ fn sections() -> Page {
             .divided(|_| async { Err(laravel::Error::msg("replaced divided ran")) })
             .divided(false)
             .contained(|_| async { Err(laravel::Error::msg("replaced contained ran")) })
-            .contained(true)
-            .into(),
-        Section::new("Blank")
-            .icon(|_| async { Ok(String::new()) })
-            .into(),
+            .contained(true),
+        Section::new("Blank").icon(|_| async { Ok(String::new()) }),
         Section::new("Server")
             .icon(|_| async { Ok("heroicon-credit-card".to_owned()) })
             .icon_color(|_| async { Ok(Color::Indigo) })
             .icon_size(|_| async { Ok(IconSize::Small) })
             .compact(|_| async { Ok(true) })
-            .contained(|_| async { Ok(false) })
-            .into(),
+            .contained(|_| async { Ok(false) }),
         Section::new("Positions")
             .key("positions")
             .label("Owner")
@@ -2184,50 +2077,44 @@ fn sections() -> Page {
             .before_label([Text::new("Before label")])
             .after_label([Text::new("After label")])
             .above_content([Text::new("Above content")])
-            .below_content([Text::new("Below content")])
-            .into(),
-        Form::new("presentation")
-            .schema([
-                Component::from(TextInput::new("layout").default("card").live(true)),
-                Section::new("Billing")
-                    .key("expression")
-                    .heading(when(state("layout").is("headerless"), "", "Billing"))
-                    .heading_level(when(
-                        state("layout").is("aside"),
-                        HeadingLevel::H4,
-                        HeadingLevel::H3,
-                    ))
-                    .aside(state("layout").is("aside"))
-                    .schema([TextInput::new("name").default("Ada")])
-                    .into(),
-                Section::new("Notes")
-                    .key("callback")
-                    .heading_level(|context: Context| async move {
-                        Ok(
-                            if context.get_string("layout").as_deref() == Some("aside") {
-                                HeadingLevel::H5
-                            } else {
-                                HeadingLevel::H2
-                            },
-                        )
-                    })
-                    .aside(|context: Context| async move {
-                        Ok(context.get_string("layout").as_deref() == Some("aside"))
-                    })
-                    .into(),
-            ])
-            .into(),
-    ])
+            .below_content([Text::new("Below content")]),
+        Form::new("presentation").schema((
+            TextInput::new("layout").default("card").live(true),
+            Section::new("Billing")
+                .key("expression")
+                .heading(when(state("layout").is("headerless"), "", "Billing"))
+                .heading_level(when(
+                    state("layout").is("aside"),
+                    HeadingLevel::H4,
+                    HeadingLevel::H3,
+                ))
+                .aside(state("layout").is("aside"))
+                .schema([TextInput::new("name").default("Ada")]),
+            Section::new("Notes")
+                .key("callback")
+                .heading_level(|context: Context| async move {
+                    Ok(
+                        if context.get_string("layout").as_deref() == Some("aside") {
+                            HeadingLevel::H5
+                        } else {
+                            HeadingLevel::H2
+                        },
+                    )
+                })
+                .aside(|context: Context| async move {
+                    Ok(context.get_string("layout").as_deref() == Some("aside"))
+                }),
+        )),
+    ))
 }
 
 fn unordered_list() -> Page {
-    Page::new("unordered-list").content([
-        Component::from(UnorderedList::new()),
+    Page::new("unordered-list").content((
+        UnorderedList::new(),
         UnorderedList::new()
             .size(TextSize::Medium)
             .columns(2)
-            .schema([Text::new("Terms")])
-            .into(),
+            .schema([Text::new("Terms")]),
         recording(
             "plan",
             vec![
@@ -2273,9 +2160,8 @@ fn unordered_list() -> Page {
                     })
                     .into(),
             ],
-        )
-        .into(),
-    ])
+        ),
+    ))
 }
 
 fn section_collapse() -> Page {
@@ -2447,19 +2333,16 @@ fn received_paths(values: &Value) -> String {
 /// Live fields that render only some components, and one that renders the whole form.
 fn partial() -> Form {
     Form::new("partial")
-        .schema([
-            Component::from(
-                TextInput::new("country")
-                    .live(true)
-                    .partially_render_components_after_state_updated(["city"]),
-            ),
+        .schema((
+            TextInput::new("country")
+                .live(true)
+                .partially_render_components_after_state_updated(["city"]),
             TextInput::new("region")
                 .live(true)
-                .partially_render_after_state_updated(true)
-                .into(),
-            TextInput::new("city").into(),
-            TextInput::new("name").live(true).into(),
-        ])
+                .partially_render_after_state_updated(true),
+            TextInput::new("city"),
+            TextInput::new("name").live(true),
+        ))
         .submit_using(|_, _: Value| async { Ok(()) })
 }
 
@@ -2486,44 +2369,38 @@ fn dynamic_items() -> Page {
                             TextInput::new("value.child"),
                         ]));
                     }
-                    let parts =
-                        Checklist {
-                            field: FieldBase::new("checklist", "parts"),
-                            schema: Prop::from(|context: Context| async move {
-                                Ok(Schema::new(vec![
-                                    Component::from(TextInput::new("value").default(
-                                        context.get_string("../../kind").unwrap_or_default(),
-                                    )),
-                                    Text::new(format!(
-                                        "{}:{}",
-                                        context.item_key().unwrap_or_default(),
-                                        context.item_index().unwrap_or_default()
-                                    ))
-                                    .key("position")
-                                    .into(),
-                                ]))
+                    let parts = Checklist {
+                        field: FieldBase::new("checklist", "parts"),
+                        schema: Prop::from(|context: Context| async move {
+                            Ok(Schema::new((
+                                TextInput::new("value")
+                                    .default(context.get_string("../../kind").unwrap_or_default()),
+                                Text::new(format!(
+                                    "{}:{}",
+                                    context.item_key().unwrap_or_default(),
+                                    context.item_index().unwrap_or_default()
+                                ))
+                                .key("position"),
+                            )))
+                        }),
+                    };
+                    Ok(Schema::new((
+                        TextInput::new("kind")
+                            .default("person")
+                            .live(true)
+                            .after_state_updated(|context: Context| async move {
+                                if context.get_string("kind").as_deref() == Some("hook") {
+                                    context.set("kind", "company");
+                                }
+                                Ok(())
                             }),
-                        };
-                    Ok(Schema::new(vec![
-                        Component::from(
-                            TextInput::new("kind")
-                                .default("person")
-                                .live(true)
-                                .after_state_updated(|context: Context| async move {
-                                    if context.get_string("kind").as_deref() == Some("hook") {
-                                        context.set("kind", "company");
-                                    }
-                                    Ok(())
-                                }),
-                        ),
                         Text::new(format!(
                             "{}:{}:{}",
                             context.item_key().unwrap_or_default(),
                             context.item_index().unwrap_or_default(),
                             context.get_string("../../prefix").unwrap_or_default()
                         ))
-                        .key("position")
-                        .into(),
+                        .key("position"),
                         if kind == "company" {
                             TextInput::new("company")
                                 .default("Acme")
@@ -2531,7 +2408,6 @@ fn dynamic_items() -> Page {
                                 .helper_text(|context: Context| async move {
                                     Ok(context.get_string("company").unwrap_or_default())
                                 })
-                                .into()
                         } else {
                             TextInput::new("name")
                                 .default("Ada")
@@ -2539,10 +2415,9 @@ fn dynamic_items() -> Page {
                                 .helper_text(|context: Context| async move {
                                     Ok(context.get_string("name").unwrap_or_default())
                                 })
-                                .into()
                         },
-                        parts.into(),
-                    ])
+                        parts,
+                    ))
                     .columns(if kind == "company" { 2 } else { 1 })
                     .gap(false))
                 })
@@ -2597,11 +2472,10 @@ fn nested() -> Form {
 
                     Ok(())
                 })
-                .schema([
-                    Component::from(TextInput::new("country")),
-                    TextInput::new("city")
-                        .required(true)
-                        .after_state_updated(|context: Context| async move {
+                .schema((
+                    TextInput::new("country"),
+                    TextInput::new("city").required(true).after_state_updated(
+                        |context: Context| async move {
                             let read = |path: &str| context.get_string(path).unwrap_or_default();
                             let postcode = format!(
                                 "{} {} {} {}",
@@ -2613,10 +2487,10 @@ fn nested() -> Form {
                             context.set("postcode", postcode);
 
                             Ok(())
-                        })
-                        .into(),
-                    TextInput::new("postcode").into(),
-                ])
+                        },
+                    ),
+                    TextInput::new("postcode"),
+                ))
                 .into(),
             TextInput::new("summary").into(),
         ],
@@ -2659,16 +2533,12 @@ fn submission() -> Form {
 fn limits() -> Form {
     Form::new("limits")
         .max_items_for_processing(4)
-        .schema([
-            Component::from(
-                Repeater::new("members")
-                    .max_items_for_processing(2)
-                    .schema([Component::from(TextInput::new("name"))]),
-            ),
-            Repeater::new("notes")
-                .schema([Component::from(TextInput::new("text"))])
-                .into(),
-        ])
+        .schema((
+            Repeater::new("members")
+                .max_items_for_processing(2)
+                .schema([TextInput::new("name")]),
+            Repeater::new("notes").schema([TextInput::new("text")]),
+        ))
         .submit_using(|_, _: Value| async { Ok(()) })
 }
 
@@ -2692,12 +2562,12 @@ fn custom() -> Form {
     };
 
     Form::new("custom")
-        .schema([
-            Component::from(TextInput::new("name")),
-            tool("tool").into(),
-            tool("locked_tool").disabled(true).into(),
-            tool("hidden_tool").hidden(true).into(),
-        ])
+        .schema((
+            TextInput::new("name"),
+            tool("tool"),
+            tool("locked_tool").disabled(true),
+            tool("hidden_tool").hidden(true),
+        ))
         .submit_using(|_, _: Value| async { Ok(()) })
 }
 
@@ -2720,16 +2590,14 @@ fn converted() -> Form {
         .fill_using(|_| async {
             Ok(json!({ "count": 3, "ids": [1, 2], "members": [{ "name": "Ada" }, { "name": "Grace" }] }))
         })
-        .schema([
-            Component::from(Select::new("count").options([("3", "Three")])),
+        .schema((
+            Select::new("count").options([("3", "Three")]),
             Select::new("ids")
                 .multiple(true)
-                .options([("1", "One"), ("2", "Two")])
-                .into(),
+                .options([("1", "One"), ("2", "Two")]),
             Repeater::new("members")
-                .schema([Component::from(TextInput::new("name"))])
-                .into(),
-        ])
+                .schema([TextInput::new("name")]),
+        ))
         .submit_using(|_, _: Value| async { Ok(()) })
 }
 
@@ -2744,10 +2612,10 @@ struct Strict {
 /// A form whose submit handler's type needs a hidden field.
 fn strict() -> Form {
     Form::new("strict")
-        .schema([
-            Component::from(TextInput::new("name")),
-            TextInput::new("secret").hidden(true).into(),
-        ])
+        .schema((
+            TextInput::new("name"),
+            TextInput::new("secret").hidden(true),
+        ))
         .submit_using(|_, _: Strict| async { Ok(()) })
 }
 
@@ -2772,11 +2640,9 @@ fn quiet() -> Form {
                 .into(),
             Section::new("Locked")
                 .disabled(true)
-                .schema([Component::from(
-                    TextInput::new("inner")
-                        .submitted_when_disabled(true)
-                        .after_state_updated(touch("inner")),
-                )])
+                .schema([TextInput::new("inner")
+                    .submitted_when_disabled(true)
+                    .after_state_updated(touch("inner"))])
                 .into(),
             TextInput::new("touched").into(),
         ],
@@ -2796,7 +2662,7 @@ fn guarded_forms() -> [Component; 4] {
         guarded("guarded_section", |approved| {
             Section::new("Approval")
                 .hidden(true)
-                .schema([Component::from(approved)])
+                .schema([approved])
                 .into()
         })
         .into(),
@@ -2826,8 +2692,8 @@ fn guarded(key: &str, place: impl FnOnce(TextInput) -> Component) -> Form {
 /// A repeater whose limit a closure works out from the state, which the browser sends.
 fn plans() -> Form {
     Form::new("plans")
-        .schema([
-            Component::from(TextInput::new("plan")),
+        .schema((
+            TextInput::new("plan"),
             Repeater::new("seats")
                 .max_items_for_processing(|context: Context| async move {
                     Ok(
@@ -2838,34 +2704,27 @@ fn plans() -> Form {
                         },
                     )
                 })
-                .schema([Component::from(TextInput::new("email"))])
-                .into(),
-        ])
+                .schema([TextInput::new("email")]),
+        ))
         .submit_using(|_, _: Value| async { Ok(()) })
 }
 
 /// Texts that compare an amount with numbers.
 fn amounts() -> Form {
     Form::new("amounts")
-        .schema([
-            Component::from(TextInput::new("amount")),
-            Text::new("")
-                .key("over")
-                .content(when(
-                    state("amount").is_greater_than(10000.0),
-                    "over",
-                    "not over",
-                ))
-                .into(),
-            Text::new("")
-                .key("under")
-                .content(when(
-                    state("amount").is_less_than(-10000.0),
-                    "under",
-                    "not under",
-                ))
-                .into(),
-        ])
+        .schema((
+            TextInput::new("amount"),
+            Text::new("").key("over").content(when(
+                state("amount").is_greater_than(10000.0),
+                "over",
+                "not over",
+            )),
+            Text::new("").key("under").content(when(
+                state("amount").is_less_than(-10000.0),
+                "under",
+                "not under",
+            )),
+        ))
         .submit_using(|_, _: Value| async { Ok(()) })
 }
 
@@ -2899,7 +2758,7 @@ fn concealed() -> Form {
                 .into(),
             Section::new("Hidden")
                 .hidden(true)
-                .schema([Component::from(TextInput::new("inner"))])
+                .schema([TextInput::new("inner")])
                 .into(),
             TextInput::new("shown").hidden(value(true).is_true()).into(),
             TextInput::new("locked").disabled(true).into(),
@@ -2914,7 +2773,7 @@ fn concealed() -> Form {
 fn crowded() -> Form {
     Form::new("crowded")
         .max_items_for_processing(3)
-        .schema([Repeater::new("members").schema([Component::from(TextInput::new("name"))])])
+        .schema([Repeater::new("members").schema([TextInput::new("name")])])
         .submit_using(|_, _: Value| async { Ok(()) })
 }
 
@@ -2924,25 +2783,20 @@ fn busy() -> Form {
     let counted = Arc::clone(&runs);
 
     Form::new("busy")
-        .schema([
-            Component::from(
-                Repeater::new("entries")
-                    .max_items_for_processing(200)
-                    .schema([Component::from(TextInput::new("text").after_state_updated(
-                        move |_: Context| {
-                            counted.fetch_add(1, Ordering::SeqCst);
-                            async { Ok(()) }
-                        },
-                    ))]),
-            ),
-            Text::new("")
-                .key("runs")
-                .content(move |_: Context| {
-                    let runs = runs.load(Ordering::SeqCst);
-                    async move { Ok(format!("{runs} hooks ran")) }
-                })
-                .into(),
-        ])
+        .schema((
+            Repeater::new("entries")
+                .max_items_for_processing(200)
+                .schema([
+                    TextInput::new("text").after_state_updated(move |_: Context| {
+                        counted.fetch_add(1, Ordering::SeqCst);
+                        async { Ok(()) }
+                    }),
+                ]),
+            Text::new("").key("runs").content(move |_: Context| {
+                let runs = runs.load(Ordering::SeqCst);
+                async move { Ok(format!("{runs} hooks ran")) }
+            }),
+        ))
         .submit_using(|_, _: Value| async { Ok(()) })
 }
 
@@ -2968,18 +2822,15 @@ fn teams() -> Form {
     recording(
         "teams",
         vec![Component::from(
-            Repeater::new("teams").schema([
-                Component::from(
-                    TextInput::new("name")
+            Repeater::new("teams").schema((
+                TextInput::new("name")
                         .required(true)
                         .helper_text(|context: Context| async move {
                             Ok(format!("Team {}", context.get_string("name").unwrap_or_default()))
                         }),
-                ),
                 Repeater::new("members")
-                    .schema([
-                        Component::from(
-                            TextInput::new("who")
+                    .schema((
+                        TextInput::new("who")
                                 .required(true)
                                 .helper_text(|context: Context| async move {
                                     Ok(format!("Member {}", context.get_string("who").unwrap_or_default()))
@@ -2991,11 +2842,9 @@ fn teams() -> Form {
 
                                     Ok(())
                                 }),
-                        ),
-                        TextInput::new("copy").into(),
-                    ])
-                    .into(),
-            ]),
+                        TextInput::new("copy"),
+                    )),
+            )),
         )],
     )
     .fill_using(|_| async {
@@ -3049,32 +2898,22 @@ fn addresses() -> Form {
                 "members": [{ "name": "Ada", "meta": { "role": "admin" } }],
             }))
         })
-        .schema([
-            Component::from(
-                Section::new("Address").state_path("address").schema([
-                    Component::from(TextInput::new("city")),
-                    Repeater::new("lines")
-                        .schema([Component::from(TextInput::new("line"))])
-                        .into(),
-                ]),
-            ),
-            Repeater::new("members")
-                .schema([
-                    Component::from(TextInput::new("name")),
-                    Section::new("Meta")
-                        .state_path("meta")
-                        .schema([Component::from(TextInput::new("role").required(true))])
-                        .into(),
-                ])
-                .into(),
-            Text::new("")
-                .key("received")
-                .content(move |_: Context| {
-                    let values = shown.lock().expect("lock").clone();
-                    async move { Ok(values.unwrap_or_else(|| "Nothing received".to_owned())) }
-                })
-                .into(),
-        ])
+        .schema((
+            Section::new("Address").state_path("address").schema((
+                TextInput::new("city"),
+                Repeater::new("lines").schema([TextInput::new("line")]),
+            )),
+            Repeater::new("members").schema((
+                TextInput::new("name"),
+                Section::new("Meta")
+                    .state_path("meta")
+                    .schema([TextInput::new("role").required(true)]),
+            )),
+            Text::new("").key("received").content(move |_: Context| {
+                let values = shown.lock().expect("lock").clone();
+                async move { Ok(values.unwrap_or_else(|| "Nothing received".to_owned())) }
+            }),
+        ))
         .submit_using(move |_, values: Addresses| {
             let json = serde_json::to_string(&values)
                 .map_err(|error| laravel::Error::msg(error.to_string()));
@@ -3089,43 +2928,35 @@ fn addresses() -> Form {
 /// Edge cases of fields, kept out of `form` so its cases don't depend on them.
 fn edges() -> Form {
     Form::new("edges")
-        .schema([
-            Component::from(Repeater::new("bare").add_action_label("")),
-            Repeater::new("members")
-                .schema([Component::from(TextInput::new("name"))])
-                .into(),
-            TextInput::new("trigger")
-                .after_state_updated(|context: Context| async move {
-                    context.state().set("members", json!(["a", "b"]));
-                    context.state().set("members.a.name", "Ada");
+        .schema((
+            Repeater::new("bare").add_action_label(""),
+            Repeater::new("members").schema([TextInput::new("name")]),
+            TextInput::new("trigger").after_state_updated(|context: Context| async move {
+                context.state().set("members", json!(["a", "b"]));
+                context.state().set("members.a.name", "Ada");
 
-                    Ok(())
-                })
-                .into(),
-            TextInput::new("watch")
-                .after_state_updated(|context: Context| async move {
-                    let kind = if context.old().is_string() {
-                        "text"
-                    } else {
-                        "not text"
-                    };
-                    context.state().set("seen", kind);
+                Ok(())
+            }),
+            TextInput::new("watch").after_state_updated(|context: Context| async move {
+                let kind = if context.old().is_string() {
+                    "text"
+                } else {
+                    "not text"
+                };
+                context.state().set("seen", kind);
 
-                    Ok(())
-                })
-                .into(),
-            TextInput::new("seen").into(),
-        ])
+                Ok(())
+            }),
+            TextInput::new("seen"),
+        ))
         .submit_using(|_, _: Value| async { Ok(()) })
 }
 
 /// Settings that expressions work out from the form's state, in the browser and on the server.
 fn expressions() -> Form {
     Form::new("expressions")
-        .schema([
-            Component::from(
-                Select::new("contact_by").options([("email", "Email"), ("phone", "Phone")]),
-            ),
+        .schema((
+            Select::new("contact_by").options([("email", "Email"), ("phone", "Phone")]),
             TextInput::new("contact")
                 .label(when(
                     state("contact_by").is("phone"),
@@ -3137,39 +2968,30 @@ fn expressions() -> Form {
                     InputType::Email,
                     [case("phone", InputType::Tel)],
                 ))
-                .required(state("contact_by").is_filled())
-                .into(),
-            TextInput::new("company").into(),
+                .required(state("contact_by").is_filled()),
+            TextInput::new("company"),
             Section::new("Company")
                 .key("company_details")
                 .visible(state("company").is_filled())
-                .schema([Component::from(TextInput::new("vat").required(true))])
-                .into(),
-            TextInput::new("age").into(),
+                .schema([TextInput::new("vat").required(true)]),
+            TextInput::new("age"),
             TextInput::new("guardian")
                 .hidden(state("age").is_greater_than(17.0))
-                .required(true)
-                .into(),
-            Repeater::new("rows")
-                .schema([
-                    Component::from(TextInput::new("qty")),
-                    TextInput::new("note")
-                        .visible(state("qty").is_greater_than(0.0))
-                        .required(true)
-                        .into(),
-                ])
-                .into(),
-            TextInput::new("lock").into(),
+                .required(true),
+            Repeater::new("rows").schema((
+                TextInput::new("qty"),
+                TextInput::new("note")
+                    .visible(state("qty").is_greater_than(0.0))
+                    .required(true),
+            )),
+            TextInput::new("lock"),
             Section::new("Locks")
                 .key("locks")
                 .disabled(state("lock").is("yes"))
-                .schema([Component::from(
-                    TextInput::new("locked_name").required(true),
-                )])
-                .into(),
-            TextInput::new("probe").into(),
-            Text::new(when(state("probe").is_in(["a", "b"]), "in", "out")).into(),
-            Text::new(when(state("probe").is(1), "one", "not one")).into(),
+                .schema([TextInput::new("locked_name").required(true)]),
+            TextInput::new("probe"),
+            Text::new(when(state("probe").is_in(["a", "b"]), "in", "out")),
+            Text::new(when(state("probe").is(1), "one", "not one")),
             Text::new(when(
                 any([
                     state("probe").is_less_than(-1.5),
@@ -3180,11 +3002,10 @@ fn expressions() -> Form {
                 ]),
                 "yes",
                 "no",
-            ))
-            .into(),
-            Text::new(when(state("rows").is_in(["k1"]), "has k1", "no k1")).into(),
-            Text::new(when(state("probe").is_filled(), "filled", "blank")).into(),
-        ])
+            )),
+            Text::new(when(state("rows").is_in(["k1"]), "has k1", "no k1")),
+            Text::new(when(state("probe").is_filled(), "filled", "blank")),
+        ))
         .submit_using(|_, _: Value| async { Ok(()) })
 }
 
@@ -3192,21 +3013,21 @@ fn expressions() -> Form {
 /// that names it, kept apart from the `conformance` page so its cases don't shift those pages'
 /// indexes.
 fn combinations() -> Page {
-    Page::new("combinations").title("Combinations").content([
-        Component::from(values()),
-        checks().into(),
-        shapes().into(),
-        branches().into(),
-        paths().into(),
-        containers().into(),
-        defaults().into(),
-        nested_submission().into(),
-        liveness().into(),
-        everything().into(),
-        choices().into(),
-        customs().into(),
-        bubbling().into(),
-    ])
+    Page::new("combinations").title("Combinations").content((
+        values(),
+        checks(),
+        shapes(),
+        branches(),
+        paths(),
+        containers(),
+        defaults(),
+        nested_submission(),
+        liveness(),
+        everything(),
+        choices(),
+        customs(),
+        bubbling(),
+    ))
 }
 
 /// Numeric and integer inputs with bounds and steps, filled with text and a number.
@@ -3232,7 +3053,7 @@ fn numbers() -> Form {
 }
 
 /// A form that accepts every submission.
-fn accepting(key: &str, schema: Vec<Component>) -> Form {
+fn accepting(key: &str, schema: impl Into<Schema>) -> Form {
     Form::new(key)
         .schema(schema)
         .submit_using(|_, _: Value| async { Ok(()) })
@@ -3393,7 +3214,7 @@ struct Checklist {
 filament::field_builders!(Checklist);
 
 impl Checklist {
-    fn new(name: &str, schema: Vec<Component>) -> Self {
+    fn new(name: &str, schema: impl Into<Schema>) -> Self {
         Self {
             field: FieldBase::new("checklist", name),
             schema: Prop::fixed(schema.into()),
@@ -3461,7 +3282,7 @@ fn values() -> Form {
             Select::new("many").options([("a", "A"), ("b", "B")]).into(),
             Bag::new("bag").into(),
             Repeater::new("odd")
-                .schema([Component::from(TextInput::new("label"))])
+                .schema([TextInput::new("label")])
                 .into(),
         ],
     )
@@ -3497,16 +3318,13 @@ fn values() -> Form {
 fn checks() -> Form {
     accepting(
         "checks",
-        vec![
-            Component::from(TextInput::new("text")),
-            Select::new("pick").options([("1", "One")]).into(),
-            Select::new("picks")
-                .multiple(true)
-                .options([("1", "One")])
-                .into(),
-            TextInput::new("short").max_length(3).into(),
-            TextInput::new("needed").required(true).into(),
-        ],
+        (
+            TextInput::new("text"),
+            Select::new("pick").options([("1", "One")]),
+            Select::new("picks").multiple(true).options([("1", "One")]),
+            TextInput::new("short").max_length(3),
+            TextInput::new("needed").required(true),
+        ),
     )
 }
 
@@ -3539,54 +3357,51 @@ fn shapes() -> Form {
                 .options([("a", "A")])
                 .into(),
             Repeater::new("listed")
-                .schema([Component::from(TextInput::new("name"))])
+                .schema([TextInput::new("name")])
                 .into(),
             Repeater::new("keyed")
-                .schema([Component::from(TextInput::new("name"))])
+                .schema([TextInput::new("name")])
                 .into(),
             TextInput::new("secret")
                 .hidden(|_: Context| async { Ok(true) })
                 .into(),
             TextInput::new("locked").disabled(true).into(),
             Repeater::new("rows")
-                .schema([
-                    Component::from(TextInput::new("qty").after_state_updated(
-                        |context: Context| async move {
-                            let qty = context.get_string("qty").unwrap_or_default();
-                            context.set("meta.note", format!("{qty} ordered"));
+                .schema((
+                    TextInput::new("qty").after_state_updated(|context: Context| async move {
+                        let qty = context.get_string("qty").unwrap_or_default();
+                        context.set("meta.note", format!("{qty} ordered"));
 
-                            Ok(())
-                        },
-                    )),
+                        Ok(())
+                    }),
                     Section::new("Meta")
                         .state_path("meta")
-                        .schema([Component::from(TextInput::new("note"))])
-                        .into(),
-                ])
+                        .schema([TextInput::new("note")]),
+                ))
                 .into(),
             Repeater::new("list")
                 .after_state_updated(log("list"))
-                .schema([Component::from(
-                    Section::new("Row").after_state_updated(log("row")).schema([
-                        Component::from(TextInput::new("clear").after_state_updated(
+                .schema(
+                    [Section::new("Row").after_state_updated(log("row")).schema((
+                        TextInput::new("clear").after_state_updated(
                             |context: Context| async move {
                                 context.set("../../list", json!([]));
 
                                 Ok(())
                             },
-                        )),
-                        TextInput::new("replace")
-                            .after_state_updated(|context: Context| async move {
+                        ),
+                        TextInput::new("replace").after_state_updated(
+                            |context: Context| async move {
                                 context.set(
                                     "../../list",
                                     json!([{ "clear": "new", "replace": "new" }]),
                                 );
 
                                 Ok(())
-                            })
-                            .into(),
-                    ]),
-                )])
+                            },
+                        ),
+                    ))],
+                )
                 .into(),
             TextInput::new("log").into(),
         ],
@@ -3598,63 +3413,52 @@ fn shapes() -> Form {
 fn branches() -> Form {
     accepting(
         "branches",
-        vec![
-            Component::from(
-                Repeater::new("items").schema([
-                    Component::from(
-                        Select::new("kind")
-                            .options([("person", "Person"), ("company", "Company")])
-                            .live(true),
-                    ),
-                    TextInput::new("summary").into(),
-                    Section::new("Details")
-                        .key("details")
-                        .state_path("details")
-                        .after_state_updated(|context: Context| async move {
-                            context.set("summary", "Details changed");
+        (
+            Repeater::new("items").schema((
+                Select::new("kind")
+                    .options([("person", "Person"), ("company", "Company")])
+                    .live(true),
+                TextInput::new("summary"),
+                Section::new("Details")
+                    .key("details")
+                    .state_path("details")
+                    .after_state_updated(|context: Context| async move {
+                        context.set("summary", "Details changed");
 
-                            Ok(())
-                        })
-                        .schema(|context: Context| async move {
-                            Ok(
-                                if context.get_string("kind").as_deref() == Some("company") {
-                                    vec![Component::from(TextInput::new("company").default("Acme"))]
-                                } else {
-                                    vec![Component::from(
-                                        TextInput::new("person").default("Ada").helper_text(
-                                            |context: Context| async move {
-                                                Ok(format!(
-                                                    "Named {}",
-                                                    context
-                                                        .get_string("person")
-                                                        .unwrap_or_default()
-                                                ))
-                                            },
-                                        ),
-                                    )]
-                                },
-                            )
-                        })
-                        .into(),
-                ]),
-            ),
-            Section::new("Profile")
-                .state_path("profile")
-                .schema([
-                    Component::from(TextInput::new("mode").live(true)),
-                    Section::new("Extra")
-                        .key("extra")
-                        .schema(|context: Context| async move {
-                            Ok(if context.get_string("mode").as_deref() == Some("long") {
-                                vec![Component::from(TextInput::new("bio").default("A long bio"))]
+                        Ok(())
+                    })
+                    .schema(|context: Context| async move {
+                        Ok(
+                            if context.get_string("kind").as_deref() == Some("company") {
+                                vec![Component::from(TextInput::new("company").default("Acme"))]
                             } else {
-                                vec![Component::from(TextInput::new("tagline").default("Short"))]
-                            })
+                                vec![Component::from(
+                                    TextInput::new("person").default("Ada").helper_text(
+                                        |context: Context| async move {
+                                            Ok(format!(
+                                                "Named {}",
+                                                context.get_string("person").unwrap_or_default()
+                                            ))
+                                        },
+                                    ),
+                                )]
+                            },
+                        )
+                    }),
+            )),
+            Section::new("Profile").state_path("profile").schema((
+                TextInput::new("mode").live(true),
+                Section::new("Extra")
+                    .key("extra")
+                    .schema(|context: Context| async move {
+                        Ok(if context.get_string("mode").as_deref() == Some("long") {
+                            vec![Component::from(TextInput::new("bio").default("A long bio"))]
+                        } else {
+                            vec![Component::from(TextInput::new("tagline").default("Short"))]
                         })
-                        .into(),
-                ])
-                .into(),
-        ],
+                    }),
+            )),
+        ),
     )
 }
 
@@ -3663,32 +3467,20 @@ fn branches() -> Form {
 fn paths() -> Form {
     accepting(
         "paths",
-        vec![
-            Component::from(TextInput::new("title").live(true)),
-            TextInput::new("dup").into(),
-            Repeater::new("rows")
-                .schema([
-                    Component::from(TextInput::new("note")),
-                    Section::new("Box")
-                        .key("box")
-                        .schema([Component::from(
-                            TextInput::new("a")
-                                .live(true)
-                                .partially_render_components_after_state_updated([
-                                    "../note", "/title",
-                                ]),
-                        )])
-                        .into(),
-                    Section::new("Meta")
-                        .state_path("meta")
-                        .schema([Component::from(
-                            TextInput::new("b")
-                                .live(true)
-                                .partially_render_components_after_state_updated(["note"]),
-                        )])
-                        .into(),
-                ])
-                .into(),
+        (
+            TextInput::new("title").live(true),
+            TextInput::new("dup"),
+            Repeater::new("rows").schema((
+                TextInput::new("note"),
+                Section::new("Box").key("box").schema([TextInput::new("a")
+                    .live(true)
+                    .partially_render_components_after_state_updated(["../note", "/title"])]),
+                Section::new("Meta")
+                    .state_path("meta")
+                    .schema([TextInput::new("b")
+                        .live(true)
+                        .partially_render_components_after_state_updated(["note"])]),
+            )),
             Select::new("owner")
                 .key("finder")
                 .live(true)
@@ -3706,18 +3498,15 @@ fn paths() -> Form {
                         .into_iter()
                         .map(|value| SelectOption::new(value.clone(), format!("Owner {value}")))
                         .collect())
+                }),
+            Section::new("Twins").schema(|context: Context| async move {
+                Ok(if context.get_string("dup").as_deref() == Some("yes") {
+                    vec![TextInput::new("twin").into(), TextInput::new("twin").into()]
+                } else {
+                    vec![TextInput::new("twin").into()]
                 })
-                .into(),
-            Section::new("Twins")
-                .schema(|context: Context| async move {
-                    Ok(if context.get_string("dup").as_deref() == Some("yes") {
-                        vec![TextInput::new("twin").into(), TextInput::new("twin").into()]
-                    } else {
-                        vec![TextInput::new("twin").into()]
-                    })
-                })
-                .into(),
-        ],
+            }),
+        ),
     )
 }
 
@@ -3726,43 +3515,35 @@ fn paths() -> Form {
 fn containers() -> Form {
     accepting(
         "containers",
-        vec![
-            Component::from(
-                Section::new("Team")
-                    .key("team")
-                    .state_path("team")
-                    .schema([Repeater::new("members").schema([TextInput::new("name")])]),
-            ),
-            Repeater::new("groups")
-                .schema([
-                    Component::from(TextInput::new("title")),
-                    Section::new("Info")
-                        .state_path("info")
-                        .schema([TextInput::new("note")])
-                        .into(),
-                    Repeater::new("subs").schema([TextInput::new("x")]).into(),
-                    CustomComponent::new("filler", json!({}))
-                        .key("filler")
-                        .write_method("fill", |context: Context, _: IgnoredAny| async move {
-                            context.set("title", "Filled");
-                            context.set("info.note", "Noted");
+        (
+            Section::new("Team")
+                .key("team")
+                .state_path("team")
+                .schema([Repeater::new("members").schema([TextInput::new("name")])]),
+            Repeater::new("groups").schema((
+                TextInput::new("title"),
+                Section::new("Info")
+                    .state_path("info")
+                    .schema([TextInput::new("note")]),
+                Repeater::new("subs").schema([TextInput::new("x")]),
+                CustomComponent::new("filler", json!({}))
+                    .key("filler")
+                    .write_method("fill", |context: Context, _: IgnoredAny| async move {
+                        context.set("title", "Filled");
+                        context.set("info.note", "Noted");
 
-                            Ok(())
-                        })
-                        .into(),
-                ])
-                .into(),
+                        Ok(())
+                    }),
+            )),
             Section::new("Frozen")
                 .key("frozen")
                 .disabled(true)
-                .schema([Repeater::new("frozen_list").schema([TextInput::new("x")])])
-                .into(),
+                .schema([Repeater::new("frozen_list").schema([TextInput::new("x")])]),
             Section::new("Gone")
                 .key("gone")
                 .hidden(true)
-                .schema([Repeater::new("gone_list").schema([TextInput::new("x")])])
-                .into(),
-        ],
+                .schema([Repeater::new("gone_list").schema([TextInput::new("x")])]),
+        ),
     )
 }
 
@@ -3771,42 +3552,33 @@ fn containers() -> Form {
 fn defaults() -> Form {
     accepting(
         "defaults",
-        vec![
-            Component::from(Select::new("picked").options([("a", "A")]).default("a")),
-            Select::new("unpicked")
-                .options([("a", "A")])
-                .default("a")
-                .into(),
-            Repeater::new("rows")
-                .schema([
-                    Component::from(TextInput::new("base").default("b")),
-                    TextInput::new("derived")
-                        .default(|context: Context| async move {
+        (
+            Select::new("picked").options([("a", "A")]).default("a"),
+            Select::new("unpicked").options([("a", "A")]).default("a"),
+            Repeater::new("rows").schema((
+                TextInput::new("base").default("b"),
+                TextInput::new("derived").default(|context: Context| async move {
+                    Ok(format!(
+                        "{}!",
+                        context.get_string("base").unwrap_or_default()
+                    ))
+                }),
+                Section::new("Meta")
+                    .state_path("meta")
+                    .schema([
+                        TextInput::new("inner").default(|context: Context| async move {
                             Ok(format!(
-                                "{}!",
-                                context.get_string("base").unwrap_or_default()
+                                "{}?",
+                                context.get_string("../base").unwrap_or_default()
                             ))
-                        })
-                        .into(),
-                    Section::new("Meta")
-                        .state_path("meta")
-                        .schema([
-                            TextInput::new("inner").default(|context: Context| async move {
-                                Ok(format!(
-                                    "{}?",
-                                    context.get_string("../base").unwrap_or_default()
-                                ))
-                            }),
-                        ])
-                        .into(),
-                    TextInput::new("locked").disabled(true).default("L").into(),
-                    TextInput::new("secret")
-                        .hidden(|_: Context| async { Ok(true) })
-                        .default("S")
-                        .into(),
-                ])
-                .into(),
-        ],
+                        }),
+                    ]),
+                TextInput::new("locked").disabled(true).default("L"),
+                TextInput::new("secret")
+                    .hidden(|_: Context| async { Ok(true) })
+                    .default("S"),
+            )),
+        ),
     )
     .fill_using(|_| async { Ok(json!({ "picked": null, "rows": [{ "base": "x" }] })) })
 }
@@ -3818,29 +3590,25 @@ fn nested_submission() -> Form {
         vec![
             Component::from(TextInput::new("show").max_length(3)),
             Repeater::new("rows")
-                .schema([
-                    Component::from(TextInput::new("code")),
-                    TextInput::new("name")
-                        .submit_using(|context: Context, value: Value| async move {
+                .schema((
+                    TextInput::new("code"),
+                    TextInput::new("name").submit_using(
+                        |context: Context, value: Value| async move {
                             let code = context.get_string("code").unwrap_or_default();
 
                             Ok(Value::from(format!(
                                 "{}/{code}",
                                 value.as_str().unwrap_or_default()
                             )))
-                        })
-                        .into(),
-                    Section::new("Meta")
-                        .state_path("meta")
-                        .schema([
-                            Component::from(TextInput::new("note").submitted(false)),
-                            TextInput::new("kept").into(),
-                        ])
-                        .into(),
+                        },
+                    ),
+                    Section::new("Meta").state_path("meta").schema((
+                        TextInput::new("note").submitted(false),
+                        TextInput::new("kept"),
+                    )),
                     Repeater::new("drafts")
                         .submitted(false)
-                        .schema([TextInput::new("d")])
-                        .into(),
+                        .schema([TextInput::new("d")]),
                     TextInput::new("locked")
                         .disabled(true)
                         .submitted_when_disabled(|context: Context| async move {
@@ -3850,9 +3618,8 @@ fn nested_submission() -> Form {
                             Ok(Value::from(
                                 value.as_str().unwrap_or_default().to_uppercase(),
                             ))
-                        })
-                        .into(),
-                ])
+                        }),
+                ))
                 .into(),
             Repeater::new("extras")
                 .hidden(state("show").is_blank())
@@ -4054,63 +3821,50 @@ fn choices() -> Form {
 
     accepting(
         "choices",
-        vec![
-            Component::from(TextInput::new("tier")),
-            Select::new("plan")
-                .options(|context: Context| async move {
-                    let basic = context.get_string("tier").as_deref() == Some("basic");
+        (
+            TextInput::new("tier"),
+            Select::new("plan").options(|context: Context| async move {
+                let basic = context.get_string("tier").as_deref() == Some("basic");
 
-                    Ok(vec![
-                        SelectOption::new("free", "Free"),
-                        SelectOption::new("pro", "Pro").disabled(basic),
-                    ])
-                })
-                .into(),
-            Select::new("dup")
-                .options([
-                    SelectOption::new("a", "First").disabled(true),
-                    SelectOption::new("a", "Second"),
-                    SelectOption::new("a", "Third"),
+                Ok(vec![
+                    SelectOption::new("free", "Free"),
+                    SelectOption::new("pro", "Pro").disabled(basic),
                 ])
-                .into(),
-            Repeater::new("orders")
-                .schema([
-                    Component::from(
-                        Select::new("country")
-                            .options([("fr", "France"), ("gb", "United Kingdom")])
-                            .live(true),
-                    ),
-                    Select::new("city")
-                        .options(|context: Context| async move {
-                            Ok(match context.get_string("country").as_deref() {
-                                Some("fr") => vec![SelectOption::new("paris", "Paris")],
-                                Some("gb") => vec![SelectOption::new("london", "London")],
-                                _ => Vec::new(),
-                            })
-                        })
-                        .into(),
-                    Select::new("owner")
-                        .get_search_results_using(|context: Context, search: String| async move {
-                            let country = context
-                                .get_string("country")
-                                .unwrap_or_else(|| "-".to_owned());
+            }),
+            Select::new("dup").options([
+                SelectOption::new("a", "First").disabled(true),
+                SelectOption::new("a", "Second"),
+                SelectOption::new("a", "Third"),
+            ]),
+            Repeater::new("orders").schema((
+                Select::new("country")
+                    .options([("fr", "France"), ("gb", "United Kingdom")])
+                    .live(true),
+                Select::new("city").options(|context: Context| async move {
+                    Ok(match context.get_string("country").as_deref() {
+                        Some("fr") => vec![SelectOption::new("paris", "Paris")],
+                        Some("gb") => vec![SelectOption::new("london", "London")],
+                        _ => Vec::new(),
+                    })
+                }),
+                Select::new("owner")
+                    .get_search_results_using(|context: Context, search: String| async move {
+                        let country = context
+                            .get_string("country")
+                            .unwrap_or_else(|| "-".to_owned());
 
-                            Ok(vec![SelectOption::new(
-                                "1",
-                                format!("{search} in {country}"),
-                            )])
-                        })
-                        .get_option_labels_using(|_, values: Vec<String>| async move {
-                            Ok(values
-                                .into_iter()
-                                .map(|value| {
-                                    SelectOption::new(value.clone(), format!("Owner {value}"))
-                                })
-                                .collect())
-                        })
-                        .into(),
-                ])
-                .into(),
+                        Ok(vec![SelectOption::new(
+                            "1",
+                            format!("{search} in {country}"),
+                        )])
+                    })
+                    .get_option_labels_using(|_, values: Vec<String>| async move {
+                        Ok(values
+                            .into_iter()
+                            .map(|value| SelectOption::new(value.clone(), format!("Owner {value}")))
+                            .collect())
+                    }),
+            )),
             Select::new("people")
                 .multiple(true)
                 .get_search_results_using(|_, _: String| async { Ok(Vec::new()) })
@@ -4127,16 +3881,12 @@ fn choices() -> Form {
                             })
                             .collect())
                     }
-                })
-                .into(),
-            Text::new("")
-                .key("labels")
-                .content(move |_: Context| {
-                    let labels = labels.load(Ordering::SeqCst);
-                    async move { Ok(format!("{labels} labels")) }
-                })
-                .into(),
-        ],
+                }),
+            Text::new("").key("labels").content(move |_: Context| {
+                let labels = labels.load(Ordering::SeqCst);
+                async move { Ok(format!("{labels} labels")) }
+            }),
+        ),
     )
 }
 
@@ -4161,7 +3911,7 @@ fn customs() -> Form {
                     }),
             ),
             TextInput::new("summary").into(),
-            Checklist::new("checks", vec![Component::from(TextInput::new("entry"))])
+            Checklist::new("checks", vec![TextInput::new("entry")])
                 .max_items_for_processing(2)
                 .into(),
             Repeater::new("rows").schema([Bag::new("bag")]).into(),
@@ -4184,19 +3934,17 @@ fn customs() -> Form {
 fn bubbling() -> Form {
     accepting(
         "bubbling",
-        vec![
-            Component::from(TextInput::new("log")),
+        (
+            TextInput::new("log"),
             Section::new("Outer")
                 .after_state_updated(log("outer"))
-                .schema([
-                    Component::from(
-                        Section::new("Inner")
-                            .after_state_updated(log("inner"))
-                            .schema([
-                                Component::from(TextInput::new("a").after_state_updated(log("a"))),
-                                TextInput::new("b").after_state_updated(log("b")).into(),
-                            ]),
-                    ),
+                .schema((
+                    Section::new("Inner")
+                        .after_state_updated(log("inner"))
+                        .schema((
+                            TextInput::new("a").after_state_updated(log("a")),
+                            TextInput::new("b").after_state_updated(log("b")),
+                        )),
                     Repeater::new("rows")
                         .partially_render_components_after_state_updated(["/log"])
                         .after_state_updated(log("rows"))
@@ -4206,18 +3954,15 @@ fn bubbling() -> Form {
                                     .required(true)
                                     .after_state_updated(log("x")),
                             ])],
-                        )
-                        .into(),
-                ])
-                .into(),
+                        ),
+                )),
             CustomComponent::new("wrap", json!({}))
                 .key("wrap")
                 .after_state_updated(log("wrap"))
                 .schema([Repeater::new("list")
                     .after_state_updated(log("list"))
-                    .schema([TextInput::new("y")])])
-                .into(),
-        ],
+                    .schema([TextInput::new("y")])]),
+        ),
     )
 }
 

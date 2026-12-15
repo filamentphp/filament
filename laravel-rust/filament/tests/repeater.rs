@@ -15,19 +15,17 @@ use serde_json::{Map, Value};
 use common::{METHODS, PAGE, Submission, Submitted};
 
 fn members() -> Repeater {
-    Repeater::new("members").schema([
-        TextInput::new("name").required(true).into(),
+    Repeater::new("members").schema((
+        TextInput::new("name").required(true),
         // Reads the discount beside the repeater from inside an item.
-        Component::from(
-            TextInput::new("role").placeholder(|context: Context| async move {
-                Ok(format!(
-                    "{} at {}",
-                    context.get_string("name").unwrap_or_default(),
-                    context.get_string("../../discount").unwrap_or_default()
-                ))
-            }),
-        ),
-    ])
+        TextInput::new("role").placeholder(|context: Context| async move {
+            Ok(format!(
+                "{} at {}",
+                context.get_string("name").unwrap_or_default(),
+                context.get_string("../../discount").unwrap_or_default()
+            ))
+        }),
+    ))
 }
 
 #[laravel::test]
@@ -39,7 +37,7 @@ async fn a_repeater_fills_from_a_list_and_nests_its_items_keys_and_state_paths()
             .fill_using(|_| async {
                 Ok(json!({ "discount": "10%", "members": [{ "name": "Ada" }, { "name": "Grace", "role": "Admiral" }] }))
             })
-            .schema([TextInput::new("discount").into(), Component::from(members())]),
+            .schema((TextInput::new("discount"), members())),
     );
 
     app.get(PAGE)
@@ -224,14 +222,12 @@ async fn a_partial_item_refresh_checks_the_current_table_headers_but_a_leaf_refr
             Ok(Schema::new(fields))
         });
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(
-                TextInput::new("layout")
-                    .live(true)
-                    .partially_render_components_after_state_updated(["/members.a"]),
-            ),
-            members.into(),
-        ]),
+        Form::new("settings").schema((
+            TextInput::new("layout")
+                .live(true)
+                .partially_render_components_after_state_updated(["/members.a"]),
+            members,
+        )),
     );
     let mut values =
         json!({"layout":"full", "members":["a"], "members.a.name":"Ada", "members.a.role":"Lead"});
@@ -289,18 +285,16 @@ async fn a_dynamic_section_checks_the_settled_table_and_refreshes_it_when_switch
         })
         .after_header([Repeater::new("teams").schema([TextInput::new("name")])]);
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(
-                TextInput::new("mode")
-                    .default("full")
-                    .live(true)
-                    .partially_render_components_after_state_updated([
-                        "/members.a",
-                        "/afterHeader.teams.b",
-                    ]),
-            ),
-            section.into(),
-        ]),
+        Form::new("settings").schema((
+            TextInput::new("mode")
+                .default("full")
+                .live(true)
+                .partially_render_components_after_state_updated([
+                    "/members.a",
+                    "/afterHeader.teams.b",
+                ]),
+            section,
+        )),
     );
     app.get(PAGE).await.assert_ok().assert_inertia().equals(
         "page.schema.0.schema.1.schema.1.props.table.1.label",
@@ -393,13 +387,12 @@ async fn mixed_collections_share_limits_and_defer_local_hooks() {
                     "data": {"teams": [{"members": [{"scores": [8]}]}]}
                 }))
             })
-            .schema([
-                Component::from(TextInput::new("title")),
+            .schema((
+                TextInput::new("title"),
                 Section::new("Teams")
                     .state_path("data")
-                    .schema([Repeater::new("teams").live(true).schema([members])])
-                    .into(),
-            ]),
+                    .schema([Repeater::new("teams").live(true).schema([members])]),
+            )),
     );
     app.get(PAGE)
         .await
@@ -476,28 +469,18 @@ async fn callback_defaults_leave_a_template_for_duplication_without_running_for_
 #[laravel::test]
 async fn only_the_collection_whose_new_items_need_server_defaults_defers_addition() {
     let app = common::form_app(
-        Form::new("settings").schema([Repeater::new("teams").schema([
-            Component::from(TextInput::new("team").default("New team")),
-            Repeater::new("members")
-                .schema([
-                    Component::from(
-                        Section::new("Profile").state_path("data").schema([
-                            TextInput::new("name")
-                                .default("not transformed")
-                                .fill_using(|_, _| async { panic!("no real rows to transform") }),
-                            TextInput::new("role").default(when(
-                                state("name").is("Ada"),
-                                "lead",
-                                "member",
-                            )),
-                        ]),
-                    ),
-                    Repeater::new("tags")
-                        .simple(TextInput::new("tag").default("New"))
-                        .into(),
-                ])
-                .into(),
-        ])]),
+        Form::new("settings").schema([Repeater::new("teams").schema((
+            TextInput::new("team").default("New team"),
+            Repeater::new("members").schema((
+                Section::new("Profile").state_path("data").schema([
+                    TextInput::new("name")
+                        .default("not transformed")
+                        .fill_using(|_, _| async { panic!("no real rows to transform") }),
+                    TextInput::new("role").default(when(state("name").is("Ada"), "lead", "member")),
+                ]),
+                Repeater::new("tags").simple(TextInput::new("tag").default("New")),
+            )),
+        ))]),
     );
     app.get(PAGE)
         .await
@@ -543,27 +526,22 @@ async fn a_bound_form_keeps_layout_positions_without_rerendering_unrelated_conte
             async { Ok("Title".to_owned()) }
         });
     let app = common::form_app(
-        Form::new("settings").subject(subject).schema([
-            Component::from(title),
-            UnorderedList::new().schema([Text::new("One")]).into(),
+        Form::new("settings").subject(subject).schema((
+            title,
+            UnorderedList::new().schema([Text::new("One")]),
             Section::new("Data")
                 .key("details")
                 .state_path("data")
                 .after_header([notice])
-                .schema([
-                    Component::from(Text::new("Names")),
-                    Repeater::new("members")
-                        .simple(TextInput::new("name"))
-                        .into(),
-                    Repeater::new("manual")
-                        .schema([CustomComponent::new(
-                            "server",
-                            async |_: Context| -> laravel::Result<Value> { panic!("no real rows") },
-                        )])
-                        .into(),
-                ])
-                .into(),
-        ]),
+                .schema((
+                    Text::new("Names"),
+                    Repeater::new("members").simple(TextInput::new("name")),
+                    Repeater::new("manual").schema([CustomComponent::new(
+                        "server",
+                        async |_: Context| -> laravel::Result<Value> { panic!("no real rows") },
+                    )]),
+                )),
+        )),
     );
     let response = app
         .get(PAGE)
@@ -667,10 +645,7 @@ async fn unsupported_item_settings_keep_server_edits_without_probing_empty_rows(
             .after_header(async |_: Context| -> laravel::Result<Schema> { panic!("no rows") })]),
         Repeater::new("members")
             .schema([TextInput::new("name"), TextInput::new("name").key("again")]),
-        Repeater::new("teams").schema([
-            Component::from(Repeater::new("members")),
-            TextInput::new("members.name").into(),
-        ]),
+        Repeater::new("teams").schema((Repeater::new("members"), TextInput::new("members.name"))),
     ]
     .into_boxed_slice()
     {
@@ -684,11 +659,7 @@ async fn unsupported_item_settings_keep_server_edits_without_probing_empty_rows(
 }
 
 fn members_app() -> (Application, Value) {
-    let app = common::form_app(
-        Submitted::default()
-            .form()
-            .schema([Component::from(members())]),
-    );
+    let app = common::form_app(Submitted::default().form().schema([members()]));
     let state = json!({
         "members": ["a", "b"],
         "members.a.name": "Ada",
@@ -878,29 +849,25 @@ fn moded_members() -> Application {
         Submitted::default()
             .form()
             .fill_using(|_| async { Ok(json!({ "members": [{ "name": "Ada" }] })) })
-            .schema([
-                Component::from(Select::new("mode").options([
+            .schema((
+                Select::new("mode").options([
                     ("open", "Open"),
                     ("locked", "Locked"),
                     ("gone", "Gone"),
-                ])),
-                Component::from(TextInput::new("next").after_state_updated(
-                    |context: Context| async move {
-                        let next = context.get_string("next").unwrap_or_default();
-                        context.set("mode", next);
-                        Ok(())
-                    },
-                )),
-                Component::from(
-                    members()
-                        .disabled(|context: Context| async move {
-                            Ok(context.get_string("mode").as_deref() == Some("locked"))
-                        })
-                        .hidden(|context: Context| async move {
-                            Ok(context.get_string("mode").as_deref() == Some("gone"))
-                        }),
-                ),
-            ]),
+                ]),
+                TextInput::new("next").after_state_updated(|context: Context| async move {
+                    let next = context.get_string("next").unwrap_or_default();
+                    context.set("mode", next);
+                    Ok(())
+                }),
+                members()
+                    .disabled(|context: Context| async move {
+                        Ok(context.get_string("mode").as_deref() == Some("locked"))
+                    })
+                    .hidden(|context: Context| async move {
+                        Ok(context.get_string("mode").as_deref() == Some("gone"))
+                    }),
+            )),
     )
 }
 
@@ -969,22 +936,18 @@ async fn a_relative_path_leaves_one_level_per_parent_even_with_dots_in_names() {
         Submitted::default()
             .form()
             .fill_using(|_| async { Ok(json!({ "team": { "members": [{ "name": "Ada" }] } })) })
-            .schema([
-                TextInput::new("discount").into(),
-                Component::from(
-                    Repeater::new("team.members").schema([Component::from(
-                        TextInput::new("name")
-                            .placeholder(|context: Context| async move {
-                                Ok(context.get_string("../../discount").unwrap_or_default())
-                            })
-                            .live(true)
-                            .partially_render_components_after_state_updated([
-                                "../../discount",
-                                "/discount",
-                            ]),
-                    )]),
-                ),
-            ]),
+            .schema((
+                TextInput::new("discount"),
+                Repeater::new("team.members").schema([TextInput::new("name")
+                    .placeholder(|context: Context| async move {
+                        Ok(context.get_string("../../discount").unwrap_or_default())
+                    })
+                    .live(true)
+                    .partially_render_components_after_state_updated([
+                        "../../discount",
+                        "/discount",
+                    ])]),
+            )),
     );
     let state = json!({ "discount": "10%", "team.members": ["0"], "team.members.0.name": "Ada" });
 
@@ -1020,16 +983,14 @@ async fn a_repeater_with_dots_in_its_name_checks_deletable_inside_the_item_it_re
             .fill_using(|_| async {
                 Ok(json!({ "lock": "yes", "team": { "members": [{ "name": "Ada" }] } }))
             })
-            .schema([
-                TextInput::new("lock").into(),
-                Component::from(
-                    Repeater::new("team.members")
-                        .deletable(|context: Context| async move {
-                            Ok(context.get_string("../../lock").as_deref() != Some("yes"))
-                        })
-                        .schema([Component::from(TextInput::new("name"))]),
-                ),
-            ]),
+            .schema((
+                TextInput::new("lock"),
+                Repeater::new("team.members")
+                    .deletable(|context: Context| async move {
+                        Ok(context.get_string("../../lock").as_deref() != Some("yes"))
+                    })
+                    .schema([TextInput::new("name")]),
+            )),
     );
 
     app.get(PAGE)
@@ -1057,17 +1018,15 @@ async fn a_request_runs_a_repeaters_callbacks_once_each_time_the_values_change_n
         let runs = Arc::new(AtomicUsize::new(0));
         let counted = Arc::clone(&runs);
         let app = common::form_app(
-            Submitted::default().form().schema([
-                Component::from(TextInput::new("title").live(true)),
-                Component::from(
-                    Repeater::new("members")
-                        .disabled(move |_| {
-                            counted.fetch_add(1, Ordering::SeqCst);
-                            async { Ok(false) }
-                        })
-                        .schema([TextInput::new("name"), TextInput::new("role")]),
-                ),
-            ]),
+            Submitted::default().form().schema((
+                TextInput::new("title").live(true),
+                Repeater::new("members")
+                    .disabled(move |_| {
+                        counted.fetch_add(1, Ordering::SeqCst);
+                        async { Ok(false) }
+                    })
+                    .schema([TextInput::new("name"), TextInput::new("role")]),
+            )),
         );
         let mut state = json!({ "title": "Hi", "members": (0..count).map(|index| index.to_string()).collect::<Vec<_>>() });
 
@@ -1094,38 +1053,34 @@ async fn a_request_runs_a_repeaters_callbacks_once_each_time_the_values_change_n
 #[laravel::test]
 async fn a_hook_can_set_a_repeaters_items_as_a_list_or_an_object_of_their_values() {
     let app = common::form_app(
-        Submitted::default().form().schema([
-            Component::from(
-                Select::new("seed")
-                    .options([("list", "List"), ("object", "Object")])
-                    .after_state_updated(|context: Context| async move {
-                        if context.get_string("seed").as_deref() == Some("list") {
-                            context.set("members", json!([{ "name": "Ada" }, { "name": "Grace" }]));
-                        } else {
-                            // A key that can't key an item gets the first unused number.
-                            context.set(
-                                "members",
-                                json!({ "a.b": { "name": "Grace" }, "lead": { "name": "Ada" } }),
-                            );
-                        }
-                        Ok(())
-                    }),
-            ),
-            // Reads the items before the walk reaches the repeater, so it sees them keyed.
-            Component::from(
-                Section::new("Summary").schema(|context: Context| async move {
-                    Ok(if context.get("members").is_object() {
-                        vec![TextInput::new("notice").default("has members").into()]
+        Submitted::default().form().schema((
+            Select::new("seed")
+                .options([("list", "List"), ("object", "Object")])
+                .after_state_updated(|context: Context| async move {
+                    if context.get_string("seed").as_deref() == Some("list") {
+                        context.set("members", json!([{ "name": "Ada" }, { "name": "Grace" }]));
                     } else {
-                        Vec::new()
-                    })
+                        // A key that can't key an item gets the first unused number.
+                        context.set(
+                            "members",
+                            json!({ "a.b": { "name": "Grace" }, "lead": { "name": "Ada" } }),
+                        );
+                    }
+                    Ok(())
                 }),
-            ),
-            Component::from(Repeater::new("members").schema([
+            // Reads the items before the walk reaches the repeater, so it sees them keyed.
+            Section::new("Summary").schema(|context: Context| async move {
+                Ok(if context.get("members").is_object() {
+                    vec![TextInput::new("notice").default("has members").into()]
+                } else {
+                    Vec::new()
+                })
+            }),
+            Repeater::new("members").schema([
                 TextInput::new("name"),
                 TextInput::new("role").default("member"),
-            ])),
-        ]),
+            ]),
+        )),
     );
     let state = |seed: &str| json!({ "seed": seed, "members": ["k3f9"], "members.k3f9.name": "Old", "members.k3f9.role": "" });
 
@@ -1253,16 +1208,14 @@ async fn a_repeater_without_a_schema_still_holds_items() {
 
 #[laravel::test]
 async fn a_hook_that_sets_a_repeaters_item_keys_then_an_items_value_keeps_the_others() {
-    let app = common::form_app(Submitted::default().form().schema([
-        Component::from(TextInput::new("seed").after_state_updated(
-            |context: Context| async move {
-                context.set("members", json!(["a", "b"]));
-                context.set("members.a.name", "Ada");
-                Ok(())
-            },
-        )),
-        Component::from(Repeater::new("members").schema([TextInput::new("name")])),
-    ]));
+    let app = common::form_app(Submitted::default().form().schema((
+        TextInput::new("seed").after_state_updated(|context: Context| async move {
+            context.set("members", json!(["a", "b"]));
+            context.set("members.a.name", "Ada");
+            Ok(())
+        }),
+        Repeater::new("members").schema([TextInput::new("name")]),
+    )));
 
     app.post(METHODS)
         .json(common::update(
@@ -1298,10 +1251,10 @@ async fn a_repeater_holds_the_items_the_browser_sends_only_as_a_list_of_keys() {
 #[laravel::test]
 async fn a_repeater_keeps_the_order_of_the_item_keys_the_browser_sends() {
     let submitted = Submitted::default();
-    let app = common::form_app(submitted.form().schema([
-        Component::from(TextInput::new("title").live(true)),
-        Component::from(Repeater::new("rows").schema([TextInput::new("name")])),
-    ]));
+    let app = common::form_app(submitted.form().schema((
+        TextInput::new("title").live(true),
+        Repeater::new("rows").schema([TextInput::new("name")]),
+    )));
     let state = json!({
         "title": "x",
         "rows": ["0", "n", "m"],
@@ -1361,17 +1314,16 @@ async fn components_inside_items_read_their_nearest_parent_repeater_and_item() {
                     { "members": [{ "name": "Grace" }, { "name": "Alan" }] },
                 ] }))
             })
-            .schema([
-                TextInput::new("title").helper_text(describe).into(),
-                Component::from(Repeater::new("teams").schema([
-                    TextInput::new("title").helper_text(describe).into(),
-                    Component::from(Repeater::new("members").helper_text(describe).schema([
-                        Component::from(Section::new("Member").schema([Component::from(
-                            TextInput::new("name").helper_text(describe),
-                        )])),
-                    ])),
-                ])),
-            ]),
+            .schema((
+                TextInput::new("title").helper_text(describe),
+                Repeater::new("teams").schema((
+                    TextInput::new("title").helper_text(describe),
+                    Repeater::new("members")
+                        .helper_text(describe)
+                        .schema([Section::new("Member")
+                            .schema([TextInput::new("name").helper_text(describe)])]),
+                )),
+            )),
     );
 
     let teams = "page.schema.0.schema.1";

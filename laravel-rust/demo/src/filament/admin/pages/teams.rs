@@ -3,7 +3,7 @@ use filament::actions::{Action, ActionGroup, ActionGroupItem, Modal, ModalWidth}
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
-use filament::schemas::{Component, Method, Section, TableColumn, Text};
+use filament::schemas::{Method, Section, TableColumn, Text};
 use filament::{Color, Context, Heroicon, Page, Schema, Size};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -32,12 +32,10 @@ pub fn page() -> Page {
         .hidden_label(true)
         .grid(2)
         .placeholder("No teams")
-        .schema([
-            Component::from(
-                TextEntry::new("name")
-                    .label("Team")
-                    .placeholder("Untitled team"),
-            ),
+        .schema((
+            TextEntry::new("name")
+                .label("Team")
+                .placeholder("Untitled team"),
             RepeatableEntry::new("members")
                 .placeholder("No members")
                 .table([TableColumn::new("Member"), TableColumn::new("Role")])
@@ -50,9 +48,8 @@ pub fn page() -> Page {
                         "",
                         [case("member", "Member"), case("lead", "Team lead")],
                     )),
-                ])
-                .into(),
-        ]);
+                ]),
+        ));
 
     let form = Form::new("teams")
         .submit_action_label("Save teams")
@@ -71,25 +68,19 @@ pub fn page() -> Page {
             context.request().session()?.put(SESSION_KEY, workspace);
             Ok(())
         })
-        .schema([
-            Component::from(
-                Repeater::new("teams")
-                    .add_action_label("Add team")
-                    .max_items_for_processing(10)
-                    .schema([
-                        Component::from(
-                            TextInput::new("name")
-                                .label("Team name")
-                                .required(true)
-                                .max_length(80),
-                        ),
-                        members().into(),
-                    ]),
-            ),
-            Section::new("Directory preview")
-                .schema(Schema::new([directory]).from_state(true))
-                .into(),
-        ]);
+        .schema((
+            Repeater::new("teams")
+                .add_action_label("Add team")
+                .max_items_for_processing(10)
+                .schema((
+                    TextInput::new("name")
+                        .label("Team name")
+                        .required(true)
+                        .max_length(80),
+                    members(),
+                )),
+            Section::new("Directory preview").schema(Schema::new([directory]).from_state(true)),
+        ));
 
     let buttons = Section::new("Demo controls").columns(3).schema([
         Action::new("reset-teams")
@@ -121,16 +112,11 @@ pub fn page() -> Page {
             Text::new("Apply the member changes, then choose Save teams to keep them. Cancel an editor to leave its owner draft unchanged."),
         ]);
 
-    Page::new("teams").title("Teams").content([Component::from(
-        Section::new("Workspace teams")
+    Page::new("teams")
+        .title("Teams")
+        .content([Section::new("Workspace teams")
             .description("Organize your teams and the people in each one.")
-            .schema([
-                Component::from(form),
-                shortcuts().into(),
-                buttons.into(),
-                help.into(),
-            ]),
-    )])
+            .schema((form, shortcuts(), buttons, help))])
 }
 
 fn tools() -> ActionGroup {
@@ -257,7 +243,7 @@ fn members() -> Repeater {
                 .extra_footer_actions([rename]),
         )
         .fill_form([("name", state("name")), ("role", state("role"))])
-        .schema([Component::from(name.clone()), role.clone().into()])
+        .schema((name.clone(), role.clone()))
         .action(Method::write(|context: Context, data: Member| async move {
             context.set("name", data.name);
             context.set("role", data.role);
@@ -292,7 +278,7 @@ fn members() -> Repeater {
             TableColumn::new("Role").mark_as_required(true),
             TableColumn::new("Edit"),
         ])
-        .schema([Component::from(name), role.into(), editor.into()])
+        .schema((name, role, editor))
 }
 
 fn removal_confirmation() -> Modal {
