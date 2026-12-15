@@ -79,7 +79,10 @@
 
                     &:not(
                             :has(
-                                > .fi-sc > .fi-sc-item > * > .fi-fo-field-label-col,
+                                > .fi-sc
+                                    > .fi-sc-item
+                                    > *
+                                    > .fi-fo-field-label-col,
                                 > .fi-sc
                                     > .fi-sc-item
                                     > .fi-entry

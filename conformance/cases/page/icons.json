@@ -15,7 +15,9 @@
                         "$etc": true,
                         "panel": {
                             "$etc": true,
-                            "icons": { "modal.close-button": "heroicon-o-x-circle" }
+                            "icons": {
+                                "modal.close-button": "heroicon-o-x-circle"
+                            }
                         }
                     }
                 }

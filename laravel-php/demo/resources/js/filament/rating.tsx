@@ -9,7 +9,9 @@ export function RatingField({ stars, ...props }: RatingFieldProps) {
     const field = useField(props);
     const chosen = typeof field.value === 'number' ? field.value : 0;
     // Each radio carries the error, since a fieldset can't take focus.
-    const describedBy = [props.helperText && field.descriptionId, field.error && field.errorId].filter(Boolean).join(' ');
+    const describedBy = [props.helperText && field.descriptionId, field.error && field.errorId]
+        .filter(Boolean)
+        .join(' ');
 
     return (
         <FieldWrapper {...props} field={field} group className="demo-rating" rootProps={{ onBlur: field.blurred }}>
