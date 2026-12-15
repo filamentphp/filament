@@ -91,8 +91,8 @@ func (p *Page) NavigationGroup(group string) *Page {
 	return p
 }
 
-// RegisterNavigation(false) leaves the page out of the panel's navigation.
-// The page is still served at its URL.
+// RegisterNavigation sets whether the page appears in the panel's navigation.
+// A page left out with false is still served at its URL.
 func (p *Page) RegisterNavigation(condition bool) *Page {
 	p.hiddenFromNavigation = !condition
 
