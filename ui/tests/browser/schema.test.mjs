@@ -850,3 +850,65 @@ test('named section slots preserve form state, expressions, errors and focus thr
     await expect(footerInput).toHaveValue('Finance')
     await expect(customerInput).toHaveValue('Edited customer')
 })
+
+test('`autofocus` focuses a field when the page loads but not when it appears later, and a shown-only required mark is announced', async (context) => {
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: { submitActionLabel: 'Save', state: {} },
+                schema: [
+                    {
+                        ...field('title', 'Title'),
+                        props: {
+                            ...field('title', 'Title').props,
+                            autofocus: true,
+                        },
+                    },
+                    field('name', 'Name'),
+                    {
+                        ...field('nickname', 'Nickname'),
+                        props: {
+                            ...field('nickname', 'Nickname').props,
+                            autofocus: true,
+                        },
+                        hiddenWhen: {
+                            eq: [{ state: 'name' }, { value: '' }],
+                        },
+                    },
+                    {
+                        ...field('company', 'Company'),
+                        props: {
+                            ...field('company', 'Company').props,
+                            markedAsRequired: true,
+                        },
+                    },
+                    {
+                        ...field('code', 'Code'),
+                        props: {
+                            ...field('code', 'Code').props,
+                            required: true,
+                        },
+                    },
+                ],
+            },
+        ],
+        () => ({}),
+    )
+    await expect(page.getByLabel('Title')).toBeFocused()
+
+    const name = page.getByLabel('Name', { exact: true })
+    await name.click()
+    await name.pressSequentially('Ada')
+    await expect(page.getByLabel('Nickname')).toBeVisible()
+    await expect(name).toBeFocused()
+
+    // The input announces its own required state; a mark alone needs words.
+    await expect(page.getByLabel('Company (required)')).toBeVisible()
+    await expect(page.getByLabel('Code', { exact: true })).toHaveAttribute(
+        'required',
+        '',
+    )
+})

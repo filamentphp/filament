@@ -230,7 +230,7 @@ TextInput::make('password')
     ->hintColor('warning');
 ```
 
-You may add [actions](../actions/overview) to the hint using the `hintAction()` method. Each call adds another action:
+You may add [actions](../actions/overview) to the hint using the `hintAction()` method. Each call adds another action, and `hintActions()` adds several:
 
 ```php
 use Filament\Actions\Action;

@@ -111,7 +111,7 @@ export function FieldWrapper({
     field,
     slots = {},
     group = false,
-    announceRequired = group,
+    announceRequired,
     labelSuffix,
     className,
     rootProps,
@@ -120,9 +120,14 @@ export function FieldWrapper({
     const fallbackId = useId()
     const labelId = `${field.id ?? fallbackId}-label`
 
-    // Only on mount, as the page loads, never when props change later.
+    // Only on mount, and only while nothing else has focus, so a field that
+    // appears later, such as in a new repeater item, doesn't take it from the
+    // control the user is using.
     useEffect(() => {
-        if (autofocus && field.id) document.getElementById(field.id)?.focus()
+        const active = document.activeElement
+        if (autofocus && field.id && (!active || active === document.body)) {
+            document.getElementById(field.id)?.focus()
+        }
     }, [])
 
     const root = withInputAttributes(extraFieldWrapperAttributes, {
@@ -146,7 +151,10 @@ export function FieldWrapper({
                 {(markedAsRequired ?? required) && !disabled && (
                     <>
                         <sup className="fi-fo-field-label-required-mark" />
-                        {announceRequired && (
+                        {/* A control announces its own required state, but not a mark the field only shows. */}
+                        {(announceRequired ??
+                            (group ||
+                                (markedAsRequired === true && !required))) && (
                             <span className="fi-sr-only"> (required)</span>
                         )}
                     </>

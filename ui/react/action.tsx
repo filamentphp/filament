@@ -636,9 +636,14 @@ export function Action({
             : undefined
     const attributes = {
         ...Object.fromEntries(
-            Object.entries(extraAttributes ?? {}).filter(([key]) =>
-                /^(?:id|title|aria-describedby|data-(?!fi-)[\w-]+)$/.test(key),
-            ),
+            Object.entries(extraAttributes ?? {})
+                .filter(([key]) =>
+                    /^(?:id|title|aria-describedby|data-(?!fi-)[\w-]+)$/.test(
+                        key,
+                    ),
+                )
+                // An attribute without a value, as other components render it.
+                .map(([key, value]) => [key, value === true ? '' : value]),
         ),
         ...scoped,
         ref: (node: HTMLElement | null) => {
@@ -689,9 +694,10 @@ export function Action({
             </Tooltip>
         )
     }
+    const Control = scope.content === undefined ? Button : UnstyledButton
     if (safeUrl && !surface && !postToUrl) {
         const link = (
-            <Button
+            <Control
                 {...attributes}
                 render={
                     <a
@@ -701,14 +707,13 @@ export function Action({
                     />
                 }
             >
-                {content}
-            </Button>
+                {scope.content ?? content}
+            </Control>
         )
 
         return wrap(scope.toolbar ? <ToolbarLink render={link} /> : link, true)
     }
 
-    const Control = scope.content === undefined ? Button : UnstyledButton
     const trigger = (
         <Control
             {...attributes}

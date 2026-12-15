@@ -719,6 +719,26 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
                 },
             ],
         },
+        {
+            ...entry('Profile', 'Grace'),
+            schema: [
+                {
+                    type: 'slot',
+                    key: 'profile.@action',
+                    props: { slot: 'action' },
+                    schema: [
+                        {
+                            ...button('profile.@action.view', 'View'),
+                            props: {
+                                ...button('profile.@action.view', 'View').props,
+                                url: '/people/7',
+                                action: null,
+                            },
+                        },
+                    ],
+                },
+            ],
+        },
         entry('Nickname', null, {
             placeholder: 'None',
             tooltip: 'Not shown',
@@ -741,6 +761,14 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
         'customer.@action.edit',
     )
     await expect(customer.getByRole('button', { name: 'Edit' })).toHaveCount(0)
+
+    // An action that opens a URL links the value instead of showing its own button.
+    const profile = page.getByRole('group', { name: 'Profile' })
+    await expect(profile.getByRole('link', { name: 'Grace' })).toHaveAttribute(
+        'href',
+        '/people/7',
+    )
+    await expect(profile.getByText('View')).toHaveCount(0)
 
     const nickname = page
         .getByRole('group', { name: 'Nickname' })
