@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-A form holds fields, loads their values, validates them and passes them to your submit handler. Create one with `Form::make()`, passing its [key](../03-schemas/01-overview.md#setting-component-keys), and add it to a page's schema:
+A form holds fields, loads their values, validates them and passes them to your submit handler. Create one with `Form::make()`, passing its [key](../schemas/overview#setting-component-keys), and add it to a page's schema:
 
 ```php
 use App\Models\User;
@@ -35,20 +35,20 @@ Page::make('settings')
     ]);
 ```
 
-For Eloquent writes, you may opt into [persistence](08-persistence.md) instead of `fillUsing()` and `submitUsing()`. Each form then creates or updates its own root and mapped owned relationships. [Subjects](07-subjects.md) alone remain passive.
+To load and save an Eloquent record instead, use [persistence](persistence). To give callbacks a record without saving it, bind a [subject](subjects).
 
 ## Adding fields
 
 Filament provides these fields:
 
-- [Text input](02-text-input.md)
-- [Select](03-select.md)
-- [File upload](10-file-upload.md)
-- [Repeater](04-repeater.md)
+- [Text input](text-input)
+- [Select](select)
+- [File upload](file-upload)
+- [Repeater](repeater)
 
-You may also build your own [custom fields](06-custom-fields.md).
+You may also build your own [custom fields](custom-fields).
 
-A field's name is its [state path](../03-schemas/01-overview.md#nesting-state) relative to the components around it, and its [key](../03-schemas/01-overview.md#setting-component-keys) unless you set another.
+A field's name is its [state path](../schemas/overview#nesting-state) relative to the components around it, and its [key](../schemas/overview#setting-component-keys) unless you set another.
 
 ## Filling a form
 
@@ -65,7 +65,7 @@ Fields without a value there use their [default](#setting-the-default-value-of-a
 
 <DynamicSetting language="php" methods="fillUsing()" expressions="none" />
 
-Each field converts its filled value to the type its React component sends back, so a text input's integer becomes text. When a dynamic section adds a field, [persistence](08-persistence.md#mapping-allowed-attributes) checks the record for a stored value before using the default.
+Each field converts its filled value to the type its React component sends back, so a text input's integer becomes text. When a dynamic section adds a field, [persistence](persistence#mapping-allowed-attributes) checks the record for a stored value before using the default.
 
 ### Changing a field's filled value
 
@@ -78,11 +78,11 @@ TextInput::make('slug')
     ->fillUsing(static fn (?string $state): string => strtolower(trim($state ?? '')));
 ```
 
-The callback also runs for defaults introduced later, such as fields in a new repeater item. It doesn't run on browser-submitted values, values written by hooks or old values. Each callback gets an isolated copy of the form's state, so return the transformed value instead of setting it. Calling `fillUsing()` again replaces the previous callback.
+It also runs for defaults filled later, such as the fields of a new repeater item, but not for values from the browser or hooks. Return the transformed value instead of setting it.
 
 <DynamicSetting language="php" methods="fillUsing()" expressions="none" />
 
-Fields fill in schema order. A callback reading a sibling sees its transformed value if that sibling has already filled, otherwise its raw loaded value or no value if it has no loaded value. Place dependencies earlier in the schema, or normalize shared source data in the form's `fillUsing()`.
+Fields fill in schema order, so a callback that reads a sibling sees its transformed value only if the sibling comes first.
 
 ## Submitting a form
 
@@ -100,17 +100,13 @@ Form::make('settings')
 ```
 
 > [!WARNING]
-> The submitted values come from the browser, so check what the user may change from the request, as [authorizing users](../07-security/01-authorizing-users.md) explains.
+> The submitted values come from the browser, so check what the user may change from the request, as [authorizing users](../security/authorizing-users) explains.
 
-Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `fillUsing()` loads.
+Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler. The form then shows the values that `fillUsing()` loads.
 
-In `submitUsing()`, request `array $arguments` to read the [submit action's arguments](../06-actions/02-modals.md#customizing-the-footer) separately from the validated fields. On a page form or a form submitted independently in a modal, these arguments apply only to the submit handler. They override matching opening arguments without changing the form state. Validate them before use and authorize the requested operation on the server.
+An empty text input or single select submits `null`, and an empty [multiple select](select#choosing-several-options) submits an empty array. Map `$data` to your application's types yourself.
 
-If the handler succeeds but reloading or rendering the form throws, Filament reports the exception to Laravel and tells the user the save succeeded without returning stale form data. Reload the page before making more changes. Retrying the submission could repeat the write.
-
-An empty text input or single select submits `null`. An empty [multiple select](03-select.md#choosing-several-options) submits an empty array.
-
-Hidden and disabled fields are omitted by default. Filament doesn't hydrate an object or model from `$data`; map it to your application's types yourself.
+You may request `array $arguments` to read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser.
 
 ### Returning validation errors from the submit handler
 
@@ -128,9 +124,7 @@ Form::make('settings')
     });
 ```
 
-For a [repeater](04-repeater.md), use zero-based positions in the list your handler receives. For example, `teams.0.members.1.email` identifies the second member of the first team, even after reordering. For a simple repeater of email addresses, use `emails.0` for the first address. Filament matches those positions to the items in the browser.
-
-Use `0` for the first position, without a sign or extra zeros. If the position is invalid, the repeater wasn't submitted, or its `submitUsing()` changed the list, Filament shows the message on the form instead of guessing which item it belongs to. Rules on the fields inside each item still use the field's own state path.
+For a [repeater](repeater), use positions in the list your handler receives, starting at `0`. For example, `teams.0.members.1.email` is the second member of the first team.
 
 ### Changing the submit button's label
 
@@ -145,7 +139,7 @@ Form::make('settings')
 
 <DynamicSetting language="php" methods="submitActionLabel()" expressions="server" />
 
-The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. Pass `null` to hide the button when a [modal footer](../06-actions/02-modals.md#customizing-the-footer) submits the form instead.
+The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. Pass `null` to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
 
 ## Setting a field's label
 
@@ -194,7 +188,7 @@ TextInput::make('site_name')
     ->default('Acme Inc.');
 ```
 
-To show an existing [file upload](10-file-upload.md), fill the form with an authorized application ID.
+To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
 ## Validating fields
 
@@ -238,12 +232,12 @@ TextInput::make('seats')
 
 <DynamicSetting language="php" methods="rules()" expressions="none" />
 
-A rule that names another field, such as `same:email` or `required_if:plan,team`, reads it relative to the object holding the field, as `Get` does. Inside a [repeater](04-repeater.md) item, `same:email` reads the item's `email`, not the form's. Rules can't reach a field outside that object, such as with `../`. Read it with `Get` in a `rules()` callback instead.
+A rule that names another field, such as `same:email` or `required_if:plan,team`, reads it relative to the object holding the field, as `Get` does. Inside a [repeater](repeater) item, `same:email` reads the item's `email`, not the form's. Rules can't reach a field outside that object, such as with `../`. Read it with `Get` in a `rules()` callback instead.
 
 Rules read values after each field's built-in conversion, such as an empty text input to `null`, and before any `submitUsing()` callback. They include fields left out of the submission with `submitted(false)`. A disabled field or one hidden by a fixed value or callback contributes its protected server value. A field hidden by an expression retains the browser's value. A repeater inside the object holds its items as an array keyed by item key, not as a list.
 
 > [!WARNING]
-> Rules see values from the browser. Scope database rules such as `Rule::exists()` and `Rule::unique()` to the records the user may access, as [authorizing users](../07-security/01-authorizing-users.md) explains.
+> Rules see values from the browser. Scope database rules such as `Rule::exists()` and `Rule::unique()` to the records the user may access, as [authorizing users](../security/authorizing-users) explains.
 
 Laravel exclusion rules, such as `exclude_if`, run first and omit the field from the submit handler and its submission transform. They don't remove it from the rendered form.
 
@@ -298,7 +292,7 @@ TextInput::make('token')
     ->rules(['min:10']);
 ```
 
-`validated(false)` can't skip validation of a submitted browser value. [Disabled](#disabling-a-field) and [hidden](#hiding-a-field) fields skip validation by default. If you opt into submitting them, Filament validates browser values but normally skips protected server values. [File uploads](10-file-upload.md) also validate submitted server values because access can change. A repeater that skips validation skips the fields inside its items too.
+`validated(false)` can't skip validation of a submitted browser value. [Disabled](#disabling-a-field) and [hidden](#hiding-a-field) fields skip validation by default. If you opt into submitting them, Filament validates browser values but normally skips protected server values. [File uploads](file-upload) also validate submitted server values because access can change. A repeater that skips validation skips the fields inside its items too.
 
 ## Disabling a field
 
@@ -327,9 +321,7 @@ TextInput::make('slug')
     ->submittedWhenDisabled();
 ```
 
-When a field that isn't disabled shares its [state path](../03-schemas/01-overview.md#nesting-state), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
-
-Avoid disabling a field based on its own value: restoring its protected server value can reverse that decision and create a cycle. Read an independent controlling field or authorized server state instead. Browser state that does not settle within 32 passes fails with a `422` error on `state`; a cycle introduced by a hook or writing method is a server error.
+Don't disable a field based on its own value, since restoring its server value can reverse the decision. Read another field or the request instead.
 
 ## Hiding a field
 
@@ -360,14 +352,7 @@ TextInput::make('company_name')
     ->submittedWhenHidden();
 ```
 
-A field hidden by a fixed value or a callback submits its initial value, as a disabled field does. Hooks and submit handlers see the restored protected values after protection settles. Only a field that an expression hides keeps the browser's value, since the user can show it again, so that value is validated.
-
-> [!WARNING]
-> Schema, visibility, disabled-state, default and options callbacks can temporarily read browser-supplied values for protected fields before Filament restores them. Keep these callbacks free of side effects: Filament cannot undo work they perform. Hooks and submit handlers receive the settled protected values. Base access decisions on authorized subjects and the request, never on form state alone.
-
-An expression reads a field hidden by a fixed value or a callback as `null`, in the browser and on the server; read its value in a callback instead.
-
-A field that is both hidden and disabled needs both methods. A [repeater](04-repeater.md) that opts in submits the fields inside its items too.
+A field hidden by a fixed value or a callback submits the value the server has for it, as a disabled field does. A field that an expression hides submits the browser's value, which is validated. A field that is both hidden and disabled needs both methods, and a [repeater](repeater) that opts in submits the fields inside its items too.
 
 ## Changing a field's submitted value
 
@@ -427,14 +412,14 @@ Calling `extraInputAttributes()` again replaces the previous attributes. Pass `m
 
 ## Field callbacks
 
-Every callback, whether it works out a [setting](../03-schemas/05-expressions.md) or is a callback such as `fillUsing()` or a hook, requests only the arguments it needs, by name or type, in any order:
+Every callback, whether it works out a [setting](../schemas/expressions) or is a callback such as `fillUsing()` or a hook, requests only the arguments it needs, by name or type, in any order:
 
 - `Context $context` is the scoped context.
 - `Request $request` is the current request. Use `#[CurrentUser]` to inject the logged-in user.
-- `$subjectType`, `$subject` and `$parentSubject`, or the [subject's](07-subjects.md) class type, expose the nearest subject separately from unvalidated state.
-- `Get $get` and `Set $set`, from `Filament\Forms`, read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](04-repeater.md) item, and a leading `/` starts from the form.
+- `$subjectType`, `$subject` and `$parentSubject`, or the [subject's](subjects) class type, expose the nearest subject separately from unvalidated state.
+- `Get $get` and `Set $set`, from `Filament\Forms`, read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.
 - `FormState $formState`, from `Filament\Forms`, is the whole form's state, read and written by absolute state path.
-- `$state` is the current field's value, and `$old`, in a [hook](05-live-updates.md#running-a-hook-when-a-field-changes), is its value before the change.
+- `$state` is the current field's value, and `$old`, in a [hook](live-updates#running-a-hook-when-a-field-changes), is its value before the change.
 - `$component`, or the component's class type, is the current component.
 
 Other parameters resolve through Laravel's container, including contextual attributes such as `#[Config]`. A parameter with a default may be left unresolved; an unresolved required parameter fails clearly.
@@ -447,6 +432,4 @@ TextInput::make('slug')
     ->helperText(static fn (Get $get): string => 'Address: /' . $get('slug'));
 ```
 
-Callbacks run each time the form renders, validates or runs a method, so they see the values the user has now. Callbacks may run several times per request, so keep them free of side effects.
-
-Each callback gets its own copy of the form's state, so what one sets doesn't reach another, except in [hooks](05-live-updates.md#running-a-hook-when-a-field-changes), whose changes reach the browser.
+Callbacks may run several times per request, so keep them free of side effects. Only [hooks](live-updates#running-a-hook-when-a-field-changes) and component methods change the form's state; other callbacks get their own copy of it.

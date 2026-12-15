@@ -4,36 +4,40 @@ title: Installation
 
 ## Introduction
 
-This guide installs Filament's Go module and React components into an existing [Laravel Go](https://laravel.com/go) app, then creates a panel.
+This guide installs Filament into an existing [Laravel Go](https://laravel.com/go) application, then creates a panel.
 
 > [!WARNING]
-> Filament for Laravel Go is unreleased and experimental, with no compatibility or production-readiness guarantees. Use the same checkout for the Go module and the frontend.
+> Filament for Laravel Go is unreleased and experimental, with no compatibility guarantees. Its module isn't published yet, so you install it from a checkout of the Filament repository.
 
 ## Checking the requirements
 
 Filament for Laravel Go needs:
 
-- A [Laravel Go](https://laravel.com/go) 0.2 application with an Inertia + React + TypeScript frontend
-- Go 1.27 or later
-- Node.js 22 or later
+- Laravel Go 0.2
+- Go 1.27+
+- An Inertia 3 frontend with React 19 and TypeScript, using `@inertiajs/react` 3.8+
+- Node.js 22+
 
 Keep your application's Inertia middleware in the `web` middleware group. The examples use `app` as the module path. If yours differs, replace `app` in local imports with the `module` path from your `go.mod`.
 
-## Installing the module
+## Installing Filament
 
-From your application's root, clone the [Filament repository](https://github.com/filamentphp/filament) beside your app. Use a `replace` directive to load the Go module from that checkout:
+Clone the [Filament repository](https://github.com/filamentphp/filament) beside your application:
 
 ```bash
 git clone --branch 5.x https://github.com/filamentphp/filament.git ../filament
+```
+
+Load the Go module from the checkout with a `replace` directive, then require it:
+
+```bash
 go mod edit -replace github.com/filamentphp/filament-laravel-go=../filament/laravel-go/filament
 go get github.com/filamentphp/filament-laravel-go@v0.0.0
 ```
 
-Import the root package, `filament`, for panels, pages and shared types such as `filament.Schema` and `filament.Component`. The same module provides `forms` for forms and fields, `infolists` for read-only entries and `schemas` for layout and content components.
-
 ## Installing the frontend
 
-The `@filament-hq/ui-vite-plugin` package copies Filament's React components into `node_modules/@filament-hq/ui`. Install the plugin from the same checkout and pin both UI SDK packages to the versions Filament needs:
+Install Filament's Vite plugin from the same checkout, with the Tailwind CSS and UI SDK versions Filament needs:
 
 ```bash
 npm install --save-dev file:../filament/ui/vite-plugin
@@ -41,9 +45,7 @@ npm install --save-dev @tailwindcss/node@^4.1.0 tailwindcss@^4.1.0
 npm install --save-exact @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
 ```
 
-Filament also needs React 19, `react-dom` 19 and `@inertiajs/react` 3.8 or later within version 3. Check your app's installed versions before continuing.
-
-Then copy the components on every `npm install`, by adding the plugin's `filament-ui` command to the `postinstall` script in `package.json`:
+Add the plugin's `filament-ui` command to the `postinstall` script in `package.json`. It copies Filament's React components into `node_modules/@filament-hq/ui` after each installation:
 
 ```json
 {
@@ -53,11 +55,11 @@ Then copy the components on every `npm install`, by adding the plugin's `filamen
 }
 ```
 
-Run `npm install` after adding the script. If the installed dependencies do not match Filament's requirements, the plugin reports the command that fixes them.
+Run `npm install` after adding the script. If your dependencies don't match Filament's requirements, the plugin prints the command that fixes them.
 
 ### Configuring Vite
 
-Add `filament()` to your existing `vite.config.ts`, with the same `path`, relative to the Vite root. This example assumes you already use the Laravel, Inertia and React Vite plugins. Keep your other plugins and inputs, including any Tailwind plugin for your application's CSS:
+Add `filament()` to the plugins in your `vite.config.ts`, with the checkout's `ui` directory as its `path`, relative to the Vite root:
 
 ```ts
 import filament from '@filament-hq/ui-vite-plugin'
@@ -78,9 +80,11 @@ export default defineConfig({
 })
 ```
 
+The plugin compiles Filament's CSS and adds the default theme to the build. If your own CSS uses Tailwind, keep your Tailwind plugin too.
+
 ### Resolving Filament's pages
 
-In `resources/js/app.tsx`, wrap your existing Inertia page resolver in `createPageResolver()`. It resolves Filament's pages alongside your own:
+Wrap your Inertia page resolver in `createPageResolver()` in `resources/js/app.tsx`. It resolves Filament's pages alongside your own:
 
 ```tsx
 import { createPageResolver } from '@filament-hq/ui/pages'
@@ -97,25 +101,15 @@ void createInertiaApp({
 })
 ```
 
-A panel's pages load the panel's theme instead of your app's CSS, so a visit between one of your app's pages and a panel page, or between two panels, reloads the page in full.
+### Loading the panel's theme
 
-### Loading the panel's theme in the root view
-
-Use `filamentVite` once in your root view's `<head>`, passing the root view's `.` and your application's JavaScript entry point:
+Replace the `viteReactRefresh` and `vite` calls in your root view's `<head>` with `filamentVite`, passing the root view's `.` and your JavaScript entry point:
 
 ```html
 {{filamentVite . "resources/js/app.tsx"}}
 ```
 
-The helper loads the current panel's theme, your entry point and Filament's page module. If your application has non-panel pages with their own CSS, pass those stylesheets too. They load only outside a panel:
-
-```html
-{{filamentVite . "resources/js/app.tsx" "resources/css/app.css"}}
-```
-
-Keep application CSS out of JavaScript imports so it does not also load on panel pages. Add your application stylesheets and custom panel themes to Vite's `input` array; the Filament plugin adds the default theme automatically.
-
-Replace the root view's `viteReactRefresh` and `vite` calls with `filamentVite` to avoid loading entries twice. It uses Laravel Go's Vite integration for development refresh, production assets, CSP nonces and integrity hashes. Keep the Inertia head and body placeholders and your application's bootstrap. Add any CSP nonce required by your own inline scripts separately.
+It loads the current panel's theme, your entry point and Filament's page module. Keep application CSS out of your JavaScript imports, so it doesn't load on panel pages. Pass your application's stylesheets after the entry point, such as `{{filamentVite . "resources/js/app.tsx" "resources/css/app.css"}}`, and they load only outside a panel. The [themes documentation](../panels/themes) covers custom themes.
 
 ### Supporting dark mode
 
@@ -135,7 +129,7 @@ Filament's components follow the `dark` class on `<html>`. To follow the user's 
 
 ## Creating a panel
 
-Keep your Filament code in `filament/`, with one definition per file. With one panel, define it in `filament/panel.go`, with its pages in package `filament/pages`:
+Create `filament/panel.go` in your application, and define a panel in it:
 
 ```go
 package filament
@@ -147,9 +141,7 @@ func Panel() *filament.Panel {
 }
 ```
 
-With several panels, give each its own package, such as `filament/admin` with `Panel()` in `panel.go`, and its pages in `filament/admin/pages`. Code that the panels share, such as custom components, gets its own package under `filament/`.
-
-Register each panel as a package of your app in `bootstrap/app.go`:
+Register the panel as a package of your application in `bootstrap/app.go`. The example imports your application's `filament` package as `apppanel`, since the module's package is also `filament`:
 
 ```go
 import (
@@ -165,11 +157,9 @@ laravel.Options{
 }
 ```
 
-The example imports your app's `filament` package as `apppanel`; the dependency's package is `filament`.
-
-In a new Laravel Go application, `npm run dev` starts the server, queue worker and Vite together. If the server is already running, use `npm run dev:vite` to start just Vite, or build the assets with `npm run build`. Visit `/admin` to see the panel's dashboard.
+Run `npm run dev`, which starts your Laravel Go server and Vite together, or build the assets with `npm run build`, then visit `/admin` to see the panel's dashboard.
 
 > [!WARNING]
-> Panels have no access control of their own, so anyone can open them until you [add middleware](../panels/overview#protecting-a-panel) that checks the user.
+> Anyone can open a panel until you [protect it with middleware](../panels/overview#protecting-a-panel).
 
-Next, build a settings page with the [quickstart](quickstart), or learn how to [add pages](../panels/pages) to the panel.
+Next, build a settings page with the [quickstart](quickstart).

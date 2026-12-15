@@ -4,14 +4,11 @@ title: Quickstart
 
 ## Introduction
 
-Once you've [installed Filament](02-installation.md), you can replace the empty dashboard with a settings page. You'll build a form that loads the site name and support email, validates changes and saves them. This example assumes your application already lets users sign in.
+This guide builds a settings page with a form that loads the site's name and support email, validates changes and saves them. It assumes you've [installed Filament](installation) and that your application already lets users sign in.
 
 ## Building the settings page
 
-In `app/Providers/FilamentServiceProvider.php`, replace the panel registration in `boot()` with the following code. Put the `use` statements at the top of the file.
-
-> [!WARNING]
-> This example lets every signed-in user change the same site settings. If only administrators should have access, [add authorization middleware](../02-panels/01-overview.md#protecting-a-panel) before using it in your application.
+Replace the panel in your `FilamentServiceProvider` with one that has a settings page:
 
 ```php
 use Filament\Forms\Components\Form;
@@ -43,18 +40,19 @@ Panel::make('admin')
     ->register();
 ```
 
-The panel's `pages()` method replaces the default dashboard. Each [page](../02-panels/02-pages.md) has a [schema](../03-schemas/01-overview.md), the list of components that make up its content. Here the page contains one form, and the form's own schema contains two text inputs.
+The `auth` middleware requires users to sign in. The panel's pages replace its default dashboard. The form's `fillUsing()` loads the saved settings, and `submitUsing()` saves the validated values. Each field's name matches a key in those values.
 
-## Loading and saving the settings
+> [!WARNING]
+> Every signed-in user can change these settings. To limit them to administrators, [check the user's permissions](../security/authorizing-users).
 
-Sign in and visit `/admin/settings`. The form calls `fillUsing()` to load the settings. Each field's name matches a key in the returned array. The first time you visit, the cache is empty, so both inputs are blank.
+The cache keeps this example short, but it can lose entries. Use durable storage for settings you can't afford to lose.
 
-Try submitting without a site name. Filament shows the validation error under the field and skips `submitUsing()`. Enter a name, leave the optional email blank and submit again. This time `submitUsing()` receives the validated array, including `null` for `support_email`. The form calls `fillUsing()` again to show the saved values.
+## Trying the form
 
-The cache keeps the example short. Cache entries can be evicted or cleared. Use durable storage for settings you cannot afford to lose.
+Sign in and visit `/admin/settings`. Submit the form without a site name, and Filament shows an error under the field without saving. Enter a name and submit again. Filament saves the settings, with `null` for an empty support email, and loads them back into the form.
 
-## Continuing with Filament
+## Next steps
 
-- Add more [fields](../04-forms/01-overview.md) or group them in [sections](../03-schemas/02-sections.md).
-- Make fields follow each other's values with [expressions](../03-schemas/05-expressions.md).
-- Load and save records with [Eloquent persistence](../04-forms/08-persistence.md).
+- Add more [fields](../forms/overview#adding-fields), or group them in [sections](../schemas/sections).
+- Make fields follow each other's values with [expressions](../schemas/expressions).
+- Load and save Eloquent records with [persistence](../forms/persistence).

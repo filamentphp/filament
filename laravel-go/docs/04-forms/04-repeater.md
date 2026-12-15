@@ -84,7 +84,7 @@ The callback reads state inside the item, including nested items. Use `../../` t
 
 A newly appearing field uses its default if it has no value to fill. In a [relationship repeater](persistence#mapping-allowed-attributes), Filament checks the selected record's stored attribute first. Existing fields keep their values. Removed fields leave state, validation and submission. Adding and duplicating items resolve each resulting item's schema.
 
-Return a `*filament.Schema` to vary the columns or gap by item. Each `Schema()` call replaces the previous schema, but [settings on the repeater](../schemas/overview#replacing-layout-settings) override the corresponding settings on every item's schema.
+Return a `*filament.Schema` to vary the columns or gap by item. Each `Schema()` call replaces the previous schema, but [settings on the repeater](../schemas/overview#setting-columns) override the corresponding settings on every item's schema.
 
 Callbacks do not run during startup checks, so duplicate keys and overlapping field paths fail the request instead. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
 
@@ -320,7 +320,7 @@ forms.NewRepeater("notes").
 ```
 
 > [!WARNING]
-> With persistence enabled, removing an existing item deletes its owned record after authorization. Submitting an empty collection deletes all its existing records. Omitting the collection leaves it unchanged. A repeater added by a dynamic schema loads its authorized records when it appears. See [deleting owned records](persistence#deleting-owned-records).
+> With persistence enabled, removing an existing item deletes its owned record after authorization. Submitting an empty collection deletes all its existing records. Omitting the collection leaves it unchanged. A repeater added by a dynamic schema loads its authorized records when it appears. See [deleting owned records](persistence#removing-related-records).
 
 The component owns relationship configuration, including loading and writes in the form's transaction. The root form's explicit authorization allows its declared owned tree; ordinary relationships need no separate policy. Pass an optional child `ModelPersistence` to add checks, server values or a custom save, never to bypass root denial. Filament does not discover policies automatically.
 

@@ -13,7 +13,7 @@ use serde_json::json;
 CustomComponent::new("badge", json!({ "label": "New" }))
 ```
 
-A `CustomComponent` converts into `Component`, so it fits in any schema, as [mixing component types](overview#mixing-component-types) explains.
+A `CustomComponent` converts into `Component`, so it fits in any schema, as [mixing component types](overview#sharing-a-state-path-between-fields) explains.
 
 Then register the React half under the same `type`, as the [UI documentation](../../../ui/docs/03-custom-components.md) explains.
 

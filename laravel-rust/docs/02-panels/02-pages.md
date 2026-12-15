@@ -42,7 +42,7 @@ Page::new("dashboard")
         .schema([Text::new("Choose a page from the navigation to get started.")])])
 ```
 
-A page can hold any [schema components](../schemas/overview), including [forms](../forms/overview), [mixed in one list](../schemas/overview#mixing-component-types):
+A page can hold any [schema components](../schemas/overview), including [forms](../forms/overview), [mixed in one list](../schemas/overview#sharing-a-state-path-between-fields):
 
 ```rust
 use filament::Page;

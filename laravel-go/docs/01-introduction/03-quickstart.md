@@ -4,14 +4,11 @@ title: Quickstart
 
 ## Introduction
 
-This guide builds a settings page: a form that loads the site's settings, lets a logged-in user change them, and saves them when the user submits. It assumes you've [installed Filament](installation) and that your app already lets users log in.
+This guide builds a settings page with a form that loads the site's name and support email, validates changes and saves them. It assumes you've [installed Filament](installation) and that your application already lets users sign in.
 
-## Creating the panel
+## Building the settings page
 
-Update the panel in `filament/panel.go`. `Pages()` replaces the default dashboard with the settings page you'll build below. `auth.Authenticate` requires users to sign in.
-
-> [!WARNING]
-> This example lets every signed-in user change the same site settings. If only administrators should have access, [check their permissions](../security/authorizing-users) before using it in your application.
+Replace the panel in `filament/panel.go` with one that has a settings page:
 
 ```go
 package filament
@@ -30,11 +27,7 @@ func Panel() *filament.Panel {
 }
 ```
 
-Keep the panel registration in `bootstrap/app.go` from the [installation guide](installation#creating-a-panel).
-
-## Loading and saving the settings
-
-The form loads its values from a struct, and passes the submitted values back as one. Keep the settings wherever your app keeps its data. This example keeps them in the cache, in package `app/settings`:
+The form loads and saves a typed struct. Keep the settings in package `app/settings`, with functions that load and save them:
 
 ```go
 package settings
@@ -64,14 +57,7 @@ func Save(ctx context.Context, settings Settings) error {
 }
 ```
 
-An empty text input submits `null`, so the optional `SupportEmail` field is a pointer.
-
-> [!NOTE]
-> Cache entries can expire or be evicted. Use durable storage for settings you cannot afford to lose.
-
-## Building the page
-
-Create the page in `filament/pages/settings.go`, with a [form](../forms/overview) that fills from `Load()` and submits to `Save()`:
+Then create the page in `filament/pages/settings.go`:
 
 ```go
 package pages
@@ -105,10 +91,19 @@ func Settings() *filament.Page {
 }
 ```
 
-Each field's name is the `json` name of its value in `Settings`. Sign in and visit `/admin/settings`. Try submitting without a site name. Filament shows the error under the field and skips `Save()`. Enter a name and submit again. Filament calls `Save()` with the validated settings, then calls `Load()` again to show the saved values.
+The `auth.Authenticate` middleware requires users to sign in. The panel's pages replace its default dashboard. The form's `FillUsing()` loads the saved settings, and `SubmitUsing()` saves the validated values. Each field's name matches the `json` name of a field in `Settings`, and the optional support email is a pointer because an empty text input submits `null`.
+
+> [!WARNING]
+> Every signed-in user can change these settings. To limit them to administrators, [check the user's permissions](../security/authorizing-users).
+
+The cache keeps this example short, but it can lose entries. Use durable storage for settings you can't afford to lose.
+
+## Trying the form
+
+Sign in and visit `/admin/settings`. Submit the form without a site name, and Filament shows an error under the field without saving. Enter a name and submit again. Filament saves the settings, with `null` for an empty support email, and loads them back into the form.
 
 ## Next steps
 
-- Learn what else a [form](../forms/overview) and its [fields](../forms/overview#adding-fields) can do.
+- Add more [fields](../forms/overview#adding-fields), or group them in [sections](../schemas/sections).
 - Make fields follow each other's values with [expressions](../schemas/expressions).
-- Check what each user may change, as [authorizing users](../security/authorizing-users) explains.
+- Load and save Laravel Go models with [persistence](../forms/persistence).
