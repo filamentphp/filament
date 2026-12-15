@@ -355,15 +355,13 @@ Record-backed items have no duplicate button, and direct duplicate requests fail
 Without an order column, Filament loads related records by primary key and doesn't save the order of the items. To save it, use the `order_column()` method, passing in an integer column on your related model to store each item's position in:
 
 ```rust
-use filament::forms::Repeater;
+use filament::forms::{Repeater, TextInput};
 
 use crate::models::{Comment, Post};
 
 Repeater::new("comments")
     .relationship(Post::comments)
-    .schema([
-        // ...
-    ])
+    .schema([TextInput::new(Comment::body)])
     .order_column(Comment::position)
 ```
 

@@ -313,6 +313,31 @@ Reuse Filament's `fi-` classes, such as `fi-fo-field-label` and `fi-fo-field-wrp
 
 With `data-required`, `fi-fo-field-label` marks the field as required. Screen readers skip the mark on a `<label>`, since the control announces it, and read it out on a `<legend>`, since a group has no required state of its own.
 
+### Applying extra input attributes
+
+`FieldProps` carries the `extraInputAttributes` a backend sets on the field. Pass them with your input's own props to `withInputAttributes()`, which keeps your props, joins the classes and drops event handlers:
+
+```tsx
+import { type FieldProps, useField, withInputAttributes } from '@filament-hq/ui/react'
+import type { ChangeEvent } from 'react'
+
+export function CodeField({ name, live, extraInputAttributes }: FieldProps) {
+    const field = useField({ name, live })
+
+    return (
+        <input
+            {...withInputAttributes(extraInputAttributes, {
+                id: field.id,
+                className: 'fi-input',
+                value: typeof field.value === 'string' ? field.value : '',
+                onChange: (event: ChangeEvent<HTMLInputElement>) =>
+                    field.setValue(event.target.value),
+            })}
+        />
+    )
+}
+```
+
 ### Converting values when props change
 
 If a field's dynamic props change the type of value it holds, attach a pure `convertValue(previousProps, nextProps, value)` function to its registered renderer. Return the existing value when no conversion is needed. Filament's text input uses this to switch between text and numbers.
