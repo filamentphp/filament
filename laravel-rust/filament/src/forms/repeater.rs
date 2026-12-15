@@ -944,7 +944,10 @@ impl Field for Repeater {
 
 /// The add button's default label for the repeater's `label`, in sentence case.
 fn add_label(label: &str) -> String {
-    format!("Add to {}", ResolvedField::lcfirst_preserving_acronyms(label))
+    format!(
+        "Add to {}",
+        ResolvedField::lcfirst_preserving_acronyms(label)
+    )
 }
 
 /// The repeater's methods, which [`Field::methods`] describes.

@@ -1248,8 +1248,14 @@ func TestRepeaterButtonsGetTheirDefaultLabelsAndItemButtonsAreLinks(t *testing.T
 		page.AssertProp(button+"props.label", want.label).AssertProp(button+"props.action.repeaterOperation", want.operation).AssertPropMissing(button + "props.presentation")
 	}
 	for index, want := range []struct{ operation, label string }{
-		{"reorder", "Move"}, {"moveUp", "Move up"}, {"moveDown", "Move down"}, {"clone", "Clone"}, {"delete", "Delete"},
-		{"collapse", "Collapse"}, {"expand", "Expand"}, {"addBetween", "Insert between"},
+		{"reorder", "Move"},
+		{"moveUp", "Move up"},
+		{"moveDown", "Move down"},
+		{"clone", "Clone"},
+		{"delete", "Delete"},
+		{"collapse", "Collapse"},
+		{"expand", "Expand"},
+		{"addBetween", "Insert between"},
 	} {
 		button := repeater + "schema.3.schema." + strconv.Itoa(index) + ".schema.0."
 		page.AssertProp(button+"props.label", want.label).AssertProp(button+"props.action.repeaterOperation", want.operation).AssertPropMissing(button + "props.icon")
