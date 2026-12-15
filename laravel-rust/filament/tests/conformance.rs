@@ -1353,7 +1353,7 @@ fn text_inputs() -> Page {
                         Err(laravel::Error::msg("replaced duration callback ran"))
                     })
                     .copyable(true)
-                    .copy_message("Copied!")
+                    .copy_message("")
                     .copy_message_duration(2000)
                     .into(),
                 TextInput::new("disabled")

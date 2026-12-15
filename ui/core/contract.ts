@@ -684,8 +684,8 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
     revealable: boolean
     /** Enables copying the displayed text, excluding affixes; concealed passwords cannot be copied. */
     copyable?: boolean
-    /** Local success feedback, `Copied!` by default. */
-    copyMessage?: string
+    /** Developer-set success feedback, or `null` for the UI's `Copied!`. */
+    copyMessage?: string | null
     /** Success feedback duration in milliseconds, 2000 by default; nonpositive values use the default. */
     copyMessageDuration?: number
     /** The lowest number a `numeric` or `integer` input accepts, or `null` for none. */

@@ -2499,8 +2499,11 @@
                     "description": "Enables copying the displayed text, excluding affixes; concealed passwords cannot be copied."
                 },
                 "copyMessage": {
-                    "type": "string",
-                    "description": "Local success feedback, `Copied!` by default."
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Developer-set success feedback, or `null` for the UI's `Copied!`."
                 },
                 "copyMessageDuration": {
                     "type": "number",

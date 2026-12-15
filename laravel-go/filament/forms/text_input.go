@@ -91,7 +91,7 @@ func NewTextInput(name string) *TextInput {
 	input := &TextInput{
 		inputType:           filament.NewProp[InputType](InputTypeText),
 		step:                filament.NewProp[float64](1.0),
-		copyMessage:         filament.NewProp[string]("Copied!"),
+		copyMessage:         filament.NewProp[string](""),
 		copyMessageDuration: filament.NewProp[float64](2000.0),
 	}
 	input.FieldBase = filament.NewFieldBase(input, "text-input", name)
@@ -151,7 +151,8 @@ func (t *TextInput) Copyable[V bool | func(ctx *filament.Context) (bool, error) 
 	return t
 }
 
-// CopyMessage sets the visible, politely announced success message, "Copied!" by default.
+// CopyMessage sets the visible, politely announced success message. The UI says
+// "Copied!" by default.
 func (t *TextInput) CopyMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *TextInput {
 	t.copyMessage = filament.NewProp[string](message)
 
@@ -410,7 +411,7 @@ func (t *TextInput) Props(*filament.Context, filament.ResolvedField) (any, error
 		"datalist":            filament.MapProp(t.datalist, listOrEmpty),
 		"revealable":          t.revealable,
 		"copyable":            t.copyable,
-		"copyMessage":         t.copyMessage,
+		"copyMessage":         filament.MapProp(t.copyMessage, wire.TextOrNull),
 		"copyMessageDuration": t.copyMessageDuration,
 		"minValue":            t.minValue,
 		"maxValue":            t.maxValue,

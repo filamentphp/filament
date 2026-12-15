@@ -4,11 +4,11 @@ import { flushSync } from 'react-dom'
 /** Local clipboard feedback, without form requests or global notifications. */
 export function useClipboard({
     disabled = false,
-    copyMessage = 'Copied!',
+    copyMessage,
     copyMessageDuration = 2000,
 }: {
     disabled?: boolean
-    copyMessage?: string
+    copyMessage?: string | null
     copyMessageDuration?: number
 } = {}) {
     const [feedback, setFeedback] = useState('')

@@ -505,7 +505,7 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 "datalist": [],
                 "revealable": false,
                 "copyable": false,
-                "copyMessage": "Copied!",
+                "copyMessage": null,
                 "copyMessageDuration": 2000.0,
                 "minValue": null,
                 "maxValue": null,

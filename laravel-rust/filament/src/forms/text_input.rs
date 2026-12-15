@@ -94,7 +94,7 @@ impl TextInput {
             datalist: Prop::fixed(Vec::new()),
             revealable: Prop::fixed(false),
             copyable: Prop::fixed(false),
-            copy_message: Prop::fixed("Copied!".to_owned()),
+            copy_message: Prop::fixed(String::new()),
             copy_message_duration: Prop::fixed(2000.0),
             min_value: Prop::fixed(None),
             max_value: Prop::fixed(None),
@@ -157,7 +157,7 @@ impl TextInput {
         self
     }
 
-    /// Sets the visible, politely announced success message, `Copied!` by default.
+    /// Sets the visible, politely announced success message. The UI says `Copied!` by default.
     #[must_use]
     pub fn copy_message(mut self, message: impl Into<Prop<String>>) -> Self {
         self.copy_message = message.into();
@@ -307,7 +307,7 @@ impl Field for TextInput {
                 .await?
                 .prop("copyable", &self.copyable, context)
                 .await?
-                .prop("copyMessage", &self.copy_message, context)
+                .prop_map("copyMessage", &self.copy_message, context, non_empty)
                 .await?
                 .prop("copyMessageDuration", &self.copy_message_duration, context)
                 .await?

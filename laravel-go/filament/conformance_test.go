@@ -1245,7 +1245,7 @@ func textInputsConformancePage() *filament.Page {
 				Copyable(func(*filament.Context) (bool, error) { panic("replaced clipboard callback ran") }).
 				CopyMessage(func(*filament.Context) (string, error) { panic("replaced message callback ran") }).
 				CopyMessageDuration(func(*filament.Context) (float64, error) { panic("replaced duration callback ran") }).
-				Copyable(true).CopyMessage("Copied!").CopyMessageDuration(2000),
+				Copyable(true).CopyMessage("").CopyMessageDuration(2000),
 			forms.NewTextInput("disabled").Copyable(true).CopyMessage("Kept").CopyMessageDuration(4000).Copyable(false).Disabled(true),
 		}),
 		forms.NewForm("affixes").Schema([]filament.Component{

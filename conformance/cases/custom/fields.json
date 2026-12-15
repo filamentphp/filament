@@ -102,7 +102,7 @@
                                             "key": "customs.summary",
                                             "props": {
                                                 "copyable": false,
-                                                "copyMessage": "Copied!",
+                                                "copyMessage": null,
                                                 "copyMessageDuration": 2000,
                                                 "datalist": [],
                                                 "disabled": false,
@@ -168,7 +168,7 @@
                                                     "key": "customs.card.title",
                                                     "props": {
                                                         "copyable": false,
-                                                        "copyMessage": "Copied!",
+                                                        "copyMessage": null,
                                                         "copyMessageDuration": 2000,
                                                         "datalist": [],
                                                         "disabled": false,

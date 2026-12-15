@@ -57,8 +57,8 @@ export interface TextInputProps extends Partial<AffixProps> {
     revealable?: boolean
     /** Copies the displayed value, without affixes. Passwords must first be revealed. */
     copyable?: boolean
-    /** Local success feedback. Defaults to `Copied!`. */
-    copyMessage?: string
+    /** Local success feedback, or `null` for `Copied!`. */
+    copyMessage?: string | null
     /** Success feedback duration in milliseconds. Defaults to 2000. */
     copyMessageDuration?: number
     /** Values the browser suggests as the user types, which don't limit the value. */

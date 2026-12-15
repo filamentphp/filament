@@ -36,7 +36,7 @@ class TextInput extends Field
     protected bool | Expression | Closure $isCopyable = false;
 
     /** @var string | Expression<string> | Closure(mixed ...): string */
-    protected string | Expression | Closure $copyMessage = 'Copied!';
+    protected string | Expression | Closure | null $copyMessage = null;
 
     /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float) */
     protected int | float | Expression | Closure $copyMessageDuration = 2000;
@@ -199,12 +199,12 @@ class TextInput extends Field
 
     /**
      * @param  bool | Expression<bool> | Closure  $condition
-     * @param  string | Expression<string> | Closure  $copyMessage
+     * @param  string | Expression<string> | Closure | null  $copyMessage
      * @param  int | float | Expression<int | float> | Closure  $copyMessageDuration
      */
     public function copyable(
         bool | Expression | Closure $condition = true,
-        string | Expression | Closure $copyMessage = 'Copied!',
+        string | Expression | Closure | null $copyMessage = null,
         int | float | Expression | Closure $copyMessageDuration = 2000,
     ): static {
         $this->isCopyable = $condition;
@@ -297,7 +297,7 @@ class TextInput extends Field
             'datalist' => array_map(strval(...), array_values($context->prop('datalist', $this->datalist, $this) ?? [])),
             'revealable' => $this->evaluateBoolean($this->isRevealable, $context, 'revealable'),
             'copyable' => $this->evaluateBoolean($this->isCopyable, $context, 'copyable'),
-            'copyMessage' => $context->prop('copyMessage', $this->copyMessage, $this),
+            'copyMessage' => $this->evaluateText($this->copyMessage, $context, 'copyMessage'),
             'copyMessageDuration' => $context->prop('copyMessageDuration', $this->copyMessageDuration, $this),
             'minValue' => $context->prop('minValue', $this->minValue, $this),
             'maxValue' => $context->prop('maxValue', $this->maxValue, $this),

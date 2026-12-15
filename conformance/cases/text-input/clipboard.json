@@ -26,7 +26,7 @@
                             "props": {
                                 "$etc": true,
                                 "copyable": false,
-                                "copyMessage": "Copied!",
+                                "copyMessage": null,
                                 "copyMessageDuration": 2000
                             }
                         },
@@ -98,7 +98,7 @@
                             "props": {
                                 "$etc": true,
                                 "copyable": true,
-                                "copyMessage": "Copied!",
+                                "copyMessage": null,
                                 "copyMessageDuration": 2000
                             }
                         },

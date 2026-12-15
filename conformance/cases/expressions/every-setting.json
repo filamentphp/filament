@@ -57,7 +57,7 @@
                                             "key": "everything.mode",
                                             "props": {
                                                 "copyable": false,
-                                                "copyMessage": "Copied!",
+                                                "copyMessage": null,
                                                 "copyMessageDuration": 2000,
                                                 "datalist": [],
                                                 "disabled": false,
@@ -230,7 +230,7 @@
                                             "key": "everything.text",
                                             "props": {
                                                 "copyable": false,
-                                                "copyMessage": "Copied!",
+                                                "copyMessage": null,
                                                 "copyMessageDuration": 2000,
                                                 "datalist": ["Off"],
                                                 "disabled": false,
@@ -535,7 +535,7 @@
                                             "key": "everything.quiet",
                                             "props": {
                                                 "copyable": false,
-                                                "copyMessage": "Copied!",
+                                                "copyMessage": null,
                                                 "copyMessageDuration": 2000,
                                                 "datalist": [],
                                                 "disabled": false,
@@ -576,7 +576,7 @@
                                             "key": "everything.ghost",
                                             "props": {
                                                 "copyable": false,
-                                                "copyMessage": "Copied!",
+                                                "copyMessage": null,
                                                 "copyMessageDuration": 2000,
                                                 "datalist": [],
                                                 "disabled": false,
@@ -607,7 +607,7 @@
                                             "key": "everything.own",
                                             "props": {
                                                 "copyable": false,
-                                                "copyMessage": "Copied!",
+                                                "copyMessage": null,
                                                 "copyMessageDuration": 2000,
                                                 "datalist": [],
                                                 "disabled": false,
@@ -653,7 +653,7 @@
                                             "key": "everything.seen",
                                             "props": {
                                                 "copyable": false,
-                                                "copyMessage": "Copied!",
+                                                "copyMessage": null,
                                                 "copyMessageDuration": 2000,
                                                 "datalist": [],
                                                 "disabled": false,
