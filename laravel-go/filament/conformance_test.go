@@ -1157,6 +1157,14 @@ func conformanceValidationShortcuts() *forms.Form {
 		forms.NewTextInput("slug").NotIn([]string{"admin"}),
 		forms.NewTextInput("min_price").Numeric(),
 		forms.NewTextInput("max_price").Numeric().GT("min_price"),
+		forms.NewSelect("kinds").Multiple(true).
+			Options([]forms.SelectOption{forms.NewSelectOption("", "None"), forms.NewSelectOption("a", "A")}).
+			In([]string{"a"}),
+		forms.NewRepeater("teams").Schema([]filament.Component{
+			forms.NewSelect("codes").Multiple(true).
+				Options([]forms.SelectOption{forms.NewSelectOption("1", "One"), forms.NewSelectOption("01", "Zero one")}).
+				Distinct(),
+		}),
 	)
 }
 

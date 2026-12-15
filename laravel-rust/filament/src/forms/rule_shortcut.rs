@@ -433,8 +433,19 @@ impl ValidationRule for Choice {
             value => vec![value.map_or(Value::Null, json)],
         };
 
+        let is_list = matches!(field.value, Some(InputValue::Array(_)));
+
         for value in values {
-            if !passes(rule(), value).await? {
+            // laravel-rust skips a blank value, but a blank list item is a value that `in` must
+            // allow, as in Laravel.
+            let blank_item = is_list && crate::expression::blank(&value);
+            let allowed = if blank_item {
+                self.negated || self.values.iter().any(String::is_empty)
+            } else {
+                passes(rule(), value).await?
+            };
+
+            if !allowed {
                 return Err(field.reject("The selected :attribute is invalid."));
             }
         }
@@ -531,9 +542,12 @@ impl Distinct {
             Value::Array(values) => siblings
                 .iter()
                 .any(|sibling| match sibling {
-                    Value::Array(others) => values
-                        .iter()
-                        .any(|value| others.iter().any(|other| loosely_equal(value, other))),
+                    // Lists compare as text, as PHP's `array_intersect()` does.
+                    Value::Array(others) => values.iter().any(|value| {
+                        scalar_text(value).is_some_and(|value| {
+                            others.iter().any(|other| scalar_text(other).as_ref() == Some(&value))
+                        })
+                    }),
                     _ => false,
                 })
                 .then(|| self.target.message("distinct", DUPLICATE_MESSAGE)),
@@ -563,18 +577,21 @@ fn json(value: &InputValue) -> Value {
     }
 }
 
+/// A string or number as text, or `None` for anything else.
+fn scalar_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    }
+}
+
 const DUPLICATE_MESSAGE: &str = "The :attribute field has a duplicate value.";
 
 /// Whether two scalars are equal as text, or as numbers when both are numeric, so `1` and `"1.0"`
 /// are equal.
 fn loosely_equal(left: &Value, right: &Value) -> bool {
-    let text = |value: &Value| match value {
-        Value::String(text) => Some(text.clone()),
-        Value::Number(number) => Some(number.to_string()),
-        _ => None,
-    };
-
-    match (text(left), text(right)) {
+    match (scalar_text(left), scalar_text(right)) {
         (Some(left), Some(right)) => {
             match (
                 BigDecimal::from_str(left.trim()),

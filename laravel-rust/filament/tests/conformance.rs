@@ -1933,6 +1933,17 @@ fn validation_shortcuts() -> Form {
             TextInput::new("slug").not_one_of(["admin"]).into(),
             TextInput::new("min_price").numeric().into(),
             TextInput::new("max_price").numeric().gt("min_price").into(),
+            Select::new("kinds")
+                .multiple(true)
+                .options([("", "None"), ("a", "A")])
+                .one_of(["a"])
+                .into(),
+            Repeater::new("teams")
+                .schema([Select::new("codes")
+                    .multiple(true)
+                    .options([("1", "One"), ("01", "Zero one")])
+                    .distinct()])
+                .into(),
         ],
     )
 }

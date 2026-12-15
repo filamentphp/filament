@@ -1,5 +1,5 @@
 {
-    "description": "Rule shortcuts add the framework's native rules with Laravel's messages, which `validationMessages()` replaces by rule name. A path to another field resolves as `get()` does: relative to the field's container, `../` goes up a level and a leading `/` starts from the form. A numeric input's `gt()` compares numbers, not text length.",
+    "description": "Rule shortcuts add the framework's native rules with Laravel's messages, which `validationMessages()` replaces by rule name. A path to another field resolves as `get()` does: relative to the field's container, `../` goes up a level and a leading `/` starts from the form. A numeric input's `gt()` compares numbers, not text length. `in()` rejects a blank item in a list, even one the select offers. `distinct()` compares a list with the same field's lists in the repeater's other items as text, so `1` and `01` differ.",
     "steps": [
         {
             "request": {
@@ -19,7 +19,21 @@
                         "code": "abc",
                         "slug": "admin",
                         "min_price": -1,
-                        "max_price": -50
+                        "max_price": -50,
+                        "teams": [
+                            "k1",
+                            "k2"
+                        ],
+                        "teams.k1.codes": [
+                            "1"
+                        ],
+                        "teams.k2.codes": [
+                            "1"
+                        ],
+                        "kinds": [
+                            "a",
+                            ""
+                        ]
                     }
                 }
             },
@@ -35,7 +49,10 @@
                         "status": "The selected status is invalid.",
                         "code": "The code field format is invalid.",
                         "slug": "The selected slug is invalid.",
-                        "max_price": "The max price field must be greater than -1."
+                        "max_price": "The max price field must be greater than -1.",
+                        "teams.k1.codes": "The codes field has a duplicate value.",
+                        "teams.k2.codes": "The codes field has a duplicate value.",
+                        "kinds": "The selected kinds is invalid."
                     }
                 }
             }
@@ -58,7 +75,20 @@
                         "code": "ABC",
                         "slug": "about",
                         "min_price": -50,
-                        "max_price": -1
+                        "max_price": -1,
+                        "teams": [
+                            "k1",
+                            "k2"
+                        ],
+                        "teams.k1.codes": [
+                            "1"
+                        ],
+                        "teams.k2.codes": [
+                            "01"
+                        ],
+                        "kinds": [
+                            "a"
+                        ]
                     }
                 }
             },

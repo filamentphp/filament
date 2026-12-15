@@ -324,6 +324,19 @@ async fn one_of_and_not_one_of_check_each_value_of_a_multiple_select() {
         errors(form(), json!({ "tags": [], "labels": [] })).await,
         Value::Null
     );
+
+    // A blank item is a value: `one_of()` rejects it, as Laravel's `in` does, even when the
+    // select offers it.
+    let blank_option = || {
+        Submitted::default().form().schema([Select::new("kinds")
+            .multiple(true)
+            .options([("", "None"), ("a", "A")])
+            .one_of(["a"])])
+    };
+    assert_eq!(
+        errors(blank_option(), json!({ "kinds": ["a", ""] })).await,
+        json!({ "kinds": "The selected kinds is invalid." })
+    );
 }
 
 #[laravel::test]

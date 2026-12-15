@@ -772,6 +772,10 @@ class ConformanceFixture
             TextInput::make('slug')->notIn(['admin']),
             TextInput::make('min_price')->numeric(),
             TextInput::make('max_price')->numeric()->gt('min_price'),
+            Select::make('kinds')->multiple()->options(['' => 'None', 'a' => 'A'])->in(['a']),
+            Repeater::make('teams')->schema([
+                Select::make('codes')->multiple()->options(['1' => 'One', '01' => 'Zero one'])->distinct(),
+            ]),
         ])]);
     }
 
