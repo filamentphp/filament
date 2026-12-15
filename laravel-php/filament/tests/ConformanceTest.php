@@ -576,7 +576,11 @@ class ConformanceFixture
                     ->afterLabel('Removed')
                     ->afterLabel(null)
                     ->belowErrorMessage(static fn (Get $get): string => 'Status: ' . $get('status')),
-                TextInput::make('status')->default('draft')->inlineLabel(false),
+                TextInput::make('status')->default('draft')->inlineLabel(false)
+                    ->prefixAction(Action::make('inspect')->icon(Heroicon::OutlinedInformationCircle))
+                    ->prefixActions([static fn (Get $get): Action => Action::make('check')->label('Check ' . $get('status'))->icon(Heroicon::CheckCircle)], isInline: true)
+                    ->suffixAction(Action::make('reset')->icon(Heroicon::ArrowPath)->action(static fn (): string => 'Reset')),
+                Select::make('category')->suffixActions([Action::make('add')->icon(Heroicon::Plus)]),
             ])),
             Section::make('Details')->extraAttributes(['data-section' => 'details'])
                 ->aboveContent([Action::make('expand'), ActionGroup::make('tools')->actions([Action::make('export')])])

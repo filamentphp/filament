@@ -3109,7 +3109,13 @@ func fieldWrapperConformancePage() *filament.Page {
 				BelowErrorMessage(func(ctx *filament.Context) (string, error) {
 					return "Status: " + ctx.String("status"), nil
 				}),
-			forms.NewTextInput("status").Default("draft").InlineLabel(false),
+			forms.NewTextInput("status").Default("draft").InlineLabel(false).
+				PrefixAction(actions.NewAction("inspect").Icon(filament.HeroiconOutlinedInformationCircle)).
+				PrefixActions(func(ctx *filament.Context) ([]filament.ActionGroupItem, error) {
+					return []filament.ActionGroupItem{actions.NewAction("check").Label("Check " + ctx.String("status")).Icon(filament.HeroiconCheckCircle)}, nil
+				}).InlinePrefix(true).
+				SuffixAction(actions.NewAction("reset").Icon(filament.HeroiconArrowPath).Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return "Reset", nil }))),
+			forms.NewSelect("category").SuffixActions([]filament.ActionGroupItem{actions.NewAction("add").Icon(filament.HeroiconPlus)}),
 		).InlineLabel(true)),
 		schemas.NewSection("Details").ExtraAttributes(map[string]string{"data-section": "details"}).
 			AboveContent([]filament.Component{actions.NewAction("expand"), actions.NewActionGroup("tools").Actions([]filament.Component{actions.NewAction("export")})}).

@@ -229,6 +229,29 @@ TextInput::new("domain")
 
 <DynamicSetting language="rust" methods="prefix_icon_color() suffix_icon_color()" expressions="browser" />
 
+### Using actions as affixes
+
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
+Suffix actions appear in the order you add them, before the built-in password reveal, copy and number step buttons.
+
+Use `prefix_action()` or `suffix_action()` to place an [action](../actions/overview) before or after the input. Each call adds another action. Use `prefix_actions()` or `suffix_actions()` to add several at once:
+
+```rust
+use filament::actions::Action;
+use filament::forms::TextInput;
+use filament::Heroicon;
+
+TextInput::new("sku")
+    .suffix_action(
+        Action::new("viewProducts")
+            .icon(Heroicon::MagnifyingGlass)
+            .url("/admin/products"),
+    )
+```
+
+<DynamicSetting language="rust" methods="prefix_action() suffix_action() prefix_actions() suffix_actions()" expressions="none" />
+
 ## Revealable password inputs
 
 When using `password()`, you can also make the input `revealable()`, so that the user can see a plain text version of the password they're typing by clicking a button:

@@ -159,6 +159,8 @@ export function Select({
     wrapper,
     ...affixes
 }: SelectProps) {
+    const { prefixActions, suffixActions } = wrapper?.slots ?? {}
+    const inputWrapper = { ...affixes, prefixActions, suffixActions }
     const results = useAsyncOptions<SelectEntry>(
         (query, { signal }) =>
             search ? search(query, signal) : Promise.resolve([]),
@@ -392,7 +394,7 @@ export function Select({
                     value={toList(value)}
                     defaultValue={toList(defaultValue)}
                 >
-                    <InputWrapper {...affixes}>
+                    <InputWrapper {...inputWrapper}>
                         <ComboboxChips
                             {...withInputAttributes(extraAttributes, {
                                 className: [
@@ -520,7 +522,7 @@ export function Select({
                     }}
                     placeholder={placeholder}
                 >
-                    <InputWrapper {...affixes}>
+                    <InputWrapper {...inputWrapper}>
                         <div
                             {...withInputAttributes(extraAttributes, {
                                 ref: setBadges,
@@ -608,7 +610,7 @@ export function Select({
                     defaultValue={toSingle(defaultValue)}
                     placeholder={placeholder}
                 >
-                    <InputWrapper {...affixes}>
+                    <InputWrapper {...inputWrapper}>
                         <div
                             {...withInputAttributes(extraAttributes, {
                                 className: containerClass(
@@ -622,7 +624,11 @@ export function Select({
                                 {...withInputAttributes(extraInputAttributes, {
                                     id,
                                     className: [
-                                        inputClassName(affixes),
+                                        inputClassName(
+                                            affixes,
+                                            !!prefixActions,
+                                            !!suffixActions,
+                                        ),
                                         'fi-select-input-btn',
                                     ].join(' '),
                                 })}

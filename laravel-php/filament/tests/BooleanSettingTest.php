@@ -106,6 +106,7 @@ function placeholderArgument(ReflectionParameter $parameter): mixed
         in_array('bool', $names, true) => true,
         in_array('int', $names, true) => 1,
         in_array('array', $names, true) => [],
+        in_array(Action::class, $names, true) => Action::make('probe'),
         default => throw new LogicException("No placeholder for [{$parameter->getDeclaringClass()?->getName()}::{$parameter->getDeclaringFunction()->getName()}()] parameter [\${$parameter->getName()}]."),
     };
 }

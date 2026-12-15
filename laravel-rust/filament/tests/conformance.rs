@@ -2375,38 +2375,57 @@ fn field_wrapper() -> Page {
         Component::from(
             Form::new("wrapper").schema(
                 Schema::new([
-                    TextInput::new("name")
-                        .hint("Max 20")
-                        .hint_icon(Heroicon::OutlinedInformationCircle)
-                        .hint_icon_tooltip("Shown publicly")
-                        .hint_color(Color::Danger)
-                        .hint_action(Action::new("fill").button())
-                        .hint_action(|_: Context| async { Ok(Action::new("clear")) })
-                        .hidden_label(true)
-                        .autofocus(true)
-                        .required(true)
-                        .mark_as_required(false)
-                        .extra_attributes([("data-replaced", "yes")])
-                        .extra_attributes([("class", "one")])
-                        .merge_extra_attributes(json!({ "class": "two", "data-on": true }))
-                        .extra_field_wrapper_attributes([("data-wrapper", "name")])
-                        .above_label("Above")
-                        .below_content([
-                            Component::from(Text::new("Below")),
-                            Text::new("More").into(),
-                            Action::new("suggest").into(),
-                        ])
-                        .after_label("Removed")
-                        .without_after_label()
-                        .below_error_message(|context: Context| async move {
-                            Ok(format!(
-                                "Status: {}",
-                                context.get_string("status").unwrap_or_default()
-                            ))
-                        }),
+                    Component::from(
+                        TextInput::new("name")
+                            .hint("Max 20")
+                            .hint_icon(Heroicon::OutlinedInformationCircle)
+                            .hint_icon_tooltip("Shown publicly")
+                            .hint_color(Color::Danger)
+                            .hint_action(Action::new("fill").button())
+                            .hint_action(|_: Context| async { Ok(Action::new("clear")) })
+                            .hidden_label(true)
+                            .autofocus(true)
+                            .required(true)
+                            .mark_as_required(false)
+                            .extra_attributes([("data-replaced", "yes")])
+                            .extra_attributes([("class", "one")])
+                            .merge_extra_attributes(json!({ "class": "two", "data-on": true }))
+                            .extra_field_wrapper_attributes([("data-wrapper", "name")])
+                            .above_label("Above")
+                            .below_content([
+                                Component::from(Text::new("Below")),
+                                Text::new("More").into(),
+                                Action::new("suggest").into(),
+                            ])
+                            .after_label("Removed")
+                            .without_after_label()
+                            .below_error_message(|context: Context| async move {
+                                Ok(format!(
+                                    "Status: {}",
+                                    context.get_string("status").unwrap_or_default()
+                                ))
+                            }),
+                    ),
                     TextInput::new("status")
                         .default("draft")
-                        .inline_label(false),
+                        .inline_label(false)
+                        .prefix_action(
+                            Action::new("inspect").icon(Heroicon::OutlinedInformationCircle),
+                        )
+                        .prefix_action(|context: Context| async move {
+                            let status = context.get_string("status").unwrap_or_default();
+                            Ok(Action::new("check")
+                                .label(format!("Check {status}"))
+                                .icon(Heroicon::CheckCircle))
+                        })
+                        .inline_prefix(true)
+                        .suffix_action(Action::new("reset").icon(Heroicon::ArrowPath).action(
+                            Method::new(|_: Context, _: IgnoredAny| async { Ok("Reset") }),
+                        ))
+                        .into(),
+                    Select::new("category")
+                        .suffix_actions([Action::new("add").icon(Heroicon::Plus)])
+                        .into(),
                 ])
                 .inline_label(true),
             ),

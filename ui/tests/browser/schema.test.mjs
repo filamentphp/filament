@@ -25,6 +25,130 @@ function details(columns) {
     }
 }
 
+test('affix actions run inside the input wrapper with the current form state', async (context) => {
+    const calls = []
+    const inputs = ['text', 'password', 'integer'].map((type) => ({
+        ...field(type, type),
+        props: {
+            name: type,
+            label: type,
+            type,
+            revealable: type === 'password',
+            copyable: true,
+        },
+    }))
+    const choices = ['category', 'tags', 'topics'].map((name) => ({
+        type: 'select',
+        key: `settings.${name}`,
+        props: {
+            name,
+            label: name,
+            multiple: name !== 'category',
+            searchable: name === 'topics',
+            options: [{ value: 'one', label: 'One' }],
+        },
+    }))
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: {
+                        text: 'Ada',
+                        password: 'example',
+                        integer: 2,
+                        category: 'one',
+                        tags: [],
+                        topics: [],
+                    },
+                },
+                schema: [...inputs, ...choices].map((control) => ({
+                    ...control,
+                    schema: ['prefixActions', 'suffixActions'].map((slot) => ({
+                        type: 'slot',
+                        key: `${control.key}.@${slot}`,
+                        props: { slot },
+                        schema: [
+                            {
+                                type: 'button',
+                                key: `${control.key}.@${slot}.inspect`,
+                                props: {
+                                    label: `Inspect ${control.props.name} ${slot}`,
+                                    actionName: 'inspect',
+                                    trigger: 'iconButton',
+                                    size: 'sm',
+                                    icon: 'heroicon-magnifying-glass',
+                                    action: {
+                                        method: 'action',
+                                        writing: false,
+                                    },
+                                },
+                            },
+                            {
+                                type: 'button',
+                                key: `${control.key}.@${slot}.edit`,
+                                props: {
+                                    label: 'Edit',
+                                    trigger: 'iconButton',
+                                    size: 'sm',
+                                    icon: 'heroicon-pencil',
+                                },
+                            },
+                        ],
+                    })),
+                })),
+            },
+        ],
+        (request) => {
+            calls.push(request)
+            return { result: null }
+        },
+    )
+
+    await page.getByRole('textbox', { name: 'text', exact: true }).fill('Grace')
+    for (const control of [...inputs, ...choices]) {
+        const name = control.props.name
+        for (const side of ['prefix', 'suffix']) {
+            const button = page
+                .locator(`.fi-input-wrp-${side}`)
+                .getByRole('button', { name: `Inspect ${name} ${side}Actions` })
+            await button.click()
+            await expect
+                .poll(() => calls.at(-1)?.component)
+                .toBe(`${control.key}.@${side}Actions.inspect`)
+            expect(calls.at(-1).state.text).toBe('Grace')
+            await expect(page.getByRole('listbox')).toHaveCount(0)
+        }
+    }
+
+    await page.getByRole('button', { name: 'Show password' }).click()
+    for (const [name, builtins] of Object.entries({
+        text: ['Copy text'],
+        password: ['Show password', 'Copy password'],
+        integer: ['Decrease integer', 'Increase integer', 'Copy integer'],
+    })) {
+        const buttons = page
+            .locator('.fi-input-wrp-suffix')
+            .filter({
+                has: page.getByRole('button', {
+                    name: `Inspect ${name} suffixActions`,
+                }),
+            })
+            .getByRole('button')
+        const labels = [`Inspect ${name} suffixActions`, 'Edit', ...builtins]
+        await expect(buttons).toHaveCount(labels.length)
+        for (const [index, label] of labels.entries()) {
+            await expect(buttons.nth(index)).toHaveAccessibleName(label)
+        }
+    }
+    await page.getByRole('button', { name: 'Increase integer' }).click()
+    await expect(page.getByRole('textbox', { name: 'integer' })).toHaveValue(
+        '3',
+    )
+})
+
 test('field controls preserve acronyms and internal capitals in their accessible names', async (context) => {
     for (const [label, sentenceLabel] of [
         ['API keys', 'API keys'],

@@ -80,6 +80,50 @@ impl Affixes {
 macro_rules! affix_builders {
     ($field:ty, $affixes:ident) => {
         impl $field {
+            /// Adds an action before the input.
+            #[must_use]
+            pub fn prefix_action<Kind>(
+                mut self,
+                action: impl $crate::schemas::IntoHintAction<Kind>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self)
+                    .add_affix_actions("prefixActions", action.into_hint_action());
+                self
+            }
+
+            /// Adds actions before the input, after earlier prefix actions.
+            #[must_use]
+            pub fn prefix_actions<Kind>(
+                mut self,
+                actions: impl Into<$crate::schemas::ComponentSchema<Kind>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self)
+                    .add_affix_schema("prefixActions", actions.into());
+                self
+            }
+
+            /// Adds an action after the input.
+            #[must_use]
+            pub fn suffix_action<Kind>(
+                mut self,
+                action: impl $crate::schemas::IntoHintAction<Kind>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self)
+                    .add_affix_actions("suffixActions", action.into_hint_action());
+                self
+            }
+
+            /// Adds actions after the input, after earlier suffix actions.
+            #[must_use]
+            pub fn suffix_actions<Kind>(
+                mut self,
+                actions: impl Into<$crate::schemas::ComponentSchema<Kind>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self)
+                    .add_affix_schema("suffixActions", actions.into());
+                self
+            }
+
             /// Shows text before the input, such as `https://`, without adding it to the value.
             /// An empty text shows none.
             #[must_use]

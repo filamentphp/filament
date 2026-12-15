@@ -274,6 +274,7 @@ impl LocalItems {
                     || !base.wrapper.hint.is_local()
                     // Slots are components the template can't render without the server.
                     || !base.wrapper.content_slots.is_empty()
+                    || !base.wrapper.affix_actions.is_empty()
                     || [
                         &base.extra_input_attributes,
                         &base.wrapper.extra_attributes,

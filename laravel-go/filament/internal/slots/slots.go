@@ -7,3 +7,6 @@ var Without func(component any, name string)
 
 // SmallTriggers gives a slot small default triggers for actions and groups.
 var SmallTriggers func(component any, name string)
+
+// AddActions appends an action setting to a field's affix slot.
+var AddActions func(field any, name string, setting any)

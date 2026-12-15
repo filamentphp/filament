@@ -1,7 +1,10 @@
 package forms
 
 import (
+	"slices"
+
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/slots"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -37,6 +40,36 @@ func (a *Affixes[Self]) Prefix[V string | func(ctx *filament.Context) (string, e
 // takes.
 func (a *Affixes[Self]) Suffix[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) Self {
 	a.suffix = filament.NewProp[string](label)
+
+	return a.self
+}
+
+// PrefixAction adds an action before the input.
+func (a *Affixes[Self]) PrefixAction(action filament.ActionGroupItem) Self {
+	return a.PrefixActions([]filament.ActionGroupItem{action})
+}
+
+// PrefixActions adds actions after any earlier prefix actions.
+func (a *Affixes[Self]) PrefixActions[V []filament.ActionGroupItem | func(ctx *filament.Context) ([]filament.ActionGroupItem, error)](actions V) Self {
+	return a.addActions("prefixActions", actions)
+}
+
+// SuffixAction adds an action after the input.
+func (a *Affixes[Self]) SuffixAction(action filament.ActionGroupItem) Self {
+	return a.SuffixActions([]filament.ActionGroupItem{action})
+}
+
+// SuffixActions adds actions after any earlier suffix actions.
+func (a *Affixes[Self]) SuffixActions[V []filament.ActionGroupItem | func(ctx *filament.Context) ([]filament.ActionGroupItem, error)](actions V) Self {
+	return a.addActions("suffixActions", actions)
+}
+
+func (a *Affixes[Self]) addActions[V []filament.ActionGroupItem | func(ctx *filament.Context) ([]filament.ActionGroupItem, error)](name string, actions V) Self {
+	setting := filament.NewProp[[]filament.ActionGroupItem](actions)
+	if fixed, ok := any(actions).([]filament.ActionGroupItem); ok {
+		setting = filament.NewProp[[]filament.ActionGroupItem](slices.Clone(fixed))
+	}
+	slots.AddActions(a.self, name, setting)
 
 	return a.self
 }

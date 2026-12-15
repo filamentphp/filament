@@ -423,6 +423,27 @@ Select::new("domain")
 
 <DynamicSetting language="rust" methods="prefix_icon_color() suffix_icon_color()" expressions="browser" />
 
+### Using actions as affixes
+
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
+Use `prefix_action()` or `suffix_action()` to place an [action](../actions/overview) before or after the select. Each call adds another action. Use `prefix_actions()` or `suffix_actions()` to add several at once:
+
+```rust
+use filament::actions::Action;
+use filament::forms::Select;
+use filament::Heroicon;
+
+Select::new("category_id")
+    .suffix_action(
+        Action::new("createCategory")
+            .icon(Heroicon::Plus)
+            .url("/admin/categories/create"),
+    )
+```
+
+<DynamicSetting language="rust" methods="prefix_action() suffix_action() prefix_actions() suffix_actions()" expressions="none" />
+
 ## Limiting the number of options
 
 You can limit the number of options that are displayed in a searchable select or multi-select using the `options_limit()` method. The default is 50:

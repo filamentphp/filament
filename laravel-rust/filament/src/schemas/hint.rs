@@ -107,46 +107,52 @@ impl Hint {
         Ok(props)
     }
 
-    /// The `hintActions` slot keyed `key`, holding every hint action in order, or `None`
-    /// without any.
+    /// The hint actions in registration order.
     pub(crate) fn actions_slot(&self, key: String) -> Option<Component> {
-        if self.actions.is_empty() {
-            return None;
-        }
-
-        let fixed: Option<Vec<Component>> = self
-            .actions
-            .iter()
-            .map(|actions| actions.value().map(|schema| schema.components.to_vec()))
-            .collect::<Option<Vec<_>>>()
-            .map(|actions| actions.concat());
-        let schema = if let Some(actions) = fixed {
-            Prop::fixed(Schema::new(actions))
-        } else {
-            let registrations = self.actions.clone();
-            Prop::from(move |context: Context| {
-                let registrations = registrations.clone();
-                async move {
-                    let mut actions = Vec::new();
-                    for registration in &registrations {
-                        actions.extend(
-                            registration
-                                .resolve(&context)
-                                .await?
-                                .components
-                                .iter()
-                                .cloned(),
-                        );
-                    }
-                    Ok(Schema::new(actions))
-                }
-            })
-        };
-        let mut slot = CustomComponent::new("slot", json!({ "slot": "hintActions" }))
-            .key(key)
-            .small_action_triggers("hintActions");
-        slot.schema = schema;
-
-        Some(slot.into())
+        actions_slot("hintActions", key, &self.actions)
     }
+}
+
+pub(crate) fn actions_slot(
+    name: &str,
+    key: String,
+    registrations: &[Prop<Schema>],
+) -> Option<Component> {
+    if registrations.is_empty() {
+        return None;
+    }
+
+    let fixed: Option<Vec<Component>> = registrations
+        .iter()
+        .map(|actions| actions.value().map(|schema| schema.components.to_vec()))
+        .collect::<Option<Vec<_>>>()
+        .map(|actions| actions.concat());
+    let schema = if let Some(actions) = fixed {
+        Prop::fixed(Schema::new(actions))
+    } else {
+        let registrations = registrations.to_vec();
+        Prop::from(move |context: Context| {
+            let registrations = registrations.clone();
+            async move {
+                let mut actions = Vec::new();
+                for registration in &registrations {
+                    actions.extend(
+                        registration
+                            .resolve(&context)
+                            .await?
+                            .components
+                            .iter()
+                            .cloned(),
+                    );
+                }
+                Ok(Schema::new(actions))
+            }
+        })
+    };
+    let mut slot = CustomComponent::new("slot", json!({ "slot": name }))
+        .key(key)
+        .small_action_triggers(name);
+    slot.schema = schema;
+
+    Some(slot.into())
 }

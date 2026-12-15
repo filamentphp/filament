@@ -224,14 +224,19 @@ export function TextInput({
             />
         </PasswordInputToggle>
     )
-    const suffixActions = (revealToggle || copyButton) && (
+    const { prefixActions, suffixActions: fieldSuffixActions } =
+        wrapper?.slots ?? {}
+    const suffixActions = (fieldSuffixActions ||
+        revealToggle ||
+        copyButton) && (
         <>
+            {fieldSuffixActions}
             {revealToggle}
             {copyButton}
         </>
     )
     const className = [
-        inputClassName(affixes, false, !!suffixActions),
+        inputClassName(affixes, !!prefixActions, !!suffixActions),
         isRevealable && 'fi-revealable',
     ]
         .filter(Boolean)
@@ -257,6 +262,7 @@ export function TextInput({
                 <InputWrapper
                     {...affixes}
                     className="fi-fo-text-input"
+                    prefixActions={prefixActions}
                     suffixActions={suffixActions}
                     render={(props) => (
                         <PasswordInput
@@ -292,6 +298,7 @@ export function TextInput({
                 <InputWrapper
                     {...affixes}
                     className="fi-fo-text-input"
+                    prefixActions={prefixActions}
                     suffixActions={suffixActions}
                     render={(props) => (
                         <InputGroup
@@ -417,8 +424,10 @@ function NumberInputField({
                 <InputWrapper
                     {...affixes}
                     className="fi-fo-text-input"
+                    prefixActions={wrapper.slots?.prefixActions}
                     suffixActions={
                         <>
+                            {wrapper.slots?.suffixActions}
                             <NumberInputDecrement
                                 className="fi-input-wrp-step-btn"
                                 aria-label={`Decrease ${lcfirstPreservingAcronyms(label)}`}
@@ -444,7 +453,11 @@ function NumberInputField({
                         {...withInputAttributes(extraInputAttributes, {
                             ref: inputRef,
                             id: field.id,
-                            className: inputClassName(affixes, false, true),
+                            className: inputClassName(
+                                affixes,
+                                !!wrapper.slots?.prefixActions,
+                                true,
+                            ),
                             placeholder: placeholder || undefined,
                             onBlur: field.blurred,
                         })}

@@ -383,6 +383,27 @@ Select::make('domain')
 
 <DynamicSetting language="php" methods="prefixIconColor() suffixIconColor()" expressions="browser" />
 
+### Using actions as affixes
+
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
+Use `prefixAction()` or `suffixAction()` to place an [action](../actions/overview) before or after the select. Each call adds another action. Use `prefixActions()` or `suffixActions()` to add several at once:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+use Filament\Heroicon;
+
+Select::make('category_id')
+    ->suffixAction(
+        Action::make('createCategory')
+            ->icon(Heroicon::Plus)
+            ->url('/admin/categories/create'),
+    );
+```
+
+<DynamicSetting language="php" methods="prefixAction() suffixAction()" expressions="none" />
+
 ## Limiting the number of options
 
 You can limit the number of options that are displayed in a searchable select or multi-select using the `optionsLimit()` method. The default is 50:

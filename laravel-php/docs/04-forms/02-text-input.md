@@ -234,6 +234,29 @@ TextInput::make('domain')
 
 <DynamicSetting language="php" methods="prefixIconColor() suffixIconColor()" expressions="browser" />
 
+### Using actions as affixes
+
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
+Suffix actions appear in the order you add them, before the built-in password reveal, copy and number step buttons.
+
+Use `prefixAction()` or `suffixAction()` to place an [action](../actions/overview) before or after the input. Each call adds another action. Use `prefixActions()` or `suffixActions()` to add several at once:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Filament\Heroicon;
+
+TextInput::make('sku')
+    ->suffixAction(
+        Action::make('viewProducts')
+            ->icon(Heroicon::MagnifyingGlass)
+            ->url('/admin/products'),
+    );
+```
+
+<DynamicSetting language="php" methods="prefixAction() suffixAction()" expressions="none" />
+
 ## Revealable password inputs
 
 When using `password()`, you can also make the input `revealable()`, so that the user can see a plain text version of the password they're typing by clicking a button:

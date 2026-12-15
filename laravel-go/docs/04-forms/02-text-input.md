@@ -229,6 +229,29 @@ forms.NewTextInput("domain").
 
 <DynamicSetting language="go" methods="PrefixIconColor() SuffixIconColor()" expressions="browser" />
 
+### Using actions as affixes
+
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
+Suffix actions appear in the order you add them, before the built-in password reveal, copy and number step buttons.
+
+Use `PrefixAction()` or `SuffixAction()` to place an [action](../actions/overview) before or after the input. Each call adds another action. Use `PrefixActions()` or `SuffixActions()` to add several at once:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewTextInput("sku").
+	SuffixAction(actions.NewAction("viewProducts").
+		Icon(filament.HeroiconMagnifyingGlass).
+		URL("/admin/products"))
+```
+
+<DynamicSetting language="go" methods="PrefixActions() SuffixActions()" expressions="none" />
+
 ## Revealable password inputs
 
 When using `Password()`, you can also make the input `Revealable()`, so that the user can see a plain text version of the password they're typing by clicking a button:

@@ -43,6 +43,7 @@ pub use dropdown_item::DropdownItem;
 #[doc(hidden)]
 pub use hint::Hint;
 pub use hint::IntoHintAction;
+pub(crate) use hint::actions_slot;
 pub use icon_button::IconButton;
 pub(crate) use layout::SchemaLayout;
 pub(crate) use layout::Spacing;

@@ -440,6 +440,7 @@ pub struct FieldWrapper {
     /// The `slot` components of the content slots, such as `above_label()`, in the order they
     /// were first set.
     pub(crate) content_slots: Vec<(&'static str, Component)>,
+    pub(crate) affix_actions: Vec<(&'static str, Vec<Prop<Schema>>)>,
 }
 
 impl Default for FieldWrapper {
@@ -453,6 +454,7 @@ impl Default for FieldWrapper {
             autofocus: Prop::fixed(false),
             marked_as_required: None,
             content_slots: Vec::new(),
+            affix_actions: Vec::new(),
         }
     }
 }
@@ -518,6 +520,28 @@ impl FieldBase {
             Some((_, existing)) => *existing = component,
             None => self.wrapper.content_slots.push((name, component)),
         }
+    }
+
+    #[doc(hidden)]
+    pub fn add_affix_actions(&mut self, name: &'static str, actions: Prop<Schema>) {
+        match self
+            .wrapper
+            .affix_actions
+            .iter_mut()
+            .find(|(slot, _)| *slot == name)
+        {
+            Some((_, registrations)) => registrations.push(actions),
+            None => self.wrapper.affix_actions.push((name, vec![actions])),
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn add_affix_schema<Kind>(
+        &mut self,
+        name: &'static str,
+        actions: crate::schemas::ComponentSchema<Kind>,
+    ) {
+        self.add_affix_actions(name, actions.0);
     }
 
     /// Removes the content slot `name`, such as `aboveLabel`.
@@ -590,6 +614,13 @@ impl FieldBase {
             .map(|(_, slot)| slot.clone())
             .collect();
 
+        for (name, actions) in &self.wrapper.affix_actions {
+            slots.extend(crate::schemas::actions_slot(
+                name,
+                format!("@{name}"),
+                actions,
+            ));
+        }
         slots.extend(self.wrapper.hint.actions_slot("@hintActions".to_owned()));
 
         slots

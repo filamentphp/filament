@@ -434,6 +434,27 @@ forms.NewSelect("domain").
 
 <DynamicSetting language="go" methods="PrefixIconColor() SuffixIconColor()" expressions="browser" />
 
+### Using actions as affixes
+
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
+Use `PrefixAction()` or `SuffixAction()` to place an [action](../actions/overview) before or after the select. Each call adds another action. Use `PrefixActions()` or `SuffixActions()` to add several at once:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewSelect("category_id").
+	SuffixAction(actions.NewAction("createCategory").
+		Icon(filament.HeroiconPlus).
+		URL("/admin/categories/create"))
+```
+
+<DynamicSetting language="go" methods="PrefixActions() SuffixActions()" expressions="none" />
+
 ## Limiting the number of options
 
 You can limit the number of options that are displayed in a searchable select or multi-select using the `OptionsLimit()` method. The default is 50:
