@@ -8,7 +8,8 @@ Pass a `Modal` to an action's `modal()` method to customize the dialog it opens 
 
 ```rust
 use filament::Color;
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 
 Action::new("leaveEditor")
     .color(Color::Danger)
@@ -32,7 +33,7 @@ On `Modal`, use `width()`, `alignment()`, `icon()` and `eyebrow()` to customize 
 
 ```rust
 use filament::{Alignment, Heroicon};
-use filament::actions::{Modal, ModalWidth};
+use filament::schemas::{Modal, ModalWidth};
 
 Modal::new()
     .width(ModalWidth::Lg)
@@ -58,8 +59,8 @@ Use `Modal::schema()` to add read-only content before running the original opera
 
 ```rust
 use filament::{Alignment, Context};
-use filament::schemas::{Method, Text};
-use filament::actions::{Action, Modal};
+use filament::schemas::{Method, Modal, Text};
+use filament::actions::Action;
 use serde::de::IgnoredAny;
 
 Action::new("resetTitle")
@@ -92,7 +93,8 @@ To pass a form's validated data back to the owner, use `Modal::apply_using()` in
 use filament::Context;
 use filament::expression::state;
 use filament::forms::{Form, TextInput};
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -140,7 +142,8 @@ Use `cancel_action()` and `submit_action()` to customize the default actions. `e
 
 ```rust
 use filament::Heroicon;
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 
 Modal::new()
     .cancel_action(|action: Action| action.link())
@@ -158,7 +161,8 @@ To keep an editor open for another submission, call `reset_form_after_submit()` 
 Use `arguments()` on the submit action to pass options to the [form's submit handler](../forms/overview#submitting-a-form). Read them with `context.arguments()`. They override matching opening arguments for that submission and remain separate from validated fields. Treat them as untrusted input.
 
 ```rust
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 
 Modal::new()
     .extra_footer_actions([Action::new("another")
@@ -171,7 +175,8 @@ Modal::new()
 `footer_actions()` replaces the entire footer with a fixed schema, ignoring extra actions and skipping both customization callbacks regardless of call order:
 
 ```rust
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 
 Modal::new()
     .footer_actions([
@@ -231,8 +236,8 @@ Both settings discard the affected ancestor drafts without showing their unsaved
 With no operation, `schema()` opens a read-only modal without a submit action:
 
 ```rust
-use filament::schemas::Text;
-use filament::actions::{Action, Modal};
+use filament::schemas::{Modal, Text};
+use filament::actions::Action;
 
 Action::new("viewTerms")
     .modal(Modal::new()
@@ -259,8 +264,8 @@ Use `slide_over(true)` on `Modal` to open the dialog at the end edge of the scre
 
 ```rust
 use filament::SlideOverPosition;
-use filament::schemas::Text;
-use filament::actions::{Action, Modal};
+use filament::schemas::{Modal, Text};
+use filament::actions::Action;
 
 Action::new("deliveryDetails")
     .label("View delivery details")

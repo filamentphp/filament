@@ -1,7 +1,6 @@
 <?php
 
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
@@ -15,7 +14,9 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Contracts\HasDisplayItems;
@@ -192,6 +193,7 @@ it('rejects non-boolean expression branches for boolean settings', function (str
             Page::make('dashboard')->content([
                 match ($componentClass) {
                     Action::class => Action::make('help')->url('/help')->{$setting}($expression),
+                    Button::class => Action::make('help')->url('/help')->trigger(Button::make()->{$setting}($expression)),
                     Modal::class => Action::make('details')->modal(Modal::make()->{$setting}($expression)),
                     default => $componentClass::make('Published')->{$setting}($expression),
                 },
@@ -208,7 +210,8 @@ it('rejects non-boolean expression branches for boolean settings', function (str
     [Section::class, 'hidden'],
     [Section::class, 'visible'],
     [Action::class, 'requiresConfirmation'],
-    [Action::class, 'outlined'],
+    [Button::class, 'outlined'],
+    [Button::class, 'hiddenLabel'],
     [Modal::class, 'slideOver'],
     [Modal::class, 'stickyHeader'],
     [Modal::class, 'stickyFooter'],
@@ -246,7 +249,7 @@ it('keeps explicit boolean logic and replaced visibility declarations', function
             ->visible(Expression::switch(Expression::value('chosen'), cases: [['chosen', true]], otherwise: false)),
         Section::make('Replaced')->hidden($text)->visible(static fn (): string => 'yes')->hidden(false),
         Section::make('Callback')->visible(static fn (): string => '0'),
-        Action::make('details')->requiresConfirmation($text)->outlined($text->not())->badge($text)
+        Action::make('details')->requiresConfirmation($text)->trigger(Button::make()->outlined($text->not())->badge($text))
             ->modal(Modal::make()->stickyFooter($text)->stickyFooter(Expression::any($text))->eyebrow($text)),
     ])])->register();
 
@@ -457,7 +460,7 @@ it('rejects children and schema callbacks on text without evaluating them', func
     }
 });
 
-it('renders schema button presentations and executes their own actions without a form', function (): void {
+it('renders action triggers and executes their own actions without a form', function (): void {
     $calls = 0;
     Panel::make('admin')->pages([Page::make('dashboard')->content([
         Action::make('refresh')->iconButton()->link()->button()->key('refresh')->modal(Modal::make()->slideOver(static fn (): never => throw new RuntimeException('Replaced callback ran'))->slideOver()->slideOver(false)->heading('Refresh data?'))
@@ -473,14 +476,14 @@ it('renders schema button presentations and executes their own actions without a
     ])])->register();
 
     $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.props.presentation', 'button')
+        ->assertJsonPath('props.page.schema.0.props.trigger', 'button')
         ->assertJsonPath('props.page.schema.0.props.url', null)
         ->assertJsonPath('props.page.schema.0.props.surface', 'modal')
         ->assertJsonPath('props.page.schema.0.surfaces.modal.props.heading', 'Refresh data?')
         ->assertJsonPath('props.page.schema.0.surfaces.modal.props.slideOver', false)
-        ->assertJsonPath('props.page.schema.1.props.presentation', 'link')
+        ->assertJsonPath('props.page.schema.1.props.trigger', 'link')
         ->assertJsonPath('props.page.schema.1.props.action', null)
-        ->assertJsonPath('props.page.schema.2.props.presentation', 'icon')
+        ->assertJsonPath('props.page.schema.2.props.trigger', 'iconButton')
         ->assertJsonPath('props.page.schema.2.props.icon', 'heroicon-arrow-top-right-on-square');
     expect($calls)->toBe(0);
     $this->postJson('/admin/dashboard', ['component' => 'refresh', 'method' => 'action', 'state' => (object) []])
@@ -597,7 +600,7 @@ it('keeps confirmation conditions independent when replacing or sharing a modal'
         ->and($save['expressions']['requiresConfirmation'])->toBe(['eq' => [['state' => 'status'], ['value' => 'Published']]])
         ->and($save['surfaces']['modal']['props'])->toMatchArray(['heading' => 'Save?', 'description' => 'Save changes', 'slideOver' => true, 'submitActionLabel' => 'Save', 'cancelActionLabel' => 'Back'])
         ->and($save['surfaces']['modal']['content']['schema'][0]['schema'][0]['key'])->toBe('footer.help')
-        ->and($save['surfaces']['modal']['content']['schema'][0]['schema'][1]['props']['presentation'])->toBe('link');
+        ->and($save['surfaces']['modal']['content']['schema'][0]['schema'][1]['props']['trigger'])->toBe('link');
     $response->assertJsonPath('props.page.schema.0.schema.2.props.requiresConfirmation', true)
         ->assertJsonPath('props.page.schema.0.schema.2.surfaces.modal.props.heading', 'Continue?')
         ->assertJsonPath('props.page.schema.0.schema.2.surfaces.modal.props.slideOver', false)

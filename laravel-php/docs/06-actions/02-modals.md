@@ -9,7 +9,7 @@ An action can open a modal to ask for confirmation, show content or edit a draft
 ```php
 use Filament\Actions\Action;
 use Filament\Schemas\Components\Text;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 Action::make('view-terms')
     ->modal(Modal::make()->heading('Terms'))
@@ -22,7 +22,7 @@ Keep the operation and its input on `Action`. Pass a `Modal` to change the dialo
 
 ```php
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 Action::make('leaveEditor')
     ->color('danger')
@@ -38,7 +38,7 @@ To customize an existing action, pass a callback instead. Each call builds on th
 
 ```php
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 $action = Action::make('leaveEditor')
     ->url('/admin/projects')
@@ -73,7 +73,7 @@ use Filament\Alignment;
 use Filament\Forms\Set;
 use Filament\Actions\Action;
 use Filament\Schemas\Components\Text;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 Action::make('reset-title')
     ->action(static function (Set $set): void {
@@ -102,7 +102,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 Action::make('edit-title')
     ->modal(Modal::make()
@@ -154,7 +154,7 @@ Use `cancelAction()` and `submitAction()` to customize the default actions. `ext
 
 ```php
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 Modal::make()
     ->cancelAction(static fn (Action $action): Action => $action->link())
@@ -183,7 +183,7 @@ To replace the whole footer, pass an array or `Schema` to `footerActions()`. Thi
 
 ```php
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 Modal::make()
     ->footerActions([
@@ -211,7 +211,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 Action::make('editTitle')
     ->schema([TextInput::make('title')->required()])
@@ -242,7 +242,7 @@ For example, add a Delete button to an editor for a draft stored in the session.
 
 ```php
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 use Illuminate\Http\Request;
 
 Modal::make()
@@ -270,7 +270,7 @@ With no operation, `schema()` opens a read-only modal without a submit action:
 ```php
 use Filament\Actions\Action;
 use Filament\Schemas\Components\Text;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 $action = Action::make('view-terms')
     ->modal(Modal::make()->heading('Terms'))
@@ -297,7 +297,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 Action::make('edit-title')
     ->modal(Modal::make()
@@ -325,7 +325,7 @@ Call `slideOver()` on the modal to present it on the right in left-to-right layo
 ```php
 use Filament\Actions\Action;
 use Filament\Schemas\Components\Text;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 Action::make('delivery-details')
     ->label('View delivery details')

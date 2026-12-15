@@ -1,7 +1,6 @@
 <?php
 
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
@@ -13,8 +12,11 @@ use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Button;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Trigger;
 use Filament\Schemas\TableColumn;
 use Filament\VerticalAlignment;
 use Illuminate\Http\Request;
@@ -839,9 +841,9 @@ it('scopes nested add actions to the collection and delete actions to the inner 
             ->schema([Repeater::make('members')->schema([
                 Repeater::make('tasks')->schema([TextInput::make('name')])
                     ->addAction(static fn (Action $action, array $state): Action => $action
-                        ->label($label)->badge((string) count($state)))
+                        ->label($label)->trigger(static fn (Button $button): Button => $button->badge((string) count($state))))
                     ->deleteAction(static fn (Action $action, array $state, Get $get): Action => $action
-                        ->label($label)->tooltip('Remove ' . $get('name') . ' from ' . count($state) . ' tasks')),
+                        ->label($label)->trigger(static fn (Trigger $trigger): Trigger => $trigger->tooltip('Remove ' . $get('name') . ' from ' . count($state) . ' tasks'))),
             ])]),
     ])])->register();
 

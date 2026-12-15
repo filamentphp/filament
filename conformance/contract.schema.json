@@ -1981,14 +1981,27 @@
                 "label": {
                     "type": "string"
                 },
-                "hiddenTrigger": {
-                    "type": "boolean",
-                    "const": true,
-                    "description": "Register the dialog without rendering a control."
+                "trigger": {
+                    "$ref": "#/definitions/TriggerKind"
                 },
-                "arguments": {
-                    "type": "object",
-                    "additionalProperties": {}
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "disabled": {
+                    "type": "boolean"
                 },
                 "size": {
                     "type": "string",
@@ -2053,6 +2066,15 @@
                             "type": "null"
                         }
                     ]
+                },
+                "hiddenTrigger": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Register the dialog without rendering a control."
+                },
+                "arguments": {
+                    "type": "object",
+                    "additionalProperties": {}
                 },
                 "keyBindings": {
                     "type": "array",
@@ -2137,38 +2159,11 @@
                         }
                     ]
                 },
-                "color": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/Color"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ]
-                },
-                "presentation": {
-                    "type": "string",
-                    "enum": [
-                        "button",
-                        "link",
-                        "icon"
-                    ]
-                },
-                "icon": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
                 "url": {
                     "type": [
                         "string",
                         "null"
                     ]
-                },
-                "disabled": {
-                    "type": "boolean"
                 },
                 "action": {
                     "anyOf": [
@@ -2253,11 +2248,22 @@
                     "type": "boolean"
                 }
             },
+            "additionalProperties": false,
             "required": [
                 "label"
             ],
-            "additionalProperties": false,
             "description": "A schema button, styled independently of whether it navigates or runs a method."
+        },
+        "TriggerKind": {
+            "type": "string",
+            "enum": [
+                "button",
+                "link",
+                "iconButton",
+                "badge",
+                "dropdownItem"
+            ],
+            "description": "How an action or an action group is drawn. Inside a group's dropdown, actions are always dropdown items."
         },
         "ActionGroupProps": {
             "type": "object",
@@ -2265,8 +2271,8 @@
                 "label": {
                     "type": "string"
                 },
-                "buttonGroup": {
-                    "type": "boolean"
+                "trigger": {
+                    "$ref": "#/definitions/TriggerKind"
                 },
                 "icon": {
                     "type": [
@@ -2286,12 +2292,169 @@
                 },
                 "disabled": {
                     "type": "boolean"
+                },
+                "size": {
+                    "type": "string",
+                    "enum": [
+                        "xs",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl"
+                    ]
+                },
+                "outlined": {
+                    "type": "boolean"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ]
+                },
+                "iconSize": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                    ]
+                },
+                "labeledFrom": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "badge": {
+                    "type": [
+                        "string",
+                        "number",
+                        "null"
+                    ]
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "buttonGroup": {
+                    "type": "boolean"
+                },
+                "dropdown": {
+                    "type": "boolean",
+                    "description": "False puts the actions in the parent menu as a divided section."
+                },
+                "dropdownPlacement": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/DropdownPlacement"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "dropdownWidth": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Width"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "dropdownOffset": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "dropdownMaxHeight": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A single CSS length."
+                },
+                "extraDropdownAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
                 }
             },
+            "additionalProperties": false,
             "required": [
                 "label"
+            ]
+        },
+        "DropdownPlacement": {
+            "type": "string",
+            "enum": [
+                "top",
+                "top-start",
+                "top-end",
+                "right",
+                "right-start",
+                "right-end",
+                "bottom",
+                "bottom-start",
+                "bottom-end",
+                "left",
+                "left-start",
+                "left-end",
+                "auto"
+            ]
+        },
+        "Width": {
+            "type": "string",
+            "enum": [
+                "3xs",
+                "2xs",
+                "xs",
+                "sm",
+                "md",
+                "lg",
+                "xl",
+                "2xl",
+                "3xl",
+                "4xl",
+                "5xl",
+                "6xl",
+                "7xl",
+                "none",
+                "full",
+                "min",
+                "max",
+                "fit",
+                "prose",
+                "container",
+                "screen-sm",
+                "screen-md",
+                "screen-lg",
+                "screen-xl",
+                "screen-2xl",
+                "screen"
             ],
-            "additionalProperties": false
+            "description": "A maximum width on Tailwind's scale."
         },
         "TextEntryProps": {
             "type": "object",
@@ -4498,6 +4661,104 @@
                 "result"
             ],
             "description": "Application results and successful UI completion have separate meanings."
+        },
+        "ActionTriggerProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "trigger": {
+                    "$ref": "#/definitions/TriggerKind"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "size": {
+                    "type": "string",
+                    "enum": [
+                        "xs",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl"
+                    ]
+                },
+                "outlined": {
+                    "type": "boolean"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ]
+                },
+                "iconSize": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                    ]
+                },
+                "labeledFrom": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "badge": {
+                    "type": [
+                        "string",
+                        "number",
+                        "null"
+                    ]
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "label"
+            ],
+            "additionalProperties": false
         },
         "EntryLabelProps": {
             "type": "object",

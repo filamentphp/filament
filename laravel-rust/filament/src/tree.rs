@@ -385,7 +385,38 @@ impl Tree {
                 .clone_from(&self.entries[parent].item_scopes[item].subject);
         }
         context.item_scopes = Arc::clone(&entry.item_scopes);
-        context
+        let parent = entry
+            .parent
+            .and_then(|parent| self.entries[parent].component.as_ref())
+            .and_then(|component| match &*component.0 {
+                Inner::Node(node) => Some(node),
+                _ => None,
+            });
+        // Only the components directly inside a slot get its default triggers.
+        context = match parent.and_then(|parent| parent.default_triggers.as_deref()) {
+            Some((action, group)) => context.with_default_triggers(action.clone(), group.clone()),
+            None => context.without_default_triggers(),
+        };
+        context.in_menu(self.in_menu(index))
+    }
+
+    /// Whether the action or action group `index` is drawn in a dropdown menu: its group draws
+    /// its actions in a menu, or is itself drawn in one.
+    fn in_menu(&self, index: usize) -> bool {
+        let Some(parent) = self.entries[index].parent else {
+            return false;
+        };
+        let Some(Inner::Node(node)) = self.entries[parent]
+            .component
+            .as_ref()
+            .map(|component| &*component.0)
+        else {
+            return false;
+        };
+        node.action
+            .as_ref()
+            .and_then(|action| action.menu)
+            .is_some_and(|opens| opens || self.in_menu(parent))
     }
 
     #[cfg(feature = "database")]
@@ -2108,3 +2139,6 @@ impl fmt::Debug for Memo {
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+#[cfg(test)]
+mod tests;

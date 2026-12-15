@@ -1,4 +1,4 @@
-package actions
+package dialog
 
 import "github.com/filamentphp/filament-laravel-go"
 

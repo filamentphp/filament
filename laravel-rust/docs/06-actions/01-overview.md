@@ -16,7 +16,28 @@ Action::new("viewProjects")
     .url("/admin/projects")
 ```
 
-`button()` (the default), `link()` and `icon_button()` replace the appearance without changing the operation. A direct link to a URL can look like a button. An icon button requires an icon and uses its label as its accessible name.
+An action draws its trigger as a button by default. `button()`, `link()`, `icon_button()` and `badge()` switch it to another kind without changing the operation. A direct link to a URL can look like a button. An icon button requires an icon and uses its label as its accessible name.
+
+Settings that also present the action's modal, such as `label()`, `color()` and `icon()`, belong to the action. Settings that only change how the trigger is drawn belong to the trigger: pass a `Button`, `Link`, `IconButton` or `Badge` from `filament::schemas` to `trigger()`, or a closure that customizes the trigger the action ends up with. A closure can take any `Trigger`, or one kind such as `Link`, which fails the render if the action ends up with another:
+
+```rust
+use filament::actions::Action;
+use filament::schemas::{IconButton, Trigger};
+use filament::{Color, Heroicon, Size};
+
+Action::new("delete")
+    .icon(Heroicon::Trash)
+    .color(Color::Danger)
+    .trigger(IconButton::new()
+        .size(Size::Small)
+        .tooltip("Delete this post"));
+
+Action::new("archive")
+    .link()
+    .trigger(|trigger: Trigger| trigger.tooltip("Archive this post"));
+```
+
+An explicit trigger or shortcut wins over the default a slot, such as a field's hint, gives its actions, whatever order you call them in. Trigger callbacks run on whichever trigger wins, so they also customize that default. Passing a trigger to `trigger()` drops earlier callbacks. Inside an action group's dropdown, every action is drawn as a `DropdownItem`, and its callbacks receive that item.
 
 Use `icon()` on an action, group or modal with a `Heroicon` such as `Heroicon::Trash` or `Heroicon::OutlinedTrash` for the outlined version. You can also pass an icon name as a string, such as `"heroicon-trash"`, or use `Heroicon` values in an expression.
 
@@ -115,7 +136,8 @@ To customize the dialog, pass a `Modal` to `modal()`. A configured modal opens b
 
 ```rust
 use filament::Color;
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 
 Action::new("leaveEditor")
     .color(Color::Danger)
@@ -133,7 +155,8 @@ To ask only in certain cases, pass a condition to `requires_confirmation()`. You
 
 ```rust
 use filament::expression::state;
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 
 Action::new("leaveEditor")
     .url("/admin/projects")
@@ -223,8 +246,8 @@ Call `context.replace_action()` with a sibling action's local key and a JSON obj
 ```rust
 use filament::{Context, Heroicon};
 use filament::forms::TextInput;
-use filament::schemas::{Method, Text};
-use filament::actions::{Action, ActionGroup, Modal};
+use filament::schemas::{Method, Modal, Text};
+use filament::actions::{Action, ActionGroup};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -267,7 +290,8 @@ Each customization callback receives a fresh `Action` with the repeater operatio
 
 ```rust
 use filament::Heroicon;
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 use filament::forms::{Repeater, TextInput};
 
 Repeater::new("members")

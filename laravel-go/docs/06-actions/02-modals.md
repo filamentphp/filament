@@ -7,11 +7,14 @@ title: Modals
 An action can open a modal to ask for confirmation, show content or edit a draft. Pass a modal to the action's `Modal()` to customize it:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go/actions"
+import (
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
 actions.NewAction("leaveEditor").
 	URL("/admin/projects").
-	Modal(actions.NewModal().
+	Modal(schemas.NewModal().
 		Heading("Leave the editor?").
 		Description("Your unsaved changes will be lost."))
 ```
@@ -20,7 +23,7 @@ actions.NewAction("leaveEditor").
 
 Each `Modal()` callback runs once, immediately as you build the action. It receives a copy of the current modal or a default modal if you haven't configured one. Repeated calls run in order and preserve settings you don't change, without affecting other actions sharing the modal.
 
-You can also use `func(modal *actions.Modal) { modal.SlideOver(true) }` to edit in place. Returning `nil` keeps your edits. Returning a new modal or passing one directly replaces all previous modal settings.
+You can also use `func(modal *schemas.Modal) { modal.SlideOver(true) }` to edit in place. Returning `nil` keeps your edits. Returning a new modal or passing one directly replaces all previous modal settings.
 
 `WithoutModal()` clears the modal settings. Neither clearing nor replacing the modal changes the action's `RequiresConfirmation()`, `Schema()`, `FillForm()` or operation. For example, if you keep `RequiresConfirmation(true)`, clearing the modal restores the default confirmation.
 
@@ -51,7 +54,7 @@ actions.NewAction("reset-title").
 
 		return true, nil
 	})).
-	Modal(actions.NewModal().
+	Modal(schemas.NewModal().
 		Heading("Reset the title?").
 		Alignment(filament.AlignmentCenter).
 		Lazy(false).
@@ -79,10 +82,11 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 actions.NewAction("edit-title").
-	Modal(actions.NewModal().
+	Modal(schemas.NewModal().
 		Heading("Edit title").
 		Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			title := ctx.String("title")
@@ -127,9 +131,12 @@ Dismissal discards the draft; `UnsavedChangesAlert(true)` prompts before discard
 The default footer offers Cancel and Confirm for a confirmation, Cancel and Submit for an editor with a handoff, otherwise Close. Use `CancelAction()` and `SubmitAction()` to customize the default actions. `ExtraFooterActions()` places additional actions and action groups between them. For example, add these settings to the title editor's modal:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go/actions"
+import (
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-actions.NewModal().
+schemas.NewModal().
 	CancelAction(func(action *actions.Action) *actions.Action {
 		return action.Link()
 	}).
@@ -162,9 +169,10 @@ actions.NewAction("another").
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
-actions.NewModal().
+schemas.NewModal().
 	FooterActions([]filament.Component{
 		actions.NewAction("submit").
 			Label("Use title").
@@ -230,7 +238,7 @@ import (
 )
 
 actions.NewAction("publishingGuide").
-	Modal(actions.NewModal().
+	Modal(schemas.NewModal().
 		Heading("Publishing guide").
 		Lazy(false)).
 	Schema([]filament.Component{
@@ -240,7 +248,7 @@ actions.NewAction("publishingGuide").
 
 ### Preloading modal content
 
-A body schema or callback defaults to lazy preparation. Use `Lazy(false)` when you already know what to show, including the fields in an editor. You can set it directly on `actions.NewModal()` or pass a callback to `Modal()` to keep the existing heading and other settings.
+A body schema or callback defaults to lazy preparation. Use `Lazy(false)` when you already know what to show, including the fields in an editor. You can set it directly on `schemas.NewModal()` or pass a callback to `Modal()` to keep the existing heading and other settings.
 
 `Lazy(false)` includes the content in the owner's response, with no opening arguments, so opening skips the preparation request. It doesn't skip parent validation. Preloading increases the payload and exposes content even while closed. Use lazy preparation for argument-dependent schemas, fresh server reads or fill transformations.
 
@@ -253,10 +261,11 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 actions.NewAction("edit-title").
-	Modal(actions.NewModal().
+	Modal(schemas.NewModal().
 		Heading("Edit title").
 		Lazy(false).
 		Fill("editor", map[string]any{"title": filament.State("title")}).
@@ -290,7 +299,7 @@ import (
 
 actions.NewAction("delivery-details").
 	Label("View delivery details").
-	Modal(actions.NewModal().
+	Modal(schemas.NewModal().
 		SlideOver(true).
 		Heading("Delivery details")).
 	Schema([]filament.Component{
@@ -307,13 +316,12 @@ An open surface has its own lifetime and independent forms; a slot places conten
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 schemas.NewSection("History").
 	Key("history").
-	Surface("details", actions.NewModal().
+	Surface("details", schemas.NewModal().
 		Heading("Revision details").
 		Schema([]filament.Component{schemas.NewText("No changes recorded.")}))
 ```

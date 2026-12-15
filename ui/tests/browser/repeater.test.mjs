@@ -48,8 +48,8 @@ for (const [operation, item, expected] of [
                     `${key}.button`,
                     {
                         label: 'Custom control',
-                        presentation: operation.startsWith('move')
-                            ? 'icon'
+                        trigger: operation.startsWith('move')
+                            ? 'iconButton'
                             : 'button',
                         icon: 'heroicon-plus',
                         action: { method: 'action', writing: true },

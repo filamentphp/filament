@@ -2,7 +2,6 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\Modal;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
@@ -15,6 +14,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Method;

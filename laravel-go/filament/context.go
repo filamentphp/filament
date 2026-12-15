@@ -200,6 +200,10 @@ type where struct {
 	// tree is the form's components, resolved for the request, whose
 	// withheld values an [Expression] reads as nil, or nil outside a form.
 	tree *tree
+	// inMenu is whether an action group's dropdown menu draws the action, and
+	// triggers the defaults its parent gives the actions directly inside it.
+	inMenu   bool
+	triggers slotTriggers
 }
 
 // Request returns the current HTTP request, or nil outside request execution.

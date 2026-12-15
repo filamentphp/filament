@@ -1018,6 +1018,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 forms.NewRepeater("members").
@@ -1025,7 +1026,7 @@ forms.NewRepeater("members").
 		// ...
 	}).
 	DeleteAction(func(ctx *filament.Context, action *actions.Action) (filament.Component, error) {
-		return action.Modal(actions.NewModal().
+		return action.Modal(schemas.NewModal().
 			Heading("Remove " + ctx.String("name") + "?").
 			SubmitActionLabel("Remove member")), nil
 	})

@@ -688,7 +688,7 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
         props: {
             label,
             disabled: false,
-            presentation: 'button',
+            trigger: 'button',
             url: null,
             action: { method: 'action', writing: false },
         },

@@ -21,10 +21,7 @@ languages = ("php", "rust", "go")
 # What callbacks read and build, rather than objects you configure.
 skipped_types = {"Context", "Expression", "Operand"}
 # Components and objects that are mid-redesign, checked once their area pushes.
-skipped_types |= {
-    "Action", "ActionGroup", "ActionTrigger", "Modal", "ModalBase", "ActionBase", "ActionGroupBase", "Dropdown",
-    "Button", "Link", "IconButton", "Badge", "DropdownItem",
-}
+skipped_types |= {"Action", "ActionGroup", "ActionTrigger", "ActionBase", "ActionGroupBase"}
 # Rust names a setting differently because its PHP name is a reserved word (V12): Rust name -> PHP name.
 renamed = {
     "rust": {"one_of": "in", "not_one_of": "not_in", "input_type": "type"},
@@ -137,7 +134,8 @@ def go_settings():
     declarations = {}
     root = repository / "laravel-go/filament"
     for path in sorted(root.rglob("*.go")):
-        if path.name.endswith("_test.go") or "internal" in path.parts:
+        # The public actions.Action and schemas.Modal are aliases of mutually dependent builders.
+        if path.name.endswith("_test.go") or ("internal" in path.parts and path.parent != root / "internal/dialog"):
             continue
         source = path.read_text()
         for struct in re.finditer(r"^type (\w+)(\[[^\]]*\])? struct ?\{(?:\n(.*?)^\}| ?(.*?) ?\}$)", source, re.M | re.S):

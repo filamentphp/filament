@@ -90,7 +90,7 @@ func TestAnOpenPersistentEditorReloadsRelatedSelectorsForItsNextSave(t *testing.
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
 		forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{forms.NewTextInput("body")}),
 	})
-	client := newPage(t, actions.NewAction("open").Modal(actions.NewModal().CloseAfterSubmit(false).Schema([]filament.Component{editor})))
+	client := newPage(t, actions.NewAction("open").Modal(schemas.NewModal().CloseAfterSubmit(false).Schema([]filament.Component{editor})))
 	if err := model.Create(client.Context(), &article); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestARejectedHandoffAfterCreationReportsTheSaveInsteadOfValidationErrors(t 
 	var invalid validation.Errors
 	invalid.Add("title", "Rejected")
 	rejected := &web.InputError{Fields: invalid}
-	modal := actions.NewModal().Schema([]filament.Component{editor}).ApplyUsing("editor", func(*filament.Context, map[string]string, any) (any, error) {
+	modal := schemas.NewModal().Schema([]filament.Component{editor}).ApplyUsing("editor", func(*filament.Context, map[string]string, any) (any, error) {
 		return nil, rejected
 	})
 	client := newPage(t, actions.NewAction("create").Modal(modal))

@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 use crate::Panel;
 use crate::forms::{CallbackFuture, FormState, get_path, item_keys, relative};
 use crate::infolists::EntryScope;
+use crate::schemas::Trigger;
 use crate::subject::{Replacement, Scope};
 use crate::tree::{Memo, lock};
 use crate::upload::UploadTarget;
@@ -167,6 +168,11 @@ pub struct Context {
     /// item keys.
     items: Arc<BTreeSet<String>>,
     paths: Option<Arc<BrowserPaths>>,
+    /// The triggers the slot around an action or an action group gives it, for an action and
+    /// for a group.
+    pub(crate) default_triggers: Option<Arc<(Trigger, Trigger)>>,
+    /// Whether an action or an action group is drawn in its group's dropdown menu.
+    pub(crate) in_menu: bool,
 }
 
 impl Context {
@@ -203,6 +209,8 @@ impl Context {
             disabled: false,
             items: Arc::default(),
             paths: None,
+            default_triggers: None,
+            in_menu: false,
         }
     }
 
@@ -490,6 +498,31 @@ impl Context {
             ));
         };
         (resolver.0)(format!("{}.{}", repeater.path, repeater.item_key), validate).await
+    }
+
+    /// The same context for a direct child of a slot that gives its actions `action` and its
+    /// action groups `group` as their default triggers.
+    pub(crate) fn with_default_triggers(&self, action: Trigger, group: Trigger) -> Self {
+        Self {
+            default_triggers: Some(Arc::new((action, group))),
+            ..self.clone()
+        }
+    }
+
+    /// The same context for a component whose parent gives it no default triggers.
+    pub(crate) fn without_default_triggers(&self) -> Self {
+        Self {
+            default_triggers: None,
+            ..self.clone()
+        }
+    }
+
+    /// The same context for a component drawn in a dropdown menu, when `in_menu`.
+    pub(crate) fn in_menu(&self, in_menu: bool) -> Self {
+        Self {
+            in_menu,
+            ..self.clone()
+        }
     }
 
     /// The same context for a form inside a component that's disabled, when `disabled`.

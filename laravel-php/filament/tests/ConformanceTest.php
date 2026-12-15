@@ -2,7 +2,6 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\Modal;
 use Filament\Alignment;
 use Filament\Color;
 use Filament\Context;
@@ -30,7 +29,10 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
+use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Dropdown;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\UnorderedList;
@@ -40,6 +42,7 @@ use Filament\Schemas\TableColumn;
 use Filament\Size;
 use Filament\TextSize;
 use Filament\Upload;
+use Filament\Width;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
@@ -2012,9 +2015,10 @@ class ConformanceFixture
                 ])->afterStateUpdated(static function (Context $context): void {
                     $context->set('other', 'Finished');
                 }),
-                ActionGroup::make('tools')->icon('heroicon-plus')->color('warning')
+                ActionGroup::make('tools')->icon('heroicon-plus')->color('warning')->trigger(Button::make()->badge('3'))
+                    ->dropdown(static fn (Dropdown $dropdown): Dropdown => $dropdown->placement('bottom-end')->width(Width::ExtraSmall)->offset(12)->maxHeight('20rem'))
                     ->disabled(Expression::state('title')->is('Locked'))->actions([
-                        ActionGroup::make('reports')->buttonGroup()->actions([
+                        ActionGroup::make('reports')->buttonGroup()->dropdown(false)->actions([
                             Action::make('export')->arguments(['format' => 'csv'])
                                 ->action(static function (Context $context, Action $action, array $arguments): mixed {
                                     if (! array_key_exists('format', $arguments)) {
@@ -2046,8 +2050,8 @@ class ConformanceFixture
                         Action::make('archive')->action(static fn (): string => 'Archived'),
                     ]))),
             Action::make('settings.preview')->action(Method::make(static fn (): string => 'Preview')),
-            Action::make('filter')->icon('heroicon-funnel')->hiddenLabel()->size(Size::Large)->iconSize(IconSize::Small)
-                ->iconPosition(IconPosition::After)->labeledFrom('xl')->badge('5')->badgeColor('success')
+            Action::make('filter')->icon('heroicon-funnel')
+                ->trigger(Button::make()->hiddenLabel()->size(Size::Large)->iconSize(IconSize::Small)->iconPosition(IconPosition::After)->labeledFrom('xl')->badge('5')->badgeColor('success'))
                 ->url('/admin/filters', shouldOpenInNewTab: true)->failureRedirectUrl('/admin/failed'),
         ]);
     }

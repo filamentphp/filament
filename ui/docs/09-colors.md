@@ -60,6 +60,7 @@ export function ProjectActions({ publishProject }: { publishProject: () => Promi
             <Badge color="success">Published</Badge>
             <Button color="navy" onClick={publishProject}>Publish project</Button>
             <Button color="gray" variant="outlined">Save draft</Button>
+            <Button color="warning" variant="badge">Change status</Button>
         </>
     )
 }
@@ -67,7 +68,9 @@ export function ProjectActions({ publishProject }: { publishProject: () => Promi
 
 `Button` defaults to `primary` and `Badge` to `gray`. An exact color, like `navy`, is used as the solid button's background or the badge's background, and Filament picks a readable label.
 
-`Button` accepts `variant` (`solid` or `outlined`) and `size` (`sm`, `md` or `lg`). It defaults to `type="button"`, so set `type="submit"` in a form. Pass `render={<a href="/projects" />}` to render a link.
+`Button` accepts `variant` (`solid`, `outlined` or `badge`) and `size` (`xs`, `sm`, `md`, `lg` or `xl`). Use `variant="badge"` for a button with the same tinted background and label colors as `Badge`.
+
+`Button` defaults to `type="button"`, so set `type="submit"` in a form. Pass `render={<a href="/projects" />}` to render a link.
 
 When `onClick` returns a promise, the button stays pending until it settles and ignores repeat presses.
 

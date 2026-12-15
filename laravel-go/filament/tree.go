@@ -851,8 +851,29 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 	}
 	here.itemIndexes = entry.itemIndexes
 	here.repeater = t.parentRepeater(index)
+	// Defaults reach only the components directly inside their owner, and
+	// a shared schema is never changed to mark actions as menu items.
+	if entry.parent >= 0 {
+		if settings := settingsOf(t.entries[entry.parent].component); settings != nil && settings.triggers != (slotTriggers{}) {
+			here = here.withDefaultTriggers(settings.triggers.action, settings.triggers.group)
+		}
+	}
+	here.where.inMenu = t.inMenu(index)
 
 	return here
+}
+
+// inMenu reports whether an action group's dropdown menu draws the entry
+// index: a group draws the actions and groups directly inside it as menu
+// items when it is a menu item itself, or when it opens a dropdown.
+func (t *tree) inMenu(index int) bool {
+	parent := t.entries[index].parent
+	if parent < 0 {
+		return false
+	}
+	group, ok := t.entries[parent].component.(interface{ opensMenu() bool })
+
+	return ok && (group.opensMenu() || t.inMenu(parent))
 }
 
 // parentRepeater returns the nearest field with items whose item holds the

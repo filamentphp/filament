@@ -1,14 +1,15 @@
 <?php
 
-namespace Filament\Actions;
+namespace Filament\Schemas\Components;
 
 use Closure;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Schema;
-use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasIcon;
 use Filament\Schemas\Method;
 use Filament\Schemas\Surface;

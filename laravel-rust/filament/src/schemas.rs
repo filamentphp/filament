@@ -1,12 +1,20 @@
 //! Schemas: trees of components that make up a page's content.
 
+mod badge;
+mod button;
 mod display_items;
+mod dropdown;
+mod dropdown_item;
 mod hint;
+mod icon_button;
 mod layout;
+mod link;
+mod modal;
 mod section;
 mod surface;
 mod table_column;
 mod text;
+mod trigger;
 mod unordered_list;
 
 use std::collections::BTreeMap;
@@ -21,28 +29,63 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use crate::actions::{Modal, ParentForm};
+use crate::actions::ParentForm;
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject, Upload};
 
+pub use badge::Badge;
+pub use button::Button;
 pub use display_items::{DisplayItem, DisplayItems};
+pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};
+pub use dropdown_item::DropdownItem;
 #[doc(hidden)]
 pub use hint::Hint;
 pub use hint::IntoHintAction;
+pub use icon_button::IconButton;
 pub(crate) use layout::SchemaLayout;
 pub(crate) use layout::Spacing;
 pub use layout::{Breakpoint, Responsive, Span};
+pub use link::Link;
+pub use modal::{FooterAction, Modal, ModalConfiguration, ModalWidth};
 pub use section::{HeadingLevel, Section};
 pub(crate) use surface::{Dispatch, Surface, Surfaces};
 pub use table_column::{TableColumn, TableColumnWidth};
 pub use text::Text;
+#[doc(hidden)]
+pub use trigger::TriggerChange;
+pub(crate) use trigger::Triggers;
+pub use trigger::{Trigger, TriggerConfiguration};
 pub use unordered_list::UnorderedList;
 
 // Optional settings must preserve explicit false values without sending defaults.
 macro_rules! optional_settings {
-    ($owner:ident, $settings:ident, $($(#[$documentation:meta])* $field:ident: $kind:ty => $name:literal),+ $(,)?) => {
+    // Settings several owners share, each holding them in its `$holder` field.
+    ([$($owner:ident),+].$holder:ident, $settings:ident, $($fields:tt)+) => {
+        crate::schemas::optional_settings!(@settings $settings, $($fields)+);
+        crate::schemas::optional_settings!(@owners [$($owner),+] $holder, $($fields)+);
+    };
+    (@owners [$owner:ident $(, $rest:ident)*] $holder:ident, $($fields:tt)+) => {
+        crate::schemas::optional_settings!(@setters $owner.$holder, $($fields)+);
+        crate::schemas::optional_settings!(@owners [$($rest),*] $holder, $($fields)+);
+    };
+    (@owners [] $holder:ident, $($fields:tt)+) => {};
+    (@setters $owner:ident.$holder:ident, $($(#[$documentation:meta])* $field:ident: $kind:ty => $name:literal),+ $(,)?) => {
+        impl $owner {
+            $($(#[$documentation])*
+            #[must_use]
+            pub fn $field(mut self, value: impl Into<Prop<$kind>>) -> Self {
+                self.$holder.$field = Some(value.into());
+                self
+            })+
+        }
+    };
+    ($owner:ident, $settings:ident, $($fields:tt)+) => {
+        crate::schemas::optional_settings!(@settings $settings, $($fields)+);
+        crate::schemas::optional_settings!(@setters $owner.settings, $($fields)+);
+    };
+    (@settings $settings:ident, $($(#[$documentation:meta])* $field:ident: $kind:ty => $name:literal),+ $(,)?) => {
         #[derive(Clone, Debug, Default)]
         struct $settings {
             $($field: Option<Prop<$kind>>,)+
@@ -63,15 +106,6 @@ macro_rules! optional_settings {
                 })+
                 Ok(props)
             }
-        }
-
-        impl $owner {
-            $($(#[$documentation])*
-            #[must_use]
-            pub fn $field(mut self, value: impl Into<Prop<$kind>>) -> Self {
-                self.settings.$field = Some(value.into());
-                self
-            })+
         }
     };
 }
@@ -380,7 +414,7 @@ macro_rules! component_builders {
         impl $type {
             /// Replaces a named modal owned by this component.
             #[must_use]
-            pub fn surface(mut self, name: impl Into<String>, modal: $crate::actions::Modal) -> Self {
+            pub fn surface(mut self, name: impl Into<String>, modal: $crate::schemas::Modal) -> Self {
                 self.component = self.component.surface(name, modal);
                 self
             }
@@ -602,7 +636,10 @@ pub struct CustomComponent {
     pub(crate) surfaces: Surfaces,
     pub(crate) uses_item_context: bool,
     pub(crate) is_action: bool,
-    pub(crate) parent_form: Option<ParentForm>,
+    /// What only actions and action groups hold, behind one pointer so other components stay small.
+    pub(crate) action: Option<Box<ActionNode>>,
+    /// The triggers a slot gives the actions and action groups directly inside it.
+    pub(crate) default_triggers: Option<Box<(Trigger, Trigger)>>,
     upload: Option<Arc<Upload>>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
     pub(crate) authorized: Option<Arc<Prop<bool>>>,
@@ -612,6 +649,27 @@ pub struct CustomComponent {
     pub(crate) disabled: Prop<bool>,
     /// The checks that `validate_using()` added.
     validators: Validators,
+}
+
+/// The settings of an action or action group node.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ActionNode {
+    pub(crate) parent_form: Option<ParentForm>,
+    /// For an action group, whether it draws its actions in a dropdown menu, as it does unless
+    /// it's a button group or has no dropdown.
+    pub(crate) menu: Option<bool>,
+}
+
+impl CustomComponent {
+    pub(crate) fn action_node(&mut self) -> &mut ActionNode {
+        self.action.get_or_insert_default()
+    }
+
+    pub(crate) fn parent_form(&self) -> Option<&ParentForm> {
+        self.action
+            .as_ref()
+            .and_then(|action| action.parent_form.as_ref())
+    }
 }
 
 type Validator = Arc<dyn Fn(&CustomComponent) -> Result<(), Vec<String>> + Send + Sync>;
@@ -677,7 +735,8 @@ impl CustomComponent {
             surfaces: Surfaces::default(),
             uses_item_context: false,
             is_action: false,
-            parent_form: None,
+            action: None,
+            default_triggers: None,
             upload: None,
             after_state_updated: None,
             authorized: None,
@@ -776,6 +835,20 @@ impl CustomComponent {
 
     pub(crate) fn with_item_context(mut self) -> Self {
         self.uses_item_context = true;
+        self
+    }
+
+    /// Gives the actions directly inside it the trigger `action`, and the action groups
+    /// directly inside it `group`, unless they set their own.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "field and section slots will give their actions defaults"
+        )
+    )]
+    pub(crate) fn default_triggers(mut self, action: Trigger, group: Trigger) -> Self {
+        self.default_triggers = Some(Box::new((action, group)));
         self
     }
 

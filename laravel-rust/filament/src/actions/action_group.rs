@@ -5,7 +5,10 @@ use serde_json::Value;
 
 use super::{Action, ParentForm};
 use crate::props::{Prop, Props, default_label};
-use crate::schemas::{Component, CustomComponent, NodeProps, Responsive, Span};
+use crate::schemas::{
+    Component, CustomComponent, Dropdown, DropdownConfiguration, NodeProps, Responsive, Span,
+    Triggers,
+};
 use crate::{Color, Context};
 
 /// An action or group in an action group or the default modal footer.
@@ -28,19 +31,23 @@ impl From<ActionGroup> for ActionGroupItem {
 #[derive(Clone, Debug)]
 pub struct ActionGroup {
     component: CustomComponent,
-    settings: GroupSettings,
+    triggers: Box<Triggers>,
+    settings: Box<GroupSettings>,
+    button_group: bool,
+    has_dropdown: bool,
+    dropdown: Box<Dropdown>,
 }
 
 crate::schemas::optional_settings!(ActionGroup, GroupSettings,
     /// Sets the group's accessible label.
     label: String => "label",
-    /// Displays adjacent buttons instead of a dropdown.
-    button_group: bool => "buttonGroup",
     /// Sets the trigger icon.
     icon: String => "icon",
     /// Sets the trigger color.
     color: Color => "color",
 );
+
+super::trigger_methods!(ActionGroup);
 
 impl ActionGroup {
     /// Creates a dropdown with a label inferred from its key.
@@ -52,7 +59,11 @@ impl ActionGroup {
             component: CustomComponent::new("action-group", ())
                 .key(name)
                 .with_action_behavior(),
-            settings: GroupSettings::default(),
+            triggers: Box::default(),
+            settings: Box::default(),
+            button_group: false,
+            has_dropdown: true,
+            dropdown: Box::default(),
         }
         .parent_form(true)
         .label(label)
@@ -61,7 +72,34 @@ impl ActionGroup {
     /// Selects one local form for the whole modal footer group, or `false` to stay independent.
     #[must_use]
     pub fn parent_form(mut self, form: impl Into<ParentForm>) -> Self {
-        self.component.parent_form = Some(form.into());
+        self.component.action_node().parent_form = Some(form.into());
+        self
+    }
+
+    /// Lists the actions as adjacent buttons with their own triggers, instead of in a
+    /// dropdown.
+    #[must_use]
+    pub fn button_group(mut self, enabled: bool) -> Self {
+        self.button_group = enabled;
+        self
+    }
+
+    /// Pass a [`Dropdown`] to replace the dropdown, or a closure such as
+    /// `|dropdown: Dropdown| dropdown.width(Width::ExtraSmall)` to customize the current one.
+    /// Each closure runs once, immediately. Either restores a dropdown that
+    /// [`without_dropdown()`](Self::without_dropdown) removed.
+    #[must_use]
+    pub fn dropdown(mut self, dropdown: impl DropdownConfiguration) -> Self {
+        *self.dropdown = dropdown.configure(std::mem::take(&mut *self.dropdown));
+        self.has_dropdown = true;
+        self
+    }
+
+    /// Shows the actions without a dropdown: inside another group's dropdown, as a section
+    /// between dividers, or otherwise listed with their own triggers.
+    #[must_use]
+    pub fn without_dropdown(mut self) -> Self {
+        self.has_dropdown = false;
         self
     }
 
@@ -144,12 +182,27 @@ impl From<ActionGroup> for Component {
             group.component.props = NodeProps::Invalid("an action group needs a key");
             return group.component.into();
         }
-        let settings = Arc::new(group.settings);
+        // Actions in a dropdown, or listed in place of one, are always drawn as its items, as
+        // in Classic.
+        group.component.action_node().menu = Some(!group.button_group && group.has_dropdown);
+        let (button_group, has_dropdown) = (group.button_group, group.has_dropdown);
+        let settings = Arc::new((group.triggers, group.settings, group.dropdown));
         group
             .component
             .props(move |context: Context| {
                 let settings = Arc::clone(&settings);
-                async move { settings.render(Props::new(), &context).await }
+                async move {
+                    let (triggers, group, dropdown) = &*settings;
+                    let (mut props, _) = triggers.render(Props::new(), &context, true).await?;
+                    props = group.render(props, &context).await?;
+                    if button_group {
+                        props = props.insert("buttonGroup", true);
+                    }
+                    if !has_dropdown {
+                        props = props.insert("dropdown", false);
+                    }
+                    dropdown.render(props, &context).await
+                }
             })
             .into()
     }

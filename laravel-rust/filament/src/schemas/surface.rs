@@ -5,10 +5,11 @@ use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::Modal;
 use super::{
     Component, CustomComponent, Inner, Method, MethodMode, MethodResponse, Schema, SchemaLayout,
 };
-use crate::actions::{Modal, ParentForm};
+use crate::actions::ParentForm;
 use crate::expression::Operand;
 use crate::panel::MethodRequest;
 use crate::props::Prop;
@@ -204,7 +205,7 @@ impl Surface {
     }
 
     fn footer_target<'a>(&'a self, node: &'a CustomComponent) -> Option<&'a String> {
-        match &node.parent_form {
+        match node.parent_form() {
             Some(ParentForm::Inherit(true)) => self.apply.as_ref().map(|(key, _)| key),
             Some(ParentForm::Named(key)) => Some(key),
             _ => None,

@@ -7,11 +7,10 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{Action, ActionGroupItem};
+use super::{Component, ComponentSchema, Inner, Method, Schema, Surface};
+use crate::actions::{Action, ActionGroupItem};
 use crate::expression::Operand;
 use crate::props::{Prop, Props, non_empty};
-use crate::schemas::Surface;
-use crate::schemas::{Component, ComponentSchema, Inner, Method, Schema};
 use crate::{Alignment, Context, SlideOverPosition};
 
 /// The maximum width of a modal.

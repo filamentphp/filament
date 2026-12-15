@@ -28,6 +28,7 @@ type componentSettings struct {
 	relationship          *relationshipSetting
 	relationshipBinding   relationshipBinding
 	relationshipCondition Prop[bool]
+	triggers              slotTriggers
 }
 
 // ComponentBase holds what components share, such as a key, the components

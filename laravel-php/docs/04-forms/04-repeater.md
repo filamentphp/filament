@@ -864,7 +864,7 @@ You can confirm actions with a modal by using the `requiresConfirmation()` metho
 
 ```php
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Get;
 

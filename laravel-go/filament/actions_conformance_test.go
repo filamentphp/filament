@@ -28,7 +28,7 @@ func actionsConformancePage() *filament.Page {
 	})
 	editor := actions.NewAction("editTitle").
 		Color(filament.When(filament.State("title").Is("Draft"), filament.ColorSuccess, filament.ColorWarning)).
-		Modal(actions.NewModal().SlideOver(true).Lazy(false).UnsavedChangesAlert(true).CloseAfterSubmit(false).
+		Modal(schemas.NewModal().SlideOver(true).Lazy(false).UnsavedChangesAlert(true).CloseAfterSubmit(false).
 			Alignment(filament.AlignmentCenter).SlideOverPosition("start").
 			StickyHeader(true).StickyFooter(true).CloseButton(false).CloseByClickingAway(false).
 			CloseByEscaping(false).Autofocus(false).Icon("pencil").Eyebrow("Settings").
@@ -81,19 +81,19 @@ func actionsConformancePage() *filament.Page {
 				})),
 		}).
 		FillForm(map[string]any{"title": filament.State("title")}).
-		Modal(func(modal *actions.Modal) *actions.Modal { return modal.Width("lg") }).
+		Modal(func(modal *schemas.Modal) *schemas.Modal { return modal.Width("lg") }).
 		Action(rename)
 	settings := forms.NewForm("settings").Schema([]filament.Component{
 		forms.NewTextInput("title"),
 		forms.NewTextInput("other").Required(true),
 		actions.NewAction("reset").IconButton().Icon("heroicon-trash").Color(filament.ColorDanger).
-			Modal(actions.NewModal().
+			Modal(schemas.NewModal().
 				SubmitAction(func(action *actions.Action) *actions.Action { return action.Link() }).
 				ExtraFooterActions(actions.NewAction("delete").RequiresConfirmation(true).
 					CancelParentActions("reset").CancelParentActionsOnClose(true).
 					Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })))).
 			RequiresConfirmation(filament.State("title").Is("Draft")).
-			Modal(func(modal *actions.Modal) *actions.Modal { return modal.Heading("Reset title?") }).
+			Modal(func(modal *schemas.Modal) *schemas.Modal { return modal.Heading("Reset title?") }).
 			Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (bool, error) {
 				ctx.Set("title", "Reset")
 
@@ -131,8 +131,12 @@ func actionsConformancePage() *filament.Page {
 			return nil
 		}),
 		actions.NewActionGroup("tools").Icon("heroicon-plus").Color(filament.ColorWarning).
+			Trigger(schemas.NewButton().Badge("3")).
+			Dropdown(func(dropdown *schemas.Dropdown) *schemas.Dropdown {
+				return dropdown.Placement("bottom-end").Width(filament.WidthExtraSmall).Offset(12).MaxHeight("20rem")
+			}).
 			Disabled(filament.State("title").Is("Locked")).Actions([]filament.Component{
-			actions.NewActionGroup("reports").ButtonGroup(true).Actions([]filament.Component{
+			actions.NewActionGroup("reports").ButtonGroup(true).WithoutDropdown().Actions([]filament.Component{
 				actions.NewAction("export").Arguments(map[string]any{"format": "csv"}).
 					Action(filament.NewWriteMethod(func(context *filament.Context, _ struct{}) (any, error) {
 						format, present := context.MountArguments()["format"]
@@ -159,7 +163,7 @@ func actionsConformancePage() *filament.Page {
 
 		return nil
 	})
-	history := schemas.NewSection("History").Key("history").Surface("details", actions.NewModal().Key("v2").
+	history := schemas.NewSection("History").Key("history").Surface("details", schemas.NewModal().Key("v2").
 		Schema(func(ctx *filament.Context) (*filament.Schema, error) {
 			title, ok := ctx.MountArguments()["title"].(string)
 			if !ok {
@@ -177,8 +181,9 @@ func actionsConformancePage() *filament.Page {
 	return filament.NewPage("actions").Content([]filament.Component{
 		actions.NewAction("viewProjects").Link().Color(func(*filament.Context) (filament.Color, error) { return "navy", nil }).URL("/admin/projects"), settings, history,
 		actions.NewAction("settings.preview").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Preview", nil })),
-		actions.NewAction("filter").Icon("heroicon-funnel").HiddenLabel(true).Size(filament.SizeLarge).IconSize(filament.IconSizeSmall).
-			IconPosition(filament.IconPositionAfter).LabeledFrom("xl").Badge("5").BadgeColor(filament.ColorSuccess).
+		actions.NewAction("filter").Icon("heroicon-funnel").
+			Trigger(schemas.NewButton().HiddenLabel(true).Size(filament.SizeLarge).IconSize(filament.IconSizeSmall).
+				IconPosition(filament.IconPositionAfter).LabeledFrom("xl").Badge("5").BadgeColor(filament.ColorSuccess)).
 			URL("/admin/filters").OpenURLInNewTab(true).FailureRedirectURL("/admin/failed"),
 	})
 }

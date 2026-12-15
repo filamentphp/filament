@@ -81,7 +81,7 @@ You may give a keyed component a named surface, a [modal](../actions/modals) or 
 
 ```rust
 use filament::schemas::{CustomComponent, Text};
-use filament::actions::Modal;
+use filament::schemas::Modal;
 
 CustomComponent::new("history", ())
     .key("history")

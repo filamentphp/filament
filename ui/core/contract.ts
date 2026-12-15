@@ -410,20 +410,45 @@ export interface ModalSurfaceDefinition extends PreparedProps<ModalProps> {
     content?: SurfaceContent
 }
 
-export interface ActionGroupProps {
+/** A maximum width on Tailwind's scale. */
+export type Width =
+    | '3xs'
+    | '2xs'
+    | 'xs'
+    | 'sm'
+    | 'md'
+    | 'lg'
+    | 'xl'
+    | '2xl'
+    | '3xl'
+    | '4xl'
+    | '5xl'
+    | '6xl'
+    | '7xl'
+    | 'none'
+    | 'full'
+    | 'min'
+    | 'max'
+    | 'fit'
+    | 'prose'
+    | 'container'
+    | 'screen-sm'
+    | 'screen-md'
+    | 'screen-lg'
+    | 'screen-xl'
+    | 'screen-2xl'
+    | 'screen'
+
+/** How an action or an action group is drawn. Inside a group's dropdown, actions are always dropdown items. */
+export type TriggerKind =
+    'button' | 'link' | 'iconButton' | 'badge' | 'dropdownItem'
+
+export interface ActionTriggerProps {
     label: string
-    buttonGroup?: boolean
+    trigger?: TriggerKind
     icon?: string | null
     color?: Color | null
     disabled?: boolean
-}
-
-/** A schema button, styled independently of whether it navigates or runs a method. */
-export interface ActionProps {
-    label: string
-    /** Register the dialog without rendering a control. */
-    hiddenTrigger?: true
-    arguments?: Record<string, unknown>
     size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
     outlined?: boolean
     hiddenLabel?: boolean
@@ -433,6 +458,30 @@ export interface ActionProps {
     tooltip?: string | null
     badge?: string | number | null
     badgeColor?: Color | null
+}
+
+export type DropdownPlacement =
+    | `${'top' | 'right' | 'bottom' | 'left'}${'' | '-start' | '-end'}`
+    /** The side with more room when the menu opens. */
+    | 'auto'
+
+export interface ActionGroupProps extends ActionTriggerProps {
+    buttonGroup?: boolean
+    /** False puts the actions in the parent menu as a divided section. */
+    dropdown?: boolean
+    dropdownPlacement?: DropdownPlacement | null
+    dropdownWidth?: Width | null
+    dropdownOffset?: number | null
+    /** A single CSS length. */
+    dropdownMaxHeight?: string | null
+    extraDropdownAttributes?: ExtraAttributes
+}
+
+/** A schema button, styled independently of whether it navigates or runs a method. */
+export interface ActionProps extends ActionTriggerProps {
+    /** Register the dialog without rendering a control. */
+    hiddenTrigger?: true
+    arguments?: Record<string, unknown>
     keyBindings?: string[]
     extraAttributes?: ExtraAttributes
     openUrlInNewTab?: boolean
@@ -450,11 +499,7 @@ export interface ActionProps {
     modalLabel?: 'submit' | 'cancel'
     cancelParentActions?: true | string
     cancelParentActionsOnClose?: true | string
-    color?: Color | null
-    presentation?: 'button' | 'link' | 'icon'
-    icon?: string | null
     url?: string | null
-    disabled?: boolean
     action?: {
         component?: string
         method: string

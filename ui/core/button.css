@@ -118,6 +118,19 @@
     }
 }
 
+.fi-btn-badge {
+    @apply rounded-fi-small text-fi-caption min-h-0 gap-1 px-2 py-1;
+
+    background-color: var(--fi-selected-fill);
+    color: var(--fi-text-color);
+    box-shadow: inset 0 0 0 var(--fi-border-width) var(--fi-surface-ring-color);
+
+    &:hover:not(:disabled, [aria-disabled='true']) {
+        background-color: var(--fi-selected-fill);
+        box-shadow: inset 0 0 0 var(--fi-border-width) currentColor;
+    }
+}
+
 .fi-btn-icon-only {
     @apply px-fi-control-block;
 

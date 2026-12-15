@@ -419,7 +419,7 @@ export function RepeaterField({
                                         operation === 'collapseAll'
                                             ? 'Collapse all'
                                             : 'Expand all',
-                                    presentation: 'link',
+                                    trigger: 'link',
                                     color: 'gray',
                                     action: {
                                         component: componentKey,
@@ -765,7 +765,7 @@ export function RepeaterItem({
         >
             {control(slots, entry.name, {
                 label: entry.label,
-                presentation: 'icon',
+                trigger: 'iconButton',
                 outlined: true,
                 color: entry.color ?? 'gray',
                 tooltip: entry.label,

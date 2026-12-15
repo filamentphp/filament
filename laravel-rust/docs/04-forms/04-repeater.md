@@ -828,7 +828,8 @@ Calling a method again replaces its callback, and passing `true` restores the de
 You can confirm actions with a modal by using `requires_confirmation(true)` on the action. You may pass a [`Modal`](../actions/modals) to change its content:
 
 ```rust
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 use filament::forms::{Repeater, TextInput};
 
 Repeater::new("members")

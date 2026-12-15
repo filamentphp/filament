@@ -1,6 +1,7 @@
 import {
     Menu,
     MenuContent,
+    MenuGroup,
     MenuItem,
     MenuSub,
     MenuSubContent,
@@ -14,9 +15,11 @@ import {
     type ReactNode,
     useContext,
     useRef,
+    useState,
 } from 'react'
 
 import type { ActionGroupProps } from '../core/contract'
+import { actionTrigger, withBadge, withTooltip } from './action-trigger'
 import { Button, type ButtonProps } from './button'
 import { Icon } from './icon'
 import { OperationScopeContext } from './operation-scope'
@@ -26,6 +29,8 @@ interface ActionMenu {
     activity: SurfaceActivity | null
     trigger: () => HTMLElement | null
     wrap: (trigger: ReactElement, link: boolean) => ReactElement
+    /** Holds the items' tooltips, which can't be children of the menu. */
+    tooltips: HTMLElement | null
 }
 
 const ActionMenuContext = createContext<ActionMenu | null>(null)
@@ -63,19 +68,45 @@ function wrap(trigger: ReactElement, link: boolean) {
     )
 }
 
-/** Arranges actions inline or in a menu with nested submenus. */
+const placements = {
+    top: ['top', 'center'],
+    right: ['inline-end', 'center'],
+    bottom: ['bottom', 'center'],
+    left: ['inline-start', 'center'],
+} as const
+
+/** Maps Classic's placement, such as `bottom-start`, to the menu's side and alignment. */
+function position(placement: ActionGroupProps['dropdownPlacement']) {
+    if (!placement || placement === 'auto') return {}
+    const [side, align] = placement.split('-') as [
+        keyof typeof placements,
+        'start' | 'end' | undefined,
+    ]
+    return { side: placements[side][0], align: align ?? placements[side][1] }
+}
+
+/** Arranges actions inline, as a section of the parent menu, or in a menu with nested submenus. */
 export function ActionGroup({
     label,
     buttonGroup,
-    icon,
     color,
     disabled,
+    tooltip,
+    trigger: kind = 'iconButton',
+    dropdown = true,
+    dropdownPlacement,
+    dropdownWidth,
+    dropdownOffset,
+    dropdownMaxHeight,
+    extraDropdownAttributes,
     children,
+    ...look
 }: ActionGroupProps & { children: ReactNode }) {
     const parent = useActionGroup()
     const activity = useContext(SurfaceActivityContext)
     const operation = useContext(OperationScopeContext)
     const trigger = useRef<HTMLButtonElement>(null)
+    const [tooltips, setTooltips] = useState<HTMLElement | null>(null)
 
     if (!children) return null
 
@@ -88,7 +119,7 @@ export function ActionGroup({
         </OperationScopeContext.Provider>
     )
 
-    if (buttonGroup && !parent) {
+    if (!parent && (buttonGroup || !dropdown)) {
         return (
             <div className="fi-action-group" role="group" aria-label={label}>
                 {content}
@@ -96,34 +127,48 @@ export function ActionGroup({
         )
     }
 
-    const title = (
-        <>
-            {icon && <Icon name={icon} className="fi-btn-icon" />}
-            {label}
-            <Icon
-                alias={
-                    parent
-                        ? 'actions::action-group.submenu-indicator'
-                        : 'actions::action-group.dropdown-indicator'
-                }
-                size="sm"
-            />
-        </>
-    )
+    if (parent && !dropdown) {
+        return (
+            <MenuGroup className="fi-action-group-section" aria-label={label}>
+                {content}
+            </MenuGroup>
+        )
+    }
+
+    const buttonColor = color ?? 'gray'
     const unavailable = blocked || operation.busy
 
     if (parent) {
+        const item = actionTrigger(
+            { ...look, trigger: kind },
+            {
+                text: label,
+                color: buttonColor,
+                inMenu: true,
+                after: (
+                    <Icon
+                        alias="actions::action-group.submenu-indicator"
+                        size="sm"
+                    />
+                ),
+            },
+        )
         return (
             <MenuSub>
-                <MenuSubTrigger
-                    className="fi-action-group-item fi-action-group-subtrigger"
-                    disabled={unavailable}
-                    render={
-                        <Button color={color ?? 'gray'} variant="outlined" />
-                    }
-                >
-                    {title}
-                </MenuSubTrigger>
+                {withTooltip(
+                    <MenuSubTrigger
+                        className="fi-action-group-item fi-action-group-subtrigger"
+                        disabled={unavailable}
+                        aria-label={withBadge(label, look.badge)}
+                        render={
+                            <Button color={buttonColor} variant="outlined" />
+                        }
+                    >
+                        {item.content}
+                    </MenuSubTrigger>,
+                    tooltip,
+                    parent.tooltips,
+                )}
                 <MenuSubContent className="fi-action-group-menu" keepMounted>
                     {content}
                 </MenuSubContent>
@@ -131,22 +176,81 @@ export function ActionGroup({
         )
     }
 
+    const button = actionTrigger(
+        { ...look, trigger: kind },
+        {
+            text: label,
+            color: buttonColor,
+            defaultIcon: 'actions::action-group',
+            after: kind === 'button' && (
+                <Icon
+                    alias="actions::action-group.dropdown-indicator"
+                    size="sm"
+                />
+            ),
+        },
+    )
+    const { class: extraClass, ...extra } = extraDropdownAttributes ?? {}
+
     return (
         <Menu>
-            <MenuTrigger
-                ref={trigger}
-                disabled={unavailable}
-                render={<Button color={color ?? 'gray'} />}
+            {withTooltip(
+                <MenuTrigger
+                    ref={trigger}
+                    disabled={unavailable}
+                    aria-label={withBadge(
+                        label.trim() || 'Actions',
+                        look.badge,
+                    )}
+                    render={
+                        <Button
+                            color={buttonColor}
+                            size={button.size}
+                            variant={button.variant}
+                            className={button.className}
+                        />
+                    }
+                >
+                    {button.content}
+                </MenuTrigger>,
+                tooltip,
+            )}
+            <MenuContent
+                {...Object.fromEntries(
+                    Object.entries(extra).filter(([key]) =>
+                        /^(?:id|title|data-(?!fi-)[\w-]+)$/.test(key),
+                    ),
+                )}
+                className={[
+                    'fi-action-group-menu',
+                    dropdownWidth && `fi-width-${dropdownWidth}`,
+                    typeof extraClass === 'string' && extraClass,
+                ]
+                    .filter(Boolean)
+                    .join(' ')}
+                style={
+                    dropdownMaxHeight
+                        ? {
+                              maxHeight: `min(${dropdownMaxHeight}, var(--available-height))`,
+                          }
+                        : undefined
+                }
+                sideOffset={dropdownOffset ?? undefined}
+                {...position(dropdownPlacement)}
+                keepMounted
             >
-                {title}
-            </MenuTrigger>
-            <MenuContent className="fi-action-group-menu" keepMounted>
                 <ActionMenuContext.Provider
-                    value={{ activity, trigger: () => trigger.current, wrap }}
+                    value={{
+                        activity,
+                        trigger: () => trigger.current,
+                        wrap,
+                        tooltips,
+                    }}
                 >
                     {content}
                 </ActionMenuContext.Provider>
             </MenuContent>
+            <div ref={setTooltips} className="fi-action-group-tooltips" />
         </Menu>
     )
 }

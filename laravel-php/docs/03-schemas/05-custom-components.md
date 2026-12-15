@@ -65,7 +65,7 @@ You may give a keyed component a named surface, a modal or slideover without a b
 
 ```php
 use Filament\Schemas\Components\Text;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 app(StatusCard::class)
     ->key('status')

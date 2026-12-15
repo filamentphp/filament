@@ -4,7 +4,6 @@ namespace App\Filament;
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\Modal;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
@@ -16,6 +15,8 @@ use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Schema;
+use Filament\Schemas\Components\Button;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\TableColumn;
@@ -100,7 +101,7 @@ class Teams extends Page
 
     protected function tools(): ActionGroup
     {
-        return ActionGroup::make('tools')->label('Team tools')->actions([
+        return ActionGroup::make('tools')->label('Team tools')->button()->actions([
             Action::make('invite')
                 ->label('Invite member')
                 ->icon(Heroicon::Plus)
@@ -149,12 +150,8 @@ class Teams extends Page
             $this->tools(),
             Action::make('help')
                 ->label('Help')
-                ->outlined()
-                ->size('sm')
-                ->badge('New')
                 ->icon(Heroicon::ArrowRight)
-                ->iconPosition('after')
-                ->tooltip('View team help')
+                ->trigger(Button::make()->outlined()->size('sm')->badge('New')->iconPosition('after')->tooltip('View team help'))
                 ->modal(Modal::make()->heading('View help?'))
                 ->url('/admin/teams?action=team-drafts-help')->openUrlInNewTab(),
             Action::make('home')->label('Home')->link()->url('/admin/dashboard'),

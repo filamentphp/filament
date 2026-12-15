@@ -129,13 +129,12 @@ You may give a keyed component that embeds `ComponentBase` a named surface, a [m
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 NewCard().
 	Key("history").
-	Surface("details", actions.NewModal().
+	Surface("details", schemas.NewModal().
 		Heading("Details").
 		Schema([]filament.Component{schemas.NewText("Only published revisions appear here.")}))
 ```

@@ -6,11 +6,11 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::actions::{Action, ActionGroup, Modal};
+use filament::actions::{Action, ActionGroup};
 use filament::expression::{case, state, switch};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
-use filament::schemas::{Breakpoint, Component, Section, TableColumn, Text};
+use filament::schemas::{Breakpoint, Component, Modal, Section, TableColumn, Text};
 use filament::{Alignment, Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde_json::Value;

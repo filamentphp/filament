@@ -1,5 +1,6 @@
 /** The icon each built-in alias draws, unless the app's `iconAliases` replaces it. */
 export const iconAliases = {
+    'actions::action-group': 'heroicon-m-ellipsis-vertical',
     'actions::action-group.dropdown-indicator': 'heroicon-c-chevron-down',
     'actions::action-group.submenu-indicator': 'heroicon-c-chevron-right',
     'badge.delete-button': 'heroicon-c-x-mark',

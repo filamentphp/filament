@@ -1,9 +1,9 @@
 use filament::IconPosition;
-use filament::actions::{Action, ActionGroup, ActionGroupItem, Modal, ModalWidth};
+use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
-use filament::schemas::{Method, Section, TableColumn, Text};
+use filament::schemas::{Button, Method, Modal, ModalWidth, Section, TableColumn, Text};
 use filament::{Color, Context, Heroicon, Page, Schema, Size};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -172,11 +172,10 @@ fn tools() -> ActionGroup {
             .url("/admin/teams?action=team-drafts-help")
             .open_url_in_new_tab(true)]);
 
-    ActionGroup::new("tools").label("Team tools").actions([
-        ActionGroupItem::from(invite),
-        review.into(),
-        more.into(),
-    ])
+    ActionGroup::new("tools")
+        .label("Team tools")
+        .button()
+        .actions([ActionGroupItem::from(invite), review.into(), more.into()])
 }
 
 fn shortcuts() -> ActionGroup {
@@ -187,12 +186,15 @@ fn shortcuts() -> ActionGroup {
             ActionGroupItem::from(tools()),
             Action::new("help")
                 .label("Help")
-                .outlined(true)
-                .size(Size::Small)
-                .badge("New")
                 .icon(Heroicon::ArrowRight)
-                .icon_position(IconPosition::After)
-                .tooltip("View team help")
+                .trigger(
+                    Button::new()
+                        .outlined(true)
+                        .size(Size::Small)
+                        .badge("New")
+                        .icon_position(IconPosition::After)
+                        .tooltip("View team help"),
+                )
                 .modal(Modal::new().heading("View help?"))
                 .url("/admin/teams?action=team-drafts-help")
                 .open_url_in_new_tab(true)

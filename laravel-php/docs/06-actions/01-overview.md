@@ -29,7 +29,28 @@ An icon button's label is its accessible name, even though it is not visible. `i
 
 Actions, groups and modals also accept [icon names](../../../ui/docs/10-icons.md) such as `'heroicon-trash'` and cases from your own string-backed enums, including in callbacks and expressions. An icon-only button displays its label for an unknown name. Call `icon(null)` to clear the icon.
 
-Buttons use the regular button appearance by default. Calling `button()`, `link()` or `iconButton()` replaces the previous presentation without changing the operation. A link-styled action still renders a button; a button-styled URL still renders a link. Icon presentation requires an icon. `label()`, `icon()`, `url()`, `hidden()` and `disabled()` accept callbacks or expressions. An action's `schema()` defines modal content, not inline children. A button does not accept named slots.
+An action draws its trigger as a button by default. `button()`, `link()`, `iconButton()` and `badge()` switch it to another kind without changing the operation. A link-styled action still renders a button; a button-styled URL still renders a link. An icon button requires an icon. `label()`, `icon()`, `url()`, `hidden()` and `disabled()` accept callbacks or expressions. An action's `schema()` defines modal content, not inline children. A button does not accept named slots.
+
+Settings that also present the action's modal, such as `label()`, `color()` and `icon()`, belong to the action. Settings that only change how the trigger is drawn belong to the trigger object: pass `Button`, `Link`, `IconButton` or `Badge` from `Filament\Schemas\Components` to `trigger()`, or pass a callback that customizes the trigger the action ends up with:
+
+```php
+use Filament\Actions\Action;
+use Filament\Heroicon;
+use Filament\Schemas\Components\IconButton;
+use Filament\Schemas\Components\Trigger;
+use Filament\Size;
+
+Action::make('delete')
+    ->icon(Heroicon::Trash)
+    ->color('danger')
+    ->trigger(IconButton::make()->size(Size::Small)->tooltip('Delete this post'));
+
+Action::make('archive')
+    ->link()
+    ->trigger(static fn (Trigger $trigger): Trigger => $trigger->tooltip('Archive this post'));
+```
+
+An explicit trigger or shortcut wins over the default a slot, such as a field's hint, gives its actions, whatever order you call them in. Trigger callbacks run on whichever trigger wins, so they also customize that default. Inside an action group's dropdown, every action is drawn as a `DropdownItem`, and its callbacks receive that item.
 
 Use `color()` on a button, link or icon button to choose a semantic color such as `'danger'`, a Tailwind palette such as `Filament\Color::Indigo`, or a [custom stylesheet color](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces) such as `'navy'`. You can also pass a case from your own string-backed enum. Call `color(null)` to restore the default for that action. Keep the label meaningful without relying on color alone.
 
@@ -173,7 +194,7 @@ use Filament\Heroicon;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Schemas\Components\Text;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 ActionGroup::make('tools')
     ->actions([
@@ -212,7 +233,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 Repeater::make('members')
     ->addAction(static fn (Action $action): Action => $action

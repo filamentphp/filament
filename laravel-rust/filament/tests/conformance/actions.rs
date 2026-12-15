@@ -1,10 +1,13 @@
-use filament::actions::{Action, ActionGroup, Modal, ModalWidth};
+use filament::actions::{Action, ActionGroup};
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::TextEntry;
-use filament::schemas::{Breakpoint, Component, Method, Section, Text};
+use filament::schemas::{
+    Breakpoint, Button, Component, Dropdown, DropdownPlacement, Method, Modal, ModalWidth, Section,
+    Text,
+};
 use filament::{Alignment, Color, Context, Page, Schema};
-use filament::{IconPosition, IconSize, Size, SlideOverPosition};
+use filament::{IconPosition, IconSize, Size, SlideOverPosition, Width};
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -176,9 +179,18 @@ fn settings() -> Form {
             ActionGroup::new("tools")
                 .icon("heroicon-plus")
                 .color(Color::Warning)
+                .trigger(Button::new().badge("3"))
+                .dropdown(|dropdown: Dropdown| {
+                    dropdown
+                        .placement(DropdownPlacement::BottomEnd)
+                        .width(Width::ExtraSmall)
+                        .offset(12)
+                        .max_height("20rem")
+                })
                 .disabled(state("title").is("Locked"))
                 .actions([ActionGroup::new("reports")
                     .button_group(true)
+                    .without_dropdown()
                     .actions(
                         [Action::new("export").arguments([("format", "csv")]).action(
                             Method::write(|context: Context, _: IgnoredAny| async move {
@@ -243,13 +255,16 @@ pub(super) fn page() -> Page {
         })),
         Action::new("filter")
             .icon("heroicon-funnel")
-            .hidden_label(true)
-            .size(Size::Large)
-            .icon_size(IconSize::Small)
-            .icon_position(IconPosition::After)
-            .labeled_from(Breakpoint::Xl)
-            .badge("5")
-            .badge_color(Color::Success)
+            .trigger(
+                Button::new()
+                    .hidden_label(true)
+                    .size(Size::Large)
+                    .icon_size(IconSize::Small)
+                    .icon_position(IconPosition::After)
+                    .labeled_from(Breakpoint::Xl)
+                    .badge("5")
+                    .badge_color(Color::Success),
+            )
             .url("/admin/filters")
             .open_url_in_new_tab(true)
             .failure_redirect_url("/admin/failed"),

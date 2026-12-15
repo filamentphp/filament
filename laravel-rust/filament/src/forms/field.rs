@@ -10,8 +10,8 @@ use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, ContentSlot, FieldName, FormState, Limit,
     RuleShortcut, item_keys, skeleton,
 };
-use crate::actions::Modal;
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
+use crate::schemas::Modal;
 use crate::schemas::{
     Component, CustomComponent, Hint, Inner, Method, Node, Responsive, Schema, SchemaLayout,
     Spacing, Span, Surfaces,

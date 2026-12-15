@@ -170,7 +170,7 @@ export function confirmedRepeater(items) {
                     `${child.key}.@deleteButton.button`,
                     {
                         label: 'Remove',
-                        presentation: 'link',
+                        trigger: 'link',
                         action: {
                             component: 'settings.members',
                             method: 'delete',

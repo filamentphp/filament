@@ -1,9 +1,68 @@
-//! Actions: buttons that run an operation, groups of them, and the modals they open.
+//! Actions: buttons that run an operation, and groups of them.
 
 mod action;
 mod action_group;
-mod modal;
 
 pub use action::{Action, FormFill, ParentActions, ParentForm};
 pub use action_group::{ActionGroup, ActionGroupItem};
-pub use modal::{FooterAction, Modal, ModalConfiguration, ModalWidth};
+
+/// Adds the methods that choose how an action or an action group is drawn.
+macro_rules! trigger_methods {
+    ($owner:ident) => {
+        impl $owner {
+            /// Pass a trigger, such as `Link::new().size(Size::Small)`, to replace the trigger
+            /// and drop earlier callbacks, or a closure such as
+            /// `|trigger: Trigger| trigger.tooltip("Edit")` or `|link: Link| link.size(Size::Small)`
+            /// to customize the trigger it ends up with when it renders, after shortcuts such as
+            /// [`link()`](Self::link) and the default from the slot it's in. Callbacks run in the
+            /// order they were added. A closure for one kind fails the render when the trigger
+            /// is another.
+            #[must_use]
+            pub fn trigger<Kind>(
+                mut self,
+                trigger: impl crate::schemas::TriggerConfiguration<Kind>,
+            ) -> Self {
+                self.triggers.configure(trigger.into_change());
+                self
+            }
+
+            /// Sets the trigger to use unless [`trigger()`](Self::trigger) or a shortcut such
+            /// as [`link()`](Self::link) sets one, regardless of order.
+            #[must_use]
+            pub fn default_trigger(mut self, trigger: impl Into<crate::schemas::Trigger>) -> Self {
+                self.triggers.set_default(trigger.into());
+                self
+            }
+
+            /// Draws it as a button, keeping the trigger callbacks.
+            #[must_use]
+            pub fn button(mut self) -> Self {
+                self.triggers.set(crate::schemas::Button::new());
+                self
+            }
+
+            /// Draws it as a link, keeping the trigger callbacks.
+            #[must_use]
+            pub fn link(mut self) -> Self {
+                self.triggers.set(crate::schemas::Link::new());
+                self
+            }
+
+            /// Draws only its icon, keeping the label as its accessible name and the trigger
+            /// callbacks.
+            #[must_use]
+            pub fn icon_button(mut self) -> Self {
+                self.triggers.set(crate::schemas::IconButton::new());
+                self
+            }
+
+            /// Draws it as a badge, keeping the trigger callbacks.
+            #[must_use]
+            pub fn badge(mut self) -> Self {
+                self.triggers.set(crate::schemas::Badge::new());
+                self
+            }
+        }
+    };
+}
+use trigger_methods;

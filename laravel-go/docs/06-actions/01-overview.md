@@ -14,13 +14,41 @@ actions.NewAction("viewProjects").
 	URL("/admin/projects")
 ```
 
-Choose `Button()` (the default), `Link()` or `IconButton()` independently of the operation. A direct URL renders a link even when styled as a button. A server action or [confirmation](#asking-for-confirmation) renders a button even when styled as a link. Use only trusted destinations. An action's `Schema()` belongs to its modal, not inside the button. Buttons don't accept slots.
+An action draws its trigger as a button by default. `Button()`, `Link()`, `IconButton()` and `Badge()` switch it to another kind without changing the operation. A direct URL renders a link even when styled as a button. A server action or [confirmation](#asking-for-confirmation) renders a button even when styled as a link. Use only trusted destinations. An action's `Schema()` belongs to its modal, not inside the button. Buttons don't accept slots.
+
+Settings that also present the action's modal, such as `Label()`, `Color()` and `Icon()`, belong to the action. Settings that only change how the trigger is drawn belong to the trigger: pass `schemas.NewButton()`, `NewLink()`, `NewIconButton()` or `NewBadge()` to `Trigger()`, or pass a callback that customizes the trigger the action ends up with. A callback typed for one kind, such as `func(link *schemas.Link) *schemas.Link`, fails the render if the action ends up with another kind. A `func(schemas.Trigger) schemas.Trigger` callback accepts any kind, and its `Shared()` sets what every kind has, such as a tooltip:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+actions.NewAction("delete").
+	Icon(filament.HeroiconTrash).
+	Color(filament.ColorDanger).
+	Trigger(schemas.NewIconButton().Size(filament.SizeSmall).Tooltip("Delete this post"))
+
+actions.NewAction("archive").
+	Link().
+	Trigger(func(link *schemas.Link) *schemas.Link {
+		return link.Tooltip("Archive this post")
+	})
+
+actions.NewAction("share").
+	Trigger(func(trigger schemas.Trigger) schemas.Trigger {
+		return trigger.Shared().Tooltip("Share this post")
+	})
+```
+
+An explicit trigger or shortcut wins over the default a slot, such as a field's hint, gives its actions, whatever order you call them in. `DefaultTrigger()` sets such a default on the action itself. Trigger callbacks run in order on whichever trigger wins, so they also customize that default, and passing a trigger value drops the callbacks added before it. Inside an action group's dropdown, every action is drawn as a `schemas.DropdownItem`, and its callbacks receive that item.
 
 `Icon()` adds an icon beside the label. Use a Heroicon constant such as `filament.HeroiconTrash` or `filament.HeroiconOutlinedTrash` for the outlined version. `IconButton()` requires an icon and uses the label as its accessible name.
 
 Use `Color()` on a button, link or icon button to choose a semantic color such as `filament.ColorDanger`, a Tailwind palette such as `filament.ColorIndigo`, or a [custom stylesheet color](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces) such as `filament.Color("navy")`. Call `WithoutColor()` to restore the default for that action. Keep the label meaningful without relying on color alone.
 
-Use `Size()` with a `filament.Size` from `SizeExtraSmall` to `SizeExtraLarge`, and `Outlined(true)`, to style a button. `IconSize()` takes `filament.IconSizeSmall`, `IconSizeMedium` or `IconSizeLarge`, and `IconPosition(filament.IconPositionAfter)` places the icon after the label. `LabeledFrom("md")` hides the visible label below a breakpoint, `"sm"` to `"2xl"`, and `HiddenLabel(true)` hides it at every width. Either way the label stays the button's accessible name, so keep it meaningful. `Tooltip()` adds a hint, `Badge()` adds short status text and `BadgeColor()` colors it.
+A `schemas.NewButton()` takes `Size()` with a `filament.Size` from `SizeExtraSmall` to `SizeExtraLarge`, and `Outlined(true)`. `IconSize()` takes `filament.IconSizeSmall`, `IconSizeMedium` or `IconSizeLarge`, and `IconPosition(filament.IconPositionAfter)` places the icon after the label. `LabeledFrom("md")` hides the visible label below a breakpoint, `"sm"` to `"2xl"`, and `HiddenLabel(true)` hides it at every width. Either way the label stays the button's accessible name, so keep it meaningful. `Tooltip()` adds a hint, `Badge()` adds short status text and `BadgeColor()` colors it. [Grouping actions](grouping-actions) lists which settings each kind of trigger takes.
 
 `KeyBindings("alt+h")` assigns a keyboard shortcut. Avoid conflicts with browser and assistive technology shortcuts. Use `ExtraAttributes(map[string]string{"data-topic": "help"})` for additional attributes such as a test selector. The UI filters attributes; don't rely on inline event handlers.
 
@@ -112,12 +140,13 @@ To change the heading, description or button labels, pass a modal to `Modal()`. 
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 actions.NewAction("leaveEditor").
 	Color(filament.ColorDanger).
 	URL("/admin/projects").
-	Modal(actions.NewModal().
+	Modal(schemas.NewModal().
 		Heading("Leave the editor?").
 		Description("Your unsaved changes will be lost.").
 		SubmitActionLabel("Leave").
@@ -132,12 +161,13 @@ To ask only in certain cases, pass a condition to `RequiresConfirmation()`. Here
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 actions.NewAction("leaveEditor").
 	URL("/admin/projects").
 	RequiresConfirmation(filament.State("status").Is("draft")).
-	Modal(func(modal *actions.Modal) *actions.Modal {
+	Modal(func(modal *schemas.Modal) *schemas.Modal {
 		return modal.Heading("Leave this draft?")
 	})
 ```
@@ -241,7 +271,7 @@ actions.NewActionGroup("tools").
 			})),
 		actions.NewAction("review").
 			HiddenTrigger(true).
-			Modal(actions.NewModal().
+			Modal(schemas.NewModal().
 				Heading("Invitation preview").
 				Icon(filament.HeroiconEnvelope)).
 			Schema([]filament.Component{
@@ -285,6 +315,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 forms.NewRepeater("members").
@@ -296,7 +327,7 @@ forms.NewRepeater("members").
 	DeleteAction(func(ctx *filament.Context, action *actions.Action) (filament.Component, error) {
 		return action.
 			Label("Remove").
-			Modal(actions.NewModal().
+			Modal(schemas.NewModal().
 				Heading("Remove " + ctx.String("name") + "?")), nil
 	}).
 	Schema([]filament.Component{forms.NewTextInput("name")})

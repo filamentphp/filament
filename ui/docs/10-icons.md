@@ -166,6 +166,7 @@ The build fails if an alias is already defined. Components in your app pass icon
 
 | Alias | Default icon | Icon of |
 | --- | --- | --- |
+| `actions::action-group` | `heroicon-m-ellipsis-vertical` | Trigger of an action group without its own icon |
 | `actions::action-group.dropdown-indicator` | `heroicon-c-chevron-down` | Indicator on the trigger button of an action group's dropdown |
 | `actions::action-group.submenu-indicator` | `heroicon-c-chevron-right` | Indicator on the trigger of a nested action group |
 | `badge.delete-button` | `heroicon-c-x-mark` | Button to remove a badge, such as a chosen option of a multiple select |

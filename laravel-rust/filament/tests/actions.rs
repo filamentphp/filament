@@ -2,12 +2,15 @@
 
 mod common;
 
-use filament::actions::{Action, ActionGroup, ActionGroupItem, Modal, ModalWidth};
+use filament::IconSize;
+use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
-use filament::schemas::{Breakpoint, Component, CustomComponent, Method, Section, Text};
+use filament::schemas::{
+    Badge, Breakpoint, Button, Component, CustomComponent, Dropdown, DropdownItem, IconButton,
+    Link, Method, Modal, ModalWidth, Section, Text, Trigger,
+};
 use filament::{Color, Context, Heroicon, Page, Panel, Schema, Size, Subject};
-use filament::{IconPosition, IconSize};
 #[cfg(feature = "database")]
 use laravel::db;
 use laravel::rate_limit::Limit;
@@ -66,14 +69,187 @@ async fn actions_reject_sizes_and_breakpoints_the_ui_cannot_draw() {
     for action in [
         Action::new("filter")
             .icon("heroicon-funnel")
-            .icon_size(IconSize::ExtraLarge),
-        Action::new("filter").labeled_from(when(
+            .trigger(Button::new().icon_size(IconSize::ExtraLarge)),
+        Action::new("filter").trigger(Button::new().labeled_from(when(
             state("compact").is(true),
             Breakpoint::Default,
             Breakpoint::Md,
-        )),
+        ))),
+        Action::new("filter")
+            .icon("heroicon-funnel")
+            .trigger(|trigger: Trigger| trigger.icon_size(IconSize::ExtraLarge)),
     ] {
         let app = common::form_app(Form::new("form").schema([action]));
+        app.get(PAGE).await.assert_status(500);
+    }
+}
+
+#[laravel::test]
+async fn action_groups_reject_dropdown_heights_the_browser_cannot_apply_safely() {
+    let group = || ActionGroup::new("tools").actions([Action::new("edit").url("/edit")]);
+    // `DropdownPlacement` can't name an unsupported placement, so only the height can be wrong.
+    for height in ["1px; background: red", "20"] {
+        let app = common::form_app(
+            Form::new("form").schema([group().dropdown(Dropdown::new().max_height(height))]),
+        );
+        app.get(PAGE).await.assert_status(500);
+    }
+
+    // The offset and the height reach the browser only as fixed values, as in Laravel PHP, so
+    // even an expression that chooses between valid values fails.
+    let compact = || state("compact").is(true);
+    for dropdown in [
+        Dropdown::new().max_height(when(compact(), "10rem", "20rem")),
+        Dropdown::new().offset(when(compact(), 4, 8)),
+    ] {
+        let app = common::form_app(Form::new("form").schema([group().dropdown(dropdown)]));
+        app.get(PAGE).await.assert_status(500);
+    }
+
+    let app = common::form_app(
+        Form::new("form").schema([group()
+            .dropdown(|dropdown: Dropdown| dropdown.auto_placement())
+            .dropdown(|dropdown: Dropdown| {
+                dropdown
+                    .max_height(|_: Context| async { Ok("50vh".to_owned()) })
+                    .offset(|_: Context| async { Ok(8) })
+            })]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let group = page.prop("page.schema.0.schema.0").unwrap();
+    let props = &group["props"];
+    assert_eq!(props["trigger"], "iconButton");
+    assert_eq!(props["dropdownPlacement"], "auto");
+    assert_eq!(props["dropdownMaxHeight"], "50vh");
+    assert_eq!(props["dropdownOffset"], 8);
+    assert!(props.get("dropdown").is_none());
+    assert!(group["expressions"].get("dropdownMaxHeight").is_none());
+}
+
+#[laravel::test]
+async fn only_a_group_with_a_menu_or_inside_one_draws_its_actions_as_dropdown_items() {
+    let app = common::form_app(
+        Form::new("form").schema([
+            ActionGroup::new("list")
+                .without_dropdown()
+                .actions([Action::new("edit").link().url("/edit")]),
+            ActionGroup::new("menu").actions([
+                ActionGroupItem::from(
+                    ActionGroup::new("row")
+                        .button_group(true)
+                        .actions([Action::new("edit").link().url("/edit")]),
+                ),
+                ActionGroup::new("section")
+                    .without_dropdown()
+                    .actions([Action::new("share").link().url("/share")])
+                    .into(),
+            ]),
+        ]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let schema = page.prop("page.schema.0.schema").unwrap();
+    assert_eq!(schema[0]["props"]["dropdown"], false);
+    assert!(schema[0]["props"].get("buttonGroup").is_none());
+    assert_eq!(schema[0]["schema"][0]["props"]["trigger"], "link");
+    let menu = &schema[1]["schema"];
+    for nested in [&menu[0], &menu[1]] {
+        assert_eq!(nested["props"]["trigger"], "dropdownItem");
+        assert_eq!(nested["schema"][0]["props"]["trigger"], "dropdownItem");
+    }
+    assert_eq!(menu[0]["props"]["buttonGroup"], true);
+}
+
+#[laravel::test]
+async fn an_explicit_trigger_wins_over_a_default_regardless_of_order_then_callbacks_run_in_order() {
+    let mut count = 0;
+    let mut action = || {
+        count += 1;
+        Action::new(format!("edit{count}")).icon(Heroicon::Pencil)
+    };
+    let app = common::form_app(
+        Form::new("form").schema([
+            Component::from(action()),
+            action()
+                .link()
+                .default_trigger(IconButton::new().size(Size::Small))
+                .into(),
+            action()
+                .default_trigger(Link::new().size(Size::Small))
+                .into(),
+            action()
+                .trigger(|trigger: Trigger| trigger.tooltip("First"))
+                .default_trigger(Link::new().size(Size::Small))
+                .trigger(|link: Link| link.tooltip("Second").size(Size::Large))
+                .into(),
+            action()
+                .trigger(|trigger: Trigger| trigger.tooltip("Dropped"))
+                .badge()
+                .trigger(Badge::new())
+                .into(),
+            ActionGroup::new("more")
+                .actions([action()
+                    .link()
+                    .trigger(|trigger: Trigger| trigger.tooltip("Edit it"))])
+                .into(),
+            ActionGroup::new("row")
+                .button_group(true)
+                .actions([action().link()])
+                .into(),
+            ActionGroup::new("menu")
+                .actions([action().default_trigger(DropdownItem::new().badge("1"))])
+                .into(),
+            ActionGroup::new("list")
+                .without_dropdown()
+                .actions([action()])
+                .into(),
+        ]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let schema = page.prop("page.schema.0.schema").unwrap();
+    let props = |index: usize| schema[index]["props"].clone();
+    assert_eq!(props(0)["trigger"], "button");
+    assert!(props(0).get("size").is_none());
+    assert_eq!(props(1)["trigger"], "link");
+    assert!(props(1).get("size").is_none());
+    assert_eq!(props(2)["trigger"], "link");
+    assert_eq!(props(2)["size"], "sm");
+    assert_eq!(props(3)["trigger"], "link");
+    assert_eq!(props(3)["size"], "lg");
+    assert_eq!(props(3)["tooltip"], "Second");
+    assert_eq!(props(4)["trigger"], "badge");
+    assert!(props(4).get("tooltip").is_none());
+    assert_eq!(props(5)["trigger"], "iconButton");
+    let item = &schema[5]["schema"][0]["props"];
+    assert_eq!(item["trigger"], "dropdownItem");
+    assert_eq!(item["tooltip"], "Edit it");
+    assert_eq!(schema[6]["props"]["buttonGroup"], true);
+    assert_eq!(schema[6]["schema"][0]["props"]["trigger"], "link");
+    let item = &schema[7]["schema"][0]["props"];
+    assert_eq!(item["trigger"], "dropdownItem");
+    assert_eq!(item["badge"], "1");
+    assert_eq!(schema[8]["props"]["dropdown"], false);
+    assert_eq!(schema[8]["schema"][0]["props"]["trigger"], "button");
+}
+
+#[laravel::test]
+async fn dropdown_item_triggers_belong_only_in_a_dropdown_menu() {
+    for component in [
+        Component::from(Action::new("edit").trigger(DropdownItem::new())),
+        ActionGroup::new("more")
+            .actions([Action::new("edit").trigger(|_: Trigger| Button::new().into())])
+            .into(),
+        ActionGroup::new("more")
+            .actions([Action::new("edit").trigger(|link: Link| link.size(Size::Small))])
+            .into(),
+        Action::new("edit")
+            .icon_button()
+            .trigger(|trigger: Trigger| trigger.tooltip("Edit"))
+            .into(),
+    ] {
+        let app = common::form_app(Form::new("form").schema([component]));
         app.get(PAGE).await.assert_status(500);
     }
 }
@@ -121,10 +297,10 @@ async fn nested_groups_render_optional_settings_and_address_their_actions() {
         .arguments([("another", false)])
         .open_from_url(true)
         .icon("heroicon-plus")
-        .icon_position(IconPosition::After)
-        .size(Size::Small)
-        .outlined(true)
-        .outlined(false)
+        .trigger(|item: DropdownItem| {
+            item.badge(|_: Context| async { Ok("New".to_owned()) })
+                .tooltip("Add member")
+        })
         .success_notification_title("Prepared")
         .key_bindings(["mod+i"])
         .extra_attributes([("data-flag", "yes")])
@@ -159,13 +335,12 @@ async fn nested_groups_render_optional_settings_and_address_their_actions() {
     assert_eq!(invite["key"], "form.tools.more.invite");
     let props = &invite["props"];
     assert_eq!(props["arguments"], json!({"another":false}));
-    assert_eq!(props["size"], "sm");
-    assert_eq!(props["iconPosition"], "after");
-    assert_eq!(props["outlined"], false);
+    assert_eq!(props["trigger"], "dropdownItem");
+    assert_eq!(props["badge"], "New");
+    assert_eq!(props["tooltip"], "Add member");
     assert_eq!(props["openFromUrl"], true);
     assert_eq!(props["keyBindings"], json!(["mod+i"]));
     assert_eq!(props["extraAttributes"], json!({"data-flag":"yes"}));
-    assert!(props.get("badge").is_none());
     let modal = &invite["surfaces"]["modal"];
     assert_eq!(modal["props"]["width"], "2xl");
     assert_eq!(modal["props"]["stickyFooter"], true);
@@ -308,7 +483,7 @@ async fn replacing_and_customizing_the_modal_keeps_the_confirmation_condition() 
     assert_eq!(modal["props"]["cancelActionLabel"], "Stay");
     let footer = modal["content"]["schema"][0]["schema"].as_array().unwrap();
     assert_eq!(footer.len(), 2);
-    assert_eq!(footer[0]["props"]["presentation"], "link");
+    assert_eq!(footer[0]["props"]["trigger"], "link");
     assert_eq!(footer[1]["key"], "footer.help");
 }
 

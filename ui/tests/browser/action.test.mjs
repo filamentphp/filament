@@ -121,7 +121,7 @@ test('standalone schema buttons preserve link semantics, accessible icon names, 
                         type: 'button',
                         props: {
                             label: 'Documentation',
-                            presentation: 'link',
+                            trigger: 'link',
                             url: '/docs',
                         },
                     },
@@ -129,7 +129,7 @@ test('standalone schema buttons preserve link semantics, accessible icon names, 
                         type: 'button',
                         props: {
                             label: 'Open documentation',
-                            presentation: 'icon',
+                            trigger: 'iconButton',
                             icon: 'heroicon-arrow-top-right-on-square',
                             url: '/docs',
                         },
@@ -217,7 +217,8 @@ test('a hidden label stays the accessible name beside a zero badge, and a failur
             },
         },
     )
-    const trigger = page.getByRole('button', { name: 'Filter', exact: true })
+    // A visible badge joins the label in the name, so the name matches what sighted users read.
+    const trigger = page.getByRole('button', { name: 'Filter 0', exact: true })
     await expect(trigger).toHaveText('0')
     await expect(trigger).toHaveClass(/fi-btn-icon-only/)
     await expect(trigger.locator('.fi-icon')).toHaveClass(/fi-size-sm/)
@@ -690,7 +691,7 @@ test('a confirmed URL follows its expression color, keeps Cancel neutral and onl
         'settings.visit',
         {
             label: 'Visit site',
-            presentation: 'icon',
+            trigger: 'iconButton',
             icon: 'heroicon-arrow-top-right-on-square',
             url: '/site',
         },
@@ -1963,3 +1964,94 @@ for (const operation of ['submit', 'close']) {
         )
     })
 }
+
+test('an icon group trigger names its menu, and a group without a dropdown is a divided section of it', async (context) => {
+    const action = (key, label, props = {}) => ({
+        type: 'button',
+        key,
+        props: { label, url: `/${key}`, trigger: 'dropdownItem', ...props },
+    })
+    const page = await renderRepeater(
+        context,
+        (route) => route.fulfill({ json: {} }),
+        {
+            inForm: false,
+            component: {
+                type: 'action-group',
+                key: 'more',
+                props: {
+                    label: 'More actions',
+                    trigger: 'iconButton',
+                    dropdownWidth: 'xs',
+                },
+                schema: [
+                    action('more.edit', 'Edit', {
+                        tooltip: 'Edit this post',
+                        badge: '2',
+                    }),
+                    {
+                        type: 'action-group',
+                        key: 'more.share',
+                        props: { label: 'Share', dropdown: false },
+                        schema: [action('more.share.copy', 'Copy link')],
+                    },
+                    {
+                        type: 'action-group',
+                        key: 'more.export',
+                        props: { label: 'Export', tooltip: 'Download a copy' },
+                        schema: [action('more.export.csv', 'CSV')],
+                    },
+                ],
+            },
+        },
+    )
+    await addTheme(page)
+    const trigger = page.getByRole('button', { name: 'More actions' })
+    await expect(trigger).toHaveClass(/fi-btn-icon-only/)
+    await trigger.click()
+    const menu = page.getByRole('menu')
+    await expect(menu).toHaveClass(/fi-width-xs/)
+    await expect(
+        menu
+            .getByRole('group', { name: 'Share' })
+            .getByRole('menuitem', { name: 'Copy link' }),
+    ).toBeVisible()
+    await expect(
+        menu.getByRole('menuitem', { includeHidden: false }),
+    ).toHaveCount(3)
+    const edit = menu.getByRole('menuitem', { name: 'Edit' })
+    await expect(edit.locator('.fi-badge')).toHaveText('2')
+    await edit.hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Edit this post')
+    await menu.getByRole('menuitem', { name: 'Export' }).hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Download a copy')
+    await assertAccessible(page)
+})
+
+test('an action drawn as a badge keeps its label, icon and operation', async (context) => {
+    const page = await renderRepeater(
+        context,
+        (route) => route.fulfill({ json: {} }),
+        {
+            inForm: false,
+            component: {
+                type: 'button',
+                key: 'status',
+                props: {
+                    label: 'Draft',
+                    trigger: 'badge',
+                    color: 'warning',
+                    tooltip: 'Change status',
+                    url: '/status',
+                },
+            },
+        },
+    )
+    await addTheme(page)
+    const badge = page.getByRole('link', { name: 'Draft' })
+    await expect(badge).toHaveClass(/fi-btn-badge/)
+    await expect(badge).toHaveAttribute('href', '/status')
+    await badge.hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Change status')
+    await assertAccessible(page)
+})

@@ -20,7 +20,6 @@ use super::{
     CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys, join, relative,
     set_path,
 };
-use crate::actions::Modal;
 use crate::context::{FilledState, ItemStateResolver};
 use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
@@ -28,6 +27,7 @@ use crate::panel::MethodRequest;
 use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
 use crate::props::{Prop, non_empty};
+use crate::schemas::Modal;
 use crate::schemas::{
     Breakpoint, Component, Dispatch, Inner, Method, MethodMode, MethodResponse, Node, Responsive,
     ResultSerializationError, Span, Surfaces,

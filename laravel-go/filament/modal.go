@@ -305,7 +305,7 @@ func footerActions[Button actionBuilder[Button]](newAction func(string) Button) 
 				configured := cmp.Or(configure(action), action)
 				// Keep the local key without mutating a shared replacement action.
 				*base = *configured.actionBase()
-				base.self, base.key = action, key
+				base.self, base.owner, base.key = action, action, key
 			}
 
 			return action

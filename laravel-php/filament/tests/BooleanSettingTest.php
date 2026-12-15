@@ -207,7 +207,7 @@ it('rejects an expression that returns a non-boolean in a dormant branch', funct
 it('finds the boolean settings it guards', function (): void {
     expect(booleanSettings())
         ->toHaveKey('Filament\Schemas\Components\Section::aside($condition)')
-        ->toHaveKey('Filament\Actions\Modal::stickyHeader($condition)')
+        ->toHaveKey('Filament\Schemas\Components\Modal::stickyHeader($condition)')
         ->toHaveKey('Filament\Forms\Components\TextInput::required($condition)')
         ->toHaveKey('Filament\Schemas\Components\Section::collapsible($condition)')
         ->not->toHaveKey('Filament\Forms\Components\TextInput::autocomplete($autocomplete)');

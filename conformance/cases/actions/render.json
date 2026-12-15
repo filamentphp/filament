@@ -1,5 +1,5 @@
 {
-    "description": "Action presentation is independent of the operation. A confirmation and a preloaded editor include content; a lazy surface does not.",
+    "description": "An action's trigger is independent of the operation. A confirmation and a preloaded editor include content; a lazy surface does not.",
     "steps": [
         {
             "request": {
@@ -23,7 +23,7 @@
                                     "props": {
                                         "$etc": true,
                                         "label": "View projects",
-                                        "presentation": "link",
+                                        "trigger": "link",
                                         "color": "navy",
                                         "url": "/admin/projects"
                                     }
@@ -40,7 +40,7 @@
                                             "props": {
                                                 "$etc": true,
                                                 "actionName": "reset",
-                                                "presentation": "icon",
+                                                "trigger": "iconButton",
                                                 "icon": "heroicon-trash",
                                                 "color": "danger",
                                                 "surface": "modal",
@@ -110,7 +110,7 @@
                                                                             "$etc": true,
                                                                             "modalLabel": "submit",
                                                                             "submit": true,
-                                                                            "presentation": "link"
+                                                                            "trigger": "link"
                                                                         }
                                                                     }
                                                                 ]
@@ -291,7 +291,13 @@
                                                 "label": "Tools",
                                                 "icon": "heroicon-plus",
                                                 "color": "warning",
-                                                "disabled": false
+                                                "disabled": false,
+                                                "trigger": "button",
+                                                "badge": "3",
+                                                "dropdownPlacement": "bottom-end",
+                                                "dropdownWidth": "xs",
+                                                "dropdownOffset": 12,
+                                                "dropdownMaxHeight": "20rem"
                                             },
                                             "expressions": {
                                                 "disabled": {
@@ -309,7 +315,9 @@
                                                     "props": {
                                                         "label": "Reports",
                                                         "buttonGroup": true,
-                                                        "disabled": false
+                                                        "dropdown": false,
+                                                        "disabled": false,
+                                                        "trigger": "dropdownItem"
                                                     },
                                                     "schema": [
                                                         {
@@ -318,6 +326,7 @@
                                                             "key": "settings.tools.reports.export",
                                                             "props": {
                                                                 "$etc": true,
+                                                                "trigger": "dropdownItem",
                                                                 "arguments": {
                                                                     "format": "csv"
                                                                 },
