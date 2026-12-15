@@ -143,9 +143,7 @@ export function Modal({
                             data-fi-sticky-footer={stickyFooter || undefined}
                             finalFocus={finalFocus}
                             initialFocus={initialFocus}
-                            aria-label={
-                                heading.trim() ? undefined : 'Details'
-                            }
+                            aria-label={heading.trim() ? undefined : 'Details'}
                         >
                             <div className="fi-modal-header">
                                 <div className="fi-modal-header-content">
