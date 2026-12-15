@@ -13,8 +13,8 @@ use crate::expression::Operand;
 use crate::forms::Form;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
-    Component, CustomComponent, Method, MethodMode, Modal, ModalConfiguration, NodeProps,
-    Responsive, Schema, Span, Triggers,
+    Component, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps, Responsive,
+    Schema, Span, Triggers,
 };
 use crate::tree::lock;
 use crate::{Color, Context};
@@ -230,6 +230,7 @@ crate::schemas::optional_settings!(Action, ActionSettings,
 );
 
 super::trigger_methods!(Action);
+crate::component_builders!(@scope Action);
 
 impl Action {
     /// Creates a button with a label inferred from its local key.
@@ -501,20 +502,6 @@ impl Action {
         self
     }
 
-    /// Replaces a named modal.
-    #[must_use]
-    pub fn surface(mut self, name: impl Into<String>, modal: Modal) -> Self {
-        self.component = self.component.surface(name, modal);
-        self
-    }
-
-    /// Removes a named modal.
-    #[must_use]
-    pub fn without_surface(mut self, name: impl Into<String>) -> Self {
-        self.component = self.component.without_surface(name);
-        self
-    }
-
     /// Asks before running a simple operation. Content and form modals always open.
     #[must_use]
     pub fn requires_confirmation(mut self, required: impl Into<Prop<bool>>) -> Self {
@@ -536,7 +523,7 @@ impl Action {
         self
     }
 
-    /// Pass a [`Modal`] to replace the dialog, or a closure such as
+    /// Pass a [`Modal`](crate::schemas::Modal) to replace the dialog, or a closure such as
     /// `|modal: Modal| modal.heading("Leave?")` to customize the current or default dialog.
     /// Each closure runs once, immediately. The action's operation, confirmation condition,
     /// schema and fill are independent of these settings.

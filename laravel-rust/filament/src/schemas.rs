@@ -410,7 +410,7 @@ macro_rules! component_builders {
             }
         }
     };
-    (@display $type:ty) => {
+    (@scope $type:ty) => {
         impl $type {
             /// Replaces a named modal owned by this component.
             #[must_use]
@@ -439,7 +439,11 @@ macro_rules! component_builders {
                 self.component = self.component.without_subject();
                 self
             }
-
+        }
+    };
+    (@display $type:ty) => {
+        $crate::component_builders!(@scope $type);
+        impl $type {
             /// Sets the key that addresses the component on its page and nests the keys of the
             /// components inside it, as [`CustomComponent::key`]($crate::schemas::CustomComponent::key)
             /// does.

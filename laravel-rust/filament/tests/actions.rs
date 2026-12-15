@@ -778,6 +778,53 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
 }
 
 #[laravel::test]
+async fn groups_scope_their_actions_and_own_independent_surfaces() {
+    let inspect = |key| {
+        Action::new(key).label(|context: Context| async move {
+            Ok(context
+                .subject::<usize>()?
+                .map_or_else(|| "None".to_owned(), |id| id.to_string()))
+        })
+    };
+    let replace = Action::new("replace")
+        .subject(Subject::of::<usize>().resolve_using(|_| async { Ok(17_usize) }))
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            let initial = *context.subject::<usize>()?.expect("action subject");
+            context.replace_subject(initial + 1)?;
+            Ok(*context.subject::<usize>()?.expect("replacement"))
+        }));
+    let group = ActionGroup::new("tools")
+        .subject(Subject::of::<usize>().resolve_using(|_| async { Ok(9_usize) }))
+        .actions([inspect("inherited"), inspect("cleared").without_subject()])
+        .surface("details", Modal::new().schema([replace]))
+        .surface("removed", Modal::new())
+        .without_surface("removed");
+    let other = ActionGroup::new("other")
+        .without_subject()
+        .actions([inspect("nested")]);
+    let app = common::form_app(
+        Form::new("settings")
+            .subject(Subject::of::<usize>().resolve_using(|_| async { Ok(3_usize) }))
+            .schema([group, other]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    page.equals("page.schema.0.schema.0.schema.0.props.label", "9")
+        .equals("page.schema.0.schema.0.schema.1.props.label", "None")
+        .equals("page.schema.0.schema.1.schema.0.props.label", "None");
+    assert!(
+        page.prop("page.schema.0.schema.0.surfaces.removed")
+            .is_none()
+    );
+    let response = app.post(METHODS).json(common::call(
+        "settings.tools", "surface",
+        json!({"surface":"details", "key":"details", "request": common::call("replace", "action", json!({}), json!({}))}),
+        json!({}),
+    )).await;
+    assert_eq!(response.assert_ok().json()["result"]["result"], 18);
+}
+
+#[laravel::test]
 async fn only_the_primary_form_closes_a_modal_with_a_handoff() {
     let editor = Form::new("editor").schema([TextInput::new("title")]);
     let other = Form::new("other").schema([TextInput::new("title")]);

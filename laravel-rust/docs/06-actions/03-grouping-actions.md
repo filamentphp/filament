@@ -21,6 +21,10 @@ ActionGroup::new("tools")
 
 You may nest groups inside other groups. The group key prefixes each action's key, such as `tools.help`.
 
+Set `subject()` on the group to share a [subject](../forms/subjects) with its actions. An action can override it with `subject()` or clear it with `without_subject()`.
+
+Use `surface("details", Modal::new())` on the group to register a [named surface](../schemas/custom-components#owning-separately-mounted-content) for a custom renderer. Remove it with `without_surface("details")`.
+
 ## Displaying a group of buttons
 
 Use `button_group(true)` to display adjacent buttons instead of a dropdown. Each action keeps its own trigger:

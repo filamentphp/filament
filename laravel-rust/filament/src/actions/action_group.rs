@@ -48,6 +48,7 @@ crate::schemas::optional_settings!(ActionGroup, GroupSettings,
 );
 
 super::trigger_methods!(ActionGroup);
+crate::component_builders!(@scope ActionGroup);
 
 impl ActionGroup {
     /// Creates a dropdown with a label inferred from its key.
