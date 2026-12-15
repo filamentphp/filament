@@ -333,7 +333,7 @@ A rule that names another field, such as `same:email` or `required_if:plan,team`
 Rules read values after each field's built-in conversion, such as an empty text input to `null`, and before any `submitUsing()` callback. They include fields left out of the submission with `submitted(false)`. A disabled field or one hidden by a fixed value or callback contributes its protected server value. A field hidden by an expression retains the browser's value. A repeater inside the object holds its items as an array keyed by item key, not as a list.
 
 > [!WARNING]
-> Rules see values from the browser. Scope database rules such as `Rule::exists()` and `Rule::unique()` to the records the user may access, as [authorizing users](../security/authorizing-users) explains.
+> Rules see values from the browser. Scope database rules such as `exists()` and `unique()` to the records the user may access, as [authorizing users](../security/authorizing-users#validating-with-the-database) explains.
 
 Laravel exclusion rules, such as `exclude_if`, run first and omit the field from the submit handler and its submission transform. They don't remove it from the rendered form.
 

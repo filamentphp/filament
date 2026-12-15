@@ -43,21 +43,16 @@ Your submit handler receives validated values, not permission to save them. Chec
 
 ## Validating with the database
 
-Database rules such as `Rule::unique()` and `Rule::exists()` check a table, not whether the user may read its records. Scope them to the user's records, and take any ID they ignore from the server, such as the [bound record](../forms/subjects), never from the form's state:
+Database rules such as `unique()` and `exists()` check a table, not whether the user may read its records. Scope them to the user's records with their `modifyRuleUsing` parameter. `unique()` ignores the form's [subject](../forms/subjects); take any other record it ignores from the server, never from the form's state:
 
 ```php
-use App\Models\Post;
 use App\Models\User;
 use Filament\Forms\Components\TextInput;
 use Illuminate\Container\Attributes\CurrentUser;
-use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Unique;
 
 TextInput::make('slug')
-    ->rules(static fn (#[CurrentUser] User $user, ?Post $post = null): array => [
-        Rule::unique('posts', 'slug')
-            ->where('user_id', $user->getKey())
-            ->ignore($post),
-    ]);
+    ->unique(modifyRuleUsing: static fn (Unique $rule, #[CurrentUser] User $user): Unique => $rule->where('user_id', $user->getKey()));
 ```
 
 Two requests can pass a uniqueness check at the same time, so back the column with a unique index too.

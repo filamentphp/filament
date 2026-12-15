@@ -274,7 +274,7 @@ A rule that names another field, such as `Rule::same("email")` or `Rule::require
 Rules read values after each field's built-in conversion, such as an empty text input to `null`, and before any `submit_using()` callback. They include fields left out of the submission with `submitted(false)`. A disabled field or one hidden by a fixed value or closure contributes its protected server value. A field hidden by an expression retains the browser's value. A repeater inside the object holds its items as an object keyed by item key, not as a list.
 
 > [!WARNING]
-> Rules see values from the browser. Scope database rules such as `Rule::exists()` and `Rule::unique()` to the records the user may access, as [authorizing users](../security/authorizing-users) explains.
+> Rules see values from the browser. Scope database rules such as `exists()` and `unique()` to the records the user may access, as [authorizing users](../security/authorizing-users#validating-with-the-database) explains.
 
 Laravel Rust has no exclusion rules, such as `exclude_if`. Use `submitted()` to leave a field out of the submission.
 

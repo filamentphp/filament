@@ -58,32 +58,21 @@ Your submit handler receives validated values, not permission to save them. Chec
 
 ## Validating with the database
 
-Database rules such as `rule.Unique()` and `rule.Exists()` check a table, not whether the user may read its records. Scope them to the user's records, and take any ID they ignore from the server, such as the [bound record](../forms/subjects), never from the form's state:
+Database rules such as `Unique()` and `Exists()` check a table, not whether the user may read its records. Scope them to the user's records with `UniqueModifyRuleUsing()` and `ExistsModifyRuleUsing()`. `Unique()` ignores the form's [subject](../forms/subjects); take any other record it ignores from the server, never from the form's state:
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"go.laravel.com/validation"
-	"go.laravel.com/validation/rule"
+	"go.laravel.com/model"
 
 	"app/models"
 )
 
 forms.NewTextInput("slug").
-	Rules(func(ctx *filament.Context) ([]validation.Rule, error) {
-		post, err := ctx.Subject[models.Post]()
-		if err != nil {
-			return nil, err
-		}
-
-		unique := rule.Unique("posts", "slug").
-			Where("user_id", models.CurrentUser(ctx).ID)
-		if post != nil {
-			unique = unique.Ignore(post.ID)
-		}
-
-		return []validation.Rule{unique}, nil
+	Unique[models.Post]().
+	UniqueModifyRuleUsing(func(ctx *filament.Context, rule model.UniqueRule[models.Post]) (model.UniqueRule[models.Post], error) {
+		return rule.Where("user_id", models.CurrentUser(ctx).ID), nil
 	})
 ```
 

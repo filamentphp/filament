@@ -299,7 +299,7 @@ A `rule.Func` that reads another field with `field.Other("email")` reads it rela
 Rules read values after each field's built-in conversion, such as an empty text input to `null`, and before any `SubmitUsing()` callback. They include fields left out of the submission with `Submitted(false)`. A disabled field or one hidden by a fixed value or callback contributes its protected server value. A field hidden by an expression retains the browser's value. A repeater inside the object holds its items as an object keyed by item key, not as a list.
 
 > [!WARNING]
-> Rules see values from the browser. Scope database rules such as `rule.Exists()` and `rule.Unique()` to the records the user may access, as [authorizing users](../security/authorizing-users) explains.
+> Rules see values from the browser. Scope database rules such as `Exists()` and `Unique()` to the records the user may access, as [authorizing users](../security/authorizing-users#validating-with-the-database) explains.
 
 Laravel Go has no exclusion rules, such as Laravel's `exclude_if`. Use [`Submitted()`](#leaving-a-field-out-of-the-submission) and [`Validated()`](#skipping-validation-of-a-field-that-isnt-submitted) instead.
 

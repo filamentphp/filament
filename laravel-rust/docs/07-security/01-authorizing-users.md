@@ -50,29 +50,24 @@ Your submit handler receives validated values, not permission to save them. Chec
 
 ## Validating with the database
 
-Database rules such as `Rule::unique()` and `Rule::exists()` check a table, not whether the user may read its records. Scope them to the user's records, and take any ID they ignore from the server, such as the [bound record](../forms/subjects), never from the form's state:
+Database rules such as `unique()` and `exists()` check a table, not whether the user may read its records. Scope them to the user's records with `unique_modify_rule_using()` and `exists_modify_rule_using()`. `unique()` ignores the form's [subject](../forms/subjects); take any other record it ignores from the server, never from the form's state:
 
 ```rust
-use filament::Context;
 use filament::forms::TextInput;
 use laravel::OrAbort;
-use laravel::validation::{DatabaseRules, Rule};
 
 use crate::models::{Post, User};
 
 TextInput::new("slug")
-    .rules(|context: Context| async move {
+    .unique(Post::slug)
+    .unique_modify_rule_using(|context, rule| async move {
         let user = context.request().user::<User>().await?.or_abort(401)?;
-        let id = context.subject::<Post>()?.map(|post| post.id);
 
-        Ok(vec![Rule::unique(Post::slug)
-            .filter(Post::user_id.eq(user.id))
-            .ignore(id)
-            .into()])
+        Ok(rule.filter(Post::user_id.eq(user.id)))
     })
 ```
 
-Laravel Rust validates `rules()` without a request, so rules that read one, such as `ignore_user()` and `Rule::current_password()`, fail the request with a `500`. Read the user in the closure instead, as above.
+Laravel Rust validates rules without a request, so rules that read one, such as `ignore_user()` and `Rule::current_password()`, fail the request with a `500`. Read the user in a closure instead, as above.
 
 Two requests can pass a uniqueness check at the same time, so back the column with a unique index too.
 
