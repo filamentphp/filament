@@ -78,4 +78,4 @@ Two requests can pass a uniqueness check at the same time, so back the column wi
 
 ## Checking methods
 
-Authorize the user before querying with a method's arguments or the form's state, in [custom component methods](../schemas/custom-components) and a select's [search and selection resolver](../forms/select#searching-the-server). The resolver must apply the same scope as the search, since it checks the options the user chose.
+Authorize the user before querying with a method's arguments or the form's state, in [custom component methods](../schemas/custom-components) and a select's [search results and option labels](../forms/select#returning-custom-search-results). `get_option_labels_using()` must apply the same scope as the search, since it validates the options the user chose.

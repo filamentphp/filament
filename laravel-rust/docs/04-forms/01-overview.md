@@ -117,7 +117,7 @@ Form::new("settings")
 
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler. The form then shows the values that `fill_using()` loads.
 
-An empty text input or single select submits `null`, and an empty [multiple select](select#choosing-several-options) submits an empty list. Decode them into an `Option` and a `Vec`, and use `#[serde(default)]` or an `Option` for a field that can be hidden or disabled; values that don't fit your type fail the request with a `500`.
+An empty text input or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. Decode them into an `Option` and a `Vec`, and use `#[serde(default)]` or an `Option` for a field that can be hidden or disabled; values that don't fit your type fail the request with a `500`.
 
 You may read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser, with `context.arguments()`.
 

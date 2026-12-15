@@ -137,7 +137,7 @@ forms.NewForm("settings").
 
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler. The form then shows the values that `FillUsing()` loads.
 
-An empty text input or single select submits `null`, and an empty [multiple select](select#choosing-several-options) submits an empty list. In a struct, use a pointer for an optional field, and for a field that may be left out of the submission, such as a hidden one; a value that doesn't fit the type fails the request with a `500`.
+An empty text input or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. In a struct, use a pointer for an optional field, and for a field that may be left out of the submission, such as a hidden one; a value that doesn't fit the type fails the request with a `500`.
 
 You may read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser, with `ctx.MountArguments()`.
 
