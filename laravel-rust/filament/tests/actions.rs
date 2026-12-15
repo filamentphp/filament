@@ -323,7 +323,10 @@ async fn a_callback_can_replace_the_modal_and_clearing_it_keeps_the_operation_an
     assert!(actions[1]["props"].get("surface").is_none());
     assert_eq!(actions[2]["props"]["requiresConfirmation"], true);
     assert_eq!(actions[2]["props"]["url"], "/admin");
-    assert_eq!(actions[2]["surfaces"]["modal"]["props"]["heading"], "Confirm");
+    assert_eq!(
+        actions[2]["surfaces"]["modal"]["props"]["heading"],
+        "Confirm"
+    );
 }
 
 #[laravel::test]

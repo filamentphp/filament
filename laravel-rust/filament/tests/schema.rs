@@ -378,7 +378,10 @@ impl Callout {
 
 impl From<Callout> for Component {
     fn from(callout: Callout) -> Self {
-        let Callout { mut component, tone } = callout;
+        let Callout {
+            mut component,
+            tone,
+        } = callout;
 
         if tone.value().is_some_and(String::is_empty) {
             component = component.problem("its tone() is empty");
