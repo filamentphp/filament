@@ -488,6 +488,62 @@ test('`TextInputField` keeps partial numbers while typing, steps, clamps and sna
     })
 })
 
+for (const [type, step, text] of [
+    ['numeric', null, '1000000000000000.01'],
+    ['numeric', 0.01, '1000000000000000.01'],
+    ['integer', 1, '9007199254740993'],
+]) {
+    test(`\`${type}\` with step ${step} preserves imprecise text for validation`, async (context) => {
+        const submissions = []
+        const page = await renderTextInputField(
+            context,
+            [
+                {
+                    type: 'form',
+                    key: 'order',
+                    props: {
+                        submitActionLabel: 'Save',
+                        state: { amount: null },
+                    },
+                    schema: [
+                        numberField('amount', 'Amount', type, null, null, step),
+                    ],
+                },
+            ],
+            (request) => {
+                submissions.push(request.state.amount)
+                return { result: null, errors: {} }
+            },
+        )
+        const input = page.getByLabel('Amount', { exact: true })
+        await input.fill(text.slice(0, -1))
+        await input.pressSequentially(text.slice(-1))
+        await expect(input).toBeFocused()
+        await input.press('Enter')
+        await expect.poll(() => submissions).toEqual([text])
+        await input.blur()
+        await expect(input).toHaveValue(text)
+        await page.getByRole('button', { name: 'Save' }).click()
+        await expect.poll(() => submissions).toEqual([text, text])
+        await input.fill('0012.00')
+        await input.blur()
+        await page.getByRole('button', { name: 'Save' }).click()
+        await expect.poll(() => submissions).toEqual([text, text, 12])
+        if (type === 'integer') {
+            await input.fill('9007199254740991')
+            await input.blur()
+            await expect(input).toHaveValue('9007199254740991')
+            await expect(
+                page.getByRole('button', { name: 'Decrease amount' }),
+            ).toHaveCount(0)
+            await page.getByRole('button', { name: 'Save' }).click()
+            await expect
+                .poll(() => submissions.at(-1))
+                .toBe(Number.MAX_SAFE_INTEGER)
+        }
+    })
+}
+
 test('copying a corrected number keeps the edit until a live field blurs, even when copying fails', async (context) => {
     const requests = []
     const amount = numberField('amount', 'Amount', 'numeric', null, null, 1)
@@ -609,6 +665,14 @@ test('`TextInputField` preserves and submits values when its type changes betwee
     await expect
         .poll(() => submissions.at(-1))
         .toEqual({ mode: 'numeric', amount: -7.25 })
+
+    await inputType.fill('text')
+    await input.fill('1000000000000000.01')
+    await inputType.fill('numeric')
+    await save.click()
+    await expect
+        .poll(() => submissions.at(-1))
+        .toEqual({ mode: 'numeric', amount: '1000000000000000.01' })
 
     for (const text of ['0.0000001', '-0.0000001', '1000000000000000000000']) {
         await inputType.fill('text')

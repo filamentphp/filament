@@ -110,6 +110,8 @@ forms.NewTextInput("price").
 
 The input gets step buttons, and Filament validates that the value lands on a step, counted from `MinValue()` or 0. A step that isn't positive removes it.
 
+If stepping would require more than 15 digits, Filament hides the step buttons so you can edit the value without rounding it.
+
 <DynamicSetting language="go" methods="Step()" expressions="browser" />
 
 ## Autocompleting text

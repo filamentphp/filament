@@ -1,3 +1,4 @@
+import { parseNumber } from '@ui-sdk/core/number'
 import { Input, InputGroup } from '@ui-sdk/react/input'
 import {
     PasswordInput,
@@ -13,9 +14,11 @@ import {
 } from '@ui-sdk/react/number-input'
 import {
     type HTMLAttributes,
+    type InputEventHandler,
     type KeyboardEventHandler,
     type ReactNode,
     useId,
+    useLayoutEffect,
     useRef,
     useState,
 } from 'react'
@@ -350,6 +353,7 @@ export function TextInput({
  */
 function NumberInputField({
     field,
+    onInputCapture,
     name,
     label,
     placeholder,
@@ -379,6 +383,7 @@ function NumberInputField({
     wrapper,
 }: TextInputFieldProps & {
     field: ReturnType<typeof useField>
+    onInputCapture: InputEventHandler<HTMLInputElement>
     wrapper: FieldWrapperSettings
 }) {
     const affixes = {
@@ -465,6 +470,7 @@ function NumberInputField({
                         render={(props: object) => (
                             <input
                                 {...props}
+                                onInputCapture={onInputCapture}
                                 {...(inputMode && {
                                     inputMode:
                                         inputMode as HTMLAttributes<HTMLInputElement>['inputMode'],
@@ -486,14 +492,46 @@ function NumberInputField({
 
 const isNumberType = (type: unknown) => type === 'numeric' || type === 'integer'
 
-function numberValue(value: string): FormValue {
+const decimalPattern = /^-?([0-9]+)(?:\.([0-9]+))?$/
+
+// The SDK rounds step calculations to 15 digits, even for safe 16-digit integers.
+function canStep(value: number | null, step: number | null | undefined) {
+    const places = numberText(step ?? 1).split('.')[1]?.length ?? 0
+    return value === null || Math.abs(value) < 10 ** (15 - places)
+}
+
+function losesPrecision(text: string, integer = false) {
+    // Count significant digits even when the stepper displays grouping or a decimal comma.
+    const digits = text.replace(/\D/g, '').replace(/^0+|0+$/g, '')
+    if (!integer && digits.length > 15) {
+        return true
+    }
+
+    const match = decimalPattern.exec(text)
+    if (!match) {
+        return false
+    }
+
+    const number = Number(text)
+    const whole = match[1]!.replace(/^0+/, '') || '0'
+    const fraction = match[2]?.replace(/0+$/, '')
+    const decimal = fraction ? `${whole}.${fraction}` : whole
+
+    return (
+        !Number.isFinite(number) ||
+        (integer && Math.abs(number) > Number.MAX_SAFE_INTEGER) ||
+        numberText(Math.abs(number)) !== decimal
+    )
+}
+
+function numberValue(value: string, integer: boolean): FormValue {
     const text = value.trim()
     if (text === '') {
         return null
     }
-    const number = /^-?[0-9]+(\.[0-9]+)?$/.test(text) ? Number(text) : NaN
-
-    return Number.isFinite(number) ? number : value
+    return decimalPattern.test(text) && !losesPrecision(text, integer)
+        ? Number(text)
+        : value
 }
 
 /** Keeps decimal notation when JavaScript's shortest number spelling uses an exponent. */
@@ -528,7 +566,7 @@ export function convertTextInputValue(
         return value
     }
     if (isNumberType(next.type) && typeof value === 'string') {
-        return numberValue(value)
+        return numberValue(value, next.type === 'integer')
     }
     if (
         !isNumberType(next.type) &&
@@ -551,6 +589,17 @@ export function TextInputField({
 }: TextInputFieldProps & { slots?: Record<string, ReactNode> }) {
     const field = useField(rawProps)
     const wrapper = fieldWrapperSettings(rawProps, slots)
+    const caret = useRef<number | null>(null)
+    useLayoutEffect(() => {
+        if (caret.current === null) return
+
+        const input = document.getElementById(field.id)
+        if (input instanceof HTMLInputElement) {
+            input.focus()
+            input.setSelectionRange(caret.current, caret.current)
+        }
+        caret.current = null
+    }, [field.id, field.value])
     // A browser expression may work out a value the server treats as no limit or no step.
     const props = {
         ...rawProps,
@@ -563,9 +612,33 @@ export function TextInputField({
     if (
         isNumberType(props.type) &&
         (props.step !== null || props.type === 'integer') &&
-        typeof field.value !== 'string'
+        (field.value === null ||
+            (typeof field.value === 'number' &&
+                canStep(field.value, props.step)))
     ) {
-        return <NumberInputField {...props} field={field} wrapper={wrapper} />
+        return (
+            <NumberInputField
+                {...props}
+                field={field}
+                wrapper={wrapper}
+                onInputCapture={(event) => {
+                    // The SDK may round the edit before `onValueChange` or skip it when the rounded value hasn't changed.
+                    const input = event.currentTarget
+                    const text = input.value.trim()
+                    const locale =
+                        document.documentElement.lang || navigator.language
+                    if (
+                        !losesPrecision(text) &&
+                        canStep(parseNumber(text, locale), props.step)
+                    )
+                        return
+
+                    event.stopPropagation()
+                    caret.current = input.selectionStart
+                    field.setValue(input.value)
+                }}
+            />
+        )
     }
 
     return <PlainTextInputField {...props} field={field} wrapper={wrapper} />
@@ -594,7 +667,7 @@ function PlainTextInputField({
 }) {
     const commitNumber = () => {
         if (isNumberType(type) && typeof field.value === 'string') {
-            const value = numberValue(field.value)
+            const value = numberValue(field.value, type === 'integer')
             if (value !== field.value) {
                 field.commit(value)
             }

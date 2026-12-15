@@ -101,6 +101,8 @@ TextInput::make('price')
 
 The input gets step buttons, and Filament validates that the value lands on a step, counted from `minValue()` or 0. A step that isn't positive, `'any'` or `null` removes it.
 
+If stepping would require more than 15 digits, Filament hides the step buttons so you can edit the value without rounding it.
+
 <DynamicSetting language="php" methods="step()" expressions="browser" />
 
 ## Autocompleting text
