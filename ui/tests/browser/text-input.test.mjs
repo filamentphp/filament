@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
+import { addTheme, assertAccessible } from './fixtures/accessibility.mjs'
 
 async function renderTextInput(context) {
     const dependencies = resolve('laravel-go/demo/node_modules')
@@ -347,6 +348,73 @@ async function renderTextInputField(context, schema, respond) {
 
     return page
 }
+
+test('`TextInputField` follows and removes minimum length expressions for text and revealable passwords', async (context) => {
+    const mode = numberField('mode', 'Length mode', 'text', null, null, 1)
+    const fields = [
+        numberField('code', 'Code', 'text', null, null, 1),
+        numberField('password', 'Password', 'password', null, null, 1),
+    ]
+
+    for (const field of fields) {
+        field.props.minLength = 3
+        field.props.revealable = field.props.type === 'password'
+        field.expressions = {
+            minLength: {
+                if: [
+                    { eq: [{ state: 'mode' }, { value: 'off' }] },
+                    { value: 0 },
+                    {
+                        if: [
+                            { eq: [{ state: 'mode' }, { value: 'long' }] },
+                            { value: 6 },
+                            { value: 3 },
+                        ],
+                    },
+                ],
+            },
+        }
+    }
+
+    const page = await renderTextInputField(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'lengths',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: { mode: '', code: '', password: '' },
+                },
+                schema: [mode, ...fields],
+            },
+        ],
+        () => ({ result: null }),
+    )
+    await addTheme(page)
+    const code = page.getByLabel('Code', { exact: true })
+    const password = page.getByLabel('Password', { exact: true })
+
+    await expect(code).toHaveAttribute('minlength', '3')
+    await expect(password).toHaveAttribute('minlength', '3')
+    await code.fill('abcd')
+    await password.fill('secret')
+    await page.getByLabel('Length mode').fill('long')
+    await expect(code).toHaveAttribute('minlength', '6')
+    await expect(password).toHaveAttribute('minlength', '6')
+    await page.getByRole('button', { name: 'Show password' }).click()
+    await expect(password).toHaveAttribute('type', 'text')
+    await expect(password).toHaveAttribute('minlength', '6')
+    await expect(code).toHaveValue('abcd')
+    await expect(password).toHaveValue('secret')
+    await assertAccessible(page)
+
+    await page.getByLabel('Length mode').fill('off')
+    await expect(code).not.toHaveAttribute('minlength')
+    await expect(password).not.toHaveAttribute('minlength')
+    await expect(code).toHaveValue('abcd')
+    await expect(password).toHaveValue('secret')
+})
 
 test('`TextInputField` keeps partial numbers while typing, steps, clamps and snaps them, and submits numbers', async (context) => {
     const submitted = Promise.withResolvers()
