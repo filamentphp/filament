@@ -582,6 +582,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceSelectGroups(),
 		conformanceSelectSiblings(),
 		conformanceSelectCounts(),
+		conformanceRepeaterCounts(),
 		conformanceSections(),
 		conformanceSectionCollapse(),
 		conformanceUnorderedList(),
@@ -1650,6 +1651,37 @@ func conformanceSelectCounts() *filament.Page {
 
 				return resolved, nil
 			}),
+	)})
+}
+
+// conformanceRepeaterCounts returns repeaters with fixed, callback and expression item counts,
+// beside required, disabled, hidden, nested and processing-limited ones.
+func conformanceRepeaterCounts() *filament.Page {
+	repeater := func(name string) *forms.Repeater {
+		return forms.NewRepeater(name).DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")})
+	}
+
+	return filament.NewPage("repeater-counts").Content([]filament.Component{acceptingConformanceForm("counts",
+		forms.NewTextInput("mode"),
+		repeater("members").Cloneable(true).MinItems(1).MaxItems(3),
+		repeater("worded").
+			MinItems(2).
+			MaxItems(2).
+			ValidationMessages(map[string]string{"min": "Add at least :min.", "max": "Keep at most :max."}),
+		repeater("following").
+			MinItems(func(ctx *filament.Context) (int, error) {
+				if ctx.String("mode") == "strict" {
+					return 1, nil
+				}
+
+				return 0, nil
+			}).
+			MaxItems(filament.When(filament.State("mode").Is("strict"), 1, 3)),
+		repeater("needed").Required(true).MinItems(2),
+		repeater("locked").Disabled(true).MinItems(2),
+		repeater("concealed").Hidden(true).MinItems(2),
+		forms.NewRepeater("teams").DefaultItems(0).Schema([]filament.Component{repeater("members").MinItems(1)}),
+		repeater("capped").MaxItems(1).MaxItemsForProcessing(2),
 	)})
 }
 
