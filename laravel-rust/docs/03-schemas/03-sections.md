@@ -200,7 +200,7 @@ use filament::schemas::{Section, Text};
 
 Section::new("Rate limiting")
     .description("Prevent abuse by limiting the number of requests per period")
-    .after_header([Action::new("test")])
+    .after_header(Action::new("test"))
     .schema([Text::new("Requests are limited per API key.")])
 ```
 
@@ -215,7 +215,7 @@ use filament::schemas::{Section, Text};
 Section::new("Rate limiting")
     .description("Prevent abuse by limiting the number of requests per period")
     .schema([Text::new("Requests are limited per API key.")])
-    .footer([Action::new("test")])
+    .footer(Action::new("test"))
 ```
 
 ## Inserting components above and below the section
@@ -224,12 +224,12 @@ Section::new("Rate limiting")
 
 ```rust
 use filament::forms::TextInput;
-use filament::schemas::{Section, Text};
+use filament::schemas::Section;
 
 Section::new("Billing")
-    .above_content([Text::new("Invoices are sent on the first of the month.")])
+    .above_content("Invoices are sent on the first of the month.")
     .schema([TextInput::new("billing_email").email()])
-    .below_content([Text::new("Prices exclude tax.")])
+    .below_content("Prices exclude tax.")
 ```
 
 ## Adding a label above the section
@@ -242,13 +242,15 @@ use filament::schemas::{Section, Text};
 
 Section::new("")
     .label("Shipping address")
-    .after_label([Text::new("Optional").badge(true)])
+    .after_label(Text::new("Optional").badge(true))
     .schema([TextInput::new("street")])
 ```
 
 <DynamicSetting language="rust" methods="label()" expressions="browser" />
 
-Each of these positions accepts components, a `Schema` or a callback returning either. Each position has a remover, such as `without_after_label()`. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `after_header()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
+Each of these six positions accepts plain text, a single component, multiple components or a `Schema`. You may also pass a closure returning `String`, `Vec<Component>` or `Schema`. Each position has a remover, such as `without_after_label()`.
+
+The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `after_header()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
 
 ## Using grid columns within a section
 

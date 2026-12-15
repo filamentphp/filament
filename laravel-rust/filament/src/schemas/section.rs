@@ -3,8 +3,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Component, ComponentSchema, CustomComponent};
+use super::{Component, CustomComponent};
 use crate::expression::Node;
+use crate::forms::ContentSlot;
 use crate::props::{Prop, Props, non_empty};
 use crate::{Color, Context, IconSize};
 
@@ -204,8 +205,10 @@ impl Section {
 
     /// Sets schema content after the heading and description, inside the header.
     #[must_use]
-    pub fn after_header<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.component = self.component.slot("afterHeader", components);
+    pub fn after_header<Kind>(mut self, components: impl Into<ContentSlot<Kind>>) -> Self {
+        self.component = self
+            .component
+            .with_slot("afterHeader", components.into().0, false);
         self
     }
 
@@ -218,8 +221,10 @@ impl Section {
 
     /// Sets schema content below the section body.
     #[must_use]
-    pub fn footer<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.component = self.component.slot("footer", components);
+    pub fn footer<Kind>(mut self, components: impl Into<ContentSlot<Kind>>) -> Self {
+        self.component = self
+            .component
+            .with_slot("footer", components.into().0, false);
         self
     }
 
@@ -232,8 +237,10 @@ impl Section {
 
     /// Sets schema content before the [`Section::label`].
     #[must_use]
-    pub fn before_label<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.component = self.component.small_slot("beforeLabel", components);
+    pub fn before_label<Kind>(mut self, components: impl Into<ContentSlot<Kind>>) -> Self {
+        self.component = self
+            .component
+            .with_slot("beforeLabel", components.into().0, true);
         self
     }
 
@@ -246,8 +253,10 @@ impl Section {
 
     /// Sets schema content after the [`Section::label`].
     #[must_use]
-    pub fn after_label<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.component = self.component.small_slot("afterLabel", components);
+    pub fn after_label<Kind>(mut self, components: impl Into<ContentSlot<Kind>>) -> Self {
+        self.component = self
+            .component
+            .with_slot("afterLabel", components.into().0, true);
         self
     }
 
@@ -260,8 +269,10 @@ impl Section {
 
     /// Sets schema content above the section, below its label.
     #[must_use]
-    pub fn above_content<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.component = self.component.small_slot("aboveContent", components);
+    pub fn above_content<Kind>(mut self, components: impl Into<ContentSlot<Kind>>) -> Self {
+        self.component = self
+            .component
+            .with_slot("aboveContent", components.into().0, true);
         self
     }
 
@@ -274,8 +285,10 @@ impl Section {
 
     /// Sets schema content below the section.
     #[must_use]
-    pub fn below_content<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.component = self.component.small_slot("belowContent", components);
+    pub fn below_content<Kind>(mut self, components: impl Into<ContentSlot<Kind>>) -> Self {
+        self.component = self
+            .component
+            .with_slot("belowContent", components.into().0, true);
         self
     }
 

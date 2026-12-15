@@ -1256,7 +1256,7 @@ impl CustomComponent {
         name: impl Into<String>,
         components: impl Into<ComponentSchema<Kind>>,
     ) -> Self {
-        self.with_slot(&name.into(), components.into(), false)
+        self.with_slot(&name.into(), components.into().0, false)
     }
 
     pub(crate) fn small_slot<Kind>(
@@ -1264,15 +1264,10 @@ impl CustomComponent {
         name: &str,
         components: impl Into<ComponentSchema<Kind>>,
     ) -> Self {
-        self.with_slot(name, components.into(), true)
+        self.with_slot(name, components.into().0, true)
     }
 
-    fn with_slot<Kind>(
-        mut self,
-        name: &str,
-        components: ComponentSchema<Kind>,
-        small: bool,
-    ) -> Self {
+    fn with_slot(mut self, name: &str, components: Prop<Schema>, small: bool) -> Self {
         assert!(
             name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
                 && name
@@ -1288,7 +1283,7 @@ impl CustomComponent {
         if small {
             slot = slot.small_action_triggers(name);
         }
-        slot.schema = components.0;
+        slot.schema = components;
         let component = slot.into();
         if let Some(existing) = self
             .slots

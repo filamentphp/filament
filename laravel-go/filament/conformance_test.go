@@ -1844,9 +1844,9 @@ func conformanceSections() *filament.Page {
 			Compact(func(*filament.Context) (bool, error) { return true, nil }).
 			Contained(func(*filament.Context) (bool, error) { return false, nil }),
 		schemas.NewSection("Positions").Key("positions").Label("Owner").
-			AfterHeader([]filament.Component{schemas.NewText("After header")}).Footer([]filament.Component{schemas.NewText("Footer")}).
-			BeforeLabel([]filament.Component{schemas.NewText("Before label")}).AfterLabel([]filament.Component{schemas.NewText("After label")}).
-			AboveContent([]filament.Component{schemas.NewText("Above content")}).BelowContent([]filament.Component{schemas.NewText("Below content")}),
+			AfterHeader("After header").Footer(func(*filament.Context) (string, error) { return "Footer", nil }).
+			BeforeLabel("Before label").AfterLabel("After label").
+			AboveContent("Above content").BelowContent("Below content"),
 		forms.NewForm("presentation").Schema([]filament.Component{
 			forms.NewTextInput("layout").Default("card").Live(true),
 			schemas.NewSection("Billing").Key("expression").

@@ -221,7 +221,7 @@ Section::make('Contact details')
 
 ## Inserting actions and other components in the header of a section
 
-You may insert [actions](../actions/overview) and any other schema component (usually [prime components](primes)) into the header of a section by passing an array of components to the `afterHeader()` method:
+You may insert [actions](../actions/overview) and any other schema component (usually [prime components](primes)) into the header of a section by passing them to the `afterHeader()` method:
 
 ```php
 use Filament\Actions\Action;
@@ -230,9 +230,7 @@ use Filament\Schemas\Components\Text;
 
 Section::make('Rate limiting')
     ->description('Prevent abuse by limiting the number of requests per period')
-    ->afterHeader([
-        Action::make('test'),
-    ])
+    ->afterHeader(Action::make('test'))
     ->schema([
         Text::make('Requests are limited per API key.'),
     ]);
@@ -240,7 +238,7 @@ Section::make('Rate limiting')
 
 ## Inserting actions and other components in the footer of a section
 
-You may insert actions and any other schema component into the footer of a section by passing an array of components to the `footer()` method:
+You may insert actions and any other schema component into the footer of a section by passing them to the `footer()` method:
 
 ```php
 use Filament\Actions\Action;
@@ -252,9 +250,7 @@ Section::make('Rate limiting')
     ->schema([
         Text::make('Requests are limited per API key.'),
     ])
-    ->footer([
-        Action::make('test'),
-    ]);
+    ->footer(Action::make('test'));
 ```
 
 ## Inserting components above and below the section
@@ -264,19 +260,14 @@ Section::make('Rate limiting')
 ```php
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Text;
 
 Section::make('Billing')
-    ->aboveContent([
-        Text::make('Invoices are sent on the first of the month.'),
-    ])
+    ->aboveContent('Invoices are sent on the first of the month.')
     ->schema([
         TextInput::make('billing_email')
             ->email(),
     ])
-    ->belowContent([
-        Text::make('Prices exclude tax.'),
-    ]);
+    ->belowContent('Prices exclude tax.');
 ```
 
 ## Adding a label above the section
@@ -290,10 +281,10 @@ use Filament\Schemas\Components\Text;
 
 Section::make()
     ->label('Shipping address')
-    ->afterLabel([
+    ->afterLabel(
         Text::make('Optional')
             ->badge(),
-    ])
+    )
     ->schema([
         TextInput::make('street'),
     ]);
@@ -301,7 +292,9 @@ Section::make()
 
 <DynamicSetting language="php" methods="label()" expressions="browser" />
 
-Each of these positions accepts an array, a `Schema` or a callback returning either. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `afterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
+Each of these six positions accepts plain text, a component, an array of either, a `Schema` or a callback returning any of these. Pass `null` to remove the content.
+
+The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `afterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
 
 ## Using grid columns within a section
 

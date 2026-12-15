@@ -298,15 +298,11 @@ import (
 )
 
 schemas.NewSection("Billing").
-	AboveContent([]filament.Component{
-		schemas.NewText("Invoices are sent on the first of the month."),
-	}).
+	AboveContent("Invoices are sent on the first of the month.").
 	Schema([]filament.Component{
 		forms.NewTextInput("billing_email").Email(),
 	}).
-	BelowContent([]filament.Component{
-		schemas.NewText("Prices exclude tax."),
-	})
+	BelowContent("Prices exclude tax.")
 ```
 
 ## Adding a label above the section
@@ -332,7 +328,9 @@ schemas.NewSection("").
 
 <DynamicSetting language="go" methods="Label()" expressions="browser" />
 
-Each of these positions accepts components, a `*filament.Schema` or a callback returning either. Each position has a remover, such as `WithoutAfterLabel()`. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `AfterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
+Each of these six positions accepts plain text, a `[]filament.Component`, a `*filament.Schema` or a callback returning any of these with an error. Each position has a remover, such as `WithoutAfterLabel()`.
+
+The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `AfterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
 
 ## Using grid columns within a section
 

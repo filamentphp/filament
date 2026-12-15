@@ -440,6 +440,14 @@ it('checks fixed slot keys without evaluating callbacks and injects the owning c
     ]))->toThrow(LogicException::class, '[billing.afterHeader.same]');
 });
 
+it('removes section content with `null` without evaluating its callback', function (string $position): void {
+    $section = Section::make('Billing')->key('billing')
+        ->{$position}(static fn (): never => throw new RuntimeException('Removed slot evaluated'))
+        ->{$position}(null);
+
+    expect($section->getSlots())->toBe([]);
+})->with(['afterHeader', 'footer', 'beforeLabel', 'afterLabel', 'aboveContent', 'belowContent']);
+
 it('rejects invalid slot names', function (string $name): void {
     expect(fn () => Section::make('Billing')->slot($name, []))->toThrow(LogicException::class);
 })->with(['', '1header', 'header.note', '../header', 'héader']);

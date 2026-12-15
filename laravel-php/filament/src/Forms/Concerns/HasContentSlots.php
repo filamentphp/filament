@@ -6,7 +6,6 @@ use Closure;
 use Filament\Context;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
-use Filament\Schemas\Components\Text;
 use Filament\Schemas\Slot;
 
 trait HasContentSlots
@@ -85,22 +84,9 @@ trait HasContentSlots
             ->statePath('')
             ->smallActionTriggers()
             ->schema($components instanceof Closure
-                ? fn (Context $context): Schema => static::toContentSchema($this->evaluate($components, $context->forComponent($this)))
-                : static::toContentSchema($components));
+                ? fn (Context $context): Schema => Slot::toContentSchema($this->evaluate($components, $context->forComponent($this)))
+                : Slot::toContentSchema($components));
 
         return $this;
-    }
-
-    /** @param list<Component | string> | Schema | Component | string | null $components */
-    protected static function toContentSchema(array | Schema | Component | string | null $components): Schema
-    {
-        if ($components instanceof Schema) {
-            return $components;
-        }
-
-        return Schema::make()->components(array_map(
-            static fn (Component | string $component): Component => is_string($component) ? Text::make($component) : $component,
-            is_array($components) ? $components : ($components === null ? [] : [$components]),
-        ));
     }
 }

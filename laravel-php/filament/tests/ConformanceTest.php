@@ -1317,9 +1317,9 @@ class ConformanceFixture
             Section::make('Server')->icon(static fn (): string => 'heroicon-credit-card')->iconColor(static fn (): Color => Color::Indigo)->iconSize(static fn (): IconSize => IconSize::Small)
                 ->compact(static fn (): bool => true)->contained(static fn (): bool => false),
             Section::make('Positions')->key('positions')->label('Owner')
-                ->afterHeader([Text::make('After header')])->footer([Text::make('Footer')])
-                ->beforeLabel([Text::make('Before label')])->afterLabel([Text::make('After label')])
-                ->aboveContent([Text::make('Above content')])->belowContent([Text::make('Below content')]),
+                ->afterHeader(Text::make('After header'))->footer(static fn (): string => 'Footer')
+                ->beforeLabel('Before label')->afterLabel(static fn (): Text => Text::make('After label'))
+                ->aboveContent(['Above content'])->belowContent('Below content'),
             Form::make('presentation')->schema([
                 TextInput::make('layout')->default('card')->live(),
                 Section::make('Billing')->key('expression')

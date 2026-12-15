@@ -2149,12 +2149,12 @@ fn sections() -> Page {
         Section::new("Positions")
             .key("positions")
             .label("Owner")
-            .after_header([Text::new("After header")])
-            .footer([Text::new("Footer")])
-            .before_label([Text::new("Before label")])
-            .after_label([Text::new("After label")])
-            .above_content([Text::new("Above content")])
-            .below_content([Text::new("Below content")]),
+            .after_header(Text::new("After header"))
+            .footer(|_| async { Ok(String::from("Footer")) })
+            .before_label("Before label")
+            .after_label(Text::new("After label"))
+            .above_content(["Above content"])
+            .below_content("Below content"),
         Form::new("presentation").schema((
             TextInput::new("layout").default("card").live(true),
             Section::new("Billing")
