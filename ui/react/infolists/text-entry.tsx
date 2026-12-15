@@ -127,7 +127,7 @@ export function TextEntry({
                 placeholder={placeholder}
                 url={url}
                 openUrlInNewTab={openUrlInNewTab}
-                tooltip={emptyTooltip ?? tooltip}
+                tooltip={emptyTooltip}
             />
         )
     } else if (values.length === 1 && !bulleted) {

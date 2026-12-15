@@ -230,7 +230,7 @@ Only the value or placeholder becomes a link. The UI limits links to relative an
 
 <DynamicSetting language="go" methods="Label() HiddenLabel() InlineLabel() Alignment() Tooltip() URL() OpenURLInNewTab()" expressions="browser" />
 
-Use `EmptyTooltip()` to show a different tooltip while the entry shows its placeholder. Without one, the entry keeps its `Tooltip()`:
+Use `EmptyTooltip()` to show a tooltip while the entry shows its placeholder. The `Tooltip()` shows only on a value:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"
