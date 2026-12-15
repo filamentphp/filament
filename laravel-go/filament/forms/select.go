@@ -135,6 +135,13 @@ func NewSelect(name string) *Select {
 //			}),
 //		))
 //
+// Fixed options may also be value and label pairs:
+//
+//	import "github.com/filamentphp/filament-laravel-go/forms"
+//
+//	forms.NewSelect("status").
+//		Options([][2]string{{"draft", "Draft"}, {"published", "Published"}})
+//
 // Put options under a label with [NewSelectOptionGroup]. A submitted value
 // must be one of the options, in a group or not, unless you set
 // [Select.GetSearchResultsUsing]. Then these options appear when the search
@@ -145,10 +152,20 @@ func NewSelect(name string) *Select {
 // options when that field changes. Read values
 // with [filament.Context.Get]. They come from the browser without validation, so
 // authorize the user with ctx before querying with them.
-func (s *Select) Options[V []SelectOption | func(ctx *filament.Context) ([]SelectOption, error) | filament.Expression[[]SelectOption]](options V) *Select {
-	s.options = filament.NewProp[[]SelectOption](options)
-	if fixedOptions, ok := any(options).([]SelectOption); ok {
-		s.options = filament.NewProp[[]SelectOption](slices.Clone(fixedOptions))
+func (s *Select) Options[V []SelectOption | [][2]string | func(ctx *filament.Context) ([]SelectOption, error) | filament.Expression[[]SelectOption]](options V) *Select {
+	switch options := any(options).(type) {
+	case []SelectOption:
+		s.options = filament.NewProp[[]SelectOption](slices.Clone(options))
+	case [][2]string:
+		fixed := make([]SelectOption, len(options))
+		for index, pair := range options {
+			fixed[index] = NewSelectOption(pair[0], pair[1])
+		}
+		s.options = filament.NewProp[[]SelectOption](fixed)
+	case func(ctx *filament.Context) ([]SelectOption, error):
+		s.options = filament.NewProp[[]SelectOption](options)
+	case filament.Expression[[]SelectOption]:
+		s.options = filament.NewProp[[]SelectOption](options)
 	}
 
 	return s

@@ -10,14 +10,16 @@ The select component allows you to select from a list of predefined options:
 import "github.com/filamentphp/filament-laravel-go/forms"
 
 forms.NewSelect("status").
-	Options([]forms.SelectOption{
-		forms.NewSelectOption("draft", "Draft"),
-		forms.NewSelectOption("reviewing", "Reviewing"),
-		forms.NewSelectOption("published", "Published"),
+	Options([][2]string{
+		{"draft", "Draft"},
+		{"reviewing", "Reviewing"},
+		{"published", "Published"},
 	})
 ```
 
 <DynamicSetting language="go" methods="Options()" expressions="browser" />
+
+Each pair is an option's value and label. For [option groups](#grouping-options) or [disabled options](#disabling-specific-options), pass a `[]forms.SelectOption` instead, made with `forms.NewSelectOption("draft", "Draft")`.
 
 The form submits the chosen value as a string, or `null` when nothing is chosen. It rejects any value that isn't one of the enabled options.
 
@@ -30,9 +32,9 @@ import "github.com/filamentphp/filament-laravel-go/forms"
 
 forms.NewSelect("author_id").
 	Label("Author").
-	Options([]forms.SelectOption{
-		forms.NewSelectOption("1", "Ada Lovelace"),
-		forms.NewSelectOption("2", "Alan Turing"),
+	Options([][2]string{
+		{"1", "Ada Lovelace"},
+		{"2", "Alan Turing"},
 	}).
 	Searchable(true)
 ```
@@ -45,9 +47,9 @@ Search ignores case and accents. By default, it matches option labels. Use `Sear
 import "github.com/filamentphp/filament-laravel-go/forms"
 
 forms.NewSelect("currency").
-	Options([]forms.SelectOption{
-		forms.NewSelectOption("usd", "US dollar"),
-		forms.NewSelectOption("eur", "Euro"),
+	Options([][2]string{
+		{"usd", "US dollar"},
+		{"eur", "Euro"},
 	}).
 	Searchable(true).
 	SearchValues(true)
@@ -189,11 +191,11 @@ import "github.com/filamentphp/filament-laravel-go/forms"
 
 forms.NewSelect("technologies").
 	Multiple(true).
-	Options([]forms.SelectOption{
-		forms.NewSelectOption("tailwind", "Tailwind CSS"),
-		forms.NewSelectOption("alpine", "Alpine.js"),
-		forms.NewSelectOption("laravel", "Laravel"),
-		forms.NewSelectOption("livewire", "Laravel Livewire"),
+	Options([][2]string{
+		{"tailwind", "Tailwind CSS"},
+		{"alpine", "Alpine.js"},
+		{"laravel", "Laravel"},
+		{"livewire", "Laravel Livewire"},
 	})
 ```
 
@@ -296,10 +298,10 @@ You can prevent the user from clearing a single select back to nothing chosen us
 import "github.com/filamentphp/filament-laravel-go/forms"
 
 forms.NewSelect("status").
-	Options([]forms.SelectOption{
-		forms.NewSelectOption("draft", "Draft"),
-		forms.NewSelectOption("reviewing", "Reviewing"),
-		forms.NewSelectOption("published", "Published"),
+	Options([][2]string{
+		{"draft", "Draft"},
+		{"reviewing", "Reviewing"},
+		{"published", "Published"},
 	}).
 	Default("draft").
 	SelectablePlaceholder(false)
@@ -331,10 +333,10 @@ import (
 )
 
 forms.NewSelect("status").
-	Options([]forms.SelectOption{
-		forms.NewSelectOption("draft", "Draft"),
-		forms.NewSelectOption("reviewing", "Reviewing"),
-		forms.NewSelectOption("published", "Published"),
+	Options([][2]string{
+		{"draft", "Draft"},
+		{"reviewing", "Reviewing"},
+		{"published", "Published"},
 	}).
 	Default("draft").
 	DisableOptionWhen(func(ctx *filament.Context, value, label string) (bool, error) {
@@ -354,9 +356,9 @@ You may place text before and after the select using the `Prefix()` and `Suffix(
 import "github.com/filamentphp/filament-laravel-go/forms"
 
 forms.NewSelect("domain").
-	Options([]forms.SelectOption{
-		forms.NewSelectOption("example", "example"),
-		forms.NewSelectOption("filamentphp", "filamentphp"),
+	Options([][2]string{
+		{"example", "example"},
+		{"filamentphp", "filamentphp"},
 	}).
 	Prefix("https://").
 	Suffix(".com")
@@ -377,9 +379,9 @@ import (
 )
 
 forms.NewSelect("domain").
-	Options([]forms.SelectOption{
-		forms.NewSelectOption("example.com", "example.com"),
-		forms.NewSelectOption("filamentphp.com", "filamentphp.com"),
+	Options([][2]string{
+		{"example.com", "example.com"},
+		{"filamentphp.com", "filamentphp.com"},
 	}).
 	SuffixIcon(filament.HeroiconGlobeAlt)
 ```
@@ -397,9 +399,9 @@ import (
 )
 
 forms.NewSelect("domain").
-	Options([]forms.SelectOption{
-		forms.NewSelectOption("example.com", "example.com"),
-		forms.NewSelectOption("filamentphp.com", "filamentphp.com"),
+	Options([][2]string{
+		{"example.com", "example.com"},
+		{"filamentphp.com", "filamentphp.com"},
 	}).
 	SuffixIcon(filament.HeroiconCheckCircle).
 	SuffixIconColor(filament.ColorSuccess)
@@ -440,11 +442,11 @@ import "github.com/filamentphp/filament-laravel-go/forms"
 
 forms.NewSelect("technologies").
 	Multiple(true).
-	Options([]forms.SelectOption{
-		forms.NewSelectOption("tailwind", "Tailwind CSS"),
-		forms.NewSelectOption("alpine", "Alpine.js"),
-		forms.NewSelectOption("laravel", "Laravel"),
-		forms.NewSelectOption("livewire", "Laravel Livewire"),
+	Options([][2]string{
+		{"tailwind", "Tailwind CSS"},
+		{"alpine", "Alpine.js"},
+		{"laravel", "Laravel"},
+		{"livewire", "Laravel Livewire"},
 	}).
 	MinItems(1).
 	MaxItems(3)
