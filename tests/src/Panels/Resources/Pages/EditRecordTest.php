@@ -534,6 +534,27 @@ it('does not keep attributes on the record that were rolled back with an action'
         ->and($post->refresh()->title)->toBe('Original title');
 });
 
+it('discards a loaded related record rolled back on another connection when an action halts', function (): void {
+    $post = Post::factory()->create();
+    $page = livewire(EditPostWithHaltingAction::class, ['record' => $post->getKey()])->instance();
+
+    config()->set('database.connections.metadata', ['driver' => 'sqlite', 'database' => ':memory:']);
+    $connection = DB::connection('metadata');
+    $connection->statement('create table post_metadata (id integer primary key, post_id integer)');
+
+    DB::connection()->forgetRecordModificationState();
+    $connection->forgetRecordModificationState();
+
+    $connection->beginTransaction();
+    $connection->table('post_metadata')->insert(['post_id' => $post->getKey()]);
+    $page->getRecord()->setRelation('metadata', PostMetadata::on('metadata')->firstOrFail());
+    $connection->rollBack();
+
+    $page->mountAction('halt');
+
+    expect($page->getRecord()->metadata)->toBeNull();
+});
+
 it('can render ticket messages page without a policy', function (): void {
     $message = TicketMessage::factory()
         ->create();

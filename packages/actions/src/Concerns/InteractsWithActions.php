@@ -817,9 +817,10 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             return;
         }
 
-        $hasModifiedRecords = collect(DB::getConnections())->contains(fn (Connection $connection): bool => $connection->hasModifiedRecords());
+        $shouldReloadAfterFailure = (! $hasSucceeded) && collect(DB::getConnections())
+            ->contains(static fn (Connection $connection): bool => $connection->hasModifiedRecords());
 
-        if (($hasSucceeded || (! $hasModifiedRecords)) && (! $this->hasUnsavedRecordChanges($record))) {
+        if ((! $shouldReloadAfterFailure) && (! $this->hasUnsavedRecordChanges($record))) {
             return;
         }
 
