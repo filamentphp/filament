@@ -23,10 +23,12 @@ use Filament\Support\View\Concerns\InteractsWithLivewireRendering;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Contracts\HasTable;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use Illuminate\Validation\ValidationException;
@@ -804,8 +806,8 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
     /**
      * The record instance is reused for the rest of the Livewire request, so reload it after a save that did not
      * complete, as it may hold attributes or related records that are not in the database. After a successful save,
-     * or when nothing has been written to its database connection in this request, it only needs reloading if it or a
-     * related model loaded on it is still dirty, such as when a model event cancelled the update.
+     * it only needs reloading if it or a related model loaded on it is still dirty, such as when a model event cancelled
+     * the update. The same applies when nothing has been written to the database in this request.
      *
      * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
      */
@@ -815,7 +817,9 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             return;
         }
 
-        if (($hasSucceeded || (! $record->getConnection()->hasModifiedRecords())) && (! $this->hasUnsavedRecordChanges($record))) {
+        $hasModifiedRecords = collect(DB::getConnections())->contains(fn (Connection $connection): bool => $connection->hasModifiedRecords());
+
+        if (($hasSucceeded || (! $hasModifiedRecords)) && (! $this->hasUnsavedRecordChanges($record))) {
             return;
         }
 

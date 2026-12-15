@@ -160,9 +160,9 @@ it('keeps attributes that are not columns when discarding attributes that were n
         ->computed_attribute->toBe('Computed value');
 });
 
-it('does not reload the record when a save or action that did not write anything does not complete', function (Closure $call): void {
+it('does not reload the record when a save or action is stopped before anything is written', function (Closure $call): void {
     $post = Post::factory()->create();
-    $page = livewire(EditPostWithHaltedAction::class, ['record' => $post->getKey()])->instance();
+    $page = livewire(EditPostWithHaltingAction::class, ['record' => $post->getKey()])->instance();
 
     DB::connection()->forgetRecordModificationState();
 
@@ -175,12 +175,12 @@ it('does not reload the record when a save or action that did not write anything
 
     expect($retrievedCount)->toBe(0);
 })->with([
-    'validation fails' => static function (EditPost $page): void {
+    'invalid form data' => static function (EditPost $page): void {
         $page->data['title'] = null;
 
         expect(fn () => $page->save())->toThrow(ValidationException::class);
     },
-    'action halts' => static function (EditPost $page): void {
+    'halted in `action()`' => static function (EditPost $page): void {
         $page->mountAction('halt');
         $page->callMountedAction();
     },
@@ -883,13 +883,15 @@ class EditPostWithOwnRolledBackTransaction extends EditPost
     }
 }
 
-class EditPostWithHaltedAction extends EditPost
+class EditPostWithHaltingAction extends EditPost
 {
     protected function getHeaderActions(): array
     {
         return [
             Action::make('halt')
-                ->action(fn (Action $action) => $action->halt()),
+                ->action(function (Action $action): void {
+                    $action->halt();
+                }),
         ];
     }
 }
