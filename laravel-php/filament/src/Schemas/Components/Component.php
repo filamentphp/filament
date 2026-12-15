@@ -515,17 +515,7 @@ abstract class Component
      */
     protected function evaluateBoolean(bool | Expression | Closure $value, Context $context, ?string $prop = null, array $parameters = []): bool
     {
-        if ($value instanceof Expression) {
-            $value->assertBooleanResult();
-        }
-
-        $result = $prop === null ? $this->evaluate($value, $context, $parameters) : $context->prop($prop, $value, $this, $parameters);
-
-        if (($value instanceof Expression) && (! is_bool($result))) {
-            throw new LogicException('A boolean setting expression must return a boolean.');
-        }
-
-        return (bool) $result;
+        return $context->evaluateBoolean($value, $this, $prop, $parameters);
     }
 
     abstract public function getType(): string;

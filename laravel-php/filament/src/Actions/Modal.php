@@ -344,13 +344,9 @@ class Modal extends Surface
 
     protected function presentation(Context $context): array
     {
-        if ($this->isSlideOver instanceof Expression) {
-            $this->isSlideOver->assertBooleanResult();
-        }
-
         $context = $context->inside('');
         $props = [
-            'slideOver' => $context->prop('slideOver', $this->isSlideOver),
+            'slideOver' => $context->evaluateBoolean($this->isSlideOver, prop: 'slideOver'),
             'heading' => $context->prop('heading', $this->heading ?? 'Details'),
             'description' => $context->prop('description', $this->description ?? ($this->hasOperation ? 'Are you sure you would like to do this?' : null)),
             'submitActionLabel' => $context->prop('submitActionLabel', $this->submitActionLabel ?? $this->defaultSubmitLabel()),
@@ -363,8 +359,11 @@ class Modal extends Surface
         }
 
         foreach ($this->options as $name => $value) {
-            if ($value instanceof Expression && in_array($name, ['stickyHeader', 'stickyFooter', 'closeButton', 'closeByClickingAway', 'closeByEscaping', 'autofocus'], true)) {
-                $value->assertBooleanResult();
+            if (in_array($name, ['stickyHeader', 'stickyFooter', 'closeButton', 'closeByClickingAway', 'closeByEscaping', 'autofocus'], true)) {
+                /** @var bool | Expression<bool> | Closure $value */
+                $props[$name] = $context->evaluateBoolean($value, prop: $name);
+
+                continue;
             }
 
             if ($value !== null) {

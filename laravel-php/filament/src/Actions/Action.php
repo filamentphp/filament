@@ -407,8 +407,11 @@ class Action extends ActionTrigger
         }
 
         foreach ($this->options as $name => $option) {
-            if ($name === 'outlined' && $option instanceof Expression) {
-                $option->assertBooleanResult();
+            if ($name === 'outlined') {
+                /** @var bool | Expression<bool> | Closure $option */
+                $props[$name] = $this->evaluateBoolean($option, $context, $name);
+
+                continue;
             }
 
             $value = $context->prop($name, $option, $this);
@@ -418,10 +421,6 @@ class Action extends ActionTrigger
         $hasModal = $this->hasModal();
         $conditional = $this->requiresConfirmation !== null && $hasModal && $this->hasOperation() && $this->actionSchema === null
             && (! isset($this->surfaces['modal']) || ! $this->configuredModal()->hasBody());
-
-        if ($conditional && $this->requiresConfirmation instanceof Expression) {
-            $this->requiresConfirmation->assertBooleanResult();
-        }
 
         return [
             ...$props,
@@ -437,7 +436,7 @@ class Action extends ActionTrigger
             ...($this->shouldValidateParentForm() ? ['validateParentForm' => true] : []),
             ...($hasModal || str_contains($this->getKey() ?? '', '.') ? ['actionName' => $this->getKey()] : []),
             ...($this->hasHiddenTrigger && $hasModal ? ['hiddenTrigger' => true] : []),
-            ...($conditional ? ['requiresConfirmation' => $context->prop('requiresConfirmation', $this->requiresConfirmation, $this)] : []),
+            ...($conditional ? ['requiresConfirmation' => $this->evaluateBoolean($this->requiresConfirmation, $context, 'requiresConfirmation')] : []),
             ...($this->cancelParentActions !== false ? ['cancelParentActions' => $this->cancelParentActions] : []),
             ...($this->cancelParentActionsOnClose !== false ? ['cancelParentActionsOnClose' => $this->cancelParentActionsOnClose] : []),
             ...($this->submitsForm !== null ? ['submit' => $this->submitsForm] : []),

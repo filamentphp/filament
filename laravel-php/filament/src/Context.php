@@ -476,6 +476,28 @@ class Context
     }
 
     /**
+     * Reads a boolean setting, rejecting an expression with a non-boolean branch before it
+     * reaches the browser. With `$prop`, also sends an expression to the browser as that prop.
+     *
+     * @param  bool | Expression<mixed> | Closure(mixed ...): bool  $value
+     * @param  array<string, mixed>  $parameters
+     */
+    public function evaluateBoolean(bool | Expression | Closure $value, ?Component $component = null, ?string $prop = null, array $parameters = []): bool
+    {
+        if ($value instanceof Expression) {
+            $value->assertBooleanResult();
+        }
+
+        $result = $prop === null ? $this->evaluate($value, $component, $parameters) : $this->prop($prop, $value, $component, $parameters);
+
+        if (($value instanceof Expression) && (! is_bool($result))) {
+            throw new LogicException('A boolean setting expression must return a boolean.');
+        }
+
+        return (bool) $result;
+    }
+
+    /**
      * @template TValue
      * @template TResult = mixed
      *
