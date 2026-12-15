@@ -250,7 +250,7 @@ it('uses the repeater label for the add action and `validationAttribute()` for e
 
 it('validates inactive `addActionAlignment()` branches before sending them to the browser', function (): void {
     Repeater::make('members')
-        ->addActionAlignment(Expression::when(Expression::all(), then: Alignment::End, otherwise: 'left'))
+        ->addActionAlignment(Expression::when(Expression::all(), then: Alignment::End, otherwise: 'middle'))
         ->getProps(new Context(Request::create('/')));
 })->throws(LogicException::class, 'An alignment');
 

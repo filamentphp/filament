@@ -79,7 +79,8 @@ func (c TableColumn) WrapHeader(wrap bool) TableColumn {
 // Alignment sets the horizontal alignment of the heading.
 func (c TableColumn) Alignment(alignment filament.Alignment) TableColumn {
 	switch alignment {
-	case filament.AlignmentStart, filament.AlignmentCenter, filament.AlignmentEnd:
+	case filament.AlignmentStart, filament.AlignmentLeft, filament.AlignmentCenter, filament.AlignmentEnd,
+		filament.AlignmentRight, filament.AlignmentJustify, filament.AlignmentBetween:
 		c.props.Alignment = alignment
 	default:
 		panic("filament: unsupported table column alignment")

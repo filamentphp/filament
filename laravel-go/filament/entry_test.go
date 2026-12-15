@@ -187,8 +187,8 @@ func TestEntriesRejectRecordsAndContainersInsteadOfSerializingThem(t *testing.T)
 
 func TestEntriesRejectUnsupportedAlignmentInInactiveBranches(t *testing.T) {
 	for _, alignment := range []filament.Expression[filament.Alignment]{
-		filament.When(filament.State("mode").IsFilled(), "left", filament.AlignmentEnd),
-		filament.Switch(filament.State("mode"), filament.AlignmentEnd, filament.Case[filament.Alignment]("large", "left")),
+		filament.When(filament.State("mode").IsFilled(), "middle", filament.AlignmentEnd),
+		filament.Switch(filament.State("mode"), filament.AlignmentEnd, filament.Case[filament.Alignment]("large", "middle")),
 	} {
 		newPage(t, infolists.NewTextEntry("owner").Alignment(alignment)).Get(editPage).AssertInternalServerError()
 	}

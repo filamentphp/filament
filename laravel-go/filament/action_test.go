@@ -105,8 +105,8 @@ func TestModalAlignmentPreservesExpressionsAndRejectsInvalidInactiveResults(t *t
 		AssertProp("page.schema.0.surfaces.modal.expressions.alignment.if.1.value", "end")
 
 	for _, alignment := range []filament.Expression[filament.Alignment]{
-		filament.When(selected, "left", filament.AlignmentEnd),
-		filament.Switch(filament.State("mode"), filament.AlignmentEnd, filament.Case[filament.Alignment]("large", "left")),
+		filament.When(selected, "middle", filament.AlignmentEnd),
+		filament.Switch(filament.State("mode"), filament.AlignmentEnd, filament.Case[filament.Alignment]("large", "middle")),
 	} {
 		newPage(t, actions.NewAction("view").Modal(actions.NewModal().Alignment(alignment))).Get(editPage).AssertInternalServerError()
 	}

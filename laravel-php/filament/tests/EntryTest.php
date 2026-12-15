@@ -456,7 +456,7 @@ it('rejects containers, records and non-finite entry values', function (string $
 it('rejects unsupported alignment results even in inactive branches', function (Expression $alignment): void {
     TextEntry::make('name')->alignment($alignment)->getProps(new Context(Request::create('/')));
 })->with([
-    'active' => [Expression::when(Expression::all(), then: 'left', otherwise: 'end')],
-    'inactive' => [Expression::when(Expression::all(), then: 'end', otherwise: 'left')],
-    'case' => [Expression::switch(Expression::state('mode'), otherwise: 'end', cases: [['large', 'left']])],
+    'active' => [Expression::when(Expression::all(), then: 'middle', otherwise: 'end')],
+    'inactive' => [Expression::when(Expression::all(), then: 'end', otherwise: 'middle')],
+    'case' => [Expression::switch(Expression::state('mode'), otherwise: 'end', cases: [['large', 'middle']])],
 ])->throws(LogicException::class, 'An alignment');

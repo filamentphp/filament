@@ -11,10 +11,18 @@ pub enum Alignment {
     /// At the start of the line, as by default.
     #[default]
     Start,
+    /// At the left, whatever the text direction.
+    Left,
     /// In the middle.
     Center,
     /// At the end of the line.
     End,
+    /// At the right, whatever the text direction.
+    Right,
+    /// Stretched to fill the line.
+    Justify,
+    /// Spread across the line, with the space between.
+    Between,
 }
 
 impl From<Alignment> for Prop<Alignment> {

@@ -1697,8 +1697,12 @@
             "type": "string",
             "enum": [
                 "start",
+                "left",
                 "center",
-                "end"
+                "end",
+                "right",
+                "justify",
+                "between"
             ],
             "description": "Position along the line in the current reading direction."
         },

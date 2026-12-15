@@ -244,7 +244,7 @@ func TestARepeaterFromADynamicAncestorRendersWithItsItemsEvenWhenSwitchingToCard
 }
 
 func TestARepeaterRejectsAnInvalidAddActionAlignmentInAnInactiveBranch(t *testing.T) {
-	alignment := filament.When(filament.State("mode").IsFilled(), "left", filament.AlignmentEnd)
+	alignment := filament.When(filament.State("mode").IsFilled(), "middle", filament.AlignmentEnd)
 	form := forms.NewForm("form").Schema([]filament.Component{members().AddActionAlignment(alignment)})
 	newPage(t, form).Get(editPage).AssertInternalServerError()
 }
