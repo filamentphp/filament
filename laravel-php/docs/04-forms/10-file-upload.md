@@ -32,7 +32,7 @@ FileUpload::make('attachment')
 
 <DynamicSetting language="php" methods="disk() directory() visibility()" expressions="none" />
 
-Filament never deletes stored files, including those that are replaced or removed.
+Replacing or removing a file from a field doesn't delete it from storage.
 
 ## Uploading multiple files
 
@@ -357,7 +357,7 @@ FileUpload::make('attachments')
 
 ## Moving files instead of copying when the form is submitted
 
-By default, files are uploaded to temporary storage and copied to their destination when the form is submitted. If you wish to delete the temporary file after copying it, you can use the `moveFiles()` method:
+By default, Filament copies each temporary upload to its destination when the form is submitted. To delete the temporary file once the form saves, use `moveFiles()`:
 
 ```php
 use Filament\Forms\Components\FileUpload;
@@ -367,6 +367,8 @@ FileUpload::make('attachment')
 ```
 
 <DynamicSetting language="php" methods="moveFiles()" expressions="none" />
+
+If the save fails, Filament removes the new copy instead, so you can retry with the same temporary upload until it expires. Rolling back an outer transaction after the form saves doesn't undo the move.
 
 ## Preventing files from being stored permanently
 

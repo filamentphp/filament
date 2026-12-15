@@ -382,7 +382,7 @@ func TestFileUploadsStorePathsOrIDsInOrderOnlyWhenSavingTheForm(t *testing.T) {
 			return paths[file.Reference], nil
 		})
 		form := recordingForm(&submitted).Schema([]filament.Component{
-			forms.NewFileUpload("cover").Upload(policy).WithFileNames(named),
+			forms.NewFileUpload("cover").Upload(policy).WithFileNames(named).MoveFiles(true),
 			forms.NewFileUpload("gallery").Upload(policy).Multiple(true).WithFileNames(named).StoreFiles(false).StoreFiles(true),
 			forms.NewFileUpload("photos").Upload(policy).Multiple(true).WithFileNames(named).SaveUploadedFileUsing(store),
 			forms.NewFileUpload("other").Upload(policy).StoreFiles(false),
@@ -965,6 +965,36 @@ func TestFileUploadsOverridePolicySettingsForTheFieldInEitherOrder(t *testing.T)
 	}
 	client.Disk("local").AssertContents("notes/minutes.txt", string(text.Content))
 	client.Disk("public").AssertContents("later/photo.png", string(photo.Content))
+}
+
+func TestFileUploadsCanRetryMovesWhenTheSubmitHandlerRejectsAnotherField(t *testing.T) {
+	policy := documents().Disk("public").Directory("uploads").GetUploadedFileNameForStorageUsing(func(*filament.Context, filament.UploadFile) (string, error) {
+		return "cover", nil
+	})
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewFileUpload("cover").Upload(policy).MoveFiles(true),
+		forms.NewTextInput("title"),
+	}).SubmitUsing(func(_ *filament.Context, values map[string]string) error {
+		if values["cover"] != "uploads/cover.png" {
+			t.Fatalf("got %q, want uploads/cover.png", values["cover"])
+		}
+		if values["title"] == "Taken" {
+			var invalid validation.Errors
+			invalid.Add("title", "Unavailable.")
+
+			return &web.InputError{Fields: invalid}
+		}
+
+		return nil
+	}))
+	photo := webtest.FakeImage("file", "cover.png", 8, 8)
+	file := uploadFile(client, methodsURL, "form.cover", photo).AssertCreated().JSON[filament.UploadFile]()
+	assertErrors(t, submit(client, map[string]any{"cover": file.Reference, "title": "Taken"}), "title")
+	metadata(client, methodsURL, "form.cover", file.Reference).AssertOK()
+	assertUploadFiles(t, client, "public")
+	assertSubmitted(t, submit(client, map[string]any{"cover": file.Reference, "title": "Available"}))
+	client.Disk("public").AssertContents("uploads/cover.png", string(photo.Content))
+	metadata(client, methodsURL, "form.cover", file.Reference).AssertNotFound()
 }
 
 func TestFileUploadsMoveStoredFilesOnlyWhenAsked(t *testing.T) {

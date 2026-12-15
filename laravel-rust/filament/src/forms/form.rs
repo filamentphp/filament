@@ -32,6 +32,7 @@ use crate::schemas::{
     Responsive, ResultSerializationError, Span, Surfaces,
 };
 use crate::tree::{self, Mode, Tree};
+use crate::upload::UploadMove;
 use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};
 use values::{Input, inside};
@@ -582,7 +583,7 @@ impl Form {
         key: &str,
         state: &FormState,
         input: &Map<String, Value>,
-        submit: Option<(Dispatch<'_>, Map<String, Value>)>,
+        mut submit: Option<Submit<'_>>,
         only: Option<(&str, bool)>,
     ) -> laravel::Result<Submission> {
         let tree = self.tree(context, key, state).await?;
@@ -773,7 +774,6 @@ impl Form {
         submission.form_uploads = uploads.map(Arc::new);
 
         let saves = self.submit_using.is_some() || self.persistence.is_some();
-        let store_uploads = saves && matches!(submit, Some((Dispatch::Page, _)));
         for (index, field, path) in scalars {
             let at = tree.at(&submission, index);
             let mut value = match submitted_states.remove(&index) {
@@ -784,8 +784,17 @@ impl Form {
                         .await?
                 }
             };
-            if store_uploads && let Some(store) = &field.base().store_uploads {
-                value = (store.0)(at.with_state(state.snapshot()), value).await?;
+            if saves
+                && let Some(Submit {
+                    dispatch: Dispatch::Page,
+                    moves,
+                    ..
+                }) = &mut submit
+                && let Some(store) = &field.base().store_uploads
+            {
+                value = store
+                    .store_references(at.with_state(state.snapshot()), value, moves)
+                    .await?;
             }
             let value = field.apply_submit(&at, state, value).await?;
             set_path(&mut values, path, value);
@@ -837,7 +846,12 @@ impl Form {
             set_path(&mut values, path, value);
         }
 
-        let Some((dispatch, arguments)) = submit else {
+        let Some(Submit {
+            dispatch,
+            arguments,
+            ..
+        }) = submit
+        else {
             return Ok(Submission::Accepted(Value::Object(values).into()));
         };
         let writing = submission.with_state(values.clone()).writing();
@@ -1529,11 +1543,24 @@ impl Form {
         input: &Map<String, Value>,
         submit: (Dispatch<'_>, Map<String, Value>),
     ) -> laravel::Result<bool> {
-        let dispatch = submit.0;
-        match self
+        let (dispatch, arguments) = submit;
+        let mut moves = Vec::new();
+        let submit = Submit {
+            dispatch,
+            arguments,
+            moves: &mut moves,
+        };
+        let result = self
             .handle_submit(context, key, after, input, Some(submit), None)
-            .await?
-        {
+            .await;
+        let saved = matches!(
+            result,
+            Ok(Submission::Accepted(_) | Submission::AfterCommitFailed(_))
+        );
+        for pending in moves {
+            pending.finish(saved).await;
+        }
+        match result? {
             Submission::Invalid(errors) => {
                 if !errors.fields.is_empty() {
                     response["errors"] = Value::Object(errors.fields);
@@ -1710,6 +1737,12 @@ impl From<Form> for Component {
     fn from(form: Form) -> Self {
         Component(Arc::new(Inner::Form(form)))
     }
+}
+
+struct Submit<'a> {
+    dispatch: Dispatch<'a>,
+    arguments: Map<String, Value>,
+    moves: &'a mut Vec<UploadMove>,
 }
 
 enum Submission {

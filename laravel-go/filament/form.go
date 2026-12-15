@@ -439,6 +439,13 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	repeaterPositions := map[string]int{}
 	transforms := map[string][]int{}
 	saving := response != nil && (f.submitUsing != nil || f.persistence != nil)
+	var moves uploadMoves
+	defer func() {
+		for _, finish := range moves {
+			finish(request.saved)
+		}
+	}()
+
 	submitField := func(index int, here *Context) error {
 		entry := &resolved.entries[index]
 		value := converted[index]
@@ -449,7 +456,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 				return err
 			}
 			if store {
-				value, err = here.CurrentUpload().storeSubmitted(value, move, save)
+				value, err = here.CurrentUpload().storeSubmitted(value, move, save, &moves)
 				if err != nil {
 					return err
 				}

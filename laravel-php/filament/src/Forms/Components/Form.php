@@ -12,6 +12,7 @@ use Filament\Forms\FormState;
 use Filament\Forms\HookState;
 use Filament\Forms\Items;
 use Filament\Forms\LocalItems;
+use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Submission;
 use Filament\Http\UploadRequest;
 use Filament\Persistence\AfterSaveException;
@@ -998,10 +999,19 @@ class Form extends Component
         }
 
         if ($isForm && $request['method'] === 'submit') {
+            $moves = new PendingUploadMoves;
+            $committed = false;
+
             try {
-                $errors = $this->handleSubmit($context, $state, $key, $request['state'], $result, $afterSubmit, arguments: $request['arguments']);
+                $errors = $this->handleSubmit($context, $state, $key, $request['state'], $result, $afterSubmit, arguments: $request['arguments'], moves: $moves);
             } catch (ActionInterrupted $interruption) {
                 $errors = ['outcome' => $interruption->outcome];
+            } catch (AfterSaveException $exception) {
+                $committed = true;
+
+                throw $exception;
+            } finally {
+                $moves->finish($committed || $context->request->attributes->get('filament.savedForm') === $key);
             }
 
             if ($errors === []) {
@@ -1205,7 +1215,7 @@ class Form extends Component
      * @param  array<string, mixed>  $arguments
      * @return array{errors?: object, formErrors?: list<string>}
      */
-    protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null, array $arguments = [], ?string $onlyPath = null, bool $validate = true): array
+    protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null, array $arguments = [], ?string $onlyPath = null, bool $validate = true, ?PendingUploadMoves $moves = null): array
     {
         $wireState = (array) ($context->wireRequest->state ?? $input);
         $tree = $this->tree($context, $state, $key);
@@ -1375,7 +1385,7 @@ class Form extends Component
                 $collections[$entry->path][] = $entry;
             } else {
                 $here = $entry->context($context, $state);
-                $here->isSubmitting = $isSubmitting;
+                $here->pendingUploadMoves = $isSubmitting ? $moves : null;
                 $values->set($entry->path, $field->submitValue($here, $value));
             }
         }

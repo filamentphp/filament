@@ -3,6 +3,7 @@
 use Filament\Actions\Action;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
@@ -21,16 +22,19 @@ use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Method;
+use Filament\Upload;
 use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -1948,6 +1952,38 @@ it('distinguishes exceptions in `afterSave()` from rolled-back `saveUsing()` wri
         $validation ? $response->assertOk()->assertExactJson(['result' => null, 'errors' => ['title' => 'Taken.']]) : $response->assertServerError();
     }
 })->with([false, true])->with([false, true]);
+
+it('rolls back `moveFiles()` with the record but keeps the file when `afterSave()` fails', function (): void {
+    Exceptions::fake();
+    $disk = Storage::fake('local');
+    $upload = Upload::make('documents')->scopeUsing(static fn (): string => 'member')->acceptedFileTypes(['text/plain'])->directory('uploads');
+    $mapping = postMapping()->saveUsing(static function (array $data): PersistedPost {
+        $post = PersistedPost::create($data);
+
+        if ($post->title === 'Taken') {
+            throw ValidationException::withMessages(['title' => 'Taken.']);
+        }
+
+        return $post;
+    })->afterSave(static fn (): never => throw new RuntimeException('Late failure.'));
+    registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence($mapping)->schema([
+        TextInput::make('title'),
+        FileUpload::make('notes')->multiple()->upload($upload)->moveFiles(),
+    ]));
+    $reference = $this->post('/admin/persistence', [
+        'component' => 'form.notes', 'file' => UploadedFile::fake()->createWithContent('notes.txt', 'Meeting notes'),
+    ], ['Accept' => 'application/json', 'Content-Type' => 'multipart/form-data; boundary=files', 'X-Filament-Upload' => 'upload'])->assertCreated()->json('reference');
+    $submit = fn (string $title) => $this->postJson('/admin/persistence', [
+        'component' => 'form', 'method' => 'submit', 'state' => ['title' => $title, 'notes' => [$reference]],
+    ])->assertOk();
+
+    $submit('Taken')->assertJsonPath('errors.title', 'Taken.');
+    expect(PersistedPost::count())->toBe(0);
+    $disk->assertDirectoryEmpty('uploads');
+    $submit('Available')->assertJsonPath('savedWithoutReload', true);
+    expect($disk->get(PersistedPost::sole()->notes[0]))->toBe('Meeting notes');
+    $disk->assertDirectoryEmpty('filament-uploads');
+});
 
 it('preserves the original `afterSave()` failure when the application commits its own transaction', function (): void {
     $exception = ValidationException::withMessages(['title' => 'Late failure.']);

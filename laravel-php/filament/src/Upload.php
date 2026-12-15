@@ -9,6 +9,7 @@ use DateTimeInterface;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Item;
+use Filament\Forms\PendingUploadMoves;
 use Filament\Schemas\ResolvedComponent;
 use finfo;
 use GuzzleHttp\Psr7\StreamWrapper;
@@ -912,7 +913,13 @@ class Upload
         return $this->storeFile($reference, move: true);
     }
 
-    protected function storeFile(string $reference, bool $move): string
+    /** @internal */
+    public function stageMove(string $reference, PendingUploadMoves $moves): string
+    {
+        return $this->storeFile($reference, $moves);
+    }
+
+    protected function storeFile(string $reference, bool | PendingUploadMoves $move): string
     {
         // Resolving an existing file writes nothing, so a disabled field can still submit it.
         $context = $this->context(writing: str_starts_with($reference, 'tmp:'));
@@ -926,7 +933,7 @@ class Upload
      * @param  CheckedFile  $file
      * @param  resource  $stream
      */
-    protected function storeTemporary(Context $context, string $reference, array $file, $stream, bool $move): string
+    protected function storeTemporary(Context $context, string $reference, array $file, $stream, bool | PendingUploadMoves $move): string
     {
         $disk = $this->permanentDisk($context);
         $directory = $this->evaluate($context, $this->directory);
@@ -961,7 +968,9 @@ class Upload
         $path = (filled($directory) ? $directory . '/' : '') . $name . $extension;
         $this->write($disk, $path, $stream, $visibility, $file['mimeType']);
 
-        if ($move) {
+        if ($move instanceof PendingUploadMoves) {
+            $move->add($file['disk'], $file['path'], $disk, $path);
+        } elseif ($move) {
             try {
                 if (! Storage::disk($file['disk'])->delete($file['path'])) {
                     $this->fail(500);

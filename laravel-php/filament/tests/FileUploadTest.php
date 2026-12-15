@@ -18,6 +18,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 beforeEach(function (): void {
     $this->png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
@@ -204,7 +205,7 @@ it('stores paths or durable IDs in order only on submission, not when an action 
     $stored = [];
     $submitted = null;
     $form = Form::make('files')->schema([
-        FileUpload::make('cover')->upload($this->upload)->withFileNames($named)
+        FileUpload::make('cover')->upload($this->upload)->withFileNames($named)->moveFiles()
             ->saveUploadedFileUsing(static fn (): never => throw new RuntimeException('Replaced handler ran.'))->saveUploadedFileUsing(null),
         FileUpload::make('gallery')->upload($this->upload)->multiple()->withFileNames($named)->storeFiles(false)->storeFiles(),
         FileUpload::make('photos')->upload($this->upload)->multiple()->withFileNames($named)
@@ -707,19 +708,53 @@ it('stores new files with `storeFiles()` on by default and submits their permane
     $this->disk->assertCount('filament-uploads', 1);
 });
 
-it('deletes the temporary file after storing it with `moveFiles()`', function (): void {
-    $submitted = null;
-    $form = Form::make('files')->schema([FileUpload::make('cover')->upload($this->upload)->moveFiles()])
-        ->submitUsing(static function (array $data) use (&$submitted): void {
-            $submitted = $data;
-        });
+it('can retry `moveFiles()` after `submitUsing()` rejects another field', function (): void {
+    $form = Form::make('files')->schema([
+        FileUpload::make('cover')->upload($this->upload)->moveFiles()->getUploadedFileNameForStorageUsing(static fn (): string => 'cover'),
+        TextInput::make('title'),
+    ])->submitUsing(static function (array $data): void {
+        expect($data['cover'])->toBe('uploads/cover.png');
+
+        if ($data['title'] === 'Taken') {
+            throw ValidationException::withMessages(['title' => 'Unavailable.']);
+        }
+    });
     Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
     $file = UploadedFile::fake()->createWithContent('photo.png', $this->png);
     $reference = $this->post('/admin/edit', ['component' => 'files.cover', 'file' => $file], $this->multipart)->assertCreated()->json('reference');
+    $submit = fn (string $title) => $this->postJson('/admin/edit', [...$this->submit, 'state' => ['cover' => $reference, 'title' => $title]])->assertOk();
+    $submit('Taken')->assertJsonPath('errors.title', 'Unavailable.');
     $this->disk->assertCount('filament-uploads', 1);
-    $this->postJson('/admin/edit', [...$this->submit, 'state' => ['cover' => $reference]])->assertOk()->assertJsonStructure(['submitted']);
-    expect($this->disk->get($submitted['cover']))->toBe($this->png);
+    $this->disk->assertMissing('uploads/cover.png');
+    $submit('Available')->assertJsonStructure(['submitted']);
+    expect($this->disk->get('uploads/cover.png'))->toBe($this->png);
     $this->disk->assertDirectoryEmpty('filament-uploads');
+});
+
+it('undoes only the new copies when a later `moveFiles()` destination exists', function (): void {
+    $this->disk->put('uploads/taken.png', 'Existing');
+    $names = [];
+    $form = Form::make('files')->schema([
+        FileUpload::make('photos')->upload($this->upload)->multiple()->moveFiles()
+            ->getUploadedFileNameForStorageUsing(static function (string $reference) use (&$names): string {
+                return $names[$reference];
+            }),
+    ])->submitUsing(static fn (): null => null);
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
+    $upload = fn () => $this->post('/admin/edit', [
+        'component' => 'files.photos', 'file' => UploadedFile::fake()->createWithContent('photo.png', $this->png),
+    ], $this->multipart)->assertCreated()->json('reference');
+    $names = [$upload() => 'first', $upload() => 'taken'];
+    $submit = fn () => $this->postJson('/admin/edit', [...$this->submit, 'state' => ['photos' => array_keys($names)]]);
+
+    $submit()->assertServerError();
+    $this->disk->assertMissing('uploads/first.png');
+    $this->disk->assertCount('filament-uploads', 2);
+    $names[array_key_last($names)] = 'second';
+    $submit()->assertOk()->assertJsonStructure(['submitted']);
+    $this->disk->assertDirectoryEmpty('filament-uploads');
+    expect($this->disk->get('uploads/taken.png'))->toBe('Existing');
+    $this->disk->assertExists(['uploads/first.png', 'uploads/second.png']);
 });
 
 it('checks a `Rule::dimensions()` rule against each file without applying it to the submitted reference', function (): void {

@@ -243,8 +243,8 @@ func (f *FileUpload) StoreFiles[V bool | func(ctx *filament.Context) (bool, erro
 	return f
 }
 
-// MoveFiles deletes each temporary file after storing a copy, instead of
-// leaving it until it expires.
+// MoveFiles deletes each temporary file after the form saves. A failed save
+// discards the new copy instead so the same upload can be submitted again.
 func (f *FileUpload) MoveFiles[V bool | func(ctx *filament.Context) (bool, error)](move V) *FileUpload {
 	f.moveFiles = filament.NewProp[bool](move)
 

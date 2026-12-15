@@ -217,7 +217,7 @@ The temporary disk must be private, outside your web server's document root and 
 
 ### Cleaning up files
 
-Filament doesn't delete expired temporary files, files removed from a field or stored files that a failed submission leaves behind. Schedule cleanup of `filament-uploads/` by age, allowing for the longest lifetime and in-flight requests.
+Schedule cleanup of `filament-uploads/` by age, allowing for the longest lifetime and in-flight requests. Your application is responsible for removing unused stored files, including any copies left behind if a request is interrupted or cleanup fails.
 
 ### Configuring S3 lifecycle rules
 

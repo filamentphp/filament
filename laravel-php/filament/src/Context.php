@@ -8,6 +8,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
+use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Set;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\ResolvedComponent;
@@ -64,7 +65,7 @@ class Context
     protected ?Tree $entryFields = null;
 
     /** @internal */
-    public bool $isSubmitting = false;
+    public ?PendingUploadMoves $pendingUploadMoves = null;
 
     /** @var Closure(string): Upload | null */
     protected ?Closure $resolveUpload = null;

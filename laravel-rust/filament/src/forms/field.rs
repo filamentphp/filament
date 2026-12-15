@@ -6,6 +6,7 @@ use std::time::Duration;
 use laravel::validation::Rule;
 use serde_json::{Map, Value, json};
 
+use super::file_upload::Storage;
 use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, ContentSlot, FieldName, FormState, Limit,
     RuleShortcut, item_keys, skeleton,
@@ -364,7 +365,7 @@ pub struct FieldBase {
     pub fill_using: Option<FieldTransform>,
     #[doc(hidden)]
     pub submit_using: Option<FieldTransform>,
-    pub(crate) store_uploads: Option<FieldTransform>,
+    pub(super) store_uploads: Option<Arc<Storage>>,
     /// Whether the field submits file IDs from `save_uploaded_file_using()`, rather than paths.
     pub(crate) saves_file_ids: bool,
     #[doc(hidden)]

@@ -24,7 +24,7 @@ use laravel::storage;
 use laravel::stream::TryStreamExt;
 use laravel::testing::TestRequest;
 use laravel::testing::prelude::*;
-use laravel::validation::Rule;
+use laravel::validation::{InvalidInput, Rule};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -296,6 +296,48 @@ async fn field_storage_type_size_and_naming_settings_replace_the_policys_in_eith
             Some(json!({ "cover": "covers/field.png", "photo": null }))
         );
         disk.assert_contents("covers/field.png", &bytes).await;
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn moving_files_can_be_retried_when_the_submit_handler_rejects_another_field() {
+    let form = Form::new("settings")
+        .schema((
+            FileUpload::new("cover")
+                .upload(documents())
+                .move_files(true)
+                .get_uploaded_file_name_for_storage_using(|_, _| async { Ok("cover".to_owned()) }),
+            TextInput::new("title"),
+        ))
+        .submit_using(|_, values: Value| async move {
+            assert_eq!(values["cover"], "uploads/cover.png");
+            if values["title"] == "Taken" {
+                return Err(InvalidInput::new().with("title", "Unavailable.").into());
+            }
+            Ok(())
+        });
+    let app = common::form_app(form);
+    app.scope(async || {
+        let disk = storage::fake("local").expect("disk");
+        let cover = upload(&app, "settings.cover").await;
+        let cover = &cover.assert_status(201).json()["reference"];
+        let submit = |title: &str| common::submit(json!({"cover": cover, "title": title}));
+        app.post(METHODS)
+            .json(submit("Taken"))
+            .await
+            .assert_errors(&["title"]);
+        disk.assert_missing("uploads/cover.png").await;
+        app.post(METHODS)
+            .json(submit("Available"))
+            .await
+            .assert_submitted();
+        disk.assert_contents("uploads/cover.png", &image(4, 4, ImageFormat::Png))
+            .await;
+        app.post(METHODS)
+            .json(submit("Available"))
+            .await
+            .assert_errors(&["cover"]);
     })
     .await;
 }
@@ -947,6 +989,7 @@ async fn only_a_successful_validation_for_submission_stores_paths_and_processes_
                 .clone()
                 .get_uploaded_file_name_for_storage_using(|_, _| async { Ok("cover".to_owned()) }),
         )
+        .move_files(true)
         .store_files(true);
     let photos = FileUpload::new("photos")
         .upload(policy)
