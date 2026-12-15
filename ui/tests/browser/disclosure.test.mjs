@@ -457,6 +457,8 @@ test('`Section` reveals nested invalid content, focuses the first invalid field,
     await page.getByLabel('Billing email').fill('invalid')
     await inner.click()
     await outer.click()
+    // Save moves up once the collapse ends, so click it only after that.
+    await expect(page.getByLabel('Billing email')).toBeHidden()
     const preferences = await page.evaluate(() =>
         Object.fromEntries(Object.entries(localStorage)),
     )
@@ -480,6 +482,7 @@ test('`Section` reveals nested invalid content, focuses the first invalid field,
         preferences,
     )
     await outer.click()
+    await expect(page.getByLabel('Billing email')).toBeHidden()
     await page.getByRole('button', { name: 'Save settings' }).click()
     await expect(page.getByLabel('Billing email')).toBeFocused()
     assert.equal(requests.length, 3)
