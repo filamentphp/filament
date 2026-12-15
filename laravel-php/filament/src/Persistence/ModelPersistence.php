@@ -558,11 +558,15 @@ class ModelPersistence
             $connection->afterCommit(static fn () => $context->evaluate($after, parameters: ['data' => $data]));
         }
 
+        // A sibling may create or move a record into another repeater's filter during this save.
+        $pending = [];
         foreach ($mapping['relationships'] as $path => $configuration) {
-            if (! Arr::has($data, $path)) {
-                continue;
+            if (Arr::has($data, $path)) {
+                $pending[$path] = [$configuration, $configuration['mapping']->loadedRecords($this->relationship($saved, $configuration))];
             }
-            $relationship = $this->relationship($saved, $configuration);
+        }
+
+        foreach ($pending as $path => [$configuration, $records]) {
             $mapping = $configuration['mapping'];
             $value = Arr::get($data, $path);
 
@@ -570,7 +574,7 @@ class ModelPersistence
                 if (! $conditions[$path]) {
                     $value = null;
                 }
-                $existing = $mapping->loadedRecords($relationship)[0] ?? null;
+                $existing = $records[0] ?? null;
                 $childSource = $source->at($source->state, FormState::relative($source->getContainer(), $path));
 
                 if ($value === null) {
@@ -593,7 +597,7 @@ class ModelPersistence
             // Only records the form loaded can be updated or deleted, so a forged `_record` can't reach one that `modifyRecordsUsing()` hides.
             $loaded = [];
 
-            foreach ($mapping->loadedRecords($this->relationship($saved, $configuration)) as $existing) {
+            foreach ($records as $existing) {
                 $loaded[$mapping->recordKey($existing)] = $existing;
             }
             $sources = $source->get($path);

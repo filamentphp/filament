@@ -826,7 +826,7 @@ impl CustomComponent {
             .flatten()
             .collect();
         #[cfg(feature = "database")]
-        problems.extend(self.relationship_binding.problems());
+        problems.extend(self.relationship_binding.problems(None));
         if problems.is_empty() {
             Ok(())
         } else {

@@ -1501,6 +1501,47 @@ func TestAHasOneRelationshipLayoutDefaultsItsStatePathToTheRelationshipsName(t *
 	client.AssertDatabaseCount("persisted_details", 1).AssertDatabaseHas("persisted_details", db.Values{"article_id": record.ID, "summary": "Edited"})
 }
 
+func TestFilteredSiblingRepeatersOnlyDeleteOriginallyMatchingRecords(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reverse=%t", reverse), func(t *testing.T) {
+			article := persistedArticle{Title: "Original", Owner: "server"}
+			notes := func(path, operator string) filament.Component {
+				mapping := filament.NewModelPersistence[persistedNote]().ModifyQueryUsing(func(_ *filament.Context, query *model.Builder[persistedNote]) *model.Builder[persistedNote] {
+					return query.Where("body", operator, "Draft")
+				})
+
+				return forms.NewRepeater(path).Relationship[persistedArticle, persistedNote]("Notes").RelationshipPersistence(mapping).
+					Schema([]filament.Component{forms.NewTextInput("body")})
+			}
+			fields := []filament.Component{notes("drafts", "="), notes("published", "!=")}
+			if reverse {
+				slices.Reverse(fields)
+			}
+			client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {
+				return &article, nil
+			})).Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema(fields))
+			ctx := client.Context()
+			if err := model.Create(ctx, &article); err != nil {
+				t.Fatal(err)
+			}
+			draft := persistedNote{ArticleID: article.ID, Body: "Draft"}
+			if err := model.Create(ctx, &draft); err != nil {
+				t.Fatal(err)
+			}
+			if err := model.Create(ctx, &persistedNote{ArticleID: article.ID, Body: "Removed"}); err != nil {
+				t.Fatal(err)
+			}
+			assertSubmitted(t, submit(client, map[string]any{
+				"drafts": []string{"old", "new"}, "drafts.old._record": draft.ID,
+				"drafts.old.body": "Moved", "drafts.new.body": "New", "published": []string{},
+			}))
+			client.AssertDatabaseCount("persisted_notes", 2).
+				AssertDatabaseHas("persisted_notes", db.Values{"id": draft.ID, "body": "Moved"}).
+				AssertDatabaseHas("persisted_notes", db.Values{"article_id": article.ID, "body": "New"})
+		})
+	}
+}
+
 func TestPersistenceRunsRelationshipDataQueryAndRecordHooksForARepeaterAndASection(t *testing.T) {
 	var selected int64
 	var events []string

@@ -113,6 +113,17 @@ func (p *ModelPersistence[T]) Value(column string, value any) *ModelPersistence[
 	return p
 }
 
+func prepareRelatedSave[T, R any](relationship string, mapping *ModelPersistence[R], many bool, save func(*Context, *T, any, []R) error) func(*Context, *T, any) (func() error, error) {
+	return func(ctx *Context, parent *T, value any) (func() error, error) {
+		records, err := mapping.loadedRecords(ctx, model.Related[R](parent, relationship), many)
+		if err != nil {
+			return nil, err
+		}
+
+		return func() error { return save(ctx, parent, value, records) }, nil
+	}
+}
+
 func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], condition bool) persistedRelation[T] {
 	return persistedRelation[T]{
 		path: path,
@@ -131,11 +142,7 @@ func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], c
 
 			return mapping.load(mapping.scoped(ctx, &records[0], 0), &records[0])
 		},
-		save: func(ctx *Context, parent *T, value any) error {
-			records, err := mapping.loadedRecords(ctx, model.Related[R](parent, relationship), false)
-			if err != nil {
-				return err
-			}
+		prepare: prepareRelatedSave(relationship, mapping, false, func(ctx *Context, parent *T, value any, records []R) error {
 			var record *R
 			if len(records) > 0 {
 				record = &records[0]
@@ -160,7 +167,7 @@ func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], c
 			_, err = model.Related[R](parent, relationship).Find(ctx, model.Keys([]R{*saved})[0])
 
 			return err
-		},
+		}),
 		remove: func(ctx *Context, parent *T) error {
 			// Deleting a record deletes all its children, including those the relationship's query filters out.
 			records, err := model.Related[R](parent, relationship).Get(ctx)
@@ -205,17 +212,13 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 
 			return values, nil
 		},
-		save: func(ctx *Context, parent *T, value any) error {
+		prepare: prepareRelatedSave(relationship, mapping, true, func(ctx *Context, parent *T, value any, records []R) error {
 			items, ok := value.([]any)
 			if !ok {
 				return errors.New("filament: a collection relationship requires a list")
 			}
 			// Only the records this mapping loads can be updated or deleted, so a forged `_record` can't reach one that
 			// ModifyRecordsUsing hides, and two components can split a relationship.
-			records, err := mapping.loadedRecords(ctx, model.Related[R](parent, relationship), true)
-			if err != nil {
-				return err
-			}
 			loaded := make(map[string]*R, len(records))
 			for index := range records {
 				loaded[persistenceKey(&records[index])] = &records[index]
@@ -323,7 +326,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 			}
 
 			return nil
-		},
+		}),
 		remove: func(ctx *Context, parent *T) error {
 			// Deleting a record deletes all its children, including those the relationship's query filters out.
 			records, err := model.Related[R](parent, relationship).Get(ctx)
@@ -755,11 +758,20 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 			return nil, err
 		}
 	}
+	// A sibling may create or move a record into another repeater's filter during this save.
+	var pending []func() error
 	for _, relation := range p.related {
-		if value, present := getPath(values, relation.path); present {
-			if err := relation.save(ctx, saved, value); err != nil {
+		if value, present := getPath(values, relation.path); present && relation.prepare != nil {
+			save, err := relation.prepare(ctx, saved, value)
+			if err != nil {
 				return nil, err
 			}
+			pending = append(pending, save)
+		}
+	}
+	for _, save := range pending {
+		if err := save(); err != nil {
+			return nil, err
 		}
 	}
 
@@ -878,11 +890,11 @@ type persistenceAttribute struct {
 }
 
 type persistedRelation[T any] struct {
-	path   string
-	check  func() error
-	load   func(*Context, *T) (any, error)
-	save   func(*Context, *T, any) error
-	remove func(*Context, *T) error
+	path    string
+	check   func() error
+	load    func(*Context, *T) (any, error)
+	prepare func(*Context, *T, any) (func() error, error)
+	remove  func(*Context, *T) error
 }
 
 type relationshipSetting struct {
@@ -1534,7 +1546,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 				}
 				relation := relationship.build(path, body.children(), relationship.itemSchemas, relationship.itemSelectors, source, p.reconstruct, condition, guards).(persistedRelation[T])
 				if relationship.excluded && !p.deleting {
-					relation.save = func(*Context, *T, any) error { return nil }
+					relation.prepare = nil
 				}
 				if err := relation.check(); err != nil {
 					return err

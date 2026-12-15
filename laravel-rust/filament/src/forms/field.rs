@@ -720,7 +720,9 @@ impl FieldBase {
     /// Problems with the relationship's persistence, which startup reports.
     pub(crate) fn relationship_problems(&self) -> Vec<String> {
         #[cfg(feature = "database")]
-        return self.relationship_binding.problems();
+        return self
+            .relationship_binding
+            .problems(self.order_column.as_ref());
         #[cfg(not(feature = "database"))]
         Vec::new()
     }

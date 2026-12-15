@@ -2146,6 +2146,26 @@ it('keeps customized default repeater operations in the owner subject while cust
     expect($comment->fresh()->body)->toBe('Comment')->and($second->fresh()->body)->toBe('Second');
 });
 
+it('only deletes originally matching records in filtered sibling repeaters', function (bool $reverse): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $draft = $post->comments()->create(['body' => 'Draft']);
+    $post->comments()->create(['body' => 'Removed']);
+    $comments = static fn (string $path, string $operator): Repeater => Repeater::make($path)
+        ->relationship('comments', persistence: postMapping()->modifyQueryUsing(static fn (HasMany $query) => $query->where('body', $operator, 'Draft')))
+        ->schema([TextInput::make('body')]);
+    $fields = [$comments('drafts', '='), $comments('published', '!=')];
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())
+        ->persistence(postMapping())->schema($reverse ? array_reverse($fields) : $fields));
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'drafts' => ['old', 'new'], 'drafts.old._record' => $draft->id,
+        'drafts.old.body' => 'Moved', 'drafts.new.body' => 'New', 'published' => [],
+    ]])->assertOk()->assertJsonMissingPath('errors');
+
+    expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Moved', 'New'])
+        ->and($draft->fresh()->body)->toBe('Moved');
+})->with([false, true]);
+
 it('runs relationship data, query and record hooks while loading and saving a repeater and a section', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $first = $post->comments()->create(['body' => 'first']);

@@ -1217,6 +1217,93 @@ async fn persistence_retains_related_row_order_and_rolls_it_back_on_denial() {
 }
 
 #[laravel::test]
+async fn filtered_sibling_repeaters_only_delete_originally_matching_records() {
+    for reverse in [false, true] {
+        let selected = Arc::new(AtomicU64::new(0));
+        let notes = |path, drafts| {
+            Repeater::new(path)
+                .relationship(Article::notes)
+                .relationship_persistence(ModelPersistence::<Note>::new().modify_records_using(
+                    move |records| {
+                        records
+                            .into_iter()
+                            .filter(|note| (note.body == "Draft") == drafts)
+                            .collect()
+                    },
+                ))
+                .schema([TextInput::new(Note::body)])
+        };
+        let mut fields = [notes("drafts", true), notes("published", false)];
+        if reverse {
+            fields.reverse();
+        }
+        let form = Form::new("settings")
+            .subject(selected_article(&selected))
+            .persistence(mapping())
+            .schema(fields);
+        let app =
+            common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+                .with_migrations(migrations())
+                .create();
+        app.scope(async || {
+            let article = Article::create()
+                .title("Original")
+                .owner("server")
+                .await
+                .expect("article");
+            selected.store(article.id, Ordering::SeqCst);
+            let draft = article.notes().create().body("Draft").await.expect("draft");
+            article
+                .notes()
+                .create()
+                .body("Removed")
+                .await
+                .expect("published");
+            app.post(METHODS)
+                .json(common::submit(json!({
+                    "drafts": ["old", "new"], "drafts.old._record": draft.id,
+                    "drafts.old.body": "Moved", "drafts.new.body": "New", "published": []
+                })))
+                .await
+                .assert_submitted();
+            let saved = article
+                .notes()
+                .order_by(Note::id.asc())
+                .get()
+                .await
+                .expect("notes");
+            assert_eq!(saved.len(), 2);
+            assert_eq!(saved[0].id, draft.id);
+            assert_eq!(saved[0].body, "Moved");
+            assert_eq!(saved[1].body, "New");
+        })
+        .await;
+    }
+}
+
+#[laravel::test]
+async fn a_wrong_model_order_column_is_a_configuration_error() {
+    let form = Form::new("settings")
+        .persistence(mapping())
+        .schema([Repeater::new("notes")
+            .relationship(Article::notes)
+            .order_column(Article::id)
+            .schema([TextInput::new(Note::body)])]);
+    let error =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+            .with_migrations(migrations())
+            .create()
+            .boot()
+            .await
+            .expect_err("wrong model");
+    assert!(
+        error
+            .to_string()
+            .contains("order_column() needs a column of the relationship's related model")
+    );
+}
+
+#[laravel::test]
 async fn persistence_rejects_primary_key_order_columns() {
     let form = Form::new("settings").persistence(mapping()).schema((
         TextInput::new(Article::title),
