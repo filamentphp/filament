@@ -1,5 +1,6 @@
 """Check Neo documentation structure and relative references without rendering it."""
 
+import difflib
 import html
 import pathlib
 import posixpath
@@ -9,8 +10,19 @@ import urllib.parse
 
 repository = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parents[2]
 areas = ("laravel-php", "laravel-rust", "laravel-go", "ui")
+implementations = areas[:3]
+# Headings that only some implementations have, because of a real language difference:
+# page -> heading -> implementations that have it.
+language_only_headings = {}
+# APIs that Laravel Rust and Laravel Go no longer have, checked in code and prose:
+# pattern -> what to write instead.
+removed_apis = {
+    r"\bLive::|\b(?:forms|filament)(?:::|\.)Live\b(?!\()|[{,]\s*Live\s*[,}]|`Live`": "`Live` was removed; use `live()`, `live_on_blur(true)` and `live_debounce()`, or `LiveOnBlur(true)` and `LiveDebounce()` in Go",
+    r"\.(?:live_on_blur|LiveOnBlur)\(\s*\)": "`live_on_blur()` and `LiveOnBlur()` take a value, such as `true`",
+}
 issues = []
 pages = {}
+structures = {}
 documentation = []
 link_pattern = re.compile(r"(?<!!)\[[^\]\n]*\]\((<[^>]+>|[^\s)]+)(?:\s+[\"'][^\n]*?[\"'])?\)")
 
@@ -60,7 +72,18 @@ for path in files:
             issues.append(f"{relative}: missing frontmatter title or closing delimiter")
         else:
             source = source[frontmatter.end():]
+    if relative.split("/")[0] in implementations[1:]:
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            for pattern, replacement in removed_apis.items():
+                if re.search(pattern, line):
+                    issues.append(f"{relative}:{number}: {replacement}")
     text = prose(source, relative)
+    if path in documentation and relative.split("/")[0] in implementations:
+        area, _, page = relative.split("/", 2)
+        title = re.search(r"^title:[ \t]*(.*?)\s*$", frontmatter[1], re.M)[1] if frontmatter else ""
+        structures.setdefault(page, {})[area] = [(0, title)] + [
+            (len(level), heading) for level, heading in re.findall(r"^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$", text, re.M)
+        ]
     anchors = set()
     for heading in re.findall(r"^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$", text, re.M):
         heading = link_pattern.sub(lambda match: re.search(r"\[([^]]*)\]", match[0])[1], heading)
@@ -115,6 +138,30 @@ for current, (relative, _, links) in pages.items():
             issues.append(f"{relative}: {href} -> missing page {target}")
         elif parsed.fragment and urllib.parse.unquote(parsed.fragment) not in pages[target][1]:
             issues.append(f"{relative}: {href} -> missing heading anchor")
+
+def outline(headings):
+    return [f"{'#' * level or 'title:'} {text}" for level, text in headings]
+
+
+# Laravel PHP sets each page's structure; Laravel Rust and Laravel Go keep the same pages, titles and headings.
+for page, headings in sorted(structures.items()):
+    for area in implementations:
+        if area not in headings:
+            present = ", ".join(other for other in implementations if other in headings)
+            issues.append(f"{area}/docs/{page}: missing page that {present} has")
+    if "laravel-php" not in headings:
+        continue
+    allowed = language_only_headings.get(page, {})
+    for area in implementations:
+        for level, text in headings.get(area, []):
+            if text in allowed and area not in allowed[text]:
+                issues.append(f"{area}/docs/{page}: heading is allowed only in {', '.join(allowed[text])}: {text}")
+    expected = [heading for heading in headings["laravel-php"] if heading[1] not in allowed]
+    for area in implementations[1:]:
+        actual = [heading for heading in headings.get(area, expected) if heading[1] not in allowed]
+        for line in difflib.ndiff(outline(expected), outline(actual)):
+            if line[0] in "-+":
+                issues.append(f"{area}/docs/{page}: heading {'only in laravel-php' if line[0] == '-' else 'not in laravel-php'}: {line[2:]}")
 
 for issue in issues:
     print(issue, file=sys.stderr)

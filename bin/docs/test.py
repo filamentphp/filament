@@ -35,8 +35,9 @@ class DocumentationCheckTest(unittest.TestCase):
 <a id="example-only"></a>
 ```
 """
-        self.write(self.page, self.source)
-        self.write("laravel-php/docs/03-schemas/02-expressions.md", "## Introduction\n")
+        for area in ("laravel-php", "laravel-rust", "laravel-go"):
+            self.write(f"{area}/docs/04-forms/01-overview.md", self.source)
+            self.write(f"{area}/docs/03-schemas/02-expressions.md", "## Introduction\n")
 
     def write(self, path, content):
         destination = self.root / path
@@ -74,6 +75,29 @@ class DocumentationCheckTest(unittest.TestCase):
     def test_unclosed_fence_is_rejected(self):
         self.write(self.page, self.source + "\n```php\n")
         self.check(1, "unclosed code fence")
+
+    def test_page_missing_from_an_implementation_is_rejected(self):
+        (self.root / "laravel-go/docs/03-schemas/02-expressions.md").unlink()
+        self.check(1, "laravel-go/docs/03-schemas/02-expressions.md: missing page that laravel-php, laravel-rust has")
+
+    def test_heading_that_differs_from_laravel_php_is_rejected(self):
+        self.write("laravel-rust/docs/03-schemas/02-expressions.md", "### Introduction\n")
+        self.check(1, "laravel-rust/docs/03-schemas/02-expressions.md: heading not in laravel-php: ### Introduction")
+
+    def test_title_that_differs_from_laravel_php_is_rejected(self):
+        (self.root / "laravel-go/docs/03-schemas/02-expressions.md").write_text("---\ntitle: Formulas\n---\n\n## Introduction\n")
+        self.check(1, "laravel-go/docs/03-schemas/02-expressions.md: heading not in laravel-php: title: Formulas")
+
+    def test_removed_live_api_is_rejected(self):
+        self.write("laravel-go/docs/03-schemas/02-expressions.md", "## Introduction\n\n```go\nforms.NewTextInput(\"title\").Live(forms.Live{OnBlur: true})\n```\n")
+        self.write("laravel-rust/docs/03-schemas/02-expressions.md", "## Introduction\n\n```rust\nTextInput::new(\"title\").live_on_blur()\n```\n")
+        self.check(1, "laravel-go/docs/03-schemas/02-expressions.md:8: `Live` was removed")
+        self.check(1, "laravel-rust/docs/03-schemas/02-expressions.md:8: `live_on_blur()` and `LiveOnBlur()` take a value")
+
+    def test_current_live_api_is_accepted(self):
+        self.write("laravel-go/docs/03-schemas/02-expressions.md", "## Introduction\n\n`LiveOnBlur()` takes a value, so `LiveOnBlur(true).Live(true)` restores the default.\n")
+        self.write("laravel-rust/docs/03-schemas/02-expressions.md", "## Introduction\n\n```rust\nuse filament::forms::TextInput;\n\nTextInput::new(\"title\").live_on_blur(true)\n```\n")
+        self.check(0)
 
     def test_missing_frontmatter_title_is_rejected(self):
         (self.root / self.page).write_text("---\ntitle: \nother: value\n---\n\n" + self.source)

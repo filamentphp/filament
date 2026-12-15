@@ -53,6 +53,8 @@ Run the lightweight structure and relative-reference checks without installing d
 bin/check docs
 ```
 
+It fails when Laravel Rust or Laravel Go lacks a Laravel PHP page, or a page's title and headings differ from Laravel PHP's. Allow a heading that only some implementations need, because of a real language difference, in `language_only_headings` in `bin/docs/check.py`.
+
 With the owning stack's dependencies installed, run its example checker:
 
 ```bash
