@@ -123,7 +123,7 @@ function booleanSettings(): array
     $settings = [];
 
     foreach (booleanSettingOwners() as $class) {
-        foreach ((new ReflectionClass($class))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+        foreach (new ReflectionClass($class)->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
             if ($method->isStatic() || isUnexercisedBooleanSetting($class, $method->getName())) {
                 continue;
             }
@@ -153,7 +153,7 @@ function booleanSettingRejection(Component | Surface $owner): ?string
         $reads[] = static fn () => Schema::render([$owner instanceof Field ? Form::make('form')->schema([$owner]) : $owner], $context);
     }
 
-    foreach ((new ReflectionClass($owner))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+    foreach (new ReflectionClass($owner)->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
         $parameters = $method->getParameters();
 
         if ($method->isStatic() || ($parameters === []) || ((string) $parameters[0]->getType() !== Context::class)) {
@@ -185,7 +185,7 @@ it('rejects an expression that returns a non-boolean in a dormant branch', funct
     $dormant = Expression::when(Expression::state('probe')->is('never'), then: 'false', otherwise: true);
     $arguments = [];
 
-    foreach ((new ReflectionMethod($class, $method))->getParameters() as $candidate) {
+    foreach (new ReflectionMethod($class, $method)->getParameters() as $candidate) {
         $arguments[$candidate->getName()] = $candidate->getName() === $parameter ? $dormant : placeholderArgument($candidate);
     }
 
