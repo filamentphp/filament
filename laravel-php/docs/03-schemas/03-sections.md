@@ -221,7 +221,7 @@ Section::make('Contact details')
 
 ## Inserting actions and other components in the header of a section
 
-You may insert [actions](../06-actions/01-overview.md) and any other schema component (usually [prime components](03-primes.md)) into the header of a section by passing an array of components to the `afterHeader()` method:
+You may insert [actions](../actions/overview) and any other schema component (usually [prime components](primes)) into the header of a section by passing an array of components to the `afterHeader()` method:
 
 ```php
 use Filament\Actions\Action;
@@ -305,7 +305,7 @@ Each of these positions accepts an array, a `Schema` or a callback returning eit
 
 ## Using grid columns within a section
 
-You may use the `columns()` method to create a [grid](01-overview.md) within the section:
+You may use the `columns()` method to create a [grid](overview) within the section:
 
 ```php
 use Filament\Forms\Components\TextInput;

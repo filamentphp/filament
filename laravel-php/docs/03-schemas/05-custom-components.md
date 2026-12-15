@@ -32,7 +32,7 @@ Create it with `app(StatusCard::class)` and add it to a schema. It has the other
 
 ### Following expressions
 
-To let a prop follow an [expression](05-expressions.md) in the browser, resolve it with `$context->prop()` in `getProps()`. `evaluate()` resolves an expression only on the server:
+To let a prop follow an [expression](expressions) in the browser, resolve it with `$context->prop()` in `getProps()`. `evaluate()` resolves an expression only on the server:
 
 ```php
 use Filament\Context;
@@ -76,7 +76,7 @@ app(StatusCard::class)
 
 Its React renderer opens the surface with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). A name starts with an ASCII letter and contains only ASCII letters, digits, underscores and hyphens. Pass `null` to remove a surface. Its owner can't register methods named `prepareSurface`, `readSurface`, `surface` or `applySurface`.
 
-To edit data in a modal, give a [writing action](../06-actions/01-overview.md#collecting-input-before-running-an-action) a `schema()` instead. For more control, give the surface a `schema()` with its own forms, as [editing an isolated draft in a modal](../06-actions/02-modals.md#editing-an-isolated-draft-in-a-modal) explains.
+To edit data in a modal, give a [writing action](../actions/overview#collecting-input-before-running-an-action) a `schema()` instead. For more control, give the surface a `schema()` with its own forms, as [editing an isolated draft in a modal](../actions/modals#editing-an-isolated-draft-in-a-modal) explains.
 
 Open surfaces stay open when the page renders again. To replace open instances when the content changes, change the surface's `key()`. `lazy(false)` sends the content, including its forms' values, with the page instead of loading it when the surface opens.
 
@@ -180,4 +180,4 @@ app(StatusCard::class)
 Inside a form with a `name` field, these methods read and update that field. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`. Its React renderer calls a writing method with `useComponentMethod()`'s `write()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method) explains.
 
 > [!WARNING]
-> The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../07-security/01-authorizing-users.md) explains. Only the methods you register are callable.
+> The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains. Only the methods you register are callable.

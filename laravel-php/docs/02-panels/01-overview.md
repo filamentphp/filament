@@ -26,9 +26,9 @@ class FilamentServiceProvider extends ServiceProvider
 }
 ```
 
-Add the provider to `bootstrap/providers.php`. Register the same panels for every user, and work out anything that depends on the request in [component callbacks](../04-forms/01-overview.md#field-callbacks).
+Add the provider to `bootstrap/providers.php`. Register the same panels for every user, and work out anything that depends on the request in [component callbacks](../forms/overview#field-callbacks).
 
-A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `pages()` replaces. The navigation lists the pages in order, unless they [set a sort](02-pages.md#sorting-navigation-items), and the panel's path redirects to the first one.
+A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `pages()` replaces. The navigation lists the pages in order, unless they [set a sort](pages#sorting-navigation-items), and the panel's path redirects to the first one.
 
 ## Changing the brand name
 
@@ -68,7 +68,7 @@ Panel::make('admin')
     ->register();
 ```
 
-Middleware runs on every request to the panel, but it doesn't authorize the data a page shows. [Authorize that too](../07-security/01-authorizing-users.md).
+Middleware runs on every request to the panel, but it doesn't authorize the data a page shows. [Authorize that too](../security/authorizing-users).
 
 ### Replacing the middleware group
 
@@ -111,7 +111,7 @@ The group replaces `web` for this panel only, so it needs what `web` provided: c
 
 ## Calling component methods
 
-Each page has a `GET` route that renders it and a `POST` route at the same URL, named `filament.{id}.pages.{slug}.methods`, that runs component methods and [uploads](../04-forms/11-upload-policies.md#understanding-request-and-validation-limits). The shared frontend calls it for you.
+Each page has a `GET` route that renders it and a `POST` route at the same URL, named `filament.{id}.pages.{slug}.methods`, that runs component methods and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.
 
 A client of your own sends JSON to the page's `methodsUrl`, with the CSRF token and without the `X-Inertia` header, and names the component by its absolute key, with its form's key as `form`. The URL keeps the page's query string, which is untrusted, so resolve and authorize records from it on every request. A request body may be up to 512 KiB, with 64 levels of nesting and 1,000 values.
 

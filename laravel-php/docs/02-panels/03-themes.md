@@ -4,7 +4,11 @@ title: Themes
 
 ## Introduction
 
-A panel loads Filament's default theme instead of your application's CSS. Use `@filamentVite()` once in your Blade root's `<head>`, passing your application's JavaScript entry point and any stylesheets for non-panel pages:
+A panel loads Filament's default theme instead of your application's CSS, or [your own theme](#using-a-custom-theme).
+
+## Loading the theme
+
+Use `@filamentVite()` once in your Blade root's `<head>`, passing your application's JavaScript entry point and any stylesheets for non-panel pages:
 
 ```blade
 @filamentVite('resources/js/app.tsx', appStyles: ['resources/css/app.css'])

@@ -23,7 +23,7 @@ forms.NewRepeater("members").
 	Columns(2)
 ```
 
-Use [`Columns()` and `Gap()`](../schemas/layouts#grid-system) to arrange the fields inside each item. You can nest repeaters and place sections or custom components inside each item. Use a [repeatable entry](../05-infolists/03-repeatable-entry.md) to display a read-only list, including a [preview of the repeater](../05-infolists/03-repeatable-entry.md#previewing-a-repeater).
+Use [`Columns()` and `Gap()`](../schemas/layouts#grid-system) to arrange the fields inside each item. You can nest repeaters and place sections or custom components inside each item. Use a [repeatable entry](../infolists/repeatable-entry) to display a read-only list, including a [preview of the repeater](../infolists/repeatable-entry#previewing-a-repeater).
 
 The form's [`FillUsing()`](overview#filling-a-form) loads a list of maps, and its `SubmitUsing()` receives the items as a list in their current order, such as in a field of this type:
 
@@ -39,6 +39,8 @@ type settings struct {
 ```
 
 A repeater's own `FillUsing()` receives its raw value before items get keys, and its `SubmitUsing()` receives the ordered list after its fields' submission transformations.
+
+A [hook](live-updates#running-a-hook-when-a-field-changes) may set the repeater's value to a list of item values, which get keys as a fill's do, such as `ctx.Set("members", []any{map[string]any{"name": "Ada Lovelace"}})`. A map of item values keeps its keys, in sorted order.
 
 ### Choosing each item's fields
 
@@ -753,8 +755,6 @@ forms.NewTextInput("name").
 	})
 ```
 
-A [hook](live-updates#running-a-hook-when-a-field-changes) may set the repeater's value to a list of item values, which get keys as a fill's do, such as `ctx.Set("members", []any{map[string]any{"name": "Ada Lovelace"}})`. A map of item values keeps its keys, in sorted order.
-
 ## Table repeaters
 
 You can present repeater items in a table using the `Table()` method. Pass one `schemas.TableColumn` per component in `Schema()`, in the same order, including hidden components:
@@ -783,7 +783,7 @@ forms.NewRepeater("members").
 
 <DynamicSetting language="go" methods="Table()" expressions="none" />
 
-`MarkAsRequired(true)` marks the heading only, so use `Required(true)` on the field to validate it. The [column settings](../05-infolists/03-repeatable-entry.md#displaying-items-in-a-table) are shared with repeatable entries. A section occupies one cell, and the repeater's own buttons don't need columns.
+`MarkAsRequired(true)` marks the heading only, so use `Required(true)` on the field to validate it. The [column settings](../infolists/repeatable-entry#displaying-items-in-a-table) are shared with repeatable entries. A section occupies one cell, and the repeater's own buttons don't need columns.
 
 `Simple()` and `Table()` replace each other.
 

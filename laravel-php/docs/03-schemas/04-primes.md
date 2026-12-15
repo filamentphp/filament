@@ -214,10 +214,10 @@ The list's `size()` sets the bullets' size, separately from each item's [text si
 
 <DynamicSetting language="php" methods="size()" expressions="browser" />
 
-You may pass a [callback](01-overview.md#working-out-components-from-the-forms-state) to work out the items. Give each item a stable [key](01-overview.md#setting-component-keys), such as `key('backups')`, so it keeps its identity when items move.
+You may pass a [callback](overview#working-out-components-from-the-forms-state) to work out the items. Give each item a stable [key](overview#setting-component-keys), such as `key('backups')`, so it keeps its identity when items move.
 
 Fields may be items too. The list doesn't display named slots, but fields inside them still validate and submit.
 
-The list isn't shown when every item is hidden. To hide a custom component's item, use [`hidden()`](01-overview.md#hiding-components) rather than rendering nothing in React. Only include data the user may see.
+The list isn't shown when every item is hidden. To hide a custom component's item, use [`hidden()`](overview#hiding-components) rather than rendering nothing in React. Only include data the user may see.
 
 <DynamicSetting language="php" methods="make()" expressions="none" />

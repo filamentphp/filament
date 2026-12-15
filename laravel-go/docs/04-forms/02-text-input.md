@@ -19,7 +19,7 @@ type settings struct {
 }
 ```
 
-See [forms](01-overview.md) for filling, submitting, visibility, labels and callbacks.
+See [forms](overview) for filling, submitting, visibility, labels and callbacks.
 
 ## Setting the HTML input type
 
@@ -89,11 +89,11 @@ type product struct {
 }
 ```
 
-Decode a numeric value into a `string`, or into a decimal type such as `decimal.Decimal` from `github.com/shopspring/decimal`. To store it as a float, convert it in [`SubmitUsing()`](01-overview.md#changing-a-fields-submitted-value).
+Decode a numeric value into a `string`, or into a decimal type such as `decimal.Decimal` from `github.com/shopspring/decimal`. To store it as a float, convert it in [`SubmitUsing()`](overview#changing-a-fields-submitted-value).
 
 The browser holds the value as a JavaScript number, so a numeric value may have up to 15 significant digits and an integer may be up to ±9007199254740991. Trailing zeros are dropped, so `19.90` submits `"19.9"`.
 
-[`ValidationMessages()`](11-validation.md#validation-messages) replaces these checks' messages by rule name, such as `numeric`, `multiple_of` or `significant_digits`.
+[`ValidationMessages()`](validation#validation-messages) replaces these checks' messages by rule name, such as `numeric`, `multiple_of` or `significant_digits`.
 
 ## Setting the numeric step
 
@@ -137,7 +137,7 @@ forms.NewTextInput("manufacturer").
 	Datalist([]string{"BMW", "Ford", "Mercedes-Benz", "Porsche", "Toyota", "Volkswagen"})
 ```
 
-The user may still type any value, so use a [select](03-select.md) if it must be one of a list. The whole list is sent to the browser, so only include values the user may see.
+The user may still type any value, so use a [select](select) if it must be one of a list. The whole list is sent to the browser, so only include values the user may see.
 
 Some screen readers don't announce suggestions, so tell users what to type with a placeholder or helper text.
 
@@ -283,7 +283,7 @@ Trimming applies to validation and the submitted value, without changing the bro
 
 ## Making the field read-only
 
-Not to be confused with [disabling the field](01-overview.md#disabling-a-field), you may make the field "read-only" using the `ReadOnly()` method:
+Not to be confused with [disabling the field](overview#disabling-a-field), you may make the field "read-only" using the `ReadOnly()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -292,13 +292,13 @@ forms.NewTextInput("reference").
 	ReadOnly(true)
 ```
 
-A read-only field is still focusable and submitted, so the browser can change its value. Use [`Submitted(false)`](01-overview.md#leaving-a-field-out-of-the-submission) to leave it out.
+A read-only field is still focusable and submitted, so the browser can change its value. Use [`Submitted(false)`](overview#leaving-a-field-out-of-the-submission) to leave it out.
 
 <DynamicSetting language="go" methods="ReadOnly()" expressions="browser" />
 
 ## Text input validation
 
-As well as all rules listed in [validating fields](01-overview.md#validating-fields), there are additional rules that are specific to text inputs.
+As well as all rules listed in [validating fields](overview#validating-fields), there are additional rules that are specific to text inputs.
 
 ### Length validation
 

@@ -28,6 +28,8 @@ You may also build your own [custom components](custom-components), and arrange 
 
 Schema components live in `filament::schemas`; forms and fields live in `filament::forms`.
 
+Anything that takes a schema accepts a tuple of up to 16 components. For a longer list, or one you build up in a `Vec`, convert each component with `Component::from()` or `.into()`.
+
 ## Setting component keys
 
 The browser uses a component's key to call its [methods](custom-components) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Its absolute key joins the keys of the keyed components around it and its own key with `.`:
@@ -93,8 +95,6 @@ Schema::new((
 ```
 
 Each field runs its own hook.
-
-Anything that takes a schema accepts a tuple of up to 16 components. For a longer list, or one you build up in a `Vec`, convert each component with `Component::from()` or `.into()`.
 
 ## Hiding components
 

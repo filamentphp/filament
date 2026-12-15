@@ -160,9 +160,12 @@ After your submit handler or a component method saves a record, you may replace 
 
 ```go
 import (
+	"net/http"
+
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/model"
+	"go.laravel.com/web"
 
 	"app/models"
 )
@@ -172,6 +175,9 @@ forms.NewForm("post").
 		post, err := ctx.Subject[models.Post]()
 		if err != nil {
 			return err
+		}
+		if post == nil {
+			return &web.Error{Status: http.StatusNotFound}
 		}
 
 		updated := *post

@@ -4,9 +4,9 @@ title: Pages
 
 ## Introduction
 
-A page is served at its panel's path followed by its slug, such as `/admin/settings`. Add pages to a panel with [`pages()`](01-overview.md).
+A page is served at its panel's path followed by its slug, such as `/admin/settings`. Add pages to a panel with [`pages()`](overview).
 
-Use `content()` to compose a page from [schema components](../03-schemas/01-overview.md):
+Use `content()` to compose a page from [schema components](../schemas/overview):
 
 ```php
 use Filament\Page;
@@ -25,7 +25,7 @@ Page::make('dashboard')
 
 Filament renders every page with its shared `filament/Page` frontend page, so you don't need to write a React page.
 
-To [set the layout](../03-schemas/02-layouts.md#grid-system), pass a `Schema` to `content()` instead of an array, such as `Schema::make()->columns(2)->components([...])`.
+To [set the layout](../schemas/layouts#grid-system), pass a `Schema` to `content()` instead of an array, such as `Schema::make()->columns(2)->components([...])`.
 
 ## Defining a page in its own file
 
@@ -76,7 +76,7 @@ Panel::make('admin')
 
 Filament resolves page classes through Laravel's container. You may also pass `Settings::make()` with fluent setters.
 
-Registration reads the slug and content to add routes and check component keys, so keep them independent of the current request. Use [component callbacks](../04-forms/01-overview.md#field-callbacks) for content and visibility that depend on the request.
+Registration reads the slug and content to add routes and check component keys, so keep them independent of the current request. Use [component callbacks](../forms/overview#field-callbacks) for content and visibility that depend on the request.
 
 ## Customizing the page title
 
@@ -356,7 +356,7 @@ Panel::make('admin')
 
 ## Disabling page navigation items
 
-To leave a page out of the navigation, use `registerNavigation(false)`. It's still served at its URL, so protect it with [middleware](01-overview.md#protecting-a-panel) if needed:
+To leave a page out of the navigation, use `registerNavigation(false)`. It's still served at its URL, so protect it with [middleware](overview#protecting-a-panel) if needed:
 
 ```php
 use Filament\Page;

@@ -4,7 +4,11 @@ title: Themes
 
 ## Introduction
 
-A panel loads Filament's default theme instead of your application's CSS. Call `filament_vite()` once in your root view's `<head>`, passing your application's JavaScript entry point and any stylesheets for non-panel pages:
+A panel loads Filament's default theme instead of your application's CSS, or [your own theme](#using-a-custom-theme).
+
+## Loading the theme
+
+Call `filament_vite()` once in your root view's `<head>`, passing your application's JavaScript entry point and any stylesheets for non-panel pages:
 
 ```html
 {{ filament_vite("resources/js/app.tsx", app_styles=["resources/css/app.css"]) }}

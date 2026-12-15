@@ -65,7 +65,7 @@ TextInput::make('site_name')
 
 Each field also validates its own settings, such as a text input's `maxLength()` or a select's options.
 
-The [validation](11-validation.md) page lists every validation rule method, such as `in()`, `unique()` and `requiredIf()`.
+The [validation](validation) page lists every validation rule method, such as `in()`, `unique()` and `requiredIf()`.
 
 ## Setting a field's label
 

@@ -4,12 +4,12 @@ title: Validation
 
 ## Introduction
 
-Validation rules may be added to any [field](01-overview.md). Filament includes many [dedicated validation methods](#available-rules), and you may also use any [other Laravel validation rules](#other-rules), including [custom validation rules](#custom-rules).
+Validation rules may be added to any [field](overview). Filament includes many [dedicated validation methods](#available-rules), and you may also use any [other Laravel validation rules](#other-rules), including [custom validation rules](#custom-rules).
 
 Validation runs on the server when the form submits. Each field shows its first failure under it and stops checking further rules, so put inexpensive rules before database rules to avoid unnecessary queries.
 
 > [!WARNING]
-> Rules see values from the browser. Scope database rules such as `exists()` and `unique()` to the records the user may access, as [authorizing users](../07-security/01-authorizing-users.md) explains.
+> Rules see values from the browser. Scope database rules such as `exists()` and `unique()` to the records the user may access, as [authorizing users](../security/authorizing-users) explains.
 
 ## Available rules
 
@@ -216,7 +216,7 @@ TextInput::make('invitation')
     ->exists();
 ```
 
-By default, the table of the form's [subject](07-subjects.md) model is searched. You may specify a custom table name or model to search:
+By default, the table of the form's [subject](subjects) model is searched. You may specify a custom table name or model to search:
 
 ```php
 use App\Models\Post;
@@ -646,7 +646,7 @@ TextInput::make('email')
     ->unique();
 ```
 
-By default, the table of the form's [subject](07-subjects.md) model is searched. You may specify a custom table name or model to search:
+By default, the table of the form's [subject](subjects) model is searched. You may specify a custom table name or model to search:
 
 ```php
 use App\Models\User;
@@ -893,7 +893,7 @@ TextInput::make('slug')
 
 ## Disabling validation when fields are not saved
 
-A field that is [not submitted](01-overview.md#leaving-a-field-out-of-the-submission) is still validated. To disable validation for it, pass `false` to the `validated()` method:
+A field that is [not submitted](overview#leaving-a-field-out-of-the-submission) is still validated. To disable validation for it, pass `false` to the `validated()` method:
 
 <DynamicSetting language="php" methods="validated()" expressions="server" />
 
@@ -906,4 +906,4 @@ TextInput::make('token')
     ->rules(['min:10']);
 ```
 
-`validated(false)` only affects fields that aren't submitted, and [disabled](01-overview.md#disabling-a-field) and [hidden](01-overview.md#hiding-a-field) fields already skip validation, unless they submit the browser's value or are [file uploads](10-file-upload.md) that submit their server value. A repeater that skips validation skips its items' fields too.
+`validated(false)` only affects fields that aren't submitted, and [disabled](overview#disabling-a-field) and [hidden](overview#hiding-a-field) fields already skip validation, unless they submit the browser's value or are [file uploads](file-upload) that submit their server value. A repeater that skips validation skips its items' fields too.

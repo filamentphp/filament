@@ -26,9 +26,11 @@ Repeater::make('members')
     ->columns(2);
 ```
 
-Use [`columns()` and `gap()`](../03-schemas/02-layouts.md#grid-system) to arrange the fields inside each item. You can nest repeaters and place sections or custom components inside each item. Use a [repeatable entry](../infolists/repeatable-entry) to display a read-only list, including a [preview of the repeater](../infolists/repeatable-entry#previewing-a-repeater).
+Use [`columns()` and `gap()`](../schemas/layouts#grid-system) to arrange the fields inside each item. You can nest repeaters and place sections or custom components inside each item. Use a [repeatable entry](../infolists/repeatable-entry) to display a read-only list, including a [preview of the repeater](../infolists/repeatable-entry#previewing-a-repeater).
 
 The form's `fillUsing()` loads a list of associative arrays, and its `submitUsing()` receives the items as a list in their current order. A repeater's own `fillUsing()` receives its raw value before items get keys, and its `submitUsing()` receives the ordered list after its fields' submission transformations.
+
+A [hook](live-updates#running-a-hook-when-a-field-changes) may set the repeater's value to a list of item values, which get keys as a fill's do, such as `$set('members', [['name' => 'Ada Lovelace']])`. An associative array of item values keeps its keys, in its order.
 
 ### Choosing each item's fields
 
@@ -285,7 +287,7 @@ Like `deletable()`, `cloneable()` is evaluated for each item. Items of a [relati
 
 ## Integrating with an Eloquent relationship
 
-You may use the `relationship()` method to load and save the items through a `HasMany` relationship when the form uses [persistence](08-persistence.md#saving-owned-relationships). If you don't pass a relationship name, Filament uses the field name:
+You may use the `relationship()` method to load and save the items through a `HasMany` relationship when the form uses [persistence](persistence#saving-owned-relationships). If you don't pass a relationship name, Filament uses the field name:
 
 ```php
 use Filament\Forms\Components\Repeater;
@@ -335,7 +337,7 @@ Repeater::make('comments')
     ->orderColumn('sort');
 ```
 
-See [saving related row order](08-persistence.md#saving-related-row-order) for how positions are written.
+See [saving related row order](persistence#saving-related-row-order) for how positions are written.
 
 ### Mutating related item data before filling the field
 
@@ -377,7 +379,7 @@ Repeater::make('comments')
     ]);
 ```
 
-Only mapped attributes are written, so use [`value()`](08-persistence.md#mapping-allowed-attributes) for a server-controlled column, such as the current user's ID.
+Only mapped attributes are written, so use [`value()`](persistence#mapping-allowed-attributes) for a server-controlled column, such as the current user's ID.
 
 ### Mutating related item data before saving
 
@@ -419,7 +421,7 @@ Repeater::make('comments')
     ]);
 ```
 
-`afterCreate()`, `afterUpdate()` and `afterDelete()` run once the save's transaction commits, like [`afterSave()`](08-persistence.md#continuing-after-a-save).
+`afterCreate()`, `afterUpdate()` and `afterDelete()` run once the save's transaction commits, like [`afterSave()`](persistence#continuing-after-a-save).
 
 ### Running code after updating a related item
 
@@ -514,7 +516,7 @@ Repeater::make('qualifications')
 
 <DynamicSetting language="php" methods="grid()" expressions="none" />
 
-This method accepts the same options as the [`columns()` method](../03-schemas/02-layouts.md#grid-system), so you may pass an array of breakpoints such as `['md' => 2, 'xl' => 3]`.
+This method accepts the same options as the [`columns()` method](../schemas/layouts#grid-system), so you may pass an array of breakpoints such as `['md' => 2, 'xl' => 3]`.
 
 ## Adding a label to repeater items based on their content
 
@@ -659,7 +661,7 @@ Repeater::make('members')
 
 ## Repeater validation
 
-As well as all rules listed on the [validation](11-validation.md) page, there are additional rules that are specific to repeaters.
+As well as all rules listed on the [validation](validation) page, there are additional rules that are specific to repeaters.
 
 ### Number of items validation
 
@@ -780,19 +782,19 @@ A request with more items than a limit fails with a `422` response. The callback
 
 ## Editing items without a request
 
-In a fixed form, the browser adds, inserts, clones, deletes and reorders items without a request. These edits follow the same [hook timing](05-live-updates.md#running-a-hook-when-a-field-changes) as other non-live changes, so call `live()` on the repeater if its `afterStateUpdated()` hook must run immediately.
+In a fixed form, the browser adds, inserts, clones, deletes and reorders items without a request. These edits follow the same [hook timing](live-updates#running-a-hook-when-a-field-changes) as other non-live changes, so call `live()` on the repeater if its `afterStateUpdated()` hook must run immediately.
 
 Filament falls back to requests for a repeater when an edit depends on the server:
 
-- A callback on `addable()`, `deletable()`, `cloneable()`, `reorderable()`, `itemLabel()` or `maxItems()`, a customized button or an extra item action sends every edit to the server. Use [expressions](../03-schemas/06-expressions.md) to keep these settings in the browser.
+- A callback on `addable()`, `deletable()`, `cloneable()`, `reorderable()`, `itemLabel()` or `maxItems()`, a customized button or an extra item action sends every edit to the server. Use [expressions](../schemas/expressions) to keep these settings in the browser.
 - A default callback or `fillUsing()` on a field inside the items makes adding request the server.
-- A [custom field](06-custom-fields.md#supporting-local-repeater-edits) without reusable rendering, a server search, a relationship or `fillUsing()` on the repeater makes adding and cloning request the server.
+- A [custom field](custom-fields#supporting-local-repeater-edits) without reusable rendering, a server search, a relationship or `fillUsing()` on the repeater makes adding and cloning request the server.
 
 The page sends an example item to the browser even when the repeater is empty, so don't put protected information in item defaults or options.
 
 ## Customizing the repeater item actions
 
-This field uses action objects for customization of its buttons. Pass a function to an action registration method. It receives the `$action` object, which you can [customize](../06-actions/01-overview.md), and `$state` with the repeater's items. Item actions also read their item through `$get()`:
+This field uses action objects for customization of its buttons. Pass a function to an action registration method. It receives the `$action` object, which you can [customize](../actions/overview), and `$state` with the repeater's items. Item actions also read their item through `$get()`:
 
 - `addAction()`
 - `addBetweenAction()`
@@ -825,7 +827,7 @@ Calling a method again replaces its callback, and passing `null` restores the de
 
 ### Confirming repeater actions with a modal
 
-You can confirm actions with a modal by using the `requiresConfirmation()` method on the action object. You may use any [modal customization method](../06-actions/02-modals.md) to change its content:
+You can confirm actions with a modal by using the `requiresConfirmation()` method on the action object. You may use any [modal customization method](../actions/modals) to change its content:
 
 ```php
 use Filament\Actions\Action;
@@ -849,7 +851,7 @@ The `collapseAction()`, `collapseAllAction()`, `expandAction()` and `expandAllAc
 
 ### Adding extra item actions to a repeater
 
-You may add new [action buttons](../06-actions/01-overview.md) to the header of each repeater item by passing `Action` objects into `extraItemActions()`:
+You may add new [action buttons](../actions/overview) to the header of each repeater item by passing `Action` objects into `extraItemActions()`:
 
 ```php
 use Filament\Actions\Action;

@@ -4,7 +4,7 @@ title: Upload policies
 
 ## Introduction
 
-Without a policy, only signed-in users can upload to a [file upload field](10-file-upload.md). An upload policy changes how every file a component receives is authorized, and holds settings that several fields can share:
+Without a policy, only signed-in users can upload to a [file upload field](file-upload). An upload policy changes how every file a component receives is authorized, and holds settings that several fields can share:
 
 ```php
 use Filament\Forms\Components\FileUpload;
@@ -48,7 +48,7 @@ A disabled component blocks uploads but still shows its existing files. Inside a
 
 ## Enabling uploads on a custom field
 
-To let a [custom field](06-custom-fields.md) receive files, pass a policy to its `upload()` method. Configure accepted types, sizes and storage on the policy:
+To let a [custom field](custom-fields) receive files, pass a policy to its `upload()` method. Configure accepted types, sizes and storage on the policy:
 
 ```php
 namespace App\Filament\Forms;

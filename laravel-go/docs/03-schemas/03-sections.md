@@ -246,7 +246,7 @@ schemas.NewSection("Contact details").
 
 ## Inserting actions and other components in the header of a section
 
-You may insert [actions](../06-actions/01-overview.md) and any other schema component (usually [prime components](03-primes.md)) into the header of a section by passing them to the `AfterHeader()` method:
+You may insert [actions](../actions/overview) and any other schema component (usually [prime components](primes)) into the header of a section by passing them to the `AfterHeader()` method:
 
 ```go
 import (
@@ -336,7 +336,7 @@ Each of these positions accepts components, a `*filament.Schema` or a callback r
 
 ## Using grid columns within a section
 
-You may use the `Columns()` method to create a [grid](01-overview.md) within the section:
+You may use the `Columns()` method to create a [grid](overview) within the section:
 
 ```go
 import (
