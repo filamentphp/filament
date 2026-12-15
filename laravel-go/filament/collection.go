@@ -10,6 +10,12 @@ type ItemSchemaValidator interface {
 	ValidateItemSchema(componentCount int) error
 }
 
+// RequestItemSchemaValidator checks each displayed item's schema against
+// settings resolved for the request, such as table columns from a callback.
+type RequestItemSchemaValidator interface {
+	ValidateRequestItemSchema(ctx *Context, componentCount int) error
+}
+
 func validateFixedItemSchema(component Component, setting *Prop[*Schema]) error {
 	if setting != nil {
 		if schema, fixed := setting.Value(); fixed {

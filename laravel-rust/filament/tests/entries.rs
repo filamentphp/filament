@@ -1226,7 +1226,7 @@ async fn entries_reject_containers_and_custom_props_that_replace_the_entry_state
     for schema in [
         Schema::new([TextEntry::new("customer")])
             .subject(json!({"customer": {"secret": "private"}})),
-        Schema::new([TextEntry::new("customer").default(json!(["private"]))]),
+        Schema::new([TextEntry::new("customer").default(json!([{"secret": "private"}]))]),
         Schema::new([TextEntry::new("customer").state(when(
             state("show").is_true(),
             json!({"secret": "private"}),

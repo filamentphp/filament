@@ -43,6 +43,17 @@ func NewDisplayItems(value any) (DisplayItems, error) {
 	return DisplayItems{}, fmt.Errorf("filament: display items require a list, string-keyed map or nil, got %T", value)
 }
 
+// EntryState returns the items as the owner's presentation callbacks read them
+// from [Context.EntryState]: the resolved collection, or the item keys of a
+// form state preview.
+func (i DisplayItems) EntryState() any {
+	if !i.values.IsValid() {
+		return nil
+	}
+
+	return i.values.Interface()
+}
+
 // Len reports the number of items before resolving any child schemas.
 func (i DisplayItems) Len() int {
 	if !i.values.IsValid() {
@@ -140,6 +151,11 @@ func renderDisplayItems(ctx *Context, owner *entry, component DisplayItemCompone
 		}
 		if owner.dynamic {
 			if err := validateItemSchema(component, len(schema.children())); err != nil {
+				return nil, err
+			}
+		}
+		if validator, ok := component.(RequestItemSchemaValidator); ok {
+			if err := validator.ValidateRequestItemSchema(ctx, len(schema.children())); err != nil {
 				return nil, err
 			}
 		}

@@ -22,7 +22,7 @@ type Validator = dyn Fn(usize, Option<&Map<String, Value>>) -> laravel::Result<(
 pub struct DisplayItems {
     kind: String,
     items: Prop<Vec<DisplayItem>>,
-    grid: Responsive<usize>,
+    grid: Prop<Responsive<usize>>,
     validator: Option<Arc<Validator>>,
     pub(crate) preview: Option<(String, usize)>,
 }
@@ -35,16 +35,24 @@ impl DisplayItems {
         Self {
             kind: kind.into(),
             items: items.into(),
-            grid: Responsive::default(),
+            grid: Prop::fixed(Responsive::default()),
             validator: None,
             preview: None,
         }
     }
 
-    /// Arranges the items across columns. The component's `columns()` and `gap()`
-    /// still configure the children inside each item.
+    /// Arranges the items across columns: a count, breakpoints, or a callback that works them
+    /// out each render from the items in [`Context::entry_state`]: their JSON subjects, `null`
+    /// for other subjects, as a list when their keys are positions and an object otherwise, or
+    /// the item keys of a form state preview. A callback's zero count or empty array fails the
+    /// render. The component's `columns()` and `gap()` still configure the children inside
+    /// each item.
+    ///
+    /// # Panics
+    ///
+    /// Panics for a fixed zero count or an empty array.
     #[must_use]
-    pub fn grid(mut self, columns: impl Into<Responsive<usize>>) -> Self {
+    pub fn grid(mut self, columns: impl Into<Prop<Responsive<usize>>>) -> Self {
         self.grid = columns.into();
         self
     }
@@ -108,6 +116,20 @@ impl DisplayItems {
             self.validate_schema(schema.components.len(), Some(&props.values))?;
         }
 
+        let grid = if let Some(grid) = self.grid.value() {
+            grid.clone()
+        } else {
+            let mut inside = context.clone();
+            inside.entry_state = Some(Arc::new(collection(&items)));
+            let grid = self.grid.resolve(&inside).await?;
+            if !grid.is_valid() {
+                return Err(laravel::Error::msg(
+                    "a grid() callback must return at least one breakpoint and positive column counts",
+                ));
+            }
+            grid
+        };
+
         let owner = match &entry.key {
             Some(key) => format!("key:{key}"),
             None => format!("location:{}", entry.location),
@@ -164,8 +186,7 @@ impl DisplayItems {
         Ok((
             props,
             nodes,
-            SchemaLayout::default()
-                .with_overrides(Some(&self.grid), crate::schemas::Spacing::default()),
+            SchemaLayout::default().with_overrides(Some(&grid), crate::schemas::Spacing::default()),
             items_from,
         ))
     }
@@ -275,4 +296,38 @@ impl<const N: usize> From<[DisplayItem; N]> for Prop<Vec<DisplayItem>> {
 enum Source {
     Subject(Instance),
     State(Arc<[String]>),
+}
+
+/// The items as a `grid()` callback reads them from [`Context::entry_state`].
+fn collection(items: &[DisplayItem]) -> Value {
+    if items
+        .iter()
+        .any(|item| matches!(item.source, Source::State(_)))
+    {
+        return items
+            .iter()
+            .map(|item| Value::String(item.key.clone()))
+            .collect();
+    }
+
+    let value = |item: &DisplayItem| match &item.source {
+        Source::Subject(subject) => subject
+            .downcast_ref::<Value>()
+            .cloned()
+            .unwrap_or(Value::Null),
+        Source::State(_) => Value::Null,
+    };
+    if items
+        .iter()
+        .enumerate()
+        .all(|(index, item)| item.key == index.to_string())
+    {
+        items.iter().map(value).collect()
+    } else {
+        items
+            .iter()
+            .map(|item| (item.key.clone(), value(item)))
+            .collect::<Map<String, Value>>()
+            .into()
+    }
 }

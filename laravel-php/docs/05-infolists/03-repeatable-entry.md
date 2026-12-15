@@ -4,7 +4,7 @@ title: Repeatable entry
 
 ## Introduction
 
-Use `RepeatableEntry` to display a [schema](../03-schemas/01-overview.md) for each item in an array, collection or Eloquent relationship. For example, display each team member's name and role:
+Use `RepeatableEntry` to display a [schema](../schemas/overview) for each item in an array, collection or Eloquent relationship. For example, display each team member's name and role:
 
 ```php
 use Filament\Infolists\Components\RepeatableEntry;
@@ -26,13 +26,13 @@ Schema::make()
     ]);
 ```
 
-The entry reads `team.members` from the nearest [subject](../04-forms/07-subjects.md). Each item becomes the subject for its children. You can nest another `RepeatableEntry` to display a collection on that item. Filament sends the selected display values, not the source records. Authorize access before returning the data. An expression passed to `hidden()` does not withhold it from the browser.
+The entry reads `team.members` from the nearest [subject](../forms/subjects). Each item becomes the subject for its children. You can nest another `RepeatableEntry` to display a collection on that item. Filament sends the selected display values, not the source records. Authorize access before returning the data. An expression passed to `hidden()` does not withhold it from the browser.
 
-Items are read-only. Use entries, sections, text or custom display components. Items can't contain actions, action groups, surfaces, forms, fields, persistence mappings or component methods. Use a [repeater](../04-forms/04-repeater.md) to edit a collection instead.
+Items are read-only. Use entries, sections, text or custom display components. Items can't contain actions, action groups, surfaces, forms, fields, persistence mappings or component methods. Use a [repeater](../forms/repeater) to edit a collection instead.
 
 ## Arranging items in a grid
 
-Use `grid()` to arrange the items and `columns()` and `gap()` to arrange the components **inside** each item. Both column settings accept the usual [responsive breakpoints](../03-schemas/01-overview.md#setting-columns). Each item has a styled container by default. Use `contained(false)` to remove it:
+Use `grid()` to arrange the items and `columns()` and `gap()` to arrange the components **inside** each item. Both column settings accept the usual [responsive breakpoints](../schemas/overview#setting-columns). Each item has a styled container by default. Use `contained(false)` to remove it:
 
 ```php
 use Filament\Infolists\Components\RepeatableEntry;
@@ -51,7 +51,7 @@ RepeatableEntry::make('members')
 
 <DynamicSetting language="php" methods="grid()" expressions="none" />
 
-Use `label()`, `hiddenLabel()` and `inlineLabel()` for the collection's [label](01-overview.md#presenting-the-value). The item schema inherits the surrounding schema's `inlineLabel()` setting. [Named slots](01-overview.md#adding-components-around-an-entry) on the collection appear once, not once per item. Fields in those outer slots still belong to the surrounding form.
+Use `label()`, `hiddenLabel()` and `inlineLabel()` for the collection's [label](overview#presenting-the-value). The item schema inherits the surrounding schema's `inlineLabel()` setting. [Named slots](overview#adding-extra-content-to-an-entry) on the collection appear once, not once per item. Fields in those outer slots still belong to the surrounding form.
 
 <DynamicSetting language="php" methods="label() hiddenLabel() inlineLabel() placeholder() contained()" expressions="browser" />
 
@@ -81,7 +81,7 @@ RepeatableEntry::make('members')
     ]);
 ```
 
-Use `hiddenHeaderLabel()` to hide a heading visually while keeping its accessible name. `wrapHeader()` lets longer headings wrap. `alignment()` accepts `Alignment::Start` (the default), `Alignment::Center` or `Alignment::End`. Pass a CSS width to `width()` or `null` to clear it. The label in `TableColumn::make()` can also come from a server callback. `markAsRequired()` adds a required indicator to the heading, for example to match an [editable table](../04-forms/04-repeater.md#editing-items-in-a-table). It does not validate the value.
+Use `hiddenHeaderLabel()` to hide a heading visually while keeping its accessible name. `wrapHeader()` lets longer headings wrap. `alignment()` accepts `Alignment::Start` (the default), `Alignment::Center` or `Alignment::End`. Pass a CSS width to `width()` or `null` to clear it. The label in `TableColumn::make()` can also come from a server callback. `markAsRequired()` adds a required indicator to the heading, for example to match an [editable table](../forms/repeater#editing-items-in-a-table). It does not validate the value.
 
 <DynamicSetting language="php" methods="table() hiddenHeaderLabel() wrapHeader() alignment() width() markAsRequired()" expressions="none" />
 
@@ -166,7 +166,7 @@ Form::make('directory')
     ]);
 ```
 
-The preview follows the repeater's item keys, including nested repeaters. When you [edit items without a request](../04-forms/04-repeater.md#editing-items-without-a-request), the browser updates the preview rows too. Keep the preview schema fixed and its item limit high enough for the repeater. Otherwise, changing the rows refreshes the preview on the server. Direct [text previews](01-overview.md#showing-entries-alongside-fields) follow edits in the browser without `live()`. Only declared fields sent to the browser provide preview values. The preview adds nothing to the submission.
+The preview follows the repeater's item keys, including nested repeaters. When you [edit items without a request](../forms/repeater#editing-items-without-a-request), the browser updates the preview rows too. Keep the preview schema fixed and its item limit high enough for the repeater. Otherwise, changing the rows refreshes the preview on the server. Direct [text previews](overview#showing-entries-alongside-fields) follow edits in the browser without `live()`. Only declared fields sent to the browser provide preview values. The preview adds nothing to the submission.
 
 Form input does not become an item subject. A child schema with `fromState(false)` reads the inherited subject at the surrounding layout's path. The collection's `$state` contains empty arrays keyed by the previewed rows. Use the item key only as a selector, never as proof of access. Explicit `state()` or fallback items come from your application instead of the repeater.
 

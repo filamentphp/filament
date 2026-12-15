@@ -193,8 +193,8 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 				}
 			}
 			layout.Columns = items.Columns
-			if items.values.IsValid() {
-				here.where.entryState = items.values.Interface()
+			if state := items.EntryState(); state != nil {
+				here.where.entryState = state
 			}
 			rows, err = renderDisplayItems(here, entry, display, items)
 			if err != nil {

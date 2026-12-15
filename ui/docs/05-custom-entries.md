@@ -4,7 +4,7 @@ title: Custom entries
 
 ## Introduction
 
-An entry shows a read-only value with a label. A custom entry's backend sends a node with its own `type`, its `state` and any extra props, as configured in [Laravel PHP](../../laravel-php/docs/05-infolists/03-custom-entries.md), [Laravel Rust](../../laravel-rust/docs/05-infolists/03-custom-entries.md) or [Laravel Go](../../laravel-go/docs/05-infolists/03-custom-entries.md).
+An entry shows a read-only value with a label. A custom entry's backend sends a node with its own `type`, its `state` and any extra props, as configured in [Laravel PHP](../../laravel-php/docs/05-infolists/04-custom-entries.md), [Laravel Rust](../../laravel-rust/docs/05-infolists/04-custom-entries.md) or [Laravel Go](../../laravel-go/docs/05-infolists/04-custom-entries.md).
 
 An entry has no field `name` and never calls `useField()`, so it adds nothing to the surrounding form's submission.
 

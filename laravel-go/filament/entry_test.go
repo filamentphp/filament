@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
@@ -169,14 +170,14 @@ func TestEntriesRejectInvalidNumbersBeforeResolvingPresentation(t *testing.T) {
 	}
 }
 
-func TestEntriesRejectRecordsAndContainersInsteadOfSerializingThem(t *testing.T) {
+func TestEntriesRejectRecordsMapsAndNestedListsInsteadOfSerializingThem(t *testing.T) {
 	for _, component := range []filament.Component{
-		infolists.NewTextEntry("owner").State([]any{}).Default("Not a list"),
+		infolists.NewTextEntry("owner").State([]any{map[string]any{"secret": true}}).Default("Not a list"),
 		schemas.NewSection("Owner").Schema(filament.NewSchema([]filament.Component{
 			infolists.NewTextEntry("owner"),
 		}).Subject(filament.NewMapSubject(map[string]any{"owner": map[string]any{"secret": true}}))),
 		infolists.NewTextEntry("owner").State(func(*filament.Context) (any, error) { return &subjectPost{Secret: "private"}, nil }),
-		infolists.NewTextEntry("owner").Default([]any{"private"}),
+		infolists.NewTextEntry("owner").Default([]any{[]any{"private"}}),
 		infolists.NewTextEntry("owner").State(filament.When[any](filament.State("mode").IsFilled(), map[string]any{"secret": true}, "Public")),
 		infolists.NewTextEntry("owner").State(filament.State("mode").IsFilled()).Default(
 			filament.Switch[any](filament.State("mode"), "Public", filament.Case[any]("private", []any{"secret"}))),
@@ -1112,4 +1113,86 @@ func TestEntriesReadEachRelatedItemAndItsImmediateOwnerInsteadOfFormValues(t *te
 		AssertJSONPath("schema.1.schema.1.schema.3.props.state", "First").
 		AssertJSONPath("schema.1.schema.2.schema.1.props.state", nil).
 		AssertJSONPath("schema.1.schema.2.schema.3.props.state", nil)
+}
+
+func TestTextEntriesFormatNativeTimesTimestampsAndRelativeDatesOnTheServer(t *testing.T) {
+	published := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	local := filament.When(filament.State("city").Is("York"), "Local", "Away")
+	client := newPage(t,
+		infolists.NewTextEntry("at").State(published).DateTime(),
+		infolists.NewTextEntry("stamp").State(published.Unix()).Time().
+			Timezone(func(*filament.Context) (string, error) { return "Asia/Tokyo", nil }),
+		infolists.NewTextEntry("since").State("2026-03-04T05:06:07Z").Since().SinceTooltip(),
+		infolists.NewTextEntry("unknown").State("soon").Date(),
+		infolists.NewTextEntry("price").State(123456).Money("usd", infolists.DivideBy(100), infolists.DecimalPlaces(0)),
+		infolists.NewTextEntry("total").State(1234.5).Numeric(),
+		infolists.NewTextEntry("ratio").State("2.25").Numeric(infolists.MaxDecimalPlaces(1), infolists.ThousandsSeparator("")),
+		infolists.NewTextEntry("city").State(local),
+		infolists.NewTextEntry("city").State(local).Suffix(" (UK)"),
+		infolists.NewTextEntry("odd").State(1.0015).Numeric(infolists.DecimalPlaces(3)),
+		infolists.NewTextEntry("even").State(2.5).Numeric(infolists.DecimalPlaces(0)),
+		infolists.NewTextEntry("francs").State(-1234.5).Money("chf"),
+		infolists.NewTextEntry("dinars").State(1.5).Money("kwd"),
+		infolists.NewTextEntry("sum").State(0.1+0.2).Prefix("="),
+		infolists.NewTextEntry("large").State(1e20).Prefix("="),
+		infolists.NewTextEntry("decimal").State(json.Number("1.50")).Prefix("="),
+		infolists.NewTextEntry("soon").State(published.Add(50*time.Hour)).Since(),
+		infolists.NewTextEntry("now").State(published.Add(48*time.Hour)).Since(),
+		infolists.NewTextEntry("key").State("secret").Copyable(true).CopyMessage(" "),
+		infolists.NewTextEntry("maybe").State("secret").Copyable(filament.State("city").IsFilled()),
+		infolists.NewTextEntry("plain").State("secret").CopyMessage("Unused"),
+		infolists.NewTextEntry("negative").State(math.Copysign(0, -1)).Prefix("="),
+	).TravelTo(published.Add(48 * time.Hour))
+
+	page := client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.state", nil).
+		AssertProp("page.schema.0.props.items.0.text", "Mar 4, 2026 05:06:07").
+		AssertProp("page.schema.1.props.items.0.text", "14:06:07").
+		AssertProp("page.schema.2.props.items.0.text", "2 days ago").
+		AssertProp("page.schema.2.props.tooltip", "2 days ago").
+		AssertProp("page.schema.3.props.items.0.text", "soon").
+		AssertProp("page.schema.4.props.items.0.text", "$1,235").
+		AssertProp("page.schema.5.props.items.0.text", "1,234.5").
+		AssertProp("page.schema.6.props.items.0.text", "2.2").
+		AssertProp("page.schema.8.props.state", nil).
+		AssertProp("page.schema.8.props.items.0.suffix", " (UK)").
+		AssertProp("page.schema.9.props.items.0.text", "1.002").
+		AssertProp("page.schema.10.props.items.0.text", "2").
+		AssertProp("page.schema.11.props.items.0.text", "-CHF\u00a01,234.50").
+		AssertProp("page.schema.12.props.items.0.text", "KWD\u00a01.500").
+		AssertProp("page.schema.13.props.items.0.text", "0.3").
+		AssertProp("page.schema.14.props.items.0.text", "1.0E+20").
+		AssertProp("page.schema.15.props.items.0.text", "1.5").
+		AssertProp("page.schema.16.props.items.0.text", "2 hours from now").
+		AssertProp("page.schema.17.props.items.0.text", "0 seconds ago").
+		AssertProp("page.schema.18.props.copyMessage", "Copied").
+		AssertProp("page.schema.19.props.copyMessage", "Copied")
+	page.AssertProp("page.schema.21.props.items.0.text", "-0")
+	if _, sent := page.Prop[map[string]any]("page.schema.20.props")["copyMessage"]; sent {
+		t.Fatal("got a copy message for an entry that can't be copied, want it left out")
+	}
+	if _, follows := page.Prop[map[string]any]("page.schema.7.expressions.state")["entryState"]; !follows {
+		t.Fatal("got no state expression for browser-displayed text, want one")
+	}
+	if expressions, sent := page.Prop[map[string]any]("page.schema.8")["expressions"]; sent {
+		t.Fatalf("got expressions %v for server-formatted text, want none", expressions)
+	}
+}
+
+func TestTextEntriesRejectMapsAndNestedListsAndOmitOptionalPropsThatFollowAnExpression(t *testing.T) {
+	for _, state := range []any{map[string]any{"name": "Ada"}, []any{[]any{"Ada"}}} {
+		newPage(t, infolists.NewTextEntry("profile").State(state)).Get(editPage).AssertInternalServerError()
+	}
+
+	page := newPage(t, infolists.NewTextEntry("name").State("Ada").AlignEnd().BelowLabel([]filament.Component{schemas.NewText("Primary")}).
+		Badge(filament.When(filament.State("vip").IsFilled(), true, false)),
+	).Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.alignment", "end").
+		AssertProp("page.schema.0.schema.0.key", "belowLabel")
+	if _, follows := page.Prop[map[string]any]("page.schema.0.expressions")["badge"]; !follows {
+		t.Fatal("got no badge expression, want one")
+	}
+	if _, sent := page.Prop[map[string]any]("page.schema.0.props")["badge"]; sent {
+		t.Fatal("got a badge prop at its default, want it left out")
+	}
 }

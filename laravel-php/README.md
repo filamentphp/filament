@@ -15,7 +15,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Schemas](docs/03-schemas/01-overview.md) with [sections](docs/03-schemas/02-sections.md), [text and lists](docs/03-schemas/03-primes.md), [custom components](docs/03-schemas/04-custom-components.md) and [expressions](docs/03-schemas/05-expressions.md)
 - [Forms](docs/04-forms/01-overview.md) with [text inputs](docs/04-forms/02-text-input.md), [selects](docs/04-forms/03-select.md), [repeaters](docs/04-forms/04-repeater.md), [file uploads](docs/04-forms/10-file-upload.md), [custom fields](docs/04-forms/06-custom-fields.md) and [live updates](docs/04-forms/05-live-updates.md)
 - [Subjects](docs/04-forms/07-subjects.md) and [Eloquent persistence](docs/04-forms/08-persistence.md) for records and their has-one and has-many relationships
-- [Infolists](docs/05-infolists/01-overview.md) with text entries and [repeatable entries](docs/05-infolists/02-repeatable-entry.md)
+- [Infolists](docs/05-infolists/01-overview.md) with text entries and [repeatable entries](docs/05-infolists/03-repeatable-entry.md)
 - [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md) and [action groups](docs/06-actions/03-grouping-actions.md)
 
 Resources, tables, notifications, widgets, authentication pages, and belongs-to and many-to-many persistence aren't available yet.

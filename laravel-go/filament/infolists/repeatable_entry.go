@@ -14,14 +14,16 @@ type RepeatableEntry struct {
 	state                 func(*filament.Context) (filament.DisplayItems, error)
 	fallback              func(*filament.Context) (filament.DisplayItems, error)
 	maxItemsForProcessing filament.Prop[int]
-	grid                  filament.Columns
+	grid                  filament.Prop[filament.Columns]
 	contained             filament.Prop[bool]
 	table                 schemas.TableColumns
+	tableUsing            func(ctx *filament.Context) ([]schemas.TableColumn, error)
 }
 
 var (
-	_ filament.DisplayItemComponent = (*RepeatableEntry)(nil)
-	_ filament.ItemSchemaValidator  = (*RepeatableEntry)(nil)
+	_ filament.DisplayItemComponent       = (*RepeatableEntry)(nil)
+	_ filament.ItemSchemaValidator        = (*RepeatableEntry)(nil)
+	_ filament.RequestItemSchemaValidator = (*RepeatableEntry)(nil)
 )
 
 // NewRepeatableEntry uses name as the collection path and the source of its label.
@@ -50,9 +52,18 @@ func (e *RepeatableEntry) Default(value any) *RepeatableEntry {
 	return e
 }
 
-// Grid arranges the items themselves. Columns and Gap arrange each item's children.
-func (e *RepeatableEntry) Grid[V int | filament.Columns](columns V) *RepeatableEntry {
-	e.grid = filament.NewColumns(columns)
+// Grid arranges the items themselves, with a column count, columns per
+// breakpoint or a callback returning them, which reads the collection from
+// [filament.Context.EntryState]. Columns and Gap arrange each item's children.
+func (e *RepeatableEntry) Grid[V int | filament.Columns | func(ctx *filament.Context) (filament.Columns, error)](columns V) *RepeatableEntry {
+	switch columns := any(columns).(type) {
+	case int:
+		e.grid = filament.NewProp[filament.Columns](filament.NewColumns(columns))
+	case filament.Columns:
+		e.grid = filament.NewProp[filament.Columns](filament.NewColumns(columns))
+	default:
+		e.grid = filament.NewProp[filament.Columns](columns)
+	}
 
 	return e
 }
@@ -72,23 +83,42 @@ func (e *RepeatableEntry) Contained[V bool | func(ctx *filament.Context) (bool, 
 	return e
 }
 
-// Table displays one column per immediate item component, including hidden ones.
-// Pass nil to return to the list layout.
-func (e *RepeatableEntry) Table(columns []schemas.TableColumn) *RepeatableEntry {
-	e.table = schemas.NewTableColumns(columns)
+// Table displays one column per immediate item component, including hidden
+// ones, from a list or a callback returning one. Nil returns to the list layout.
+func (e *RepeatableEntry) Table[V []schemas.TableColumn | func(ctx *filament.Context) ([]schemas.TableColumn, error)](columns V) *RepeatableEntry {
+	e.table, e.tableUsing = nil, nil
+	switch columns := any(columns).(type) {
+	case []schemas.TableColumn:
+		e.table = schemas.NewTableColumns(columns)
+	case func(ctx *filament.Context) ([]schemas.TableColumn, error):
+		e.tableUsing = columns
+	}
 
 	return e
 }
 
-// ValidateItemSchema checks table headings against the item schema.
+// ValidateItemSchema checks fixed table headings against the item schema.
 func (e *RepeatableEntry) ValidateItemSchema(componentCount int) error {
 	return e.table.ValidateItemSchema(componentCount)
+}
+
+// ValidateRequestItemSchema checks the headings from a table callback against each item schema.
+func (e *RepeatableEntry) ValidateRequestItemSchema(ctx *filament.Context, componentCount int) error {
+	if e.tableUsing == nil {
+		return nil
+	}
+	table, err := e.resolveTable(ctx)
+	if err != nil {
+		return err
+	}
+
+	return table.ValidateItemSchema(componentCount)
 }
 
 // LocalItemSupport requires a direct preview without replacement rows.
 func (e *RepeatableEntry) LocalItemSupport() filament.LocalItemSupport {
 	limit, fixed := e.maxItemsForProcessing.Value()
-	if !fixed || e.state != nil || e.fallback != nil || e.HasEntryCallbacks() || filament.HasCallbacks(e.contained) {
+	if !fixed || e.state != nil || e.fallback != nil || e.tableUsing != nil || e.HasEntryCallbacks() || filament.HasCallbacks(e.contained, e.grid) {
 		return filament.LocalItemSupport{}
 	}
 
@@ -120,9 +150,31 @@ func (e *RepeatableEntry) DisplayItems(ctx *filament.Context) (filament.DisplayI
 	if items.Len() > limit {
 		return filament.DisplayItems{}, fmt.Errorf("filament: repeatable entry %q holds %d items, more than its MaxItemsForProcessing of %d", e.EntryName(), items.Len(), limit)
 	}
-	items.Columns = e.grid
+	// The grid callback reads the collection, as the entry's other presentation callbacks do.
+	grid, err := e.grid.Resolve(e.EntryValueContext(ctx, items.EntryState()))
+	if err != nil {
+		return filament.DisplayItems{}, err
+	}
+	if items.Columns, err = checkedColumns(grid); err != nil {
+		return filament.DisplayItems{}, fmt.Errorf("filament: repeatable entry %q grid: %w", e.EntryName(), err)
+	}
 
 	return items, nil
+}
+
+// checkedColumns validates columns from a callback, reporting invalid counts
+// and breakpoints as an error instead of panicking during the request.
+func checkedColumns(columns filament.Columns) (checked filament.Columns, err error) {
+	if len(columns) == 0 {
+		return nil, nil
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("%v", recovered)
+		}
+	}()
+
+	return filament.NewColumns(columns), nil
 }
 
 // Node returns the entry's type.
@@ -135,12 +187,28 @@ func (e *RepeatableEntry) ItemType() string { return "repeatable-item" }
 func (e *RepeatableEntry) Render(ctx *filament.Context) (filament.Node, error) {
 	props := e.EntryLabelProps(ctx)
 	props["contained"] = e.contained
+	table, err := e.resolveTable(ctx)
+	if err != nil {
+		return filament.Node{}, err
+	}
 	props["table"] = nil
-	if len(e.table) > 0 {
-		props["table"] = e.table
+	if len(table) > 0 {
+		props["table"] = table
 	}
 
 	return filament.Node{Type: "repeatable-entry", Props: props}, nil
+}
+
+func (e *RepeatableEntry) resolveTable(ctx *filament.Context) (schemas.TableColumns, error) {
+	if e.tableUsing == nil {
+		return e.table, nil
+	}
+	columns, err := e.tableUsing(ctx.Clone())
+	if err != nil {
+		return nil, err
+	}
+
+	return schemas.NewTableColumns(columns), nil
 }
 
 func collectionSource(value any) func(*filament.Context) (filament.DisplayItems, error) {

@@ -3,12 +3,56 @@ package filament_test
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
+
+func textEntriesConformancePage() *filament.Page {
+	state := func(ctx *filament.Context) string { return fmt.Sprint(ctx.EntryState()) }
+
+	return filament.NewPage("text-entries").Content(filament.NewSchema([]filament.Component{
+		infolists.NewTextEntry("published_at").Key("date").Date(),
+		infolists.NewTextEntry("published_at").Key("dateTime").DateTime("2006-01-02 15:04").Timezone("America/New_York"),
+		infolists.NewTextEntry("total").Numeric(infolists.DecimalPlaces(2)).Color(filament.ColorSuccess).URL("/totals"),
+		infolists.NewTextEntry("total").Key("separators").
+			Numeric(infolists.DecimalPlaces(2), infolists.DecimalSeparator(","), infolists.ThousandsSeparator(".")),
+		infolists.NewTextEntry("price").Money("eur", infolists.DivideBy(100)),
+		infolists.NewTextEntry("bio").Limit(10, "...").Prefix("By ").Suffix("!"),
+		infolists.NewTextEntry("bio").Key("words").Words(3, " (more)"),
+		infolists.NewTextEntry("status").
+			FormatStateUsing(func(_ *filament.Context, state any) (string, error) {
+				text := fmt.Sprint(state)
+
+				return strings.ToUpper(text[:1]) + text[1:], nil
+			}).
+			Copyable(true).CopyableState(func(ctx *filament.Context) (string, error) { return "#" + state(ctx), nil }),
+		infolists.NewTextEntry("tags").Separator(",").Badge(true).Color(func(ctx *filament.Context) (filament.Color, error) {
+			if state(ctx) == "red" {
+				return filament.ColorDanger, nil
+			}
+
+			return filament.ColorGray, nil
+		}),
+		infolists.NewTextEntry("authors").ListWithLineBreaks(true).LimitList(2).
+			URL(func(ctx *filament.Context) (string, error) { return "/authors/" + strings.ToLower(state(ctx)), nil }),
+		infolists.NewTextEntry("authors").Key("expandable").Bulleted(true).LimitList(3).ExpandableLimitedList(true),
+		infolists.NewTextEntry("authors").Key("inline"),
+		infolists.NewTextEntry("notes").Markdown(true),
+		infolists.NewTextEntry("status").Key("styled").Color(filament.ColorPrimary).Icon("heroicon-o-check").
+			IconColor(filament.ColorSuccess).IconPosition(filament.IconPositionAfter).Size(filament.TextSizeLarge).Weight(filament.FontWeightBold).
+			FontFamily(filament.FontFamilyMono).LineClamp(2).Wrap(false).
+			Copyable(true).CopyMessage("Done").CopyMessageDuration(500),
+		infolists.NewTextEntry("none").State([]any{}).Placeholder("None"),
+	}).Subject(filament.NewMapSubject(map[string]any{
+		"published_at": "2026-03-04 05:06:07", "price": 123456, "total": 1234.5, "status": "draft",
+		"bio": "The quick brown fox jumps over the lazy dog", "tags": "red,green", "notes": "**Bold**",
+		"authors": []any{"Ada", "Grace", "Hedy", "Joan"},
+	})))
+}
 
 func repeatableEntriesConformancePage() *filament.Page {
 	return filament.NewPage("repeatable-entries").Content(filament.NewSchema([]filament.Component{

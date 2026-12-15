@@ -5,6 +5,7 @@ mod alignment;
 mod color;
 mod context;
 pub mod expression;
+mod font_family;
 mod font_weight;
 pub mod forms;
 #[expect(
@@ -32,6 +33,7 @@ mod width;
 pub use alignment::Alignment;
 pub use color::Color;
 pub use context::Context;
+pub use font_family::FontFamily;
 pub use font_weight::FontWeight;
 pub use heroicon::Heroicon;
 pub use icon_position::IconPosition;

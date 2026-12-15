@@ -7,8 +7,10 @@ use std::time::Duration;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
+use filament::infolists::TextEntry;
 use filament::schemas::{Breakpoint, Component, CustomComponent, Section, Span, Text};
 use filament::{Context, Page, Panel, Schema};
+use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 use serde_json::json;
 
@@ -554,4 +556,49 @@ async fn a_simple_repeater_with_record_identity_is_reported() {
         error,
         r#"panel "admin", page "settings", form "settings", field "emails": it has simple() with relationship() or record_identity(), which need items that are objects"#,
     );
+}
+
+#[laravel::test]
+async fn text_entry_settings_the_server_resolves_reject_expressions() {
+    let wide = || state("wide").is_true();
+    for (entry, problem) in [
+        (
+            TextEntry::new("bio").line_clamp(when(wide(), 1_usize, 2)),
+            "line_clamp() takes a count or a closure",
+        ),
+        (
+            TextEntry::new("bio").prefix(when(wide(), "A", "B")),
+            "prefix() takes text or a closure",
+        ),
+        (
+            TextEntry::new("bio").limit(10, when(wide(), "…", "...")),
+            "limit() takes values or closures",
+        ),
+        (
+            TextEntry::new("at").date(when(wide(), "%Y".to_owned(), "%y".to_owned()), None),
+            "date format and timezone take text or a closure",
+        ),
+        (
+            TextEntry::new("at").since_tooltip(when(wide(), "UTC".to_owned(), "Asia/Tokyo".to_owned())),
+            "date format and timezone take text or a closure",
+        ),
+        (
+            TextEntry::new("price").money(when(wide(), "eur", "usd"), 0, None),
+            "money() takes values or closures",
+        ),
+    ] {
+        let page = Page::new("settings").content(Schema::new([entry]));
+        let error = boot_error(Panel::new("admin").pages([page])).await;
+        assert!(error.contains(problem), "{error}");
+    }
+
+    let page = Page::new("settings").content(Schema::new([Section::new("Bio").schema(|_| async {
+        Ok(vec![Component::from(
+            TextEntry::new("bio").html(when(state("rich").is_true(), true, false)),
+        )])
+    })]));
+    common::app([Panel::new("admin").pages([page])])
+        .get(common::PAGE)
+        .await
+        .assert_server_error();
 }

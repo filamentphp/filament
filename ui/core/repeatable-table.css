@@ -85,10 +85,10 @@
                                     > .fi-fo-field-label-col,
                                 > .fi-sc
                                     > .fi-sc-item
-                                    > .fi-entry
-                                    > .fi-entry-label
-                                    > .fi-entry-row
-                                    > span
+                                    > .fi-in-entry
+                                    > .fi-in-entry-label-col
+                                    > .fi-in-entry-label-ctn
+                                    > .fi-in-entry-label
                             )
                         )
                         > .fi-repeatable-table-label {
@@ -106,13 +106,13 @@
                     @apply sr-only;
                 }
 
-                & > .fi-entry {
+                & > .fi-in-entry {
                     @apply grid-cols-1;
 
-                    & > .fi-entry-label {
+                    & > .fi-in-entry-label-col {
                         &:not(:has(.fi-sc)),
-                        & > .fi-entry-row:not(:has(.fi-sc)),
-                        & > .fi-entry-row > span {
+                        & > .fi-in-entry-label-ctn:not(:has(.fi-sc)),
+                        & > .fi-in-entry-label-ctn > .fi-in-entry-label {
                             @apply hidden;
                         }
                     }

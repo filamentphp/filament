@@ -21,7 +21,7 @@ pub struct RepeatableEntry {
     presentation: Presentation,
     source: Source,
     contained: Prop<bool>,
-    grid: Responsive<usize>,
+    grid: Prop<Responsive<usize>>,
     table: Prop<Vec<TableColumn>>,
 }
 
@@ -45,7 +45,7 @@ impl RepeatableEntry {
                 max_items_for_processing: DEFAULT_MAX_ITEMS_FOR_PROCESSING.into(),
             },
             contained: true.into(),
-            grid: Responsive::default(),
+            grid: Prop::fixed(Responsive::default()),
             table: Prop::fixed(Vec::new()),
         }
     }
@@ -100,13 +100,15 @@ impl RepeatableEntry {
         self
     }
 
-    /// Arranges items across columns. Use `columns()` for columns within each item.
+    /// Arranges items across columns: a count, breakpoints, or a server callback that works
+    /// them out each render from the collection in [`Context::entry_state`], as
+    /// [`DisplayItems::grid`] describes. Use `columns()` for columns within each item.
     ///
     /// # Panics
     ///
-    /// Panics for a zero count or an empty array.
+    /// Panics for a fixed zero count or an empty array. A callback that returns one fails the render.
     #[must_use]
-    pub fn grid(mut self, columns: impl Into<Responsive<usize>>) -> Self {
+    pub fn grid(mut self, columns: impl Into<Prop<Responsive<usize>>>) -> Self {
         self.grid = columns.into();
         self
     }
@@ -135,6 +137,7 @@ impl From<RepeatableEntry> for Component {
             && matches!(entry.source.default.value(), Some(Items::Json(value)) if value.is_null())
             && entry.presentation.supports_local_items()
             && entry.contained.is_local()
+            && entry.grid.is_local()
             && entry.table.has_fixed_headers();
 
         let source = Arc::new(entry.source);

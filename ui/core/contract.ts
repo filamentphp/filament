@@ -127,7 +127,7 @@ export interface SchemaComponentProps {
     /** A footer position for an action or group rendered against a local form. */
     'footer-action': { form: string; action: string }
     'action-group': ActionGroupProps
-    'text-entry': EntryProps
+    'text-entry': TextEntryProps
     'repeatable-entry': RepeatableEntryProps
     'repeatable-item': Record<string, never>
     'unordered-list': UnorderedListProps
@@ -494,6 +494,72 @@ export interface EntryProps extends EntryLabelProps {
     tooltip: string | null
     url: string | null
     openUrlInNewTab: boolean
+}
+
+/**
+ * A labelled read-only text value or list of values. Without `items`, the
+ * browser displays `state` itself, so it can follow a state expression.
+ */
+export interface TextEntryProps extends EntryProps {
+    /**
+     * Values formatted on the server, sent with a `null` state. Without them,
+     * the browser displays `state`. A single value's empty color, icon, link
+     * and tooltip fall back to the entry's own.
+     */
+    items?: TextEntryItem[]
+    color?: Color
+    icon?: string
+    iconColor?: Color
+    /** Defaults to `before`. */
+    iconPosition?: 'before' | 'after'
+    badge?: boolean
+    size?: TextSize
+    weight?: FontWeight
+    fontFamily?: 'sans' | 'serif' | 'mono'
+    /** @minimum 1 */
+    lineClamp?: number
+    /** Defaults to `true`. */
+    wrap?: boolean
+    /** Sanitizes the text and renders it as HTML. */
+    html?: boolean
+    /** Converts the text from Markdown before sanitizing it. Comes with `html`. */
+    markdown?: boolean
+    prose?: boolean
+    copyable?: boolean
+    /** Sent while copying can be on. */
+    copyMessage?: string
+    /**
+     * Defaults to 2000 milliseconds.
+     * @minimum 1
+     */
+    copyMessageDuration?: number
+    /** Puts each item on its own line. Comes with `bulleted`. */
+    listWithLineBreaks?: boolean
+    bulleted?: boolean
+    /**
+     * Shows only this many items until the user expands the list.
+     * @minimum 1
+     */
+    limitList?: number
+    /**
+     * How many items the server left out of an already shortened list.
+     * @minimum 1
+     */
+    moreListItemsCount?: number
+}
+
+/** One displayed value of a `text-entry`, with its own decorations. */
+export interface TextEntryItem {
+    prefix: string | null
+    text: string
+    suffix: string | null
+    /** Copied instead of `text`. */
+    copyableState: string | null
+    color: Color | null
+    icon: string | null
+    iconColor: Color | null
+    url: string | null
+    tooltip: string | null
 }
 
 /** A collection of keyed `repeatable-item` schemas, without the underlying records. */

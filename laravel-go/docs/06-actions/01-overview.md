@@ -180,7 +180,7 @@ actions.NewAction("editTitle").
 
 The handler receives validated, transformed data, not the opening arguments. It cannot run as a direct method that skips validation. `ctx.Get()`, `ctx.Set()` and the subject address the immediate owner, not the editor.
 
-To [preview fields](../05-infolists/01-overview.md#showing-a-form-summary) alongside the inputs, pass a `filament.NewSchema()` with `FromState(true)` to `Schema()`. Its entries read the editor's draft and don't add anything to the submitted data.
+To [preview fields](../infolists/overview#showing-entries-alongside-fields) alongside the inputs, pass a `filament.NewSchema()` with `FromState(true)` to `Schema()`. Its entries read the editor's draft and don't add anything to the submitted data.
 
 You can still use `Modal()` to [customize the dialog](modals#configuring-the-dialog) and its footer. Don't combine an action schema with a URL, read method, footer command or the modal's own `Schema()`, `Fill()` or `ApplyUsing()`. For dynamic layouts, multiple forms or persistence, [define explicit forms on the modal instead](modals#editing-an-isolated-draft-in-a-modal).
 

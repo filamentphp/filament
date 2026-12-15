@@ -7,6 +7,8 @@ use Filament\Alignment;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
+use Filament\FontFamily;
+use Filament\FontWeight;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
@@ -18,6 +20,7 @@ use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
 use Filament\Forms\Set;
 use Filament\Heroicon;
+use Filament\IconPosition;
 use Filament\IconSize;
 use Filament\Infolists\Components\Entry;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -33,6 +36,7 @@ use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
 use Filament\Schemas\TableColumn;
+use Filament\TextSize;
 use Filament\Upload;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
@@ -510,6 +514,7 @@ class ConformanceFixture
             Page::make('text-colors')->content([static::textColors()]),
             static::customColors(),
             static::entriesPage(),
+            static::textEntriesPage(),
             static::repeatableEntriesPage(),
             static::fieldBasesPage(),
         ]);
@@ -572,6 +577,38 @@ class ConformanceFixture
                     Repeater::make('teams')->schema([TextInput::make('title')]),
                     RepeatableEntry::make('teams')->schema([TextEntry::make('/contacts.0.name')]),
                 ])),
+        ]));
+    }
+
+    protected static function textEntriesPage(): Page
+    {
+        $schema = Schema::make()->subject([
+            'published_at' => '2026-03-04 05:06:07', 'price' => 123456, 'total' => 1234.5, 'status' => 'draft',
+            'bio' => 'The quick brown fox jumps over the lazy dog', 'tags' => 'red,green', 'notes' => '**Bold**',
+            'authors' => ['Ada', 'Grace', 'Hedy', 'Joan'],
+        ]);
+
+        return Page::make('text-entries')->content($schema->components([
+            TextEntry::make('published_at')->key('date')->date(),
+            TextEntry::make('published_at')->key('dateTime')->dateTime('Y-m-d H:i', 'America/New_York'),
+            TextEntry::make('total')->numeric(decimalPlaces: 2)->color('success')->url('/totals'),
+            TextEntry::make('total')->key('separators')->numeric(2, ',', '.'),
+            TextEntry::make('price')->money('eur', divideBy: 100),
+            TextEntry::make('bio')->limit(10)->prefix('By ')->suffix('!'),
+            TextEntry::make('bio')->key('words')->words(3, end: ' (more)'),
+            TextEntry::make('status')->formatStateUsing(static fn (string $state): string => ucfirst($state))
+                ->copyable()->copyableState(static fn (string $state): string => "#{$state}"),
+            TextEntry::make('tags')->separator()->badge()
+                ->color(static fn (string $state): string => $state === 'red' ? 'danger' : 'gray'),
+            TextEntry::make('authors')->listWithLineBreaks()->limitList(2)
+                ->url(static fn (string $state): string => '/authors/' . strtolower($state)),
+            TextEntry::make('authors')->key('expandable')->bulleted()->limitList(3)->expandableLimitedList(),
+            TextEntry::make('authors')->key('inline'),
+            TextEntry::make('notes')->markdown(),
+            TextEntry::make('status')->key('styled')->color('primary')->icon('heroicon-o-check')->iconColor('success')
+                ->iconPosition(IconPosition::After)->size(TextSize::Large)->weight(FontWeight::Bold)->fontFamily(FontFamily::Mono)->lineClamp(2)->wrap(false)
+                ->copyable()->copyMessage('Done')->copyMessageDuration(500),
+            TextEntry::make('none')->state([])->placeholder('None'),
         ]));
     }
 

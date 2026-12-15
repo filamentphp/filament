@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use serde::{Serialize, Serializer};
 
+use crate::props::Prop;
+
 /// The viewport width from which a column count or span applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -83,7 +85,6 @@ pub struct Responsive<T>(Option<Arc<BTreeMap<Breakpoint, T>>>);
 
 impl<T> Responsive<T> {
     fn new<const N: usize>(values: [(Breakpoint, T); N]) -> Self {
-        assert!(N > 0, "a responsive layout needs at least one breakpoint");
         Self(Some(Arc::new(BTreeMap::from(values))))
     }
 
@@ -104,6 +105,25 @@ impl<T: Serialize> Serialize for Responsive<T> {
     }
 }
 
+impl Responsive<usize> {
+    /// Whether there's a breakpoint and every column count is positive.
+    pub(crate) fn is_valid(&self) -> bool {
+        self.0
+            .as_deref()
+            .is_none_or(|counts| !counts.is_empty() && counts.values().all(|count| *count > 0))
+    }
+
+    /// The column counts, checked when a setter takes them.
+    pub(crate) fn checked(self) -> Self {
+        assert!(
+            self.0.as_deref().is_none_or(|counts| !counts.is_empty()),
+            "a responsive layout needs at least one breakpoint"
+        );
+        assert!(self.is_valid(), "schema columns must be positive");
+        self
+    }
+}
+
 impl From<usize> for Responsive<usize> {
     fn from(count: usize) -> Self {
         if count == 1 {
@@ -115,11 +135,25 @@ impl From<usize> for Responsive<usize> {
 
 impl<const N: usize> From<[(Breakpoint, usize); N]> for Responsive<usize> {
     fn from(values: [(Breakpoint, usize); N]) -> Self {
-        assert!(
-            values.iter().all(|(_, count)| *count > 0),
-            "schema columns must be positive"
-        );
         Self::new(values)
+    }
+}
+
+impl From<Responsive<usize>> for Prop<Responsive<usize>> {
+    fn from(columns: Responsive<usize>) -> Self {
+        Self::fixed(columns.checked())
+    }
+}
+
+impl From<usize> for Prop<Responsive<usize>> {
+    fn from(count: usize) -> Self {
+        Self::fixed(Responsive::from(count).checked())
+    }
+}
+
+impl<const N: usize> From<[(Breakpoint, usize); N]> for Prop<Responsive<usize>> {
+    fn from(values: [(Breakpoint, usize); N]) -> Self {
+        Self::fixed(Responsive::from(values).checked())
     }
 }
 
@@ -134,6 +168,7 @@ impl From<usize> for Responsive<Span> {
 
 impl<const N: usize> From<[(Breakpoint, Span); N]> for Responsive<Span> {
     fn from(values: [(Breakpoint, Span); N]) -> Self {
+        assert!(N > 0, "a responsive layout needs at least one breakpoint");
         assert!(
             values.iter().all(|(_, span)| *span != Span::Count(0)),
             "column spans must be positive"

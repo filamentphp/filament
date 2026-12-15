@@ -202,6 +202,7 @@ fn fixture() -> Panel {
         section_slots::page(),
         actions::page(),
         entries::page(),
+        entries::text(),
         entries::repeatable(),
         subjects::page(),
         Page::new("numbers").title("Numbers").content([numbers()]),

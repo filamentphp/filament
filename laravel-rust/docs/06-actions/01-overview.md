@@ -182,7 +182,7 @@ If your handler adds repeater items to the owner, check the owner's item limit *
 
 You can still use `modal()` to customize the dialog and its footer. Keep the form definition in one place: don't combine `Action::schema()` with `Modal::schema()`, `Modal::fill()` or `Modal::apply_using()`. Use an [explicit form](modals#editing-an-isolated-draft-in-a-modal) instead if you need persistence or multiple forms.
 
-To [preview fields](../infolists/overview#showing-a-form-summary) alongside the inputs, pass a `Schema` with `from_state(true)` to `schema()`. Its entries read the editor's draft, not the owner's. You can also bind a [subject](../infolists/overview#reading-structured-data) to the schema to display read-only values without adding them to the submitted data.
+To [preview fields](../infolists/overview#showing-entries-alongside-fields) alongside the inputs, pass a `Schema` with `from_state(true)` to `schema()`. Its entries read the editor's draft, not the owner's. You can also bind a [subject](../infolists/overview#reading-a-subject-and-related-data) to the schema to display read-only values without adding them to the submitted data.
 
 Without an operation, `Action::schema()` displays [read-only content](modals#preparing-content) such as `Text` or `TextEntry`. Other operations, including reading methods, can't be combined with this shorthand.
 

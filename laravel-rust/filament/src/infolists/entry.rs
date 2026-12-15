@@ -2,10 +2,11 @@ use std::sync::Arc;
 
 use serde_json::{Number, Value, json};
 
+use super::text_entry::{DateFormatter, TextSettings};
 use super::{Presentation, subject_value};
 use crate::expression::Node;
 use crate::props::{Prop, Props, non_empty};
-use crate::schemas::{Component, ComponentProps, CustomComponent, NodeProps};
+use crate::schemas::{Component, ComponentProps, ComponentSchema, CustomComponent, NodeProps};
 use crate::{Alignment, Context};
 
 const MAX_SAFE_INTEGER: u128 = 9_007_199_254_740_991;
@@ -40,6 +41,8 @@ impl Entry {
                 tooltip: Prop::fixed(String::new()),
                 url: Prop::fixed(String::new()),
                 open_url_in_new_tab: false.into(),
+                tooltip_date: None,
+                text: None,
             },
         }
     }
@@ -78,7 +81,8 @@ impl Entry {
     ///
     /// # Errors
     ///
-    /// Returns any callback error, or an error if the state isn't a scalar or null.
+    /// Returns any callback error, or an error if the state isn't a scalar or null, or for a
+    /// text entry, a list of them.
     pub async fn resolve_state(&self, context: &Context) -> laravel::Result<Value> {
         let mut context = context.clone();
         context.entry_state = None;
@@ -120,10 +124,107 @@ impl Entry {
         self
     }
 
+    /// Aligns the value at the start, as by default.
+    #[must_use]
+    pub fn align_start(self) -> Self {
+        self.alignment(Alignment::Start)
+    }
+
+    /// Aligns the value in the middle.
+    #[must_use]
+    pub fn align_center(self) -> Self {
+        self.alignment(Alignment::Center)
+    }
+
+    /// Aligns the value at the end.
+    #[must_use]
+    pub fn align_end(self) -> Self {
+        self.alignment(Alignment::End)
+    }
+
+    /// Aligns the value on the left.
+    #[must_use]
+    pub fn align_left(self) -> Self {
+        self.alignment(Alignment::Left)
+    }
+
+    /// Aligns the value on the right.
+    #[must_use]
+    pub fn align_right(self) -> Self {
+        self.alignment(Alignment::Right)
+    }
+
+    /// Aligns the value justified.
+    #[must_use]
+    pub fn align_justify(self) -> Self {
+        self.alignment(Alignment::Justify)
+    }
+
+    /// Aligns the value with items spread between both edges.
+    #[must_use]
+    pub fn align_between(self) -> Self {
+        self.alignment(Alignment::Between)
+    }
+
+    /// Replaces the `aboveLabel` slot.
+    #[must_use]
+    pub fn above_label<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.slot("aboveLabel", components)
+    }
+
+    /// Replaces the `belowLabel` slot.
+    #[must_use]
+    pub fn below_label<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.slot("belowLabel", components)
+    }
+
+    /// Replaces the `beforeLabel` slot.
+    #[must_use]
+    pub fn before_label<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.slot("beforeLabel", components)
+    }
+
+    /// Replaces the `afterLabel` slot.
+    #[must_use]
+    pub fn after_label<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.slot("afterLabel", components)
+    }
+
+    /// Replaces the `aboveContent` slot.
+    #[must_use]
+    pub fn above_content<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.slot("aboveContent", components)
+    }
+
+    /// Replaces the `belowContent` slot.
+    #[must_use]
+    pub fn below_content<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.slot("belowContent", components)
+    }
+
+    /// Replaces the `beforeContent` slot.
+    #[must_use]
+    pub fn before_content<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.slot("beforeContent", components)
+    }
+
+    /// Replaces the `afterContent` slot.
+    #[must_use]
+    pub fn after_content<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.slot("afterContent", components)
+    }
+
     /// Sets the tooltip for the displayed value.
     #[must_use]
     pub fn tooltip(mut self, tooltip: impl Into<Prop<String>>) -> Self {
         self.settings.tooltip = tooltip.into();
+        self.settings.tooltip_date = None;
+        self
+    }
+
+    pub(super) fn date_tooltip(mut self, date: DateFormatter) -> Self {
+        self.settings.tooltip = Prop::fixed(String::new());
+        self.settings.tooltip_date = Some(date);
         self
     }
 
@@ -141,7 +242,25 @@ impl Entry {
         self
     }
 
+    pub(super) fn text_mut(&mut self) -> &mut TextSettings {
+        Arc::make_mut(self.settings.text.get_or_insert_default())
+    }
+
     pub(super) fn into_text_component(mut self) -> Component {
+        let text = self.settings.text.get_or_insert_default();
+        // A fixed schema checks the problem at startup, a dynamic one when it renders.
+        if let Some(problem) = text.expression_problem().or_else(|| {
+            self.settings
+                .tooltip_date
+                .as_ref()
+                .is_some_and(DateFormatter::has_expression)
+                .then_some(
+                    "a text entry's date format and timezone take text or a closure, not an expression",
+                )
+        }) {
+            self.component.props = NodeProps::Invalid(problem);
+            return self.component.into();
+        }
         let settings = &self.settings;
         self.component.supports_local_items = settings.presentation.supports_local_items()
             && settings.state.as_ref().is_none_or(Prop::is_local)
@@ -149,7 +268,12 @@ impl Entry {
             && settings.alignment.is_local()
             && settings.tooltip.is_local()
             && settings.url.is_local()
-            && settings.open_url_in_new_tab.is_local();
+            && settings.open_url_in_new_tab.is_local()
+            && settings.tooltip_date.is_none()
+            && settings
+                .text
+                .as_ref()
+                .is_some_and(|text| text.supports_local_items());
         self.into()
     }
 }
@@ -254,13 +378,96 @@ macro_rules! entry_builders {
             ///
             /// # Errors
             ///
-            /// Returns any callback error, or an error if the state isn't a scalar or null.
+            /// Returns any callback error, or an error if the state isn't a scalar or null, or for a
+            /// text entry, a list of them.
             pub async fn resolve_state(
                 &self,
                 context: &$crate::Context,
             ) -> $crate::__private::laravel::Result<$crate::__private::serde_json::Value> {
                 self.component.resolve_state(context).await
             }
+
+            /// Aligns the value at the start, as by default.
+            #[must_use]
+            pub fn align_start(mut self) -> Self {
+                self.component = self.component.align_start();
+                self
+            }
+
+            /// Aligns the value in the middle.
+            #[must_use]
+            pub fn align_center(mut self) -> Self {
+                self.component = self.component.align_center();
+                self
+            }
+
+            /// Aligns the value at the end.
+            #[must_use]
+            pub fn align_end(mut self) -> Self {
+                self.component = self.component.align_end();
+                self
+            }
+
+            /// Aligns the value on the left.
+            #[must_use]
+            pub fn align_left(mut self) -> Self {
+                self.component = self.component.align_left();
+                self
+            }
+
+            /// Aligns the value on the right.
+            #[must_use]
+            pub fn align_right(mut self) -> Self {
+                self.component = self.component.align_right();
+                self
+            }
+
+            /// Aligns the value justified.
+            #[must_use]
+            pub fn align_justify(mut self) -> Self {
+                self.component = self.component.align_justify();
+                self
+            }
+
+            /// Aligns the value with items spread between both edges.
+            #[must_use]
+            pub fn align_between(mut self) -> Self {
+                self.component = self.component.align_between();
+                self
+            }
+        }
+        $crate::entry_builders!(@slots $type,
+            /// Replaces the `aboveLabel` slot.
+            above_label,
+            /// Replaces the `belowLabel` slot.
+            below_label,
+            /// Replaces the `beforeLabel` slot.
+            before_label,
+            /// Replaces the `afterLabel` slot.
+            after_label,
+            /// Replaces the `aboveContent` slot.
+            above_content,
+            /// Replaces the `belowContent` slot.
+            below_content,
+            /// Replaces the `beforeContent` slot.
+            before_content,
+            /// Replaces the `afterContent` slot.
+            after_content,
+        );
+    };
+    (@slots $type:ty, $(#[doc = $description:literal] $method:ident,)+) => {
+        impl $type {
+            $(
+                #[doc = $description]
+                #[must_use]
+                pub fn $method<Kind>(
+                    mut self,
+                    components: impl Into<$crate::schemas::ComponentSchema<Kind>>,
+                ) -> Self {
+                    self.component = self.component.$method(components);
+                    self
+                }
+            )+
         }
     };
     (@settings $type:ty, $(#[doc = $description:literal] $method:ident: $value:ty,)+) => {
@@ -278,14 +485,17 @@ macro_rules! entry_builders {
 }
 
 #[derive(Clone, Debug)]
-struct Settings {
+pub(super) struct Settings {
     presentation: Presentation,
     state: Option<Prop<Value>>,
     default: Prop<Value>,
     alignment: Prop<Alignment>,
-    tooltip: Prop<String>,
-    url: Prop<String>,
-    open_url_in_new_tab: Prop<bool>,
+    pub(super) tooltip: Prop<String>,
+    /// Replaces `tooltip` with the state formatted as a date.
+    pub(super) tooltip_date: Option<DateFormatter>,
+    pub(super) url: Prop<String>,
+    pub(super) open_url_in_new_tab: Prop<bool>,
+    text: Option<Arc<TextSettings>>,
 }
 
 impl Settings {
@@ -300,7 +510,12 @@ impl Settings {
                     "a local preview needs a matching field in the item template",
                 ));
             }
-            source
+            // Form state shows only scalars, as the browser does.
+            if self.text.is_some() && (source.0.is_array() || source.0.is_object()) {
+                (Value::Null, source.1)
+            } else {
+                source
+            }
         } else if context.entry_scope.local_items.is_some() {
             return Err(laravel::Error::msg(
                 "an example item cannot read an entry from a subject",
@@ -312,20 +527,32 @@ impl Settings {
             )
         };
 
+        state = self.normalize(state, context).await?;
         let used_default = blank(&state);
         if used_default {
-            state = self.default.resolve(context).await?;
+            state = self
+                .normalize(self.default.resolve(context).await?, context)
+                .await?;
             if blank(&state) {
                 state = Value::Null;
             }
         }
-        ensure_scalar(&state)?;
+        if self.text.is_none() {
+            ensure_scalar(&state)?;
+        }
 
         Ok(ResolvedState {
             state,
             state_path,
             used_default,
         })
+    }
+
+    async fn normalize(&self, state: Value, context: &Context) -> laravel::Result<Value> {
+        match &self.text {
+            Some(text) => text.normalize(state, context).await,
+            None => Ok(state),
+        }
     }
 
     fn state_expression(
@@ -356,18 +583,27 @@ impl Settings {
     }
 
     async fn props(&self, context: &mut Context) -> laravel::Result<Props> {
-        let resolved = self.resolve_state(context).await?;
+        let ResolvedState {
+            state,
+            state_path,
+            used_default,
+        } = self.resolve_state(context).await?;
         let mut props = Props::new();
         props
             .values
-            .insert("state".to_owned(), browser_scalar(&resolved.state));
-        context.entry_state = Some(Arc::new(resolved.state));
+            .insert("state".to_owned(), browser_scalar(&state));
+        let state = Arc::new(state);
+        context.entry_state = Some(Arc::clone(&state));
 
-        if let Some((mut source, mut fallback)) = self.state_expression(
-            context.container_levels(),
-            resolved.state_path,
-            resolved.used_default,
-        ) {
+        // Text formatted on the server can't follow the state in the browser.
+        let displays_state = self
+            .text
+            .as_ref()
+            .is_none_or(|text| text.can_display_state_in_browser());
+        if displays_state
+            && let Some((mut source, mut fallback)) =
+                self.state_expression(context.container_levels(), state_path, used_default)
+        {
             normalize_results(&mut source)?;
             normalize_results(&mut fallback)?;
             props.expressions.insert(
@@ -376,11 +612,16 @@ impl Settings {
             );
         }
 
-        self.presentation
+        let props = self
+            .presentation
             .props(props, context)
             .await?
             .prop("alignment", &self.alignment, context)
-            .await?
+            .await?;
+        if let Some(text) = &self.text {
+            return text.props(props, context, &state, self).await;
+        }
+        props
             .prop_map("tooltip", &self.tooltip, context, non_empty)
             .await?
             .prop_map("url", &self.url, context, non_empty)
@@ -429,12 +670,12 @@ fn normalize_results(node: &mut Node) -> laravel::Result<()> {
     Ok(())
 }
 
-fn blank(value: &Value) -> bool {
+pub(super) fn blank(value: &Value) -> bool {
     value.is_null() || value.as_str().is_some_and(|text| text.trim().is_empty())
 }
 
 fn browser_scalar(value: &Value) -> Value {
-    if blank(value) {
+    if blank(value) || value.is_array() {
         return Value::Null;
     }
     if let Some(integer) = value.as_number().and_then(Number::as_i128)

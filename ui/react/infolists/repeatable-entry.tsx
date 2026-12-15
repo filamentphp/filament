@@ -7,7 +7,7 @@ import type {
 } from '../../core/contract'
 import { RepeatableTable } from '../repeatable-table'
 import { Schema, useSchemaVisibility } from '../schema'
-import { EntryLayout } from './entry'
+import { EntryLayout, EntryPlaceholder } from './entry'
 
 /** Renders each item's child schema without creating or binding form fields. */
 export function RepeatableEntry({
@@ -24,7 +24,7 @@ export function RepeatableEntry({
 }) {
     const isVisible = useSchemaVisibility()
     const items = schema.filter(isVisible)
-    let value: ReactNode = placeholder
+    let value: ReactNode = <EntryPlaceholder placeholder={placeholder} />
 
     if (items.length && table?.length) {
         value = (
@@ -39,13 +39,13 @@ export function RepeatableEntry({
                 layout={layout}
                 list="ul"
                 className={
-                    contained ? 'fi-repeatable fi-contained' : 'fi-repeatable'
+                    contained
+                        ? 'fi-in-repeatable fi-contained'
+                        : 'fi-in-repeatable'
                 }
             />
         )
     }
 
-    return (
-        <EntryLayout {...entry} isPlaceholder={!items.length} value={value} />
-    )
+    return <EntryLayout {...entry} value={value} />
 }

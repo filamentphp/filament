@@ -145,7 +145,7 @@ Repeater::new("members")
     ])
 ```
 
-`mark_as_required(true)` marks the header only. Use `required(true)` on the field for validation. Keep field labels meaningful when the items stack in narrow containers. The [header settings](../infolists/repeatable-entry#displaying-a-table) are shared with read-only tables.
+`mark_as_required(true)` marks the header only. Use `required(true)` on the field for validation. Keep field labels meaningful when the items stack in narrow containers. The [header settings](../infolists/repeatable-entry#displaying-items-in-a-table) are shared with read-only tables.
 
 A nonempty `table()` or a `table()` callback replaces `simple()` and keeps its field as the item schema. The form then fills and submits a list of objects, even if the callback returns no columns. Pass `table([])` to clear the table without changing how items are stored.
 

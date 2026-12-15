@@ -22,6 +22,8 @@
         "@ui-sdk/core": "0.1.0-beta.24",
         "@ui-sdk/react": "0.1.0-beta.24",
         "@vitejs/plugin-react": "^6.3.1",
+        "dompurify": "^3.5.1",
+        "marked": "^18.4.2",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "typescript": "^7.0.2",

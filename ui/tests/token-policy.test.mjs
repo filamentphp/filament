@@ -168,7 +168,7 @@ function checkTokenPolicy(files, guide) {
             }
             // Tailwind foundations must also work in component-only, non-Tailwind apps.
             if (
-                /var\(\s*--(?:spacing|font-sans|font-weight-(?:thin|extralight|light|normal|medium|semibold|bold|extrabold|black)|radius-md|text-[\w-]+|container-7xl|color-[\w-]+)\s*\)/.test(
+                /var\(\s*--(?:spacing|font-(?:sans|serif|mono)|font-weight-(?:thin|extralight|light|normal|medium|semibold|bold|extrabold|black)|radius-md|text-[\w-]+|container-7xl|color-[\w-]+)\s*\)/.test(
                     cssCode(value),
                 )
             ) {
@@ -214,7 +214,8 @@ function checkTokenPolicy(files, guide) {
                             /^--font-weight-(?:thin|extralight|light|normal|medium|semibold|bold|extrabold|black)$/.test(
                                 name,
                             )) ||
-                        (prop === 'font-family' && name === '--font-sans'),
+                        (prop === 'font-family' &&
+                            /^--font-(?:sans|serif|mono)$/.test(name)),
                 )
                 if (
                     !reset &&

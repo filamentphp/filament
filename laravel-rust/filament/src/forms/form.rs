@@ -175,7 +175,7 @@ impl Form {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.columns = Some(columns.into());
+        self.columns = Some(columns.into().checked());
         self
     }
 

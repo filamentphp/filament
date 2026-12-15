@@ -4,7 +4,10 @@ use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::{Entry, RepeatableEntry, TextEntry};
 use filament::schemas::{Breakpoint, Component, CustomComponent, Section, TableColumn, Text};
-use filament::{Alignment, Context, Page, Schema};
+use filament::{
+    Alignment, Color, Context, FontFamily, FontWeight, IconPosition, Page, Schema, TextSize,
+};
+use laravel::str::Str;
 use serde_json::{Value, json};
 
 pub(super) fn page() -> Page {
@@ -104,6 +107,101 @@ pub(super) fn page() -> Page {
     }));
 
     Page::new("entries").content(schema)
+}
+
+pub(super) fn text() -> Page {
+    let schema = Schema::new([
+        Component::from(
+            TextEntry::new("published_at")
+                .key("date")
+                .date(None, None),
+        ),
+        TextEntry::new("published_at")
+            .key("dateTime")
+            .date_time("%Y-%m-%d %H:%M", "America/New_York")
+            .into(),
+        TextEntry::new("total")
+            .numeric(2, None, None, None)
+            .color(Color::Success)
+            .url("/totals")
+            .into(),
+        TextEntry::new("total")
+            .key("separators")
+            .numeric(2, ",", ".", None)
+            .into(),
+        TextEntry::new("price").money("eur", 100, None).into(),
+        TextEntry::new("bio")
+            .limit(10, "...")
+            .prefix("By ")
+            .suffix("!")
+            .into(),
+        TextEntry::new("bio")
+            .key("words")
+            .words(3, " (more)")
+            .into(),
+        TextEntry::new("status")
+            .format_state_using(|_, state: Value| async move {
+                Ok(state.as_str().unwrap_or_default().upper_first())
+            })
+            .copyable(true)
+            .copyable_state(|context: Context| async move {
+                Ok(format!("#{}", context.entry_state().as_str().unwrap_or_default()))
+            })
+            .into(),
+        TextEntry::new("tags")
+            .separator(",")
+            .badge(true)
+            .color(|context: Context| async move {
+                Ok(Some(if context.entry_state() == "red" {
+                    Color::Danger
+                } else {
+                    Color::Gray
+                }))
+            })
+            .into(),
+        TextEntry::new("authors")
+            .list_with_line_breaks(true)
+            .limit_list(2)
+            .url(|context: Context| async move {
+                let author = context.entry_state().as_str().unwrap_or_default();
+                Ok(format!("/authors/{}", author.to_lowercase()))
+            })
+            .into(),
+        TextEntry::new("authors")
+            .key("expandable")
+            .bulleted(true)
+            .limit_list(3)
+            .expandable_limited_list(true)
+            .into(),
+        TextEntry::new("authors").key("inline").into(),
+        TextEntry::new("notes").markdown(true).into(),
+        TextEntry::new("status")
+            .key("styled")
+            .color(Color::Primary)
+            .icon("heroicon-o-check")
+            .icon_color(Color::Success)
+            .icon_position(IconPosition::After)
+            .size(TextSize::Large)
+            .weight(FontWeight::Bold)
+            .font_family(FontFamily::Mono)
+            .line_clamp(2)
+            .wrap(false)
+            .copyable(true)
+            .copy_message("Done")
+            .copy_message_duration(500)
+            .into(),
+        TextEntry::new("none")
+            .state(json!([]))
+            .placeholder("None")
+            .into(),
+    ])
+    .subject(json!({
+        "published_at": "2026-03-04 05:06:07", "price": 123_456, "total": 1234.5, "status": "draft",
+        "bio": "The quick brown fox jumps over the lazy dog", "tags": "red,green", "notes": "**Bold**",
+        "authors": ["Ada", "Grace", "Hedy", "Joan"]
+    }));
+
+    Page::new("text-entries").content(schema)
 }
 
 pub(super) fn repeatable() -> Page {

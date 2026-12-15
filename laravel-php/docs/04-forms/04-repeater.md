@@ -24,7 +24,7 @@ Repeater::make('members')
 
 Use [`columns()` and `gap()`](../03-schemas/01-overview.md#setting-columns) to arrange the fields inside each item, not the list of items.
 
-Users can add, delete, duplicate and reorder items with buttons. Drag-and-drop ordering is not implemented yet. Use a [repeatable entry](../05-infolists/02-repeatable-entry.md) to display a read-only list, grid or table, including a [preview of the repeater](../05-infolists/02-repeatable-entry.md#previewing-a-repeater).
+Users can add, delete, duplicate and reorder items with buttons. Drag-and-drop ordering is not implemented yet. Use a [repeatable entry](../infolists/repeatable-entry) to display a read-only list, grid or table, including a [preview of the repeater](../infolists/repeatable-entry#previewing-a-repeater).
 
 ## Editing items without a request
 
@@ -152,7 +152,7 @@ Repeater::make('members')
     ]);
 ```
 
-`markAsRequired()` marks the heading only. Use `required()` on the field to enforce validation. Keep meaningful field labels for the stacked layout in narrow containers. The [column settings](../05-infolists/02-repeatable-entry.md#displaying-items-in-a-table) are shared with repeatable entries.
+`markAsRequired()` marks the heading only. Use `required()` on the field to enforce validation. Keep meaningful field labels for the stacked layout in narrow containers. The [column settings](../infolists/repeatable-entry#displaying-items-in-a-table) are shared with repeatable entries.
 
 <DynamicSetting language="php" methods="table() markAsRequired()" expressions="none" />
 

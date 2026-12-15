@@ -233,7 +233,7 @@ func TestRepeatableEntriesApplyDefaultsAndTableSettingsWithoutRunningHiddenSourc
 			schemas.NewTableColumn("Team").WrapHeader(true).Alignment(filament.AlignmentEnd).Width("30%"),
 		}).Schema([]filament.Component{infolists.NewTextEntry("private").Hidden(true), infolists.NewTextEntry("name")}),
 		infolists.NewRepeatableEntry("teams").State([]any{}).Default(unexpected).Default([]map[string]any{{"name": "Fixed"}}).
-			Table([]schemas.TableColumn{schemas.NewTableColumn("Team")}).Table(nil).
+			Table([]schemas.TableColumn{schemas.NewTableColumn("Team")}).Table([]schemas.TableColumn(nil)).
 			Schema([]filament.Component{infolists.NewTextEntry("name")}),
 		infolists.NewRepeatableEntry("teams").Hidden(true).State(unexpected),
 		schemas.NewSection("Hidden").Hidden(true).Schema([]filament.Component{infolists.NewRepeatableEntry("teams").Default(unexpected)}),
@@ -322,4 +322,38 @@ func TestRepeatableEntriesRejectInteractiveRowsAndMismatchedColumnsAtStartupOrRe
 			})).Get(editPage).AssertInternalServerError()
 		})
 	}
+}
+
+func TestRepeatableEntriesResolveGridAndTableCallbacksAndCheckTheirColumns(t *testing.T) {
+	entry := func(columns ...schemas.TableColumn) *infolists.RepeatableEntry {
+		return infolists.NewRepeatableEntry("teams").
+			Grid(func(ctx *filament.Context) (filament.Columns, error) {
+				teams, _ := ctx.EntryState().([]any)
+
+				return filament.Columns{"md": len(teams) + 2}, nil
+			}).
+			Label(func(ctx *filament.Context) (string, error) {
+				teams, _ := ctx.EntryState().([]any)
+
+				return fmt.Sprintf("%d teams", len(teams)), nil
+			}).
+			AboveContent([]filament.Component{schemas.NewText("Directory")}).
+			Table(func(*filament.Context) ([]schemas.TableColumn, error) { return columns, nil }).
+			Schema([]filament.Component{infolists.NewTextEntry("name")})
+	}
+	subject := filament.NewMapSubject(map[string]any{"teams": []any{map[string]any{"name": "Design"}}})
+	page := func(entry *infolists.RepeatableEntry) *filament.Page {
+		return filament.NewPage("edit").Content(filament.NewSchema([]filament.Component{entry}).Subject(subject))
+	}
+
+	newClient(t, filament.NewPanel("admin").Pages(page(entry(schemas.NewTableColumn("Team"))))).Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schemaLayout.columns", map[string]int{"md": 3}).
+		AssertProp("page.schema.0.props.table.0.label", "Team").
+		AssertProp("page.schema.0.props.label", "1 teams").
+		AssertProp("page.schema.0.schema.0.key", "aboveContent")
+	zero := infolists.NewRepeatableEntry("teams").Schema([]filament.Component{infolists.NewTextEntry("name")}).
+		Grid(func(*filament.Context) (filament.Columns, error) { return filament.Columns{"md": 0}, nil })
+	newClient(t, filament.NewPanel("admin").Pages(page(zero))).Get(editPage).AssertInternalServerError()
+	newClient(t, filament.NewPanel("admin").Pages(page(entry(schemas.NewTableColumn("Team"), schemas.NewTableColumn("Role"))))).
+		Get(editPage).AssertInternalServerError()
 }

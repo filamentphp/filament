@@ -714,7 +714,7 @@
                             "description": "In an item template only, the absolute path of the collection being previewed."
                         },
                         "props": {
-                            "$ref": "#/definitions/EntryProps"
+                            "$ref": "#/definitions/TextEntryProps"
                         },
                         "expressions": {
                             "type": "object",
@@ -2192,7 +2192,7 @@
             ],
             "additionalProperties": false
         },
-        "EntryProps": {
+        "TextEntryProps": {
             "type": "object",
             "properties": {
                 "label": {
@@ -2236,8 +2236,98 @@
                 },
                 "openUrlInNewTab": {
                     "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TextEntryItem"
+                    },
+                    "description": "Values formatted on the server, sent with a `null` state. Without them, the browser displays `state`. A single value's empty color, icon, link and tooltip fall back to the entry's own."
+                },
+                "color": {
+                    "$ref": "#/definitions/Color"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "iconColor": {
+                    "$ref": "#/definitions/Color"
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ],
+                    "description": "Defaults to `before`."
+                },
+                "badge": {
+                    "type": "boolean"
+                },
+                "size": {
+                    "$ref": "#/definitions/TextSize"
+                },
+                "weight": {
+                    "$ref": "#/definitions/FontWeight"
+                },
+                "fontFamily": {
+                    "type": "string",
+                    "enum": [
+                        "sans",
+                        "serif",
+                        "mono"
+                    ]
+                },
+                "lineClamp": {
+                    "type": "number",
+                    "minimum": 1
+                },
+                "wrap": {
+                    "type": "boolean",
+                    "description": "Defaults to `true`."
+                },
+                "html": {
+                    "type": "boolean",
+                    "description": "Sanitizes the text and renders it as HTML."
+                },
+                "markdown": {
+                    "type": "boolean",
+                    "description": "Converts the text from Markdown before sanitizing it. Comes with `html`."
+                },
+                "prose": {
+                    "type": "boolean"
+                },
+                "copyable": {
+                    "type": "boolean"
+                },
+                "copyMessage": {
+                    "type": "string",
+                    "description": "Sent while copying can be on."
+                },
+                "copyMessageDuration": {
+                    "type": "number",
+                    "description": "Defaults to 2000 milliseconds.",
+                    "minimum": 1
+                },
+                "listWithLineBreaks": {
+                    "type": "boolean",
+                    "description": "Puts each item on its own line. Comes with `bulleted`."
+                },
+                "bulleted": {
+                    "type": "boolean"
+                },
+                "limitList": {
+                    "type": "number",
+                    "description": "Shows only this many items until the user expands the list.",
+                    "minimum": 1
+                },
+                "moreListItemsCount": {
+                    "type": "number",
+                    "description": "How many items the server left out of an already shortened list.",
+                    "minimum": 1
                 }
             },
+            "additionalProperties": false,
             "required": [
                 "alignment",
                 "hiddenLabel",
@@ -2249,8 +2339,85 @@
                 "tooltip",
                 "url"
             ],
+            "description": "A labelled read-only text value or list of values. Without `items`, the browser displays `state` itself, so it can follow a state expression."
+        },
+        "TextEntryItem": {
+            "type": "object",
+            "properties": {
+                "prefix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "text": {
+                    "type": "string"
+                },
+                "suffix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "copyableState": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Copied instead of `text`."
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "iconColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "url": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "prefix",
+                "text",
+                "suffix",
+                "copyableState",
+                "color",
+                "icon",
+                "iconColor",
+                "url",
+                "tooltip"
+            ],
             "additionalProperties": false,
-            "description": "A labelled read-only value. Entries have no field name or form state."
+            "description": "One displayed value of a `text-entry`, with its own decorations."
         },
         "RepeatableEntryProps": {
             "type": "object",
@@ -3826,7 +3993,7 @@
                     "$ref": "#/definitions/ActionGroupProps"
                 },
                 "text-entry": {
-                    "$ref": "#/definitions/EntryProps"
+                    "$ref": "#/definitions/TextEntryProps"
                 },
                 "repeatable-entry": {
                     "$ref": "#/definitions/RepeatableEntryProps"
@@ -4050,6 +4217,66 @@
             ],
             "additionalProperties": false,
             "description": "The label and empty state shared by scalar and collection entries."
+        },
+        "EntryProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "inlineLabel": {
+                    "type": "boolean"
+                },
+                "state": {
+                    "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                    ],
+                    "description": "Includes any default. Only null displays the placeholder."
+                },
+                "alignment": {
+                    "$ref": "#/definitions/Alignment"
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "url": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "alignment",
+                "hiddenLabel",
+                "inlineLabel",
+                "label",
+                "openUrlInNewTab",
+                "placeholder",
+                "state",
+                "tooltip",
+                "url"
+            ],
+            "additionalProperties": false,
+            "description": "A labelled read-only value. Entries have no field name or form state."
         },
         "FieldProps": {
             "type": "object",
