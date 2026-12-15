@@ -2294,7 +2294,7 @@ fn field_wrapper() -> Page {
                         .above_label("Above")
                         .below_content([Text::new("Below"), Text::new("More")])
                         .after_label("Removed")
-                        .after_label(None)
+                        .without_after_label()
                         .below_error_message(|context: Context| async move {
                             Ok(format!(
                                 "Status: {}",

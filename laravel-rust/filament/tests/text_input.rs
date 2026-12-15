@@ -388,7 +388,7 @@ async fn a_field_without_wrapper_settings_sends_none_of_their_props() {
                 TextInput::new("code")
                     .inline_label(false)
                     .after_label("Removed")
-                    .after_label(None),
+                    .without_after_label(),
             ])
             .inline_label(true),
         ),

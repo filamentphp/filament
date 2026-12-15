@@ -559,7 +559,7 @@ Fields have slots where you may add text, [schema components](../schemas/overvie
 - `above_error_message()`
 - `below_error_message()`
 
-Pass text, a component, or an array of components. Pass `None` to empty the slot:
+Pass text, a component, or an array of components:
 
 ```rust
 use filament::actions::Action;
@@ -574,6 +574,8 @@ TextInput::new("name")
 ```
 
 <DynamicSetting language="rust" methods="above_label() below_content()" expressions="none" />
+
+Each slot has a remover named after it, such as `without_after_label()`, which removes it.
 
 The `above_error_message()` and `below_error_message()` slots show only while the field has a validation error. With an [inline label](#displaying-a-fields-label-inline), `below_label()` sits under the label, and `above_content()` sits above the input.
 

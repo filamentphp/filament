@@ -492,17 +492,13 @@ impl FieldBase {
         self.surfaces.set(name, modal);
     }
 
-    /// Replaces or empties the content slot `name`, such as `aboveLabel`, keeping its place
-    /// among the others.
+    /// Replaces the content slot `name`, such as `aboveLabel`, keeping its place among the
+    /// others.
     #[doc(hidden)]
     pub fn content_slot<Kind>(&mut self, name: &'static str, content: ContentSlot<Kind>) {
-        let Some(schema) = content.0 else {
-            self.wrapper.content_slots.retain(|(slot, _)| *slot != name);
-            return;
-        };
         let mut slot =
             CustomComponent::new("slot", json!({ "slot": name })).key(format!("@{name}"));
-        slot.schema = schema;
+        slot.schema = content.0;
         let component = slot.into();
 
         match self
@@ -514,6 +510,12 @@ impl FieldBase {
             Some((_, existing)) => *existing = component,
             None => self.wrapper.content_slots.push((name, component)),
         }
+    }
+
+    /// Removes the content slot `name`, such as `aboveLabel`.
+    #[doc(hidden)]
+    pub fn without_content_slot(&mut self, name: &str) {
+        self.wrapper.content_slots.retain(|(slot, _)| *slot != name);
     }
 
     /// `props` with the field's wrapper settings, each only when it's set: its attributes,

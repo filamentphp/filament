@@ -22,12 +22,12 @@ func TestAFieldWithoutWrapperSettingsSendsNoneOfThem(t *testing.T) {
 	}
 }
 
-func TestTextInAContentSlotRendersAsTextAndNilRemovesASlot(t *testing.T) {
+func TestTextInAContentSlotRendersAsTextAndAWithoutMethodRemovesASlot(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewTextInput("name").
 			AfterLabel("Removed").
 			AboveLabel("Above").
-			AfterLabel([]filament.Component(nil)),
+			WithoutAfterLabel(),
 		schemas.NewText("Above"),
 	}))
 

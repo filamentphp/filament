@@ -43,11 +43,10 @@ macro_rules! presentation_builders {
                 self
             }
 
-            /// Sets the icon shown beside the hint, such as `Heroicon::CheckBadge`. `None`
-            /// shows none.
+            /// Sets the icon shown beside the hint, such as `Heroicon::CheckBadge`.
             #[must_use]
-            pub fn hint_icon(mut self, icon: impl Into<crate::props::Prop<Option<String>>>) -> Self {
-                self.$($field).+.hint.icon = Some(icon.into());
+            pub fn hint_icon(mut self, icon: impl Into<crate::props::Prop<String>>) -> Self {
+                self.$($field).+.hint.set_icon(icon.into());
                 self
             }
 

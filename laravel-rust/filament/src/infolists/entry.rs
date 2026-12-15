@@ -240,11 +240,11 @@ impl Entry {
         self
     }
 
-    /// Runs `action` when the value is clicked, or `None` for none. A [`url()`](Self::url)
-    /// takes precedence. An entry without a [`key()`](Self::key) keys its actions by its name.
+    /// Runs `action` when the value is clicked. A [`url()`](Self::url) takes precedence. An
+    /// entry without a [`key()`](Self::key) keys its actions by its name.
     #[must_use]
-    pub fn action(mut self, action: impl Into<Option<Action>>) -> Self {
-        self.settings.action = action.into().map(Box::new);
+    pub fn action(mut self, action: Action) -> Self {
+        self.settings.action = Some(Box::new(action));
         self
     }
 
@@ -399,8 +399,8 @@ macro_rules! entry_builders {
             helper_text: ::std::string::String,
             /// Sets the hint shown beside the label.
             hint: ::std::string::String,
-            /// Sets the icon shown beside the hint. `None` shows none.
-            hint_icon: ::std::option::Option<::std::string::String>,
+            /// Sets the icon shown beside the hint.
+            hint_icon: ::std::string::String,
             /// Sets the tooltip of the hint's icon.
             hint_icon_tooltip: ::std::string::String,
             /// Sets the color of the hint and its icon.
@@ -429,13 +429,9 @@ macro_rules! entry_builders {
                 self
             }
 
-            /// Runs the action when the value is clicked, or `None` for none. A URL takes
-            /// precedence.
+            /// Runs the action when the value is clicked. A URL takes precedence.
             #[must_use]
-            pub fn action(
-                mut self,
-                action: impl Into<::std::option::Option<$crate::actions::Action>>,
-            ) -> Self {
+            pub fn action(mut self, action: $crate::actions::Action) -> Self {
                 self.component = self.component.action(action);
                 self
             }

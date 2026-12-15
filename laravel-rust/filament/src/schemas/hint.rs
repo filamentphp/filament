@@ -60,6 +60,12 @@ impl Hint {
         self.actions.push(actions);
     }
 
+    /// Sets the icon that `hint_icon()` takes.
+    #[doc(hidden)]
+    pub fn set_icon(&mut self, icon: Prop<String>) {
+        self.icon = Some(icon.optional());
+    }
+
     /// Adds the actions that `hint_actions()` takes.
     #[doc(hidden)]
     pub fn add_schema<Kind>(&mut self, actions: ComponentSchema<Kind>) {

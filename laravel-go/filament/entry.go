@@ -176,7 +176,7 @@ func (e *EntryBase[Self]) EmptyTooltip[V string | func(ctx *Context) (string, er
 }
 
 // Action runs action when the entry's value is clicked. A URL takes
-// precedence. Pass nil to remove it.
+// precedence.
 func (e *EntryBase[Self]) Action(action ActionGroupItem) Self {
 	e.action = action
 

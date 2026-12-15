@@ -615,6 +615,8 @@ forms.NewTextInput("name").
 
 <DynamicSetting language="go" methods="AboveLabel() BelowContent()" expressions="none" />
 
+Each slot has a remover named after it, such as `WithoutAfterLabel()`, which removes it.
+
 The `AboveErrorMessage()` and `BelowErrorMessage()` slots show only while the field has a validation error. With an [inline label](#displaying-a-fields-label-inline), `BelowLabel()` sits under the label, and `AboveContent()` sits above the input.
 
 ## Adding extra HTML attributes to a field

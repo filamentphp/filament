@@ -244,7 +244,7 @@ infolists.NewTextEntry("nickname").
 
 ### Running an action when an entry is clicked
 
-Pass an [action](../actions/overview) to `Action()` to run it when the value is clicked. The value becomes the action's button, and a `URL()` takes precedence. Pass `nil` to remove it:
+Pass an [action](../actions/overview) to `Action()` to run it when the value is clicked. The value becomes the action's button, and a `URL()` takes precedence:
 
 ```go
 import (

@@ -3066,7 +3066,7 @@ func fieldWrapperConformancePage() *filament.Page {
 				AboveLabel("Above").
 				BelowContent([]filament.Component{schemas.NewText("Below"), schemas.NewText("More")}).
 				AfterLabel("Removed").
-				AfterLabel([]filament.Component(nil)).
+				WithoutAfterLabel().
 				BelowErrorMessage(func(ctx *filament.Context) (string, error) {
 					return "Status: " + ctx.String("status"), nil
 				}),
