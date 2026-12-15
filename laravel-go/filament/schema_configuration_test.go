@@ -13,11 +13,11 @@ func TestSchemaLayoutRejectsInvalidSettings(t *testing.T) {
 		name      string
 		configure func()
 	}{
-		{"zero columns", func() { filament.NewSchema(nil).Columns(0) }},
-		{"negative columns", func() { filament.NewSchema(nil).Columns(-1) }},
-		{"empty columns", func() { filament.NewSchema(nil).Columns(filament.Columns{}) }},
-		{"unknown breakpoint", func() { filament.NewSchema(nil).Columns(filament.Columns{"xs": 1}) }},
-		{"zero at breakpoint", func() { filament.NewSchema(nil).Columns(filament.Columns{"sm": 2, "lg": 0}) }},
+		{"zero columns", func() { filament.NewSchema().Columns(0) }},
+		{"negative columns", func() { filament.NewSchema().Columns(-1) }},
+		{"empty columns", func() { filament.NewSchema().Columns(filament.Columns{}) }},
+		{"unknown breakpoint", func() { filament.NewSchema().Columns(filament.Columns{"xs": 1}) }},
+		{"zero at breakpoint", func() { filament.NewSchema().Columns(filament.Columns{"sm": 2, "lg": 0}) }},
 		{"zero section columns", func() { schemas.NewSection("Billing").Columns(0) }},
 		{"empty item columns", func() { forms.NewRepeater("rows").DefaultItems(0).Columns(filament.Columns{}) }},
 		{"zero span", func() { forms.NewForm("edit").ColumnSpan(0) }},
@@ -89,10 +89,10 @@ func TestTextRejectsChildrenAndSchemaCallbacksWithoutRunningThem(t *testing.T) {
 			text.Schema([]filament.Component{forms.NewTextInput("unseen").Required(true)})
 		}},
 		{"schema", func(text *schemas.Text) {
-			text.Schema(filament.NewSchema([]filament.Component{forms.NewTextInput("unseen").Required(true)}))
+			text.Schema(filament.NewSchema(forms.NewTextInput("unseen").Required(true)))
 		}},
-		{"empty schema with columns", func(text *schemas.Text) { text.Schema(filament.NewSchema(nil).Columns(2)) }},
-		{"empty schema with gap", func(text *schemas.Text) { text.Schema(filament.NewSchema(nil).Gap(false)) }},
+		{"empty schema with columns", func(text *schemas.Text) { text.Schema(filament.NewSchema().Columns(2)) }},
+		{"empty schema with gap", func(text *schemas.Text) { text.Schema(filament.NewSchema().Gap(false)) }},
 		{"components callback", func(text *schemas.Text) {
 			text.Schema(func(*filament.Context) ([]filament.Component, error) {
 				t.Error("a text schema callback ran")
@@ -102,7 +102,7 @@ func TestTextRejectsChildrenAndSchemaCallbacksWithoutRunningThem(t *testing.T) {
 		{"schema callback", func(text *schemas.Text) {
 			text.Schema(func(*filament.Context) (*filament.Schema, error) {
 				t.Error("a text schema callback ran")
-				return filament.NewSchema(nil), nil
+				return filament.NewSchema(), nil
 			})
 		}},
 		{"base components", func(text *schemas.Text) {
@@ -140,10 +140,10 @@ func TestTextRejectsChildrenAndSchemaCallbacksWithoutRunningThem(t *testing.T) {
 func TestTextAcceptsEmptyFixedSchemas(t *testing.T) {
 	text := schemas.NewText("Base")
 	base := &text.ComponentBase
-	base.Schema(filament.NewSchema(nil))
+	base.Schema(filament.NewSchema())
 	client := newPage(t,
 		schemas.NewText("Slice").Schema([]filament.Component{}),
-		schemas.NewText("Schema").Schema(filament.NewSchema(nil)),
+		schemas.NewText("Schema").Schema(filament.NewSchema()),
 		schemas.NewText("Nil").Schema((*filament.Schema)(nil)),
 		text,
 	)
@@ -159,7 +159,7 @@ func TestSchemaAssignmentsSnapshotConfigurationWithoutCloningComponents(t *testi
 	text := schemas.NewText("Original")
 	components := []filament.Component{text}
 	columns := filament.Columns{"default": 2, "sm": 1, "2xl": 4}
-	schema := filament.NewSchema(components).Columns(columns).Dense(true)
+	schema := filament.NewSchema(components...).Columns(columns).Dense(true)
 	columns["sm"] = 3
 	components[0] = schemas.NewText("Replaced in source slice")
 	section := schemas.NewSection("Section").Schema(schema)
@@ -190,17 +190,17 @@ func TestSchemaAssignmentsSnapshotConfigurationWithoutCloningComponents(t *testi
 func TestLayoutSettersReplaceOnlyTheirOwnSetting(t *testing.T) {
 	spans := filament.ColumnSpans{"default": {Full: true}, "md": {Count: 1}, "2xl": {Count: 2}}
 	card := newCard().ColumnSpan(3).ColumnSpan(spans).
-		Schema(filament.NewSchema(nil).Columns(3).Dense(true).Columns(1))
+		Schema(filament.NewSchema().Columns(3).Dense(true).Columns(1))
 	clear(spans)
 	client := newPage(t, card,
 		forms.NewForm("edit").ColumnSpanFull().ColumnSpan(2).
-			Schema(filament.NewSchema([]filament.Component{
+			Schema(filament.NewSchema(
 				newRating("score").ColumnSpan(2).ColumnSpanFull().Stars(3),
 				newRating("bonus").ColumnSpanFull().ColumnSpan(1),
 				forms.NewTextInput("private").ColumnSpanFull().Hidden(true),
-			}).Columns(3).Columns(filament.Columns{"xl": 1}).Gap(false).Gap(true)),
+			).Columns(3).Columns(filament.Columns{"xl": 1}).Gap(false).Gap(true)),
 		schemas.NewSection("Reset").ColumnSpanFull().ColumnSpan(1).
-			Schema(filament.NewSchema(nil).Columns(filament.Columns{"sm": 2}).Columns(1)),
+			Schema(filament.NewSchema().Columns(filament.Columns{"sm": 2}).Columns(1)),
 	)
 	client.Get(editPage).AssertOK().
 		AssertPropMissing("page.schemaLayout").
@@ -216,7 +216,7 @@ func TestLayoutSettersReplaceOnlyTheirOwnSetting(t *testing.T) {
 }
 
 func TestDirectLayoutOverridesOnlyTheCorrespondingSchemaSettingsInEitherOrder(t *testing.T) {
-	schema := filament.NewSchema([]filament.Component{schemas.NewText("Shared")}).Columns(3).Dense(true)
+	schema := filament.NewSchema(schemas.NewText("Shared")).Columns(3).Dense(true)
 	columns := filament.Columns{"md": 2}
 	card := newCard().Columns(4).Columns(columns).Schema(schema)
 	clear(columns)
@@ -237,7 +237,7 @@ func TestSchemaCallbacksAreDeferredAndLastAssignmentWins(t *testing.T) {
 	calls := 0
 	callback := func(*filament.Context) (*filament.Schema, error) {
 		calls++
-		return filament.NewSchema([]filament.Component{schemas.NewText("Dynamic")}).Columns(3).Dense(true), nil
+		return filament.NewSchema(schemas.NewText("Dynamic")).Columns(3).Dense(true), nil
 	}
 	section := schemas.NewSection("Dynamic").Schema([]filament.Component{schemas.NewText("Old")}).
 		Gap(false).Schema(callback).Gap(true).Dense(false)
@@ -257,13 +257,13 @@ func TestSchemaCallbacksAreDeferredAndLastAssignmentWins(t *testing.T) {
 }
 
 func TestSchemaContainersRetainFixedStartupChecks(t *testing.T) {
-	panel := filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema([]filament.Component{
-		forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{
-			schemas.NewSection("Fixed").Schema(filament.NewSchema([]filament.Component{
+	panel := filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(
+		forms.NewForm("form").Schema(filament.NewSchema(
+			schemas.NewSection("Fixed").Schema(filament.NewSchema(
 				forms.NewTextInput("name"), forms.NewTextInput("name"),
-			}).Columns(2)),
-		}).Columns(2)),
-	}).Columns(2)))
+			).Columns(2)),
+		).Columns(2)),
+	).Columns(2)))
 	if err := startupError(panel); err == nil {
 		t.Fatal("got no startup error for duplicate fixed keys")
 	}

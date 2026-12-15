@@ -2113,17 +2113,17 @@ func dynamicItemsConformancePage() *filament.Page {
 		forms.NewRepeater("rows").DefaultItems(0).Cloneable(true).AddBetween(true).Gap(true).Dense(true).Schema(func(ctx *filament.Context) (*filament.Schema, error) {
 			kind := ctx.String("kind")
 			if kind == "duplicate-key" {
-				return filament.NewSchema([]filament.Component{forms.NewTextInput("same"), forms.NewTextInput("same")}), nil
+				return filament.NewSchema(forms.NewTextInput("same"), forms.NewTextInput("same")), nil
 			}
 			if kind == "overlap" {
-				return filament.NewSchema([]filament.Component{forms.NewTextInput("value"), forms.NewTextInput("value.child")}), nil
+				return filament.NewSchema(forms.NewTextInput("value"), forms.NewTextInput("value.child")), nil
 			}
 			parts := newConformanceChecklist("parts")
 			parts.schema = filament.NewProp[*filament.Schema](func(ctx *filament.Context) (*filament.Schema, error) {
-				return filament.NewSchema([]filament.Component{
+				return filament.NewSchema(
 					forms.NewTextInput("value").Default(ctx.String("../../kind")),
 					schemas.NewText(fmt.Sprintf("%s:%d", ctx.ItemKey(), ctx.ItemIndex())).Key("position"),
-				}), nil
+				), nil
 			})
 			branch := forms.NewTextInput("name").Default("Ada").Required(true).HelperText(func(ctx *filament.Context) (string, error) { return ctx.String("name"), nil })
 			columns := 1
@@ -2132,7 +2132,7 @@ func dynamicItemsConformancePage() *filament.Page {
 				columns = 2
 			}
 
-			return filament.NewSchema([]filament.Component{
+			return filament.NewSchema(
 				forms.NewTextInput("kind").Default("person").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
 					if ctx.String("kind") == "hook" {
 						ctx.Set("kind", "company")
@@ -2143,7 +2143,7 @@ func dynamicItemsConformancePage() *filament.Page {
 				schemas.NewText(fmt.Sprintf("%s:%d:%s", ctx.ItemKey(), ctx.ItemIndex(), ctx.String("../../prefix"))).Key("position"),
 				branch,
 				parts,
-			}).Columns(columns).Gap(false), nil
+			).Columns(columns).Gap(false), nil
 		}),
 	)})
 }
@@ -2159,7 +2159,7 @@ type conformanceChecklist struct {
 var _ filament.Field = (*conformanceChecklist)(nil)
 
 func newConformanceChecklist(name string, schema ...filament.Component) *conformanceChecklist {
-	checklist := &conformanceChecklist{schema: filament.NewProp[*filament.Schema](filament.NewSchema(schema))}
+	checklist := &conformanceChecklist{schema: filament.NewProp[*filament.Schema](filament.NewSchema(schema...))}
 	checklist.FieldBase = filament.NewFieldBase(checklist, "checklist", name)
 
 	return checklist
@@ -3047,7 +3047,7 @@ func navigationConformancePanel() *filament.Panel {
 }
 
 func entryWrapperConformancePage() *filament.Page {
-	return filament.NewPage("entry-wrapper").Content(filament.NewSchema([]filament.Component{
+	return filament.NewPage("entry-wrapper").Content(filament.NewSchema(
 		infolists.NewTextEntry("name").
 			Hint("Public").
 			HintIcon(filament.HeroiconOutlinedInformationCircle).
@@ -3063,12 +3063,12 @@ func entryWrapperConformancePage() *filament.Page {
 			MergeExtraEntryWrapperAttributes(map[string]string{"class": "two"}),
 		infolists.NewTextEntry("nickname").Placeholder("None").Tooltip("Hidden").EmptyTooltip("No nickname yet"),
 		infolists.NewRepeatableEntry("teams").Hint("Teams").HelperText("Every team").Schema([]filament.Component{infolists.NewTextEntry("name")}),
-	}).Subject(filament.NewMapSubject(map[string]any{"name": "Ada", "teams": []any{map[string]any{"name": "Design"}}})))
+	).Subject(filament.NewMapSubject(map[string]any{"name": "Ada", "teams": []any{map[string]any{"name": "Design"}}})))
 }
 
 func fieldWrapperConformancePage() *filament.Page {
 	return filament.NewPage("field-wrapper").Content([]filament.Component{
-		forms.NewForm("wrapper").Schema(filament.NewSchema([]filament.Component{
+		forms.NewForm("wrapper").Schema(filament.NewSchema(
 			forms.NewTextInput("name").
 				Hint("Max 20").
 				HintIcon(filament.HeroiconOutlinedInformationCircle).
@@ -3094,7 +3094,7 @@ func fieldWrapperConformancePage() *filament.Page {
 					return "Status: " + ctx.String("status"), nil
 				}),
 			forms.NewTextInput("status").Default("draft").InlineLabel(false),
-		}).InlineLabel(true)),
+		).InlineLabel(true)),
 		schemas.NewSection("Details").ExtraAttributes(map[string]string{"data-section": "details"}).Schema([]filament.Component{
 			schemas.NewText("Note").ExtraAttributes(map[string]string{"data-text": "note"}),
 			schemas.NewUnorderedList([]string{"Terms"}).ExtraAttributes(map[string]string{"data-list": "terms"}),

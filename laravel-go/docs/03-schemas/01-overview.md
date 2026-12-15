@@ -56,7 +56,7 @@ schemas.NewSection("Address").
 
 Each schema starts with one column and the usual spacing. Nested schemas and named slots have independent layouts. On a repeater, these methods arrange the fields inside each item, not the list of items. `schemas.Text` panics on a child layout, and fields such as `forms.TextInput` and `forms.Select` have no layout methods.
 
-You can also set `Columns()` and `Gap()` on a `*filament.Schema` and pass it to `Schema()`, such as `filament.NewSchema(components).Columns(2)`. Use this approach for a page's layout or to reuse a layout. A schema doesn't add a key or state path. It inherits its [subject](../forms/subjects) unless you set `Subject()` on it. Each form still owns its state and persistence independently.
+You can also set `Columns()` and `Gap()` on a `*filament.Schema` and pass it to `Schema()`, such as `filament.NewSchema(components...).Columns(2)`. Use this approach for a page's layout or to reuse a layout. A schema doesn't add a key or state path. It inherits its [subject](../forms/subjects) unless you set `Subject()` on it. Each form still owns its state and persistence independently.
 
 Each setting on the component overrides only the matching setting on the `Schema`, even if you call `Schema()` later or return the `Schema` from a callback. For example, calling `Columns(1)` on a section forces one column but keeps the schema's gap. The last call to each method wins.
 

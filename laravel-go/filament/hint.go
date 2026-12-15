@@ -103,7 +103,7 @@ func (h *hintSettings) hintSlots(prefix string) []*slot {
 				}
 			}
 
-			return NewSchema(components), nil
+			return NewSchema(components...), nil
 		}})}
 	}
 

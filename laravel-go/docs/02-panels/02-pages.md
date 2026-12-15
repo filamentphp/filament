@@ -26,7 +26,7 @@ filament.NewPage("dashboard").
 
 You do not need to create a React page for each Go page. Filament renders the content using its shared `filament/Page` frontend page.
 
-`Content()` accepts a `[]filament.Component`, which uses the default one-column layout, or a `*filament.Schema`, such as `filament.NewSchema([]filament.Component{...}).Columns(2)`. See [configuring the layout](../schemas/overview#setting-columns).
+`Content()` accepts a `[]filament.Component`, which uses the default one-column layout, or a `*filament.Schema`, such as `filament.NewSchema(components...).Columns(2)`. See [configuring the layout](../schemas/overview#setting-columns).
 
 ## Defining a page in its own file
 

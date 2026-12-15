@@ -907,7 +907,7 @@ func TestModalCallbacksCustomizeTheCurrentDialogOnceInDeclarationOrder(t *testin
 }
 
 func TestConfirmationIsIndependentOfModalSettingsAndCannotBypassRequiredInput(t *testing.T) {
-	modal := actions.NewModal().Heading("Custom").Schema(filament.NewSchema(nil).Columns(2)).Lazy(false)
+	modal := actions.NewModal().Heading("Custom").Schema(filament.NewSchema().Columns(2)).Lazy(false)
 	unused := func(*filament.Context) (bool, error) { panic("unused confirmation ran") }
 	client := newPage(t, schemas.NewSection("Tools").Key("tools").Schema([]filament.Component{
 		actions.NewAction("open").URL("/admin").Modal(modal).Modal(func(modal *actions.Modal) *actions.Modal { return modal.Heading("Open?") }).RequiresConfirmation(false).
@@ -915,7 +915,7 @@ func TestConfirmationIsIndependentOfModalSettingsAndCannotBypassRequiredInput(t 
 		actions.NewAction("leave").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })).
 			RequiresConfirmation(true).Modal(func(modal *actions.Modal) { modal.Heading("Old") }).Modal(modal).
 			CancelParentActions(true).CancelParentActionsOnClose("editor"),
-		actions.NewAction("edit").Schema(filament.NewSchema([]filament.Component{forms.NewTextInput("title")}).Columns(3)).Modal(modal).RequiresConfirmation(unused).
+		actions.NewAction("edit").Schema(filament.NewSchema(forms.NewTextInput("title")).Columns(3)).Modal(modal).RequiresConfirmation(unused).
 			Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })),
 		actions.NewAction("help").RequiresConfirmation(unused).Modal(actions.NewModal().Lazy(false)).Schema([]filament.Component{schemas.NewText("Details")}),
 		actions.NewAction("next").URL("/next").RequiresConfirmation(unused).Modal(actions.NewModal().Schema([]filament.Component{schemas.NewText("Details")})),
@@ -1141,8 +1141,8 @@ func TestNestedRepeaterActionsUseOnlyTheirOwnCollectionSelectorsAndKeepTheirSubj
 		}), nil
 	}
 	members := forms.NewRepeater("members").DefaultItems(0).AddAction(configure).DeleteAction(configure).
-		Schema(filament.NewSchema([]filament.Component{forms.NewTextInput("name")}).Subject(filament.NewMapSubject(map[string]any{"name": "Member"})))
-	teams := forms.NewRepeater("teams").DefaultItems(0).Schema(filament.NewSchema([]filament.Component{members}).Subject(filament.NewMapSubject(map[string]any{"name": "Team"})))
+		Schema(filament.NewSchema(forms.NewTextInput("name")).Subject(filament.NewMapSubject(map[string]any{"name": "Member"})))
+	teams := forms.NewRepeater("teams").DefaultItems(0).Schema(filament.NewSchema(members).Subject(filament.NewMapSubject(map[string]any{"name": "Team"})))
 	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"teams": map[string]any{"outer": map[string]any{
 			"members": map[string]any{"inner": map[string]any{"name": "Ada"}},
@@ -1176,7 +1176,7 @@ func TestRepeaterActionsInheritItemSubjectsAndSelectorsWithoutExposingSelectorsT
 			return false, nil
 		}), nil
 	}).Schema(func(ctx *filament.Context) (*filament.Schema, error) {
-		return filament.NewSchema([]filament.Component{
+		return filament.NewSchema(
 			schemas.NewSection("Member").Hidden(func(ctx *filament.Context) (bool, error) {
 				return ctx.ItemKey() != "" || ctx.ItemIndex() != -1, nil
 			}).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
@@ -1190,7 +1190,7 @@ func TestRepeaterActionsInheritItemSubjectsAndSelectorsWithoutExposingSelectorsT
 					return []filament.Component{inspect}, nil
 				})}, nil
 			}),
-		}).Subject(filament.NewMapSubject(map[string]any{"key": ctx.ItemKey()})), nil
+		).Subject(filament.NewMapSubject(map[string]any{"key": ctx.ItemKey()})), nil
 	})
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{rows}))
 	state := map[string]any{"members": []string{"row"}}

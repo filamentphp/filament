@@ -87,7 +87,7 @@ type Schema struct {
 }
 
 // NewSchema returns a one-column schema containing components.
-func NewSchema(components []Component) *Schema {
+func NewSchema(components ...Component) *Schema {
 	return (&Schema{}).Components(components)
 }
 
@@ -219,7 +219,7 @@ func NewColumns[V int | Columns](columns V) Columns {
 
 func (s *Schema) snapshot() *Schema {
 	if s == nil {
-		return NewSchema(nil)
+		return NewSchema()
 	}
 
 	// Setters replace the layout's private map, never mutating it in place.
@@ -290,7 +290,7 @@ func checkBreakpoints[V any](values map[string]V) {
 func fixedSchema[V []Component | *Schema](value V) *Schema {
 	switch value := any(value).(type) {
 	case []Component:
-		return NewSchema(value)
+		return NewSchema(value...)
 	case *Schema:
 		return value.snapshot()
 	}
@@ -301,13 +301,13 @@ func fixedSchema[V []Component | *Schema](value V) *Schema {
 func schemaSetting[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](value V) Prop[*Schema] {
 	switch value := any(value).(type) {
 	case []Component:
-		return fixed(NewSchema(value))
+		return fixed(NewSchema(value...))
 	case *Schema:
 		return fixed(value.snapshot())
 	case func(*Context) ([]Component, error):
 		return Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
 			components, err := value(ctx)
-			return NewSchema(components), err
+			return NewSchema(components...), err
 		}}
 	case func(*Context) (*Schema, error):
 		return Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {

@@ -12,14 +12,14 @@ import (
 	"github.com/filamentphp/filament-laravel-go/infolists"
 )
 
-filament.NewSchema([]filament.Component{
+filament.NewSchema(
 	infolists.NewRepeatableEntry("team.members").
 		Placeholder("No members").
 		Schema([]filament.Component{
 			infolists.NewTextEntry("name"),
 			infolists.NewTextEntry("role"),
 		}),
-}).
+).
 	Subject(filament.NewMapSubject(map[string]any{
 		"team": map[string]any{"members": []any{
 			map[string]any{"name": "Ada", "role": "Team lead"},
@@ -198,11 +198,11 @@ forms.NewForm("directory").
 		forms.NewRepeater("members").
 			Schema([]filament.Component{forms.NewTextInput("name")}),
 		schemas.NewSection("Preview").
-			Schema(filament.NewSchema([]filament.Component{
+			Schema(filament.NewSchema(
 				infolists.NewRepeatableEntry("members").
 					Placeholder("No members").
 					Schema([]filament.Component{infolists.NewTextEntry("name")}),
-			}).
+			).
 				FromState(true)),
 	})
 ```

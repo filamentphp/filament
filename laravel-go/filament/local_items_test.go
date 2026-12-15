@@ -20,14 +20,14 @@ func TestLocalItemsRenderNestedPreviewsAndScopedExpressionsEvenWhenEmpty(t *test
 					Default("member").Required(filament.State("../../name").IsFilled()),
 			}),
 		}),
-		schemas.NewSection("Directory").Schema(filament.NewSchema([]filament.Component{
+		schemas.NewSection("Directory").Schema(filament.NewSchema(
 			infolists.NewRepeatableEntry("teams").Grid(2).Schema([]filament.Component{
 				infolists.NewTextEntry("name"),
 				infolists.NewRepeatableEntry("members").Table(columns).Schema([]filament.Component{
 					infolists.NewTextEntry("role").State(filament.Switch(filament.State("role"), "", filament.Case("member", "Member"))),
 				}),
 			}),
-		}).FromState(true)),
+		).FromState(true)),
 	}))
 
 	const local = "page.schema.0.props.localItems."
@@ -130,7 +130,7 @@ func TestLocalItemsKeepPositionsAndPreviewBindingsWithoutRenderingUnrelatedCompo
 			headings++
 
 			return "Teams", nil
-		}).Schema(filament.NewSchema([]filament.Component{
+		}).Schema(filament.NewSchema(
 			schemas.NewText(func(*filament.Context) (string, error) {
 				paragraphs++
 
@@ -138,7 +138,7 @@ func TestLocalItemsKeepPositionsAndPreviewBindingsWithoutRenderingUnrelatedCompo
 			}),
 			forms.NewRepeater("teams").DefaultItems(0).Simple(forms.NewTextInput("name").Default("Team")),
 			infolists.NewRepeatableEntry("teams").Schema([]filament.Component{infolists.NewTextEntry("/owner")}),
-		}).FromState(true)),
+		).FromState(true)),
 	}))
 	const schema = "page.schema.0.props.localItems.schema."
 	const body = schema + "3.schema."
@@ -163,13 +163,13 @@ func TestLocalItemsSkipServerDefaultsOnlyForTheCollectionAddingThatField(t *test
 		forms.NewSelect("roles").Default(func(*filament.Context) ([]string, error) { panic("default") }),
 		forms.NewTextInput("name").Default(filament.When(filament.State("role").IsFilled(), "Ada", "Grace")),
 	} {
-		client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{
+		client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
 			forms.NewRepeater("teams").DefaultItems(0).Simple(forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
 				schemas.NewSection("Member").Schema([]filament.Component{field}),
 				forms.NewTextInput("role").Default("staff"),
 			})),
 			infolists.NewRepeatableEntry("teams").Schema([]filament.Component{infolists.NewRepeatableEntry("members")}),
-		}).FromState(true)))
+		).FromState(true)))
 		const local = "page.schema.0.props.localItems."
 		client.Get(editPage).AssertOK().
 			AssertProp(local+"fields", map[string]any{
@@ -271,9 +271,9 @@ func TestLocalItemsRejectSkippedOrMisalignedPreviewSourcesAndUncountedRows(t *te
 		"dotted sibling": forms.NewTextInput("teams.count.summary"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{
+			client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
 				forms.NewRepeater("teams").DefaultItems(0).Simple(forms.NewRepeater("members").DefaultItems(0)), component,
-			}).FromState(true)))
+			).FromState(true)))
 			client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.localItems")
 		})
 	}
@@ -292,9 +292,9 @@ func TestLocalItemsRequireADirectPreviewWithoutServerCallbacks(t *testing.T) {
 			infolists.NewRepeatableEntry("members").MaxItemsForProcessing(func(*filament.Context) (int, error) { panic("preview limit") }),
 		}),
 	} {
-		client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{
+		client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
 			forms.NewRepeater("teams").DefaultItems(0).Simple(forms.NewTextInput("name")), preview,
-		}).FromState(true)))
+		).FromState(true)))
 		client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.localItems")
 	}
 }

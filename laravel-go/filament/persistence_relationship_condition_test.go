@@ -820,10 +820,10 @@ func TestRelationshipItemsPreviewFieldsOnlyAfterResolvingSubjectsVisibilityAndSc
 		})
 	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Persistence(filament.NewModelPersistence[persistedArticle]().
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
-		Schema(filament.NewSchema([]filament.Component{
+		Schema(filament.NewSchema(
 			forms.NewTextInput("title"),
 			forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{details}),
-		}).FromState(true)))
+		).FromState(true)))
 	if err := model.Create(client.Context(), &article); err != nil {
 		t.Fatal(err)
 	}
@@ -837,7 +837,7 @@ func TestRelationshipItemSelectorsAreOnlyAvailableToTheItemSchemaAndItsSubject(t
 	for _, dynamic := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dynamic=%t", dynamic), func(t *testing.T) {
 			article := conditionalCollectionArticle{Title: "Article", Owner: "Editor"}
-			details := filament.NewSchema([]filament.Component{infolists.NewTextEntry("name")}).
+			details := filament.NewSchema(infolists.NewTextEntry("name")).
 				Subject(filament.NewSubject[map[string]any]().ResolveUsing(func(ctx *filament.Context) (*map[string]any, error) {
 					if ctx.ItemKey() != "" || ctx.ItemIndex() != -1 {
 						t.Errorf("got descendant item selectors %q, %d, want none", ctx.ItemKey(), ctx.ItemIndex())
@@ -848,7 +848,7 @@ func TestRelationshipItemSelectorsAreOnlyAvailableToTheItemSchemaAndItsSubject(t
 
 					return ctx.Subject[map[string]any]()
 				}))
-			item := filament.NewSchema([]filament.Component{
+			item := filament.NewSchema(
 				forms.NewTextInput("body"),
 				schemas.NewSection("Details").Schema(details),
 				forms.NewRepeater("annotations").DefaultItems(0).Relationship[conditionalNote, persistedAnnotation]("Annotations").
@@ -858,7 +858,7 @@ func TestRelationshipItemSelectorsAreOnlyAvailableToTheItemSchemaAndItsSubject(t
 					Schema(func(*filament.Context) ([]filament.Component, error) {
 						return nil, errors.New("the hidden annotation schema was evaluated")
 					}),
-			}).Subject(filament.NewSubject[map[string]any]().ResolveUsing(func(ctx *filament.Context) (*map[string]any, error) {
+			).Subject(filament.NewSubject[map[string]any]().ResolveUsing(func(ctx *filament.Context) (*map[string]any, error) {
 				if ctx.ItemKey() != "0" || ctx.ItemIndex() != 0 {
 					t.Errorf("got item subject selectors %q, %d, want 0, 0", ctx.ItemKey(), ctx.ItemIndex())
 				}
@@ -1629,7 +1629,7 @@ func TestRevealingAnOwnedCollectionLoadsAuthorizedRowsAndOnlyWritesSubmittedColl
 }
 
 func TestTransformCreatedRowsDoNotPassItemSelectorsToDescendants(t *testing.T) {
-	details := filament.NewSchema([]filament.Component{forms.NewTextInput("body")}).
+	details := filament.NewSchema(forms.NewTextInput("body")).
 		Subject(filament.NewSubject[persistedNote]().ResolveUsing(func(ctx *filament.Context) (*persistedNote, error) {
 			if ctx.ItemKey() != "" || ctx.ItemIndex() != -1 {
 				t.Errorf("got descendant item selectors %q, %d, want none", ctx.ItemKey(), ctx.ItemIndex())

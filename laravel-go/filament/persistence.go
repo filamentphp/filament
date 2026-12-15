@@ -1410,7 +1410,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 						return ownHidden.resolve(at(here, callbackScope, here.State), here.State)
 					}}
 				}
-				body, slots, dynamic = NewSchema([]Component{wrapper}), nil, nil
+				body, slots, dynamic = NewSchema(wrapper), nil, nil
 			} else if !p.deleting && !hidden {
 				if ownHidden.expr == nil {
 					var err error

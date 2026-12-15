@@ -43,7 +43,7 @@ type CollectionBase[Self any] struct {
 
 // NewCollectionBase creates a collection field with an empty item schema.
 func NewCollectionBase[Self any](self Self, kind, name string) CollectionBase[Self] {
-	return CollectionBase[Self]{FieldBase: NewFieldBase(self, kind, name), schema: fixed(NewSchema(nil))}
+	return CollectionBase[Self]{FieldBase: NewFieldBase(self, kind, name), schema: fixed(NewSchema())}
 }
 
 // Columns overrides [Schema.Columns] inside each item, even when Schema is
@@ -109,7 +109,7 @@ func (r *CollectionBase[Self]) Validate() error {
 // as []any{map[string]any{"email": "dan@example.com"}}. It replaces
 // [CollectionBase.Schema].
 func (r *CollectionBase[Self]) Simple(field Field) Self {
-	r.schema = fixed(NewSchema([]Component{field}))
+	r.schema = fixed(NewSchema(field))
 	r.simpleItem = field.base().name
 
 	return r.self

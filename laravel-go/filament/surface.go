@@ -140,7 +140,7 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 		if index < 0 || resolved.entries[index].form() == nil {
 			return nil, fmt.Errorf("filament: ParentForm must address a local form: %q", key)
 		}
-		projected := modalSlot("modalFooter", NewSchema(bound[key]))
+		projected := modalSlot("modalFooter", NewSchema(bound[key]...))
 		form := newModalForm(key)
 		form.formSettings = *resolved.entries[index].form()
 		form.schema = form.schema.snapshot()
@@ -148,7 +148,7 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 		resolved.entries[index].component = form
 		// Live trees enter each form separately, but startup has already walked it.
 		if !mode.live {
-			if err := resolved.walk(NewSchema([]Component{projected}), levels(key), nil, index, mode); err != nil {
+			if err := resolved.walk(NewSchema(projected), levels(key), nil, index, mode); err != nil {
 				return nil, err
 			}
 		}

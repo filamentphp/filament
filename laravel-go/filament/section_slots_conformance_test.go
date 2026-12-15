@@ -30,7 +30,7 @@ func sectionSlotsConformancePage() *filament.Page {
 					}
 				}
 
-				return filament.NewSchema(children).Columns(2), nil
+				return filament.NewSchema(children...).Columns(2), nil
 			}).
 			Footer([]filament.Component{forms.NewTextInput("note").Default("Footer").Required(true), tool()}).
 			Schema([]filament.Component{forms.NewTextInput("mode").Default("monthly").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"afterHeader"})}),

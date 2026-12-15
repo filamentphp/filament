@@ -16,9 +16,9 @@ import (
 	"github.com/filamentphp/filament-laravel-go/infolists"
 )
 
-filament.NewSchema([]filament.Component{
+filament.NewSchema(
 	infolists.NewTextEntry("customer.contacts.0.display_name"),
-}).
+).
 	Subject(filament.NewMapSubject(map[string]any{
 		"customer": map[string]any{"contacts": []any{map[string]any{"display_name": "Ada"}}},
 	}))
@@ -47,7 +47,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
-filament.NewSchema([]filament.Component{
+filament.NewSchema(
 	schemas.NewSection("Account").
 		StatePath("account").
 		Schema([]filament.Component{
@@ -60,7 +60,7 @@ filament.NewSchema([]filament.Component{
 						InlineLabel(false),
 				}),
 		}),
-}).
+).
 	Subject(filament.NewMapSubject(map[string]any{
 		"account": map[string]any{
 			"name":     "Acme",
@@ -177,7 +177,7 @@ import (
 func planDetails() *filament.Schema {
 	plan := infolists.NewTextEntry("plan")
 
-	return filament.NewSchema([]filament.Component{
+	return filament.NewSchema(
 		plan.
 			Visible(func(ctx *filament.Context) (bool, error) {
 				state, err := plan.ResolveState(ctx)
@@ -198,7 +198,7 @@ func planDetails() *filament.Schema {
 
 				return state == nil, err
 			}),
-	}).
+	).
 		Subject(filament.NewMapSubject(map[string]any{"plan": "Enterprise"}))
 }
 ```
@@ -323,10 +323,10 @@ forms.NewForm("edit").
 					Label("Original city"),
 				forms.NewTextInput("city"),
 				schemas.NewSection("Preview").
-					Schema(filament.NewSchema([]filament.Component{
+					Schema(filament.NewSchema(
 						infolists.NewTextEntry("city").
 							Default("Unknown"),
-					}).
+					).
 						FromState(true)),
 			}),
 	})

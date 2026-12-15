@@ -243,11 +243,11 @@ import (
 )
 
 forms.NewForm("settings").
-	Schema(filament.NewSchema([]filament.Component{
+	Schema(filament.NewSchema(
 		forms.NewTextInput("site_name"),
 		forms.NewTextInput("support_email").
 			InlineLabel(false),
-	}).InlineLabel(true))
+	).InlineLabel(true))
 ```
 
 ## Adding a hint to a field

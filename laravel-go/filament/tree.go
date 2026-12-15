@@ -545,7 +545,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			}
 			buttons := component.base().buttons
 			if slots := buttons.slots(index, "", -1, 0); len(slots) > 0 {
-				if err := t.walk(NewSchema(slots), fieldKeys, fieldState, index, mode); err != nil {
+				if err := t.walk(NewSchema(slots...), fieldKeys, fieldState, index, mode); err != nil {
 					return err
 				}
 			}
@@ -1314,7 +1314,7 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 			if err != nil {
 				return nil, err
 			}
-			local.schema = fixed(NewSchema(schema))
+			local.schema = fixed(NewSchema(schema...))
 			local.slots = nil
 			components = append(components, &persistenceGroup{componentSettings: local, source: t.contextFor(ctx, index, copyState(state))})
 		}

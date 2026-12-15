@@ -273,7 +273,7 @@ func (t *tasks) Props(*filament.Context, filament.ResolvedField) (any, error) {
 }
 
 func (t *tasks) ItemSchema() *filament.Prop[*filament.Schema] {
-	schema := filament.NewProp[*filament.Schema](filament.NewSchema([]filament.Component{forms.NewTextInput("title"), forms.NewTextInput("done")}))
+	schema := filament.NewProp[*filament.Schema](filament.NewSchema(forms.NewTextInput("title"), forms.NewTextInput("done")))
 	return &schema
 }
 
@@ -335,7 +335,7 @@ func (t *tags) Props(*filament.Context, filament.ResolvedField) (any, error) {
 }
 
 func (t *tags) ItemSchema() *filament.Prop[*filament.Schema] {
-	schema := filament.NewProp[*filament.Schema](filament.NewSchema([]filament.Component{forms.NewTextInput("tag")}))
+	schema := filament.NewProp[*filament.Schema](filament.NewSchema(forms.NewTextInput("tag")))
 
 	return &schema
 }

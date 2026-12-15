@@ -202,11 +202,11 @@ func TestMaxItemsForProcessingCallbacksCannotPreviewASiblingCollectionsItems(t *
 			return 5, err
 		}
 	}
-	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(limit("form")).Schema(filament.NewSchema([]filament.Component{
+	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(limit("form")).Schema(filament.NewSchema(
 		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
 		forms.NewRepeater("notes").DefaultItems(0).MaxItemsForProcessing(limit("field")),
 		infolists.NewRepeatableEntry("members").MaxItemsForProcessing(limit("entry")).Schema([]filament.Component{infolists.NewTextEntry("name")}),
-	}).FromState(true)))
+	).FromState(true)))
 	state := map[string]any{"members": []string{"a"}, "members.a.name": "Ada", "notes": []string{}}
 	client.PostJSON(methodsURL, call("form.notes", "add", map[string]any{}, state)).AssertOK().
 		AssertJSONPath("schema.2.schema.0.schema.0.props.state", "Ada")

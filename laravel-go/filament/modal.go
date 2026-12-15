@@ -340,7 +340,7 @@ func (m *modalSettings) footerSchema() *Schema {
 		}
 	}
 
-	return NewSchema(actions)
+	return NewSchema(actions...)
 }
 
 func (m *modalSettings) defaultLabels() (submit, cancel string) {

@@ -648,7 +648,7 @@ func newPersistenceCollection(name string, schema []filament.Component) *persist
 }
 
 func (p *persistenceCollection) ItemSchema() *filament.Prop[*filament.Schema] {
-	schema := filament.NewProp[*filament.Schema](filament.NewSchema(p.schema))
+	schema := filament.NewProp[*filament.Schema](filament.NewSchema(p.schema...))
 	return &schema
 }
 

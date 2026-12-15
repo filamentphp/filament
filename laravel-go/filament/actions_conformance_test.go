@@ -45,7 +45,7 @@ func actionsConformancePage() *filament.Page {
 					Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil })),
 			})).
 		Schema([]filament.Component{
-			schemas.NewSection("Details").Schema(filament.NewSchema([]filament.Component{
+			schemas.NewSection("Details").Schema(filament.NewSchema(
 				forms.NewTextInput("title").Required(true).Label(func(ctx *filament.Context) (string, error) {
 					if ctx.Get("title") == "Unrenderable" {
 						return "", web.Errorf(http.StatusForbidden, "Cannot render title")
@@ -61,7 +61,7 @@ func actionsConformancePage() *filament.Page {
 
 					return []filament.Component{forms.NewTextInput("company").Required(true).Default("Acme")}, nil
 				}),
-			}).FromState(true)).AfterStateUpdated(func(ctx *filament.Context) error {
+			).FromState(true)).AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.Set("title", strings.TrimLeft(ctx.String("title"), "#"))
 
 				return nil
@@ -166,12 +166,12 @@ func actionsConformancePage() *filament.Page {
 				title = "Unknown"
 			}
 
-			return filament.NewSchema([]filament.Component{
+			return filament.NewSchema(
 				schemas.NewText(title),
 				infolists.NewTextEntry("title"),
 				actions.NewAction("peek").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Read", nil })),
 				actions.NewAction("archive").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) { return "Archived", nil })),
-			}).Subject(filament.NewMapSubject(map[string]any{"title": title})).InlineLabel(true), nil
+			).Subject(filament.NewMapSubject(map[string]any{"title": title})).InlineLabel(true), nil
 		}))
 
 	return filament.NewPage("actions").Content([]filament.Component{

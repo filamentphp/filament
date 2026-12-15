@@ -216,12 +216,12 @@ func (f *FieldBase[Self]) withoutContentSlot(name string) Self {
 func contentSchema[V slotContent](content V) Prop[*Schema] {
 	switch content := any(content).(type) {
 	case string:
-		return fixed(NewSchema([]Component{contentText{content}}))
+		return fixed(NewSchema(contentText{content}))
 	case func(*Context) (string, error):
 		return Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
 			text, err := content(ctx)
 
-			return NewSchema([]Component{contentText{text}}), err
+			return NewSchema(contentText{text}), err
 		}}
 	case []Component:
 		return schemaSetting(content)

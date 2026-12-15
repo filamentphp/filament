@@ -30,7 +30,7 @@ func Teams() *filament.Page {
 				forms.NewTextInput("name").Label("Team name").Required(true).MaxLength(80),
 				teamMembers(),
 			}),
-			schemas.NewSection("Directory preview").Schema(filament.NewSchema([]filament.Component{
+			schemas.NewSection("Directory preview").Schema(filament.NewSchema(
 				infolists.NewRepeatableEntry("teams").HiddenLabel(true).Grid(2).Placeholder("No teams").
 					Schema([]filament.Component{
 						infolists.NewTextEntry("name").Label("Team").Placeholder("Untitled team"),
@@ -47,7 +47,7 @@ func Teams() *filament.Page {
 								)),
 							}),
 					}),
-			}).FromState(true)),
+			).FromState(true)),
 		})
 
 	return filament.NewPage("teams").Title("Teams").Content([]filament.Component{

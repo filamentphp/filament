@@ -27,16 +27,16 @@ func TestRepeatableEntriesScopeDynamicSchemasToSortedMapItemsWithoutPublishingTh
 			}
 			(*team)["name"] = "Mutated"
 
-			return filament.NewSchema([]filament.Component{
+			return filament.NewSchema(
 				infolists.NewTextEntry("name").Key("name"),
-			}).Columns(ctx.ItemIndex() + 2), nil
+			).Columns(ctx.ItemIndex() + 2), nil
 		})
 	grid["md"] = 3
-	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema([]filament.Component{
+	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(
 		schemas.NewSection("Directory").StatePath("account").Schema([]filament.Component{
 			entry, infolists.NewRepeatableEntry("teams").Schema([]filament.Component{infolists.NewTextEntry("name").Key("name")}),
 		}),
-	}).Subject(filament.NewMapSubject(map[string]any{"account": map[string]any{
+	).Subject(filament.NewMapSubject(map[string]any{"account": map[string]any{
 		"teams": map[string]any{"secret.key": map[string]any{"name": "Design", "private": "secret"}, "secret/key": map[string]any{"name": "Sales"}},
 	}})))))
 	if len(calls) > 0 {
@@ -128,7 +128,7 @@ func TestRepeatableEntriesKeepNativeRelatedRecordsAndTheirOwnerInPersistentForms
 
 func TestRepeatableEntriesPreviewOnlyShownCollectionFieldsByKeyAfterReordering(t *testing.T) {
 	var submitted map[string]any
-	client := newPage(t, recordingForm(&submitted).Schema(filament.NewSchema([]filament.Component{
+	client := newPage(t, recordingForm(&submitted).Schema(filament.NewSchema(
 		infolists.NewRepeatableEntry("teams").Schema([]filament.Component{
 			infolists.NewRepeatableEntry("members").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 				return []filament.Component{
@@ -147,7 +147,7 @@ func TestRepeatableEntriesPreviewOnlyShownCollectionFieldsByKeyAfterReordering(t
 		infolists.NewRepeatableEntry("hidden"), infolists.NewRepeatableEntry("unknown"),
 		infolists.NewRepeatableEntry("teams").State([]map[string]any{{"name": "Explicit"}}).
 			Schema([]filament.Component{infolists.NewTextEntry("name")}),
-	}).FromState(true)))
+	).FromState(true)))
 	state := map[string]any{
 		"teams": []string{"a"}, "teams.a.members": []string{"x", "y"},
 		"teams.a.members.x.name": "Ada", "teams.a.members.y.name": "Grace",
@@ -185,7 +185,7 @@ func TestRepeatableEntriesPreviewOnlyShownCollectionFieldsByKeyAfterReordering(t
 }
 
 func TestRepeatableEntriesPreviewAbsoluteCollectionPathsFromNestedSections(t *testing.T) {
-	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{
+	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
 		forms.NewRepeater("teams").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
 		schemas.NewSection("Account").StatePath("account").Schema([]filament.Component{
 			infolists.NewRepeatableEntry("/teams").Schema([]filament.Component{
@@ -194,7 +194,7 @@ func TestRepeatableEntriesPreviewAbsoluteCollectionPathsFromNestedSections(t *te
 				}),
 			}),
 		}),
-	}).FromState(true)))
+	).FromState(true)))
 	client.PostJSON(methodsURL, update("teams.north.name", map[string]any{"teams": []string{"north"}, "teams.north.name": "Design"})).AssertOK().
 		AssertJSONPath("schema.1.schema.0.schema.0.schema.0.props.label", "0:north:Design").
 		AssertJSONPath("schema.1.schema.0.schema.0.schema.0.props.state", "Design").
@@ -203,13 +203,13 @@ func TestRepeatableEntriesPreviewAbsoluteCollectionPathsFromNestedSections(t *te
 
 func TestRepeatableEntriesRenderNamedSlotsOnceAndInheritInlineLabelsForItemChildren(t *testing.T) {
 	var submitted map[string]any
-	client := newPage(t, recordingForm(&submitted).Schema(filament.NewSchema([]filament.Component{
+	client := newPage(t, recordingForm(&submitted).Schema(filament.NewSchema(
 		infolists.NewRepeatableEntry("teams").Key("directory").State(map[string]map[string]any{"": {"name": "Sales"}, "west": {"name": "Design"}}).
 			Slot("aboveContent", []filament.Component{forms.NewTextInput("heading").Default("Directory")}).
 			Schema([]filament.Component{infolists.NewTextEntry("name").Label(func(ctx *filament.Context) (string, error) {
 				return fmt.Sprintf("%d:%s", ctx.ItemIndex(), ctx.ItemKey()), nil
 			})}),
-	}).InlineLabel(true)))
+	).InlineLabel(true)))
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.schema.0.props.inlineLabel", true).
 		AssertProp("page.schema.0.schema.0.schema.0.key", "form.directory.aboveContent").
@@ -349,7 +349,7 @@ func TestRepeatableEntriesResolveGridAndTableCallbacksAndCheckTheirColumns(t *te
 	}
 	subject := filament.NewMapSubject(map[string]any{"teams": []any{map[string]any{"name": "Design"}}})
 	page := func(entry *infolists.RepeatableEntry) *filament.Page {
-		return filament.NewPage("edit").Content(filament.NewSchema([]filament.Component{entry}).Subject(subject))
+		return filament.NewPage("edit").Content(filament.NewSchema(entry).Subject(subject))
 	}
 
 	newClient(t, filament.NewPanel("admin").Pages(page(entry(schemas.NewTableColumn("Team"))))).Get(editPage).AssertOK().
