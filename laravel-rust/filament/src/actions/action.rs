@@ -337,8 +337,8 @@ impl Action {
         self
     }
 
-    pub(crate) fn modal_button(key: &'static str) -> Self {
-        let mut action = Self::new(key);
+    pub(crate) fn modal_button(key: &'static str, label: &'static str) -> Self {
+        let mut action = Self::new(key).label(label);
         action.modal_label = Some(key);
         action
     }

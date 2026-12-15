@@ -209,9 +209,9 @@ class Modal extends Surface
             }
         }
 
-        $cancel = $this->footerAction('cancel', Action::make('cancel')->close()->modalLabel('cancel'), $this->modifyCancelActionUsing);
+        $cancel = $this->footerAction('cancel', Action::make('cancel')->close()->modalLabel('cancel', $this->defaultCancelLabel()), $this->modifyCancelActionUsing);
         $submit = $this->hasOperation || $this->applyForm !== null
-            ? $this->footerAction('submit', Action::make('submit')->submit()->modalLabel('submit'), $this->modifySubmitActionUsing)
+            ? $this->footerAction('submit', Action::make('submit')->submit()->modalLabel('submit', $this->defaultSubmitLabel()), $this->modifySubmitActionUsing)
             : null;
 
         return Schema::make()->components([
@@ -238,6 +238,16 @@ class Modal extends Surface
         }
 
         return ($result === null ? $action : clone $result)->key($key);
+    }
+
+    protected function defaultCancelLabel(): string
+    {
+        return $this->hasOperation || $this->applyForm !== null ? 'Cancel' : 'Close';
+    }
+
+    protected function defaultSubmitLabel(): string
+    {
+        return $this->applyForm === null ? 'Confirm' : 'Submit';
     }
 
     /**
@@ -337,10 +347,10 @@ class Modal extends Surface
         $context = $context->inside('');
         $props = [
             'slideOver' => $context->prop('slideOver', $this->isSlideOver),
-            'heading' => $context->prop('heading', $this->heading),
-            'description' => $context->prop('description', $this->description),
-            'submitActionLabel' => $context->prop('submitActionLabel', $this->submitActionLabel),
-            'cancelActionLabel' => $context->prop('cancelActionLabel', $this->cancelActionLabel),
+            'heading' => $context->prop('heading', $this->heading ?? 'Details'),
+            'description' => $context->prop('description', $this->description ?? ($this->hasOperation ? 'Are you sure you would like to do this?' : null)),
+            'submitActionLabel' => $context->prop('submitActionLabel', $this->submitActionLabel ?? $this->defaultSubmitLabel()),
+            'cancelActionLabel' => $context->prop('cancelActionLabel', $this->cancelActionLabel ?? $this->defaultCancelLabel()),
             ...$this->getIconProps($context),
         ];
 

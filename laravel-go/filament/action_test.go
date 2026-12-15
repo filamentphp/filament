@@ -860,9 +860,9 @@ func TestModalCallbacksCustomizeTheCurrentDialogOnceInDeclarationOrder(t *testin
 		AssertPropMissing("page.schema.1.surfaces.modal.props.width").
 		AssertProp("page.schema.2.props.url", "/view").AssertProp("page.schema.2.props.requiresConfirmation", true).
 		AssertProp("page.schema.2.surfaces.modal.props.heading", "Clear").
-		AssertProp("page.schema.2.surfaces.modal.props.description", nil).
-		AssertProp("page.schema.2.surfaces.modal.props.submitActionLabel", nil).
-		AssertProp("page.schema.2.surfaces.modal.props.cancelActionLabel", nil)
+		AssertProp("page.schema.2.surfaces.modal.props.description", "Are you sure you would like to do this?").
+		AssertProp("page.schema.2.surfaces.modal.props.submitActionLabel", "Confirm").
+		AssertProp("page.schema.2.surfaces.modal.props.cancelActionLabel", "Cancel")
 	if calls != 2 {
 		t.Errorf("got %d callbacks after rendering, want 2", calls)
 	}
@@ -923,7 +923,7 @@ func TestOnlyUsedDefaultFooterActionsAreCustomizedAndKeepTheirKeys(t *testing.T)
 		actions.NewAction("save").Submit().Modal(actions.NewModal().
 			ModifyCancelActionUsing(unused).ModifyCancelActionUsing(remove).SubmitActionLabel("Save").
 			ModifySubmitActionUsing(func(action *actions.Action) *actions.Action { return action.Key("changed").Label("Publish") })),
-		actions.NewAction("help").Modal(actions.NewModal().ModifySubmitActionUsing(unused)),
+		actions.NewAction("help").Modal(actions.NewModal().Heading("").ModifySubmitActionUsing(unused)),
 		actions.NewAction("leave").URL("/admin").Modal(actions.NewModal().
 			Footer([]filament.Component{actions.NewAction("done").Close()}).
 			ModifyCancelActionUsing(unused).ModifySubmitActionUsing(unused).ExtraFooterActions(actions.NewAction("done"))),
@@ -934,7 +934,8 @@ func TestOnlyUsedDefaultFooterActionsAreCustomizedAndKeepTheirKeys(t *testing.T)
 		AssertProp("page.schema.0"+footer+"0.key", "footer.submit").AssertProp("page.schema.0"+footer+"0.props.submit", true).
 		AssertProp("page.schema.0"+footer+"0.props.label", "Publish").AssertPropMissing("page.schema.0"+footer+"0.props.modalLabel").
 		AssertProp("page.schema.1"+footer+"0.key", "footer.cancel").AssertProp("page.schema.1"+footer+"0.props.modalLabel", "cancel").
-		AssertProp("page.schema.1.surfaces.modal.props.cancelActionLabel", nil).AssertPropMissing("page.schema.1"+footer+"1").
+		AssertProp("page.schema.1"+footer+"0.props.label", "Close").AssertProp("page.schema.1.surfaces.modal.props.cancelActionLabel", "Close").
+		AssertProp("page.schema.1.surfaces.modal.props.heading", "").AssertPropMissing("page.schema.1"+footer+"1").
 		AssertProp("page.schema.2"+footer+"0.key", "footer.done").AssertPropMissing("page.schema.2"+footer+"1").
 		AssertProp("page.schema.3"+footer+"0.props.modalLabel", "cancel").AssertPropMissing("page.schema.3" + footer + "1")
 }
@@ -1059,6 +1060,8 @@ func TestCustomizedRepeaterButtonsRunInTheirOwnScopeAndIgnoreOtherTargets(t *tes
 			return action.Label(ctx.ItemKey()).Disabled(ctx.ItemIndex() == 0), nil
 		}).Schema([]filament.Component{forms.NewTextInput("name")})
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{rows}))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.schema.0.schema.0.surfaces.modal.props.heading", "Add to members")
 	state := map[string]any{"members": []string{"a", "b"}, "members.a.name": "Ada", "members.b.name": "Grace"}
 	for _, test := range []struct {
 		operation string

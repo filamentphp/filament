@@ -157,13 +157,10 @@ class Action extends ActionTrigger
         return parent::label($label);
     }
 
-    /**
-     * @param  'submit' | 'cancel'  $name
-     *
-     * @internal
-     */
-    public function modalLabel(string $name): static
+    /** @internal */
+    public function modalLabel(string $name, string $fallback): static
     {
+        $this->label = $fallback;
         $this->modalLabel = $name;
 
         return $this;

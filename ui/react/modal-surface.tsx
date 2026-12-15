@@ -11,30 +11,8 @@ import { Modal, modalFieldSelector } from './modal'
 import { OperationScopeContext } from './operation-scope'
 import { Schema } from './schema'
 
-/** Fills in the built-in text a backend doesn't send. */
-function withDefaultText(
-    props: ModalProps,
-    definition: ModalSurfaceDefinition,
-): ModalProps {
-    const editing = definition.applyForm !== null
-
-    return {
-        ...props,
-        description:
-            props.description ??
-            (definition.action
-                ? 'Are you sure you would like to do this?'
-                : null),
-        submitActionLabel:
-            props.submitActionLabel ?? (editing ? 'Submit' : 'Confirm'),
-        cancelActionLabel:
-            props.cancelActionLabel ??
-            (definition.action || editing ? 'Cancel' : 'Close'),
-    }
-}
-
 export function ModalSurface({
-    props: sentProps,
+    props,
     submitActionColor,
     definition,
     content,
@@ -56,7 +34,6 @@ export function ModalSurface({
     open: boolean
     onClosed: () => void
 }) {
-    const props = withDefaultText(sentProps, definition)
     const fieldset = useRef<HTMLFieldSetElement>(null)
     const preparing = useRef(!content)
 

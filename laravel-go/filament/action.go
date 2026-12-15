@@ -548,8 +548,8 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 			return nil, errors.New("filament: configure the operation on the action or the modal form, not both")
 		}
 	}
-	if label, ok := a.label.(Prop[string]); ok && !modal.heading.dynamic() && modal.heading.value == "" {
-		modal.heading = label
+	if modal.heading == nil {
+		modal.heading = a.label
 	}
 	surfaces := surfaceSet{}
 	maps.Copy(surfaces, a.surfaces)

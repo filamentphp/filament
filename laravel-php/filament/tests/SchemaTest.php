@@ -494,7 +494,7 @@ it('renders an action schema without an operation as modal content rather than i
         ->assertJsonPath('props.page.schema.0.surfaces.modal.applyForm', null)
         ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schemaLayout', ['columns' => ['md' => 2], 'gap' => 'compact'])
         ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.props.content', 'Details')
-        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.1.schema.0.props.modalLabel', 'cancel')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.1.schema.0.props.label', 'Close')
         ->assertJsonMissingPath('props.page.schema.1.props.requiresConfirmation')
         ->assertJsonMissingPath('props.page.schema.2.props.requiresConfirmation');
     expect(fn () => Action::make('continue')->slot('footer', []))->toThrow(LogicException::class)
@@ -584,6 +584,7 @@ it('customizes the default confirmation and accepts a replacement from `modal()`
         ->assertJsonMissingPath('props.page.schema.1.surfaces.modal.props.width')
         ->assertJsonPath('props.page.schema.2.props.requiresConfirmation', true)
         ->assertJsonPath('props.page.schema.2.surfaces.modal.props.heading', 'Save')
+        ->assertJsonPath('props.page.schema.2.surfaces.modal.props.description', 'Are you sure you would like to do this?')
         ->assertJsonMissingPath('props.page.schema.2.surfaces.modal.props.width');
 
     expect(fn () => $confirm->modal(static fn (): bool => false))
@@ -612,8 +613,9 @@ it('customizes default modal actions without changing their addresses', function
         ->assertJsonMissingPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.0.props.modalLabel')
         ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.1.key', 'footer.help')
         ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.2.props.modalLabel', 'submit')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.2.props.label', 'Confirm')
         ->assertJsonCount(1, 'props.page.schema.1.surfaces.modal.content.schema.0.schema')
-        ->assertJsonPath('props.page.schema.1.surfaces.modal.content.schema.0.schema.0.props.modalLabel', 'cancel')
+        ->assertJsonPath('props.page.schema.1.surfaces.modal.content.schema.0.schema.0.props.label', 'Close')
         ->assertJsonCount(1, 'props.page.schema.2.surfaces.modal.content.schema.0.schema')
         ->assertJsonPath('props.page.schema.2.surfaces.modal.content.schema.0.schema.0.key', 'footer.submit')
         ->assertJsonPath('props.page.schema.2.surfaces.modal.content.schema.0.schema.0.props.label', 'Publish now');
@@ -921,7 +923,7 @@ it('validates an isolated surface draft before applying it to the parent draft',
         ->assertJsonPath('result.schema.1.type', 'slot')
         ->assertJsonPath('result.schema.1.props.slot', 'footer')
         ->assertJsonPath('result.schema.1.schema.0.props.modalLabel', 'cancel')
-        ->assertJsonPath('result.schema.1.schema.1.props.modalLabel', 'submit')
+        ->assertJsonPath('result.schema.1.schema.1.props.label', 'Submit')
         ->assertJsonPath('result.schema.1.schema.1.props.submit', true);
 });
 

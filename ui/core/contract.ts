@@ -345,14 +345,10 @@ export interface ModalProps {
     autofocus?: boolean
     icon?: string | null
     eyebrow?: string | null
-    /** The developer's heading, or the action's label. The UI supplies a fallback. */
-    heading?: string | null
-    /** The developer's description. Confirmations fall back to the UI's default. */
-    description?: string | null
-    /** The developer's label for the default footer's submit action, or the UI's default. */
-    submitActionLabel?: string | null
-    /** The developer's label for the default footer's cancel action, or the UI's default. */
-    cancelActionLabel?: string | null
+    heading: string
+    description: string | null
+    submitActionLabel: string
+    cancelActionLabel: string
 }
 
 /** Separately mounted content. Explicit forms own any editable state. */

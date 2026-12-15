@@ -279,6 +279,18 @@ impl Modal {
         self.operation || self.surface.apply.is_some()
     }
 
+    fn submit_label(&self) -> &'static str {
+        if self.surface.apply.is_some() {
+            "Submit"
+        } else {
+            "Confirm"
+        }
+    }
+
+    fn cancel_label(&self) -> &'static str {
+        if self.has_submit() { "Cancel" } else { "Close" }
+    }
+
     pub(crate) fn validate_footer(&self) -> laravel::Result<()> {
         if self.surface.footer.is_none()
             && self
@@ -303,7 +315,7 @@ impl Modal {
         if let Some(footer) = &self.surface.footer {
             return footer.clone();
         }
-        let cancel = Action::modal_button("cancel").close();
+        let cancel = Action::modal_button("cancel", self.cancel_label()).close();
         let cancel = match &self.cancel_action {
             Some(Customize(customize)) => {
                 customize(cancel).map(|action| action.footer_key("cancel"))
@@ -311,7 +323,7 @@ impl Modal {
             None => Some(cancel),
         };
         let submit = if self.has_submit() {
-            let submit = Action::modal_button("submit").submit();
+            let submit = Action::modal_button("submit", self.submit_label()).submit();
             match &self.submit_action {
                 Some(Customize(customize)) => {
                     customize(submit).map(|action| action.footer_key("submit"))
@@ -332,17 +344,32 @@ impl Modal {
 
     pub(crate) async fn definition(&self, name: &str, context: &Context) -> laravel::Result<Value> {
         let surface = &self.surface;
+        let confirmation = Prop::from("Are you sure you would like to do this?");
+        let description =
+            if self.operation && self.description.value().is_some_and(String::is_empty) {
+                &confirmation
+            } else {
+                &self.description
+            };
         let mut props = Props::new()
-            .prop_map("description", &self.description, context, non_empty)
+            .prop_map("description", description, context, non_empty)
             .await?;
-        for (name, setting) in [
-            ("heading", &self.heading),
-            ("submitActionLabel", &self.submit_action_label),
-            ("cancelActionLabel", &self.cancel_action_label),
+        for (name, setting, default) in [
+            ("heading", &self.heading, "Details"),
+            (
+                "submitActionLabel",
+                &self.submit_action_label,
+                self.submit_label(),
+            ),
+            (
+                "cancelActionLabel",
+                &self.cancel_action_label,
+                self.cancel_label(),
+            ),
         ] {
             props = match setting {
                 Some(setting) => props.prop(name, setting, context).await?,
-                None => props.insert(name, Value::Null),
+                None => props.insert(name, default),
             };
         }
         let props = self.settings.render(props, context).await?;

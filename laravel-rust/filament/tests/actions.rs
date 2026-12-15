@@ -252,8 +252,8 @@ async fn modal_callbacks_edit_the_default_confirmation_once_in_declaration_order
     let modal = &action["surfaces"]["modal"]["props"];
     assert_eq!(modal["heading"], "Leave?");
     assert_eq!(modal["description"], "Exit the editor");
-    assert_eq!(modal.get("submitActionLabel"), Some(&json!(null)));
-    assert_eq!(modal.get("cancelActionLabel"), Some(&json!(null)));
+    assert_eq!(modal.get("submitActionLabel"), Some(&json!("Confirm")));
+    assert_eq!(modal.get("cancelActionLabel"), Some(&json!("Cancel")));
 }
 
 #[laravel::test]

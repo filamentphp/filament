@@ -23,21 +23,22 @@ type ModalBase[Self, Button any] struct {
 }
 
 type modalSettings struct {
-	options                                                    actionOptions
-	alignment                                                  *Prop[Alignment]
-	key                                                        string
-	schema                                                     Prop[*Schema]
-	actionForm                                                 *Schema
-	fillUsing                                                  func(*Context) (any, error)
-	footer                                                     *Schema
-	extraFooterActions                                         []FooterAction
-	submitButton, cancelButton                                 func() FooterAction
-	fill                                                       map[string]map[string]any
-	lazy                                                       *bool
-	operation, unsavedChangesAlert, keepOpen                   bool
-	applyForm                                                  string
-	apply                                                      func(*Context, *FormState, any) (any, error)
-	heading, description, submitActionLabel, cancelActionLabel Prop[string]
+	options                                  actionOptions
+	alignment                                *Prop[Alignment]
+	key                                      string
+	schema                                   Prop[*Schema]
+	actionForm                               *Schema
+	fillUsing                                func(*Context) (any, error)
+	footer                                   *Schema
+	extraFooterActions                       []FooterAction
+	submitButton, cancelButton               func(label string) FooterAction
+	fill                                     map[string]map[string]any
+	lazy                                     *bool
+	operation, unsavedChangesAlert, keepOpen bool
+	applyForm                                string
+	apply                                    func(*Context, *FormState, any) (any, error)
+	// Text settings are nil until set, so the defaults apply.
+	heading, description, submitActionLabel, cancelActionLabel anyProp
 }
 
 // NewModalBase uses newAction to build fresh controls for each footer.
@@ -281,13 +282,14 @@ type modalDefinition struct {
 	Content             *surfaceContent            `json:"content,omitempty"`
 }
 
-type footerBuilder[Button any] func(key string, configure func(Button) Button) func() FooterAction
+type footerBuilder[Button any] func(key string, configure func(Button) Button) func(label string) FooterAction
 
 func footerActions[Button actionBuilder[Button]](newAction func(string) Button) footerBuilder[Button] {
-	return func(key string, configure func(Button) Button) func() FooterAction {
-		return func() FooterAction {
+	return func(key string, configure func(Button) Button) func(label string) FooterAction {
+		return func(label string) FooterAction {
 			action := newAction(key)
 			base := action.actionBase()
+			base.Label(label)
 			base.modalLabel = key
 			if key == "submit" {
 				base.Submit()
@@ -315,14 +317,15 @@ func (m *modalSettings) footerSchema() *Schema {
 		return m.footer.snapshot()
 	}
 	actions := make([]Component, 0, len(m.extraFooterActions)+2)
-	if action := m.cancelButton(); action != nil {
+	submit, cancel := m.defaultLabels()
+	if action := m.cancelButton(cancel); action != nil {
 		actions = append(actions, action)
 	}
 	for _, action := range m.extraFooterActions {
 		actions = append(actions, action)
 	}
 	if m.operation || m.applyForm != "" {
-		if action := m.submitButton(); action != nil {
+		if action := m.submitButton(submit); action != nil {
 			actions = append(actions, action)
 		}
 	}
@@ -330,10 +333,26 @@ func (m *modalSettings) footerSchema() *Schema {
 	return NewSchema(actions)
 }
 
+func (m *modalSettings) defaultLabels() (submit, cancel string) {
+	switch {
+	case m.applyForm != "":
+		return "Submit", "Cancel"
+	case m.operation:
+		return "Confirm", "Cancel"
+	default:
+		return "Confirm", "Close"
+	}
+}
+
 func (m *modalSettings) definition(ctx *Context, name string) (modalDefinition, error) {
+	submit, cancel := m.defaultLabels()
+	var description anyProp = fixed[*string](nil)
+	if m.operation {
+		description = fixed("Are you sure you would like to do this?")
+	}
 	settings := map[string]any{
-		"heading": MapProp(m.heading, wire.TextOrNull), "description": MapProp(m.description, wire.TextOrNull),
-		"submitActionLabel": MapProp(m.submitActionLabel, wire.TextOrNull), "cancelActionLabel": MapProp(m.cancelActionLabel, wire.TextOrNull),
+		"heading": cmp.Or(m.heading, anyProp(fixed("Details"))), "description": cmp.Or(m.description, description),
+		"submitActionLabel": cmp.Or(m.submitActionLabel, anyProp(fixed(submit))), "cancelActionLabel": cmp.Or(m.cancelActionLabel, anyProp(fixed(cancel))),
 	}
 	maps.Copy(settings, m.options)
 	if m.alignment != nil {

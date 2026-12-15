@@ -833,7 +833,7 @@ it('customizes every repeater button as an addressable schema component', functi
 
     $response = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonFragment(['action' => ['method' => 'action', 'writing' => true, 'repeaterOperation' => $operation]])
-        ->assertJsonFragment(['heading' => 'Confirm ' . $operation, 'description' => null, 'submitActionLabel' => null, 'cancelActionLabel' => null]);
+        ->assertJsonFragment(['heading' => 'Confirm ' . $operation, 'description' => 'Are you sure you would like to do this?', 'submitActionLabel' => 'Confirm', 'cancelActionLabel' => 'Cancel']);
     $state = $response->json('props.page.schema.0.props.state');
     $key = 'form.members.' . ($item !== '' ? $item . '.' : '') . '@' . $operation . 'Button.button';
     $response = $this->postJson('/admin/settings', ['component' => $key, 'method' => 'action', 'state' => $state])->assertOk();

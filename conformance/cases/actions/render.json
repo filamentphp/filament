@@ -359,7 +359,7 @@
                                             "closeAfterSubmit": true,
                                             "props": {
                                                 "$etc": true,
-                                                "cancelActionLabel": null
+                                                "cancelActionLabel": "Close"
                                             },
                                             "expressions": {}
                                         }
