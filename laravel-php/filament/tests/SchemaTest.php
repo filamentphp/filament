@@ -259,9 +259,12 @@ it('keeps explicit boolean logic and replaced visibility declarations', function
         ->assertJsonPath('props.page.schema.1.props.heading', 'Replaced')
         ->assertJsonPath('props.page.schema.2.hidden', true)
         ->assertJsonMissingPath('props.page.schema.3.props.requiresConfirmation')
+        ->assertJsonMissingPath('props.page.schema.3.expressions.requiresConfirmation')
         ->assertJsonPath('props.page.schema.3.props.outlined', true)
+        ->assertJsonPath('props.page.schema.3.expressions.outlined.not.if.1.value', 'false')
         ->assertJsonPath('props.page.schema.3.props.badge', 'false')
         ->assertJsonPath('props.page.schema.3.surfaces.modal.props.stickyFooter', false)
+        ->assertJsonPath('props.page.schema.3.surfaces.modal.expressions.stickyFooter.any.0.if.1.value', 'false')
         ->assertJsonPath('props.page.schema.3.surfaces.modal.props.eyebrow', 'false');
 });
 
