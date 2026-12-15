@@ -134,7 +134,9 @@ test('crop-only fields allow zoom but prevent rotation and later editing', async
             automaticallyResizeImagesToWidth: null,
         },
     )
-    await expect(dialog).toHaveClass(/fi-fo-file-upload-editor-crop-only/)
+    await expect(
+        dialog.locator('.fi-fo-file-upload-editor-crop-only'),
+    ).toBeVisible()
     await expect(dialog.getByRole('heading')).toHaveText('Crop image')
     await expect(dialog.getByRole('radio')).toHaveCount(0)
     const selection = dialog.getByRole('slider', { name: 'Crop selection' })
@@ -352,7 +354,9 @@ test('`circleCropper` masks the editor crop as a 1:1 circle', async (context) =>
         automaticallyOpenImageEditorForAspectRatio: true,
         automaticallyResizeImagesToWidth: null,
     })
-    await expect(dialog).toHaveClass(/fi-fo-file-upload-editor-circle-cropper/)
+    await expect(
+        dialog.locator('.fi-fo-file-upload-editor-circle-cropper'),
+    ).toBeVisible()
     await expect(dialog.getByRole('heading')).toHaveText('Edit image')
     await expect(dialog.getByRole('radio', { name: '4:3' })).toHaveCount(0)
     await button('Apply').click()
