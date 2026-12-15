@@ -480,8 +480,9 @@ impl Select {
         self
     }
 
-    /// Sets the fewest options a multiple select accepts, such as `1`, `None` for no minimum, a
-    /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
+    /// Sets the fewest options a multiple select accepts, such as `1`, a closure that returns
+    /// `None` for no minimum, or an [`Expression`](crate::expression::Expression) that the
+    /// browser follows. Without it, there's no minimum.
     /// An empty selection fails it even when the field isn't [`required()`](Select::required).
     /// A single select ignores it. Its message is `min` in
     /// [`validation_messages()`](Select::validation_messages), in which `:min` is the minimum.
@@ -491,8 +492,9 @@ impl Select {
         self
     }
 
-    /// Sets the most options a multiple select accepts, such as `3`, `None` for no maximum, a
-    /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
+    /// Sets the most options a multiple select accepts, such as `3`, a closure that returns
+    /// `None` for no maximum, or an [`Expression`](crate::expression::Expression) that the
+    /// browser follows. Without it, there's no maximum.
     /// At the maximum, the user can't choose the other options, and the server rejects more
     /// whatever the browser sends. A single select ignores it. Its message is `max` in
     /// [`validation_messages()`](Select::validation_messages), in which `:max` is the maximum.
