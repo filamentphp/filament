@@ -26,7 +26,7 @@ Repeater::make('members')
     ->columns(2);
 ```
 
-Use [`columns()` and `gap()`](../03-schemas/01-overview.md#setting-columns) to arrange the fields inside each item. You can nest repeaters and place sections or custom components inside each item. Use a [repeatable entry](../infolists/repeatable-entry) to display a read-only list, including a [preview of the repeater](../infolists/repeatable-entry#previewing-a-repeater).
+Use [`columns()` and `gap()`](../03-schemas/02-layouts.md#grid-system) to arrange the fields inside each item. You can nest repeaters and place sections or custom components inside each item. Use a [repeatable entry](../infolists/repeatable-entry) to display a read-only list, including a [preview of the repeater](../infolists/repeatable-entry#previewing-a-repeater).
 
 The form's `fillUsing()` loads a list of associative arrays, and its `submitUsing()` receives the items as a list in their current order. A repeater's own `fillUsing()` receives its raw value before items get keys, and its `submitUsing()` receives the ordered list after its fields' submission transformations.
 
@@ -514,7 +514,7 @@ Repeater::make('qualifications')
 
 <DynamicSetting language="php" methods="grid()" expressions="none" />
 
-This method accepts the same options as the [`columns()` method](../03-schemas/01-overview.md#setting-columns), so you may pass an array of breakpoints such as `['md' => 2, 'xl' => 3]`.
+This method accepts the same options as the [`columns()` method](../03-schemas/02-layouts.md#grid-system), so you may pass an array of breakpoints such as `['md' => 2, 'xl' => 3]`.
 
 ## Adding a label to repeater items based on their content
 
@@ -784,7 +784,7 @@ In a fixed form, the browser adds, inserts, clones, deletes and reorders items w
 
 Filament falls back to requests for a repeater when an edit depends on the server:
 
-- A callback on `addable()`, `deletable()`, `cloneable()`, `reorderable()`, `itemLabel()` or `maxItems()`, a customized button or an extra item action sends every edit to the server. Use [expressions](../03-schemas/05-expressions.md) to keep these settings in the browser.
+- A callback on `addable()`, `deletable()`, `cloneable()`, `reorderable()`, `itemLabel()` or `maxItems()`, a customized button or an extra item action sends every edit to the server. Use [expressions](../03-schemas/06-expressions.md) to keep these settings in the browser.
 - A default callback or `fillUsing()` on a field inside the items makes adding request the server.
 - A [custom field](06-custom-fields.md#supporting-local-repeater-edits) without reusable rendering, a server search, a relationship or `fillUsing()` on the repeater makes adding and cloning request the server.
 

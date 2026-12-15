@@ -24,7 +24,7 @@ Repeater::new("members")
     .columns(2)
 ```
 
-Use [`columns()` and `gap()`](../schemas/overview#setting-columns) to arrange the fields inside each item. You can nest repeaters and place sections or custom components inside each item. Use a [repeatable entry](../05-infolists/03-repeatable-entry.md) to display a read-only list, including a [preview of the repeater](../05-infolists/03-repeatable-entry.md#previewing-a-repeater).
+Use [`columns()` and `gap()`](../schemas/layouts#grid-system) to arrange the fields inside each item. You can nest repeaters and place sections or custom components inside each item. Use a [repeatable entry](../05-infolists/03-repeatable-entry.md) to display a read-only list, including a [preview of the repeater](../05-infolists/03-repeatable-entry.md#previewing-a-repeater).
 
 The form's [`fill_using()`](overview#filling-a-form) loads a list of objects, and its `submit_using()` receives the items as a list in their current order, such as into a `Vec` of a `Deserialize` struct. A repeater's own `fill_using()` receives its raw value before items get keys, and its `submit_using()` receives the ordered list after its fields' submission transformations.
 
@@ -517,7 +517,7 @@ Repeater::new("qualifications")
 
 <DynamicSetting language="rust" methods="grid()" expressions="none" />
 
-This method accepts the same values as the [`columns()` method](../schemas/overview#setting-columns), so you may pass breakpoints such as `[(Breakpoint::Md, 2), (Breakpoint::Xl, 3)]`.
+This method accepts the same values as the [`columns()` method](../schemas/layouts#grid-system), so you may pass breakpoints such as `[(Breakpoint::Md, 2), (Breakpoint::Xl, 3)]`.
 
 ## Adding a label to repeater items based on their content
 

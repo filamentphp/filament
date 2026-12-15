@@ -20,7 +20,7 @@ Page::new("dashboard")
 
 Filament renders every page with its shared `filament/Page` frontend page, so you don't need to write a React page.
 
-To [set the layout](../schemas/overview#setting-columns), pass a `Schema` to `content()` instead of a list, such as `Schema::new([...]).columns(2)`. Components of different types, such as a text and a [form](../forms/overview), [share a list as a tuple](../schemas/overview#sharing-a-state-path-between-fields):
+To [set the layout](../schemas/layouts#grid-system), pass a `Schema` to `content()` instead of a list, such as `Schema::new([...]).columns(2)`. Components of different types, such as a text and a [form](../forms/overview), [share a list as a tuple](../schemas/overview#sharing-a-state-path-between-fields):
 
 ```rust
 use filament::Page;

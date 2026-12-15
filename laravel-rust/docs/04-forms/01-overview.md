@@ -52,115 +52,22 @@ You may also build your own [custom fields](custom-fields).
 
 A field's name is its [state path](../schemas/overview#nesting-state) relative to the components around it, and its [key](../schemas/overview#setting-component-keys) unless you set another.
 
-## Filling a form
+## Validating fields
 
-You may load the form's initial values, such as a record's attributes, using the `fill_using()` method. It runs each time the page renders and returns a value that serializes to an object nested by state path, such as a struct, or `null`:
+You may require a value using the `required()` method. A blank value fails:
 
-```rust
-use filament::forms::Form;
-use serde_json::json;
-
-Form::new("settings")
-    .fill_using(|_| async move { Ok(json!({ "site_name": "Acme Inc." })) })
-```
-
-Fields missing from the object use their [default](#setting-the-default-value-of-a-field). A `null` value, such as an `Option` that's `None`, replaces the default, so leave the key out with `#[serde(skip_serializing_if = "Option::is_none")]`.
-
-<DynamicSetting language="rust" methods="fill_using()" expressions="none" />
-
-### Changing a field's filled value
-
-You may transform a field's loaded value or default using its `fill_using()` method, which receives the `Context` and the value:
+<DynamicSetting language="rust" methods="required()" expressions="browser" />
 
 ```rust
 use filament::forms::TextInput;
-use serde_json::Value;
 
-TextInput::new("slug")
-    .fill_using(|_, value| async move {
-        Ok(Value::from(value.as_str().unwrap_or_default().trim().to_lowercase()))
-    })
+TextInput::new("site_name")
+    .required(true)
 ```
 
-It doesn't run for values from the browser or hooks.
+Each field also validates its own settings, such as a text input's `max_length()` or a select's options.
 
-<DynamicSetting language="rust" methods="fill_using()" expressions="none" />
-
-Fields fill in schema order, so a callback sees a sibling's transformed value only if the sibling comes first.
-
-## Submitting a form
-
-<DynamicSetting language="rust" methods="submit_using()" expressions="none" />
-
-You may handle a valid submission using the `submit_using()` method. The handler receives the `Context` and the values of the form's enabled, visible fields, nested by state path and decoded into your type:
-
-```rust
-use filament::forms::Form;
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-struct Settings {
-    site_name: String,
-}
-
-Form::new("settings")
-    .submit_using(|_, settings: Settings| async move {
-        // Save `settings`...
-        Ok(())
-    })
-```
-
-> [!WARNING]
-> The submitted values come from the browser, so check what the user may change from the request, as [authorizing users](../security/authorizing-users) explains.
-
-After the handler runs, the form shows the values that `fill_using()` loads.
-
-An empty text input or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. Decode them into an `Option` and a `Vec`, and use `#[serde(default)]` or an `Option` for a field that can be hidden or disabled; values that don't fit your type fail the request with a `500`.
-
-You may read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser, with `context.arguments()`.
-
-### Returning validation errors from the submit handler
-
-Return an `InvalidInput` to show messages under fields by state path. Other errors, such as `laravel::abort(409)`, fail the request:
-
-```rust
-use filament::forms::Form;
-use laravel::validation::InvalidInput;
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-struct Settings {
-    site_name: String,
-}
-
-Form::new("settings")
-    .submit_using(|_, settings: Settings| async move {
-        if settings.site_name == "admin" {
-            return Err(InvalidInput::new()
-                .with("site_name", "This name is reserved.")
-                .into());
-        }
-
-        Ok(())
-    })
-```
-
-For a [repeater](repeater), use positions in the list your handler receives, starting at `0`. For example, `teams.0.members.1.email` is the second member of the first team.
-
-### Changing the submit button's label
-
-You may set the label of the submit button using the `submit_action_label()` method:
-
-```rust
-use filament::forms::Form;
-
-Form::new("settings")
-    .submit_action_label("Save settings")
-```
-
-<DynamicSetting language="rust" methods="submit_action_label()" expressions="server" />
-
-A callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass empty text to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+The [validation](validation) page lists every validation rule method, such as `one_of()`, `unique()` and `required_if()`.
 
 ## Setting a field's label
 
@@ -292,135 +199,6 @@ TextInput::new("site_name")
 
 Text inputs and selects take a typed value, such as text, and other fields take any value their state holds. A [repeater](repeater#setting-default-items) takes its starting items. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
-## Validating fields
-
-You may require a value using the `required()` method. A blank value fails:
-
-<DynamicSetting language="rust" methods="required()" expressions="browser" />
-
-```rust
-use filament::forms::TextInput;
-
-TextInput::new("site_name")
-    .required(true)
-```
-
-Each field also validates its own settings, such as a text input's `max_length()` or a select's options.
-
-The [validation](validation) page lists every validation rule method, such as `one_of()`, `unique()` and `required_if()`.
-
-### Marking a field as required
-
-Required fields show an asterisk after their label. You may hide it, or show it on a field that isn't required, using the `mark_as_required()` method. It doesn't change validation:
-
-```rust
-use filament::forms::TextInput;
-
-TextInput::new("name")
-    .required(true)
-    .mark_as_required(false)
-```
-
-<DynamicSetting language="rust" methods="mark_as_required()" expressions="browser" />
-
-### Adding validation rules
-
-You may add Laravel validation rules to a field using the `rules()` method. Pass a list of `laravel::validation::Rule` values:
-
-```rust
-use filament::forms::TextInput;
-use laravel::validation::Rule;
-
-TextInput::new("username")
-    .required(true)
-    .max_length(20)
-    .rules([Rule::alpha_dash()])
-```
-
-A field stops at its first failing rule, so put database rules last. Calling `rules()` again adds to the earlier rules, `rule()` adds one, and neither takes a condition, so return conditional rules from a closure.
-
-You may pass a closure to `rules()` for rules that depend on other fields:
-
-```rust
-use filament::Context;
-use filament::forms::TextInput;
-use laravel::validation::Rule;
-
-TextInput::new("seats")
-    .rules(|context: Context| async move {
-        Ok(if context.get("plan") == "team" {
-            vec![Rule::required()]
-        } else {
-            Vec::new()
-        })
-    })
-```
-
-<DynamicSetting language="rust" methods="rules()" expressions="none" />
-
-A rule that names another field, such as `Rule::same("email")`, reads it relative to the object holding the field, as `context.get()` does, so inside a [repeater](repeater) item it reads the item's `email`. Rules can't read outside that object, such as with `../`. Use `context.get()` in a `rules()` closure instead.
-
-Rules see each field's converted value, such as `null` for an empty text input, before `submit_using()` runs. They include fields left out with `submitted(false)`. A disabled field, or one hidden by a fixed value or closure, gives its server value. A repeater gives its items as an object keyed by item key, not as a list.
-
-> [!WARNING]
-> Rules see values from the browser. Scope database rules such as `exists()` and `unique()` to the records the user may access, as [authorizing users](../security/authorizing-users#validating-with-the-database) explains.
-
-Laravel Rust has no exclusion rules, such as `exclude_if`. Use `submitted()` to leave a field out of the submission.
-
-### Changing how messages name a field
-
-You may change how validation messages name the field, without changing its label, using the `validation_attribute()` method:
-
-<DynamicSetting language="rust" methods="validation_attribute()" expressions="server" />
-
-```rust
-use filament::forms::TextInput;
-
-TextInput::new("username")
-    .required(true)
-    .validation_attribute("login name")
-```
-
-An empty username now shows "The login name field is required." Pass empty text to name the field by its label again.
-
-### Changing built-in validation messages
-
-You may replace the messages of a field's validation using the `validation_messages()` method. Key each message by the constraint that fails, such as `required`, `max` or `in`. `:attribute` in a message names the field, and `:max` gives the limit:
-
-```rust
-use filament::forms::TextInput;
-
-TextInput::new("nickname")
-    .required(true)
-    .max_length(30)
-    .validation_messages([
-        ("required", "We need your :attribute."),
-        ("max", "Keep your :attribute to :max characters."),
-    ])
-```
-
-<DynamicSetting language="rust" methods="validation_messages()" expressions="server" />
-
-These messages also apply to the validation shortcuts, by rule name, such as `same` or `unique`. They don't apply to the rules you add with `rules()`; set those with each rule's `.message()`. Calling `validation_messages()` again replaces the previous messages.
-
-### Skipping validation of a field that isn't submitted
-
-A field with `submitted(false)` still validates. You may skip all its validation, built-in and `rules()`, by passing `false` to the `validated()` method:
-
-<DynamicSetting language="rust" methods="validated()" expressions="server" />
-
-```rust
-use filament::forms::TextInput;
-use laravel::validation::Rule;
-
-TextInput::new("token")
-    .submitted(false)
-    .validated(false)
-    .rules([Rule::min_length(10)])
-```
-
-`validated(false)` can't skip validating a value the browser submits. [Disabled](#disabling-a-field) and [hidden](#hiding-a-field) fields skip validation, unless they submit the browser's value or are [file uploads](file-upload) that submit their server value.
-
 ## Disabling a field
 
 You may stop the user changing a field's value using the `disabled()` method:
@@ -480,52 +258,6 @@ TextInput::new("company_name")
 ```
 
 A field hidden by a fixed value or a closure submits the value the server has for it, and one that an expression hides submits the browser's value. A field that is both hidden and disabled needs both methods.
-
-## Changing a field's submitted value
-
-<DynamicSetting language="rust" methods="submit_using()" expressions="none" />
-
-You may transform a field's value before the submit handler receives it using the `submit_using()` method, such as to hash a password. It runs after validation, including when an action validates the form without saving it, so keep it free of side effects:
-
-```rust
-use filament::forms::TextInput;
-use laravel::hash;
-
-TextInput::new("password")
-    .password()
-    .required(true)
-    .submit_using(|_, value| async move {
-        let password = value.as_str().unwrap_or_default();
-        let password_hash = hash::make(password).await?;
-
-        Ok(password_hash.into_string().into())
-    })
-```
-
-### Leaving a field out of the submission
-
-You may leave a field out of the values the submit handler receives by passing `false` to the `submitted()` method. It still validates:
-
-```rust
-use filament::forms::TextInput;
-
-TextInput::new("password_confirmation")
-    .password()
-    .submitted(false)
-```
-
-<DynamicSetting language="rust" methods="submitted()" expressions="server" />
-
-For example, keep an empty password from replacing the current one:
-
-```rust
-use filament::expression::state;
-use filament::forms::TextInput;
-
-TextInput::new("password")
-    .password()
-    .submitted(state("password").is_filled())
-```
 
 ## Autofocusing a field when the page loads
 
@@ -651,3 +383,158 @@ TextInput::new("slug")
 ```
 
 Callbacks may run several times per request, so keep them free of side effects. Only [hooks](live-updates#running-a-hook-when-a-field-changes) and component methods change the form's state.
+## Filling a form
+
+You may load the form's initial values, such as a record's attributes, using the `fill_using()` method. It runs each time the page renders and returns a value that serializes to an object nested by state path, such as a struct, or `null`:
+
+```rust
+use filament::forms::Form;
+use serde_json::json;
+
+Form::new("settings")
+    .fill_using(|_| async move { Ok(json!({ "site_name": "Acme Inc." })) })
+```
+
+Fields missing from the object use their [default](#setting-the-default-value-of-a-field). A `null` value, such as an `Option` that's `None`, replaces the default, so leave the key out with `#[serde(skip_serializing_if = "Option::is_none")]`.
+
+<DynamicSetting language="rust" methods="fill_using()" expressions="none" />
+
+### Changing a field's filled value
+
+You may transform a field's loaded value or default using its `fill_using()` method, which receives the `Context` and the value:
+
+```rust
+use filament::forms::TextInput;
+use serde_json::Value;
+
+TextInput::new("slug")
+    .fill_using(|_, value| async move {
+        Ok(Value::from(value.as_str().unwrap_or_default().trim().to_lowercase()))
+    })
+```
+
+It doesn't run for values from the browser or hooks.
+
+<DynamicSetting language="rust" methods="fill_using()" expressions="none" />
+
+Fields fill in schema order, so a callback sees a sibling's transformed value only if the sibling comes first.
+
+## Submitting a form
+
+<DynamicSetting language="rust" methods="submit_using()" expressions="none" />
+
+You may handle a valid submission using the `submit_using()` method. The handler receives the `Context` and the values of the form's enabled, visible fields, nested by state path and decoded into your type:
+
+```rust
+use filament::forms::Form;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Settings {
+    site_name: String,
+}
+
+Form::new("settings")
+    .submit_using(|_, settings: Settings| async move {
+        // Save `settings`...
+        Ok(())
+    })
+```
+
+> [!WARNING]
+> The submitted values come from the browser, so check what the user may change from the request, as [authorizing users](../security/authorizing-users) explains.
+
+After the handler runs, the form shows the values that `fill_using()` loads.
+
+An empty text input or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. Decode them into an `Option` and a `Vec`, and use `#[serde(default)]` or an `Option` for a field that can be hidden or disabled; values that don't fit your type fail the request with a `500`.
+
+You may read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser, with `context.arguments()`.
+
+### Returning validation errors from the submit handler
+
+Return an `InvalidInput` to show messages under fields by state path. Other errors, such as `laravel::abort(409)`, fail the request:
+
+```rust
+use filament::forms::Form;
+use laravel::validation::InvalidInput;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Settings {
+    site_name: String,
+}
+
+Form::new("settings")
+    .submit_using(|_, settings: Settings| async move {
+        if settings.site_name == "admin" {
+            return Err(InvalidInput::new()
+                .with("site_name", "This name is reserved.")
+                .into());
+        }
+
+        Ok(())
+    })
+```
+
+For a [repeater](repeater), use positions in the list your handler receives, starting at `0`. For example, `teams.0.members.1.email` is the second member of the first team.
+
+### Changing the submit button's label
+
+You may set the label of the submit button using the `submit_action_label()` method:
+
+```rust
+use filament::forms::Form;
+
+Form::new("settings")
+    .submit_action_label("Save settings")
+```
+
+<DynamicSetting language="rust" methods="submit_action_label()" expressions="server" />
+
+A callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass empty text to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+
+## Changing a field's submitted value
+
+<DynamicSetting language="rust" methods="submit_using()" expressions="none" />
+
+You may transform a field's value before the submit handler receives it using the `submit_using()` method, such as to hash a password. It runs after validation, including when an action validates the form without saving it, so keep it free of side effects:
+
+```rust
+use filament::forms::TextInput;
+use laravel::hash;
+
+TextInput::new("password")
+    .password()
+    .required(true)
+    .submit_using(|_, value| async move {
+        let password = value.as_str().unwrap_or_default();
+        let password_hash = hash::make(password).await?;
+
+        Ok(password_hash.into_string().into())
+    })
+```
+
+### Leaving a field out of the submission
+
+You may leave a field out of the values the submit handler receives by passing `false` to the `submitted()` method. It still validates:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("password_confirmation")
+    .password()
+    .submitted(false)
+```
+
+<DynamicSetting language="rust" methods="submitted()" expressions="server" />
+
+For example, keep an empty password from replacing the current one:
+
+```rust
+use filament::expression::state;
+use filament::forms::TextInput;
+
+TextInput::new("password")
+    .password()
+    .submitted(state("password").is_filled())
+```

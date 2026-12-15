@@ -23,7 +23,7 @@ forms.NewRepeater("members").
 	Columns(2)
 ```
 
-Use [`Columns()` and `Gap()`](../schemas/overview#setting-columns) to arrange the fields inside each item. You can nest repeaters and place sections or custom components inside each item. Use a [repeatable entry](../05-infolists/03-repeatable-entry.md) to display a read-only list, including a [preview of the repeater](../05-infolists/03-repeatable-entry.md#previewing-a-repeater).
+Use [`Columns()` and `Gap()`](../schemas/layouts#grid-system) to arrange the fields inside each item. You can nest repeaters and place sections or custom components inside each item. Use a [repeatable entry](../05-infolists/03-repeatable-entry.md) to display a read-only list, including a [preview of the repeater](../05-infolists/03-repeatable-entry.md#previewing-a-repeater).
 
 The form's [`FillUsing()`](overview#filling-a-form) loads a list of maps, and its `SubmitUsing()` receives the items as a list in their current order, such as in a field of this type:
 
@@ -651,7 +651,7 @@ forms.NewRepeater("qualifications").
 
 <DynamicSetting language="go" methods="Grid()" expressions="none" />
 
-This method accepts the same options as the [`Columns()` method](../schemas/overview#setting-columns), so you may pass breakpoints such as `filament.Columns{"md": 2, "xl": 3}`.
+This method accepts the same options as the [`Columns()` method](../schemas/layouts#grid-system), so you may pass breakpoints such as `filament.Columns{"md": 2, "xl": 3}`.
 
 ## Adding a label to repeater items based on their content
 
@@ -812,7 +812,7 @@ forms.NewRepeater("members").
 
 ## Repeater validation
 
-As well as all rules listed on the [validation](overview#validating-fields) section, there are additional rules that are specific to repeaters.
+As well as all rules listed on the [validation](validation) page, there are additional rules that are specific to repeaters.
 
 ### Number of items validation
 

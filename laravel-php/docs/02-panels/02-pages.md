@@ -25,7 +25,7 @@ Page::make('dashboard')
 
 Filament renders every page with its shared `filament/Page` frontend page, so you don't need to write a React page.
 
-To [set the layout](../03-schemas/01-overview.md#setting-columns), pass a `Schema` to `content()` instead of an array, such as `Schema::make()->columns(2)->components([...])`.
+To [set the layout](../03-schemas/02-layouts.md#grid-system), pass a `Schema` to `content()` instead of an array, such as `Schema::make()->columns(2)->components([...])`.
 
 ## Defining a page in its own file
 

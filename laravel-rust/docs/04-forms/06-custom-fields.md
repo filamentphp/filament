@@ -176,7 +176,7 @@ fn validate(&self) -> Result<(), Vec<String>> {
 
 ## Building collection fields
 
-A field whose value is a list of items, as a [repeater](repeater)'s is, stores a `Prop<filament::Schema>` and returns a reference from `fn item_schema(&self) -> Option<&Prop<Schema>>`. `None`, the default, means a scalar field, and `Some` of an empty schema still means a collection, whose [columns](../schemas/overview#setting-columns) apply inside each item.
+A field whose value is a list of items, as a [repeater](repeater)'s is, stores a `Prop<filament::Schema>` and returns a reference from `fn item_schema(&self) -> Option<&Prop<Schema>>`. `None`, the default, means a scalar field, and `Some` of an empty schema still means a collection, whose [columns](../schemas/layouts#grid-system) apply inside each item.
 
 Use `Prop::fixed(schema)` for fixed components or `Prop::from(|context: Context| async move { Ok(schema) })` for a callback, which resolves inside each item with its values, subject, `item_key()` and zero-based `item_index()`. The form gives the items keys and submits them as a list.
 

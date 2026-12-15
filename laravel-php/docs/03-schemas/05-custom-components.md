@@ -82,7 +82,35 @@ Open surfaces stay open when the page renders again. To replace open instances w
 
 ### Validating custom configuration
 
-You may reject invalid configuration by overriding `validate()` and throwing a `LogicException`. Filament calls it at startup and when it resolves components, so it shouldn't run request callbacks. Use `validateFixedSchema()` for checks that only run at startup.
+You may reject invalid configuration by overriding `validate()` and throwing a `LogicException`. Filament calls it at startup and when it resolves components, so it shouldn't run request callbacks:
+
+```php
+use Filament\Context;
+use Filament\Schemas\Components\Component;
+use LogicException;
+
+class DismissibleBanner extends Component
+{
+    public function getType(): string
+    {
+        return 'dismissible-banner';
+    }
+
+    public function getProps(Context $context): array
+    {
+        return [];
+    }
+
+    public function validate(): void
+    {
+        if ($this->getKey() === null) {
+            throw new LogicException('A dismissible banner remembers its dismissal, so it needs a key.');
+        }
+    }
+}
+```
+
+Use `validateFixedSchema()` for checks that only run at startup.
 
 `hasDynamicSchema()` tells you whether `schema()` takes its components from a callback. A check of those components must also run when the component renders.
 

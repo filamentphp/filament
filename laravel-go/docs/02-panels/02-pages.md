@@ -26,7 +26,7 @@ filament.NewPage("dashboard").
 
 Filament renders every page with its shared `filament/Page` frontend page, so you don't need to write a React page.
 
-To [set the layout](../schemas/overview#setting-columns), pass a `*filament.Schema` to `Content()` instead of a slice, such as `filament.NewSchema(components...).Columns(2)`.
+To [set the layout](../schemas/layouts#grid-system), pass a `*filament.Schema` to `Content()` instead of a slice, such as `filament.NewSchema(components...).Columns(2)`.
 
 ## Defining a page in its own file
 

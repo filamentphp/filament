@@ -197,7 +197,7 @@ forms.NewRepeater("comments").
 	})
 ```
 
-Filament writes positions from `1` in the submitted order, and loads the records in that order. Without an order column, records load by primary key and reordering isn't saved.
+Filament writes positions from `1` in the submitted order, and loads the records in that order. Without an order column, records load in the order of the relationship's query, then by primary key, and reordering isn't saved.
 
 ### Keeping writes in one transaction
 

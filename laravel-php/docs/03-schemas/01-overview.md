@@ -29,66 +29,9 @@ Filament provides these components:
 - [Unordered lists](primes#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 
-You may also build your own [custom components](custom-components).
+You may also build your own [custom components](custom-components), and arrange components in columns with [layouts](layouts).
 
 Schema components live in `Filament\Schemas\Components`; forms and fields live in `Filament\Forms\Components`.
-
-## Setting columns
-
-Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `columns()`. With `columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:
-
-```php
-use Filament\Forms\Components\TextInput;
-use Filament\Schemas\Components\Section;
-
-Section::make('Address')
-    ->columns(2)
-    ->dense()
-    ->schema([
-        TextInput::make('city'),
-        TextInput::make('country'),
-    ]);
-```
-
-Nested schemas and named slots have their own layouts. On a repeater, `columns()` arranges the fields inside each item, not the items.
-
-To set a page's layout, or reuse one, set `columns()` and `gap()` on a `Filament\Schema`, such as `Schema::make()->columns(2)->components([...])`, and pass it to `content()` or `schema()`. A schema doesn't add a key or state path, and it inherits its [subject](../forms/subjects) unless you set `subject()` on it.
-
-A setting on the component overrides the same setting on its `Schema`, so `columns(1)` on a section forces one column but keeps the schema's gap.
-
-### Spanning columns at different widths
-
-To set how many columns a component spans in its parent, use `columnSpan()`. `columns()` and `columnSpan()` also accept breakpoints, so this form has one column by default, two from 48rem and four from 80rem:
-
-```php
-use Filament\Forms\Components\Form;
-use Filament\Forms\Components\TextInput;
-
-Form::make('contact')
-    ->columns(['md' => 2, 'xl' => 4])
-    ->dense()
-    ->schema([
-        TextInput::make('first_name'),
-        TextInput::make('last_name'),
-        TextInput::make('email')
-            ->email()
-            ->columnSpan(['md' => 'full', 'xl' => 2]),
-        TextInput::make('street_address')
-            ->columnSpanFull(),
-    ]);
-```
-
-`columnSpanFull()` spans every column at every width. You may also call these methods on the form itself to set its width in the schema around it.
-
-The breakpoints are `default` for all widths, `sm` for 40rem, `md` for 48rem, `lg` for 64rem, `xl` for 80rem and `2xl` for 96rem, and each value applies until a larger breakpoint overrides it. A single number, such as `columnSpan(2)`, applies from `lg`, with one column below it.
-
-Each call replaces the previous setting, including all its breakpoints.
-
-### Adjusting the gap
-
-To halve the spacing between components, use `dense()`. To remove it, use `gap(false)`.
-
-Columns, spans and gaps take fixed values. To change them with the form's state, return a `Schema` from a [schema callback](#working-out-components-from-the-forms-state).
 
 ## Setting component keys
 
@@ -236,7 +179,7 @@ Section::make('Billing')
 
 Make the fields it reads [`live()`](../forms/live-updates) to show the change at once.
 
-To vary the [layout](#setting-columns) with the form's state, return a `Schema` instead of the array. Leave the setting you want to vary off the section itself.
+To vary the [layout](layouts#grid-system) with the form's state, return a `Schema` instead of the array. Leave the setting you want to vary off the section itself.
 
 Page and form schemas take fixed components only, so put a section inside them for components that change.
 

@@ -518,6 +518,18 @@ forms.NewTextInput("name").
 	Required(true)
 ```
 
+Required fields show an asterisk after their label. You may hide it, or show it on a field that isn't required, using the `MarkAsRequired()` method. It doesn't change validation:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("name").
+	Required(true).
+	MarkAsRequired(false)
+```
+
+<DynamicSetting language="go" methods="MarkAsRequired()" expressions="browser" />
+
 ### Required If
 
 The field value must not be empty when another field has any of the given values. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-required-if)
@@ -950,4 +962,4 @@ forms.NewTextInput("token").
 	Rules([]validation.Rule{rule.Min(10)})
 ```
 
-`Validated(false)` only affects fields that aren't submitted, and [disabled](overview#disabling-a-field) and [hidden](overview#hiding-a-field) fields already skip validation. A repeater that skips validation skips its items' fields too.
+`Validated(false)` only affects fields that aren't submitted, and [disabled](overview#disabling-a-field) and [hidden](overview#hiding-a-field) fields already skip validation, unless they submit the browser's value or are [file uploads](file-upload) that submit their server value. A repeater that skips validation skips its items' fields too.

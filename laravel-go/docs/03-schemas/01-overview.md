@@ -30,74 +30,9 @@ Filament provides these components:
 - [Unordered lists](primes#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 
-You may also build your own [custom components](custom-components).
+You may also build your own [custom components](custom-components), and arrange components in columns with [layouts](layouts).
 
 Schema components live in the `schemas` package; forms and fields live in the `forms` package. Every component implements `filament.Component`, so a `[]filament.Component` slice mixes them.
-
-## Setting columns
-
-Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `Columns()`. With `Columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:
-
-```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
-)
-
-schemas.NewSection("Address").
-	Columns(2).
-	Dense(true).
-	Schema([]filament.Component{
-		forms.NewTextInput("city"),
-		forms.NewTextInput("country"),
-	})
-```
-
-Nested schemas and named slots have their own layouts. On a repeater, `Columns()` arranges the fields inside each item, not the items.
-
-To set a page's layout, or reuse one, set `Columns()` and `Gap()` on a `*filament.Schema`, such as `filament.NewSchema(components...).Columns(2)`, and pass it to `Content()` or `Schema()`. A schema doesn't add a key or state path, and it inherits its [subject](../forms/subjects) unless you set `Subject()` on it.
-
-A setting on the component overrides the same setting on its `Schema`, so `Columns(1)` on a section forces one column but keeps the schema's gap.
-
-### Spanning columns at different widths
-
-To set how many columns a component spans in its parent, use `ColumnSpan()`. `Columns()` and `ColumnSpan()` also accept breakpoints, as `filament.Columns` and `filament.ColumnSpans`, so this form has one column by default, two from 48rem and four from 80rem:
-
-```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/forms"
-)
-
-forms.NewForm("contact").
-	Columns(filament.Columns{"md": 2, "xl": 4}).
-	Dense(true).
-	Schema([]filament.Component{
-		forms.NewTextInput("first_name"),
-		forms.NewTextInput("last_name"),
-		forms.NewTextInput("email").
-			Email().
-			ColumnSpan(filament.ColumnSpans{
-				"md": {Full: true},
-				"xl": {Count: 2},
-			}),
-		forms.NewTextInput("street_address").
-			ColumnSpanFull(),
-	})
-```
-
-`ColumnSpanFull()` spans every column at every width. You may also call these methods on the form itself to set its width in the schema around it.
-
-The breakpoints are `default` for all widths, `sm` for 40rem, `md` for 48rem, `lg` for 64rem, `xl` for 80rem and `2xl` for 96rem, and each value applies until a larger breakpoint overrides it. A single number, such as `ColumnSpan(2)`, applies from `lg`, with one column below it.
-
-Each call replaces the previous setting, including all its breakpoints. Each `filament.ColumnSpans` entry sets either `Count` or `Full`, not both.
-
-### Adjusting the gap
-
-To halve the spacing between components, use `Dense(true)`. To remove it, use `Gap(false)`.
-
-Columns, spans and gaps take fixed values. To change them with the form's state, return a `*filament.Schema` from a [schema callback](#working-out-components-from-the-forms-state).
 
 ## Setting component keys
 
@@ -266,7 +201,7 @@ schemas.NewSection("Billing").
 
 Make the fields it reads [`Live()`](../forms/live-updates) to show the change at once.
 
-To vary the [layout](#setting-columns) with the form's state, return a `*filament.Schema` instead of the slice. Leave the setting you want to vary off the section itself.
+To vary the [layout](layouts#grid-system) with the form's state, return a `*filament.Schema` instead of the slice. Leave the setting you want to vary off the section itself.
 
 Page and form schemas take fixed components only, so put a section inside them for components that change.
 

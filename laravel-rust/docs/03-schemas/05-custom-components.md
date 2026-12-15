@@ -46,7 +46,7 @@ CustomComponent::new("card", ())
 
 <DynamicSetting language="rust" methods="schema()" expressions="none" />
 
-It has the other components' settings, which the [schemas documentation](overview) explains: `key()`, `state_path()`, [`columns()` and `gap()`](overview#setting-columns), [`hidden()`, `visible()` and `disabled()`](overview#hiding-components), and `after_state_updated()`, which runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside changes. The `component_builders!` macro gives your own component type these methods too.
+It has the other components' settings, which the [schemas documentation](overview) explains: `key()`, `state_path()`, [`columns()` and `gap()`](layouts#grid-system), [`hidden()`, `visible()` and `disabled()`](overview#hiding-components), and `after_state_updated()`, which runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside changes. The `component_builders!` macro gives your own component type these methods too.
 
 <DynamicSetting language="rust" methods="hidden() visible() disabled()" expressions="browser" />
 

@@ -240,7 +240,11 @@ TextEntry::make('plan')
 
 ## Showing entries alongside fields
 
-Entries don't add form state, so they aren't validated or saved. To preview what the user types without a server request, use `fromState()` on a schema:
+Entries don't add form state, so they aren't validated or saved.
+
+### Previewing the form's state
+
+To preview what the user types without a server request, use `fromState()` on a schema:
 
 ```php
 use Filament\Forms\Components\Form;
@@ -274,6 +278,8 @@ The first entry reads the subject and keeps showing “Bath”, while the previe
 
 In callbacks that build the schema or decide visibility, `getState($context)` treats a `fromState()` lookup as missing, so read the form with `$context->get('city')` instead. There, an expression in `state()` or `default()` can also read server-only fields, so don't send the result to the browser unless the user may see it.
 
+### Calculating state in the browser
+
 Expressions in `state()` and `default()` calculate a preview in the browser without `live()` or `fromState()`. Here the browser shows “Local” for York, “Courier” for Bath and “Standard” for other cities:
 
 ```php
@@ -294,6 +300,8 @@ TextEntry::make('delivery')
 ```
 
 Every branch of a browser expression, and any fixed default it uses, reaches the browser, so keep private calculations in callbacks.
+
+### Updating an entry from a live field
 
 `state()` and `default()` callbacks run only on the server, so the entry updates when a [live field](../forms/live-updates) renders the form again. Here the label follows an expression in the browser, and the summary follows a callback:
 

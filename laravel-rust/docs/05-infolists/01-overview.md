@@ -294,7 +294,11 @@ TextEntry::new("plan")
 
 ## Showing entries alongside fields
 
-Entries don't add form state, so they aren't validated or saved. To preview what the user types without a server request, use `from_state(true)` on a schema:
+Entries don't add form state, so they aren't validated or saved.
+
+### Previewing the form's state
+
+To preview what the user types without a server request, use `from_state(true)` on a schema:
 
 ```rust
 use filament::forms::{Form, TextInput};
@@ -331,6 +335,8 @@ The first entry reads the subject and keeps showing “Bath”, while the previe
 
 In callbacks that build the schema or decide visibility, `resolve_state()` treats a `from_state(true)` lookup as missing, so read the form with `context.get("city")` instead. There, an expression in `state()` or `default()` can also read server-only fields, so don't send the result to the browser unless the user may see it.
 
+### Calculating state in the browser
+
 Expressions in `state()` and `default()` calculate a preview in the browser without `live()` or `from_state()`. Here the browser shows “Local” for York, “Courier” for Bath and “Standard” for other cities:
 
 ```rust
@@ -343,6 +349,8 @@ TextEntry::new("delivery")
 ```
 
 Every branch of a browser expression, and any fixed default it uses, reaches the browser, so keep private calculations in callbacks.
+
+### Updating an entry from a live field
 
 `state()` and `default()` callbacks run only on the server, so the entry updates when a [live field](../forms/live-updates) renders the form again. Here the label follows an expression in the browser, and the summary follows a callback:
 

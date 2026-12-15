@@ -485,6 +485,18 @@ TextInput::new("name")
     .required(true)
 ```
 
+Required fields show an asterisk after their label. You may hide it, or show it on a field that isn't required, using the `mark_as_required()` method. It doesn't change validation:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("name")
+    .required(true)
+    .mark_as_required(false)
+```
+
+<DynamicSetting language="rust" methods="mark_as_required()" expressions="browser" />
+
 ### Required If
 
 The field value must not be empty when another field has any of the given values. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-required-if)
@@ -877,4 +889,4 @@ TextInput::new("token")
     .rules([Rule::min_length(10)])
 ```
 
-`validated(false)` only affects fields that aren't submitted, and [disabled](overview#disabling-a-field) and [hidden](overview#hiding-a-field) fields already skip validation. A repeater that skips validation skips its items' fields too.
+`validated(false)` only affects fields that aren't submitted, and [disabled](overview#disabling-a-field) and [hidden](overview#hiding-a-field) fields already skip validation, unless they submit the browser's value or are [file uploads](file-upload) that submit their server value. A repeater that skips validation skips its items' fields too.

@@ -4,7 +4,7 @@ title: Custom components
 
 ## Introduction
 
-A custom component's backend sends a node with its own `type` and props. Register a React renderer for that `type` in the `components` option of `createPageResolver()`. For example, the [Laravel PHP](../../laravel-php/docs/03-schemas/04-custom-components.md#building-custom-components) example sends `status-card` with a `status` prop, and the [Laravel Rust](../../laravel-rust/docs/03-schemas/04-custom-components.md) and [Laravel Go](../../laravel-go/docs/03-schemas/04-custom-components.md) examples send `badge` with a `label` prop:
+A custom component's backend sends a node with its own `type` and props. Register a React renderer for that `type` in the `components` option of `createPageResolver()`. For example, the [Laravel PHP](../../laravel-php/docs/03-schemas/05-custom-components.md#building-custom-components) example sends `status-card` with a `status` prop, and the [Laravel Rust](../../laravel-rust/docs/03-schemas/05-custom-components.md) and [Laravel Go](../../laravel-go/docs/03-schemas/05-custom-components.md) examples send `badge` with a `label` prop:
 
 ```tsx
 import { createPageResolver } from '@filament-hq/ui/pages'

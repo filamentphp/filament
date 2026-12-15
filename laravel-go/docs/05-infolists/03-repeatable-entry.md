@@ -34,7 +34,7 @@ Items are read-only, so they may contain entries, sections, text and custom disp
 
 ## Arranging items in a grid
 
-`Grid()` arranges the items, and `Columns()` and `Gap()` arrange the components **inside** each item, with the usual [responsive breakpoints](../schemas/overview#setting-columns). To remove each item's styled container, use `Contained(false)`:
+`Grid()` arranges the items, and `Columns()` and `Gap()` arrange the components **inside** each item, with the usual [responsive breakpoints](../schemas/layouts#grid-system). To remove each item's styled container, use `Contained(false)`:
 
 ```go
 import (

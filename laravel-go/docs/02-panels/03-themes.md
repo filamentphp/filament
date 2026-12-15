@@ -12,7 +12,7 @@ A panel loads Filament's default theme instead of your application's CSS. Use `f
 
 In a panel, the function loads the panel's theme, your entry point and Filament's page module. Outside a panel, it loads only your entry point and any stylesheets you pass after it, such as `{{filamentVite "resources/js/app.tsx" "resources/css/app.css"}}`, so keep your application's CSS out of your JavaScript imports.
 
-`filamentVite` replaces your root view's `viteReactRefresh` and `vite` calls. It supports React Refresh in development and Laravel Go's production manifest.
+`filamentVite` replaces your root view's `viteReactRefresh` and `vite` calls. It supports React Refresh in development and Laravel Go's production manifest, CSP nonces and integrity hashes.
 
 Keep `{{.Body}}` in the body and your application's `createPageResolver()` setup. The [shared page resolver](../../../ui/docs/02-pages-and-schemas.md) loads a fresh document when a visit enters or leaves a panel, so their styles don't accumulate.
 

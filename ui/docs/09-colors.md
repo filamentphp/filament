@@ -4,7 +4,7 @@ title: Colors
 
 ## Introduction
 
-Text, badges, buttons and actions take a color name. Use `gray`, `primary`, `success`, `info`, `warning` or `danger`, a Tailwind palette such as `indigo`, or a name you [define in your stylesheet](#defining-stylesheet-values-and-surfaces). The backend sends only the name, as configured in [Laravel PHP](../../laravel-php/docs/03-schemas/03-primes.md#using-custom-colors), [Laravel Rust](../../laravel-rust/docs/03-schemas/03-primes.md#using-custom-colors) or [Laravel Go](../../laravel-go/docs/03-schemas/03-primes.md#using-custom-colors).
+Text, badges, buttons and actions take a color name. Use `gray`, `primary`, `success`, `info`, `warning` or `danger`, a Tailwind palette such as `indigo`, or a name you [define in your stylesheet](#defining-stylesheet-values-and-surfaces). The backend sends only the name, as configured in [Laravel PHP](../../laravel-php/docs/03-schemas/04-primes.md#using-custom-colors), [Laravel Rust](../../laravel-rust/docs/03-schemas/04-primes.md#using-custom-colors) or [Laravel Go](../../laravel-go/docs/03-schemas/04-primes.md#using-custom-colors).
 
 Filament reads the color's CSS variables in the browser and picks shades that contrast with the surface behind the component. To change the semantic colors for every component, [customize the theme](themes#changing-colors).
 

@@ -22,7 +22,7 @@ Use `icon()` on an action, group or modal with a `Heroicon` such as `Heroicon::T
 
 Use `color()` on a button, link or icon button to choose a semantic color such as `Color::Danger`, a Tailwind palette such as `Color::Indigo`, or a [custom stylesheet color](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces) such as `Color::named("navy")`. Call `without_color()` to restore the default for that action. Keep the label meaningful without relying on color alone.
 
-Use `column_span()` or `column_span_full()` to set the button's width in the [parent schema](../schemas/overview#spanning-columns-at-different-widths). To arrange the modal content instead, pass a `Schema` with its own columns and gap to `schema()`.
+Use `column_span()` or `column_span_full()` to set the button's width in the [parent schema](../schemas/layouts#grid-column-spans). To arrange the modal content instead, pass a `Schema` with its own columns and gap to `schema()`.
 
 <DynamicSetting language="rust" methods="label() icon() color() url() hidden() disabled()" expressions="browser" />
 

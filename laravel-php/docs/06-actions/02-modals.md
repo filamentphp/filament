@@ -337,4 +337,4 @@ A slideover works with the same confirmations, action forms and nested actions a
 
 <DynamicSetting language="php" methods="slideOver()" expressions="browser" />
 
-An open surface has its own lifetime; a slot places content in a component. [Any keyed component can own a surface](../03-schemas/04-custom-components.md#owning-separately-mounted-content). You can present its content as a modal or slideover. Opening one does not change the URL or browser history.
+An open surface has its own lifetime; a slot places content in a component. [Any keyed component can own a surface](../03-schemas/05-custom-components.md#owning-separately-mounted-content). You can present its content as a modal or slideover. Opening one does not change the URL or browser history.
