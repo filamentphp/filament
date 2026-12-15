@@ -33,7 +33,7 @@
                                                 "required": false,
                                                 "disabled": false,
                                                 "live": null,
-                                                "placeholder": null,
+                                                "placeholder": "Select an option",
                                                 "prefix": null,
                                                 "suffix": null,
                                                 "prefixIcon": null,
@@ -52,7 +52,7 @@
                                                 "wrapOptionLabels": true,
                                                 "minItems": null,
                                                 "maxItems": null,
-                                                "maxItemsMessage": null,
+                                                "maxItemsMessage": "Only :count can be selected.",
                                                 "options": [
                                                     {
                                                         "value": "a",
@@ -61,10 +61,10 @@
                                                 ],
                                                 "optionLabels": {},
                                                 "selectablePlaceholder": true,
-                                                "noOptionsMessage": null,
-                                                "noSearchResultsMessage": null,
-                                                "searchPrompt": null,
-                                                "searchingMessage": null
+                                                "noOptionsMessage": "No options available.",
+                                                "noSearchResultsMessage": "No options match your search.",
+                                                "searchPrompt": "Start typing to search",
+                                                "searchingMessage": "Searching..."
                                             }
                                         },
                                         {
@@ -105,20 +105,49 @@
                                                 "noSearchResultsMessage": {
                                                     "if": [
                                                         {
-                                                            "eq": [
+                                                            "filled": {
+                                                                "if": [
+                                                                    {
+                                                                        "eq": [
+                                                                            {
+                                                                                "state": "mode"
+                                                                            },
+                                                                            {
+                                                                                "value": "pt"
+                                                                            }
+                                                                        ]
+                                                                    },
+                                                                    {
+                                                                        "value": "Nenhuma opção."
+                                                                    },
+                                                                    {
+                                                                        "value": ""
+                                                                    }
+                                                                ]
+                                                            }
+                                                        },
+                                                        {
+                                                            "if": [
                                                                 {
-                                                                    "state": "mode"
+                                                                    "eq": [
+                                                                        {
+                                                                            "state": "mode"
+                                                                        },
+                                                                        {
+                                                                            "value": "pt"
+                                                                        }
+                                                                    ]
                                                                 },
                                                                 {
-                                                                    "value": "pt"
+                                                                    "value": "Nenhuma opção."
+                                                                },
+                                                                {
+                                                                    "value": ""
                                                                 }
                                                             ]
                                                         },
                                                         {
-                                                            "value": "Nenhuma opção."
-                                                        },
-                                                        {
-                                                            "value": ""
+                                                            "value": "No options match your search."
                                                         }
                                                     ]
                                                 }
@@ -126,7 +155,7 @@
                                             "props": {
                                                 "$etc": true,
                                                 "selectablePlaceholder": false,
-                                                "noSearchResultsMessage": null
+                                                "noSearchResultsMessage": "No options match your search."
                                             }
                                         }
                                     ]

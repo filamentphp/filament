@@ -14,6 +14,12 @@ use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 
+enum SelectTestPriority
+{
+    case Low;
+    case High;
+}
+
 enum SelectTestStatus: string implements HasLabel
 {
     case Draft = 'draft';
@@ -373,6 +379,12 @@ it('protects search methods with field and ancestor visibility and disabling', f
     'disabled ancestor read' => [false, true, true, 200],
 ]);
 
+it('rejects a fixed group inside a group at startup', function (): void {
+    $select = Select::make('status')->options(['Outer' => [SelectOption::group('Inner', ['draft' => 'Draft'])]]);
+
+    Panel::make('admin')->pages([Page::make('settings')->content([Form::make('form')->schema([$select])])])->register();
+})->throws(LogicException::class, 'Groups cannot contain groups');
+
 it('sends option groups and validates their options like any other', function (): void {
     $submitted = null;
     Panel::make('admin')->pages([Page::make('settings')->content([
@@ -382,6 +394,7 @@ it('sends option groups and validates their options like any other', function ()
             Select::make('nested')->options(['top' => 'Top', 'In process' => ['draft' => 'Draft', 'review' => 'Review']])
                 ->disableOptionWhen(static fn (string $value): bool => $value === 'review'),
             Select::make('grouped')->options([SelectOption::group('Reviewed', ['published' => 'Published', SelectOption::make('rejected', 'Rejected')->disabled()])]),
+            Select::make('field')->options(['Fields' => ['label' => 'Label', 'name' => 'Name']])->submitted(false),
         ]),
     ])])->register();
 
@@ -391,6 +404,7 @@ it('sends option groups and validates their options like any other', function ()
             ['label' => 'In process', 'options' => [['value' => 'draft', 'label' => 'Draft'], ['value' => 'review', 'label' => 'Review', 'disabled' => true]]],
         ])
         ->assertJsonPath('props.page.schema.0.schema.1.props.options.0.label', 'Reviewed')
+        ->assertJsonPath('props.page.schema.0.schema.2.props.options', [['label' => 'Fields', 'options' => [['value' => 'label', 'label' => 'Label'], ['value' => 'name', 'label' => 'Name']]]])
         ->assertJsonPath('props.page.schema.0.schema.1.props.options.0.options.1', ['value' => 'rejected', 'label' => 'Rejected', 'disabled' => true]);
 
     foreach (['review', 'In process'] as $invalid) {
@@ -408,14 +422,17 @@ it('sends option groups and validates their options like any other', function ()
 
 it('labels enum options and accepts only enum cases', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
-        Form::make('form')->submitUsing(static fn (): null => null)->schema([
+        Form::make('form')->fillUsing(static fn (): array => ['status' => SelectTestStatus::Published, 'priority' => SelectTestPriority::High])->submitUsing(static fn (): null => null)->schema([
             Select::make('status')->options(SelectTestStatus::class),
             Select::make('subset')->enum(SelectTestStatus::class)->options(['draft' => 'Draft', 'archived' => 'Archived']),
+            Select::make('priority')->options(SelectTestPriority::class)->submitted(false),
         ]),
     ])])->register();
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.schema.0.props.options', [['value' => 'draft', 'label' => 'Draft post'], ['value' => 'published', 'label' => 'Published']]);
+        ->assertJsonPath('props.page.schema.0.schema.0.props.options', [['value' => 'draft', 'label' => 'Draft post'], ['value' => 'published', 'label' => 'Published']])
+        ->assertJsonPath('props.page.schema.0.props.state.status', 'published')
+        ->assertJsonPath('props.page.schema.0.props.state.priority', 'High');
 
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['status' => 'Draft', 'subset' => 'archived']])
         ->assertOk()

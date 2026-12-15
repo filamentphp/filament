@@ -1135,7 +1135,7 @@ class ConformanceFixture
         return Page::make('select-counts')->content([Form::make('counts')->schema([
             TextInput::make('mode'),
             Select::make('tags')->multiple()->options($options)->minItems(1)->maxItems(3),
-            Select::make('worded')->multiple()->options($options)
+            Select::make('worded')->multiple()->searchable()->options($options)
                 ->minItems(2)
                 ->maxItems(2)
                 ->maxItemsMessage('Only :count fit.')

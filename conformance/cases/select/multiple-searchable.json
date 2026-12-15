@@ -1,0 +1,76 @@
+{
+    "description": "As in Classic, a multiple select filters as the user types only when it is `searchable()` or searches the server. Otherwise it sends `searchable: false`, and the browser shows a list to choose from without a search input.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/select-counts",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "counts",
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "counts.tags",
+                                            "props": {
+                                                "$etc": true,
+                                                "multiple": true,
+                                                "searchable": false,
+                                                "searchesServer": false
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "counts.worded",
+                                            "props": {
+                                                "$etc": true,
+                                                "multiple": true,
+                                                "searchable": true,
+                                                "searchesServer": false
+                                            }
+                                        },
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "counts.single",
+                                            "props": {
+                                                "$etc": true,
+                                                "multiple": false,
+                                                "searchable": false,
+                                                "searchesServer": false
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "counts.remote",
+                                            "props": {
+                                                "$etc": true,
+                                                "multiple": true,
+                                                "searchable": true,
+                                                "searchesServer": true
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

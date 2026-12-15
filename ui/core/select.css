@@ -100,7 +100,13 @@
     }
 }
 
-/* A multiple select: chosen options as removable badges, then an input to find more. */
+/* A multiple select that can't be searched has its own button, with the chevron. */
+.fi-select-input-value-badges-ctn:has(> .fi-select-input-btn)::after {
+    content: none;
+}
+
+/* A multiple select: chosen options as removable badges, then an input to find more,
+   or a button to choose them when it can't be searched. */
 .fi-select-input-value-badges-ctn {
     @apply px-fi-control-inline py-fi-control-block flex min-w-0 flex-1 flex-wrap items-center gap-1.5;
 

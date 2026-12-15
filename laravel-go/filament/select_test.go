@@ -28,17 +28,18 @@ func TestASelectSendsItsProps(t *testing.T) {
 			SuffixIcon("heroicon-m-flag").
 			SuffixIconColor(filament.ColorSuccess),
 		forms.NewSelect("tags").Multiple(true),
+		forms.NewSelect("locked").Disabled(true).NoOptionsMessage(" ").SearchPrompt("Type a name"),
 	}))
 
 	client.Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.schema.0", map[string]any{"type": "select", "key": "form.owner_id", "props": map[string]any{
-			"name": "owner_id", "live": nil, "label": "Owner id", "placeholder": nil, "helperText": nil,
+			"name": "owner_id", "live": nil, "label": "Owner id", "placeholder": "Select an option", "helperText": nil,
 			"required": false, "disabled": false, "multiple": false, "searchable": false, "searchesServer": false,
 			"options": []any{}, "optionLabels": map[string]any{},
-			"selectablePlaceholder": true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
-			"searchingMessage": nil,
-			"searchDebounce":   1000, "optionsLimit": 50, "searchLabels": true, "searchValues": false, "wrapOptionLabels": true, "minItems": nil, "maxItems": nil, "maxItemsMessage": nil,
+			"selectablePlaceholder": true, "noOptionsMessage": "No options available.", "noSearchResultsMessage": "No options match your search.",
+			"searchPrompt": "Start typing to search", "searchingMessage": "Searching...", "maxItemsMessage": "Only :count can be selected.",
+			"searchDebounce": 1000, "optionsLimit": 50, "searchLabels": true, "searchValues": false, "wrapOptionLabels": true, "minItems": nil, "maxItems": nil,
 			"prefix": nil, "suffix": nil, "prefixIcon": nil, "suffixIcon": nil, "prefixIconColor": "gray", "suffixIconColor": "gray", "inlinePrefix": false, "inlineSuffix": false,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
@@ -49,12 +50,15 @@ func TestASelectSendsItsProps(t *testing.T) {
 				{"value": "archived", "label": "Archived", "disabled": true},
 			},
 			"optionLabels":          map[string]any{},
-			"selectablePlaceholder": true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
-			"searchingMessage": nil,
-			"searchDebounce":   1000, "optionsLimit": 50, "searchLabels": true, "searchValues": false, "wrapOptionLabels": true, "minItems": nil, "maxItems": nil, "maxItemsMessage": nil,
+			"selectablePlaceholder": true, "noOptionsMessage": "No options available.", "noSearchResultsMessage": "No options match your search.",
+			"searchPrompt": "Start typing to search", "searchingMessage": "Searching...", "maxItemsMessage": "Only :count can be selected.",
+			"searchDebounce": 1000, "optionsLimit": 50, "searchLabels": true, "searchValues": false, "wrapOptionLabels": true, "minItems": nil, "maxItems": nil,
 			"prefix": "Status", "suffix": nil, "prefixIcon": nil, "suffixIcon": "heroicon-m-flag", "prefixIconColor": "gray", "suffixIconColor": "success", "inlinePrefix": false, "inlineSuffix": false,
 		}).
-		AssertProp("page.schema.0.schema.2.props.multiple", true)
+		AssertProp("page.schema.0.schema.2.props.multiple", true).
+		AssertProp("page.schema.0.schema.3.props.placeholder", nil).
+		AssertProp("page.schema.0.schema.3.props.noOptionsMessage", "No options available.").
+		AssertProp("page.schema.0.schema.3.props.searchPrompt", "Type a name")
 }
 
 func TestSelectRejectsInvalidSearchDebounceCallbacks(t *testing.T) {

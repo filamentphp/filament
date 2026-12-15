@@ -55,10 +55,10 @@ async fn a_select_sends_its_props_and_options() {
                 ],
                 "optionLabels": { "draft": "Draft" },
                 "selectablePlaceholder": true,
-                "noOptionsMessage": null,
-                "noSearchResultsMessage": null,
-                "searchPrompt": null,
-                "searchingMessage": null,
+                "noOptionsMessage": "No options available.",
+                "noSearchResultsMessage": "No options match your search.",
+                "searchPrompt": "Start typing to search",
+                "searchingMessage": "Searching...",
                 "searchDebounce": 1000,
                 "optionsLimit": 50,
                 "searchLabels": true,
@@ -66,7 +66,7 @@ async fn a_select_sends_its_props_and_options() {
                 "wrapOptionLabels": true,
                 "minItems": null,
                 "maxItems": null,
-                "maxItemsMessage": null,
+                "maxItemsMessage": "Only :count can be selected.",
                 "prefix": "Status",
                 "suffix": null,
                 "prefixIcon": null,
@@ -78,6 +78,29 @@ async fn a_select_sends_its_props_and_options() {
             },
         }),
     );
+}
+
+#[laravel::test]
+async fn a_disabled_select_has_no_default_placeholder() {
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Select::new("status").options([("draft", "Draft")]),
+            Select::new("locked")
+                .disabled(true)
+                .options([("draft", "Draft")]),
+            Select::new("named").disabled(true).placeholder("Locked"),
+        ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.props.placeholder",
+            json!("Select an option"),
+        )
+        .equals("page.schema.0.schema.1.props.placeholder", json!(null))
+        .equals("page.schema.0.schema.2.props.placeholder", json!("Locked"));
 }
 
 #[laravel::test]

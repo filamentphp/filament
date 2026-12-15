@@ -199,7 +199,7 @@ forms.NewSelect("technologies").
 
 <DynamicSetting language="go" methods="Multiple()" expressions="browser" />
 
-The form submits the chosen values as a list of strings, or an empty list when nothing is chosen. A multiple select is always searchable.
+The form submits the chosen values as a list of strings, or an empty list when nothing is chosen.
 
 ## Grouping options
 
@@ -309,7 +309,7 @@ forms.NewSelect("status").
 
 ## Setting a placeholder
 
-You may set the text shown when nothing is chosen using the `Placeholder()` method:
+By default, a select shows "Select an option" when nothing is chosen, or nothing while it's disabled. You may change this text using the `Placeholder()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"

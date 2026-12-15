@@ -33,7 +33,13 @@ function BoundExample() {
         type: 'select',
         key: inHeader ? 'form.section.header.topics' : 'form.topics',
         hiddenWhen: { in: [{ state: 'display' }, { value: ['off', 'away'] }] },
-        props: { name, label: 'Topics', options, placeholder: 'Choose topics' },
+        props: {
+            name,
+            label: 'Topics',
+            options,
+            placeholder: 'Choose topics',
+            searchable: true,
+        },
         expressions: {
             multiple: { eq: [{ state: 'mode' }, { value: 'multiple' }] },
             disabled: { eq: [{ state: 'display' }, { value: 'locked' }] },
@@ -206,6 +212,7 @@ function LocalExample() {
                     disabled={disabled}
                     onValueChange={setLastMultiple}
                     multiple
+                    searchable
                 />
                 <Select
                     name="controlledStatus"
@@ -225,6 +232,7 @@ function LocalExample() {
                     placeholder="Choose controlled topics"
                     disabled={disabled}
                     multiple
+                    searchable
                 />
                 <button type="reset">Reset</button>
                 <button type="submit">Submit</button>
@@ -308,6 +316,7 @@ function MessagesExample() {
                 options={options}
                 defaultValue={['draft']}
                 multiple
+                searchable
                 {...translated}
             />
             <Select
@@ -316,6 +325,7 @@ function MessagesExample() {
                 options={[{ value: 'premium', label: 'Premium ($$)' }]}
                 defaultValue={['premium']}
                 multiple
+                searchable
                 {...translated}
             />
             <output aria-label="Status value">{JSON.stringify(status)}</output>
@@ -348,6 +358,7 @@ function RemoteExample() {
                 name="reviewers"
                 label="Reviewers"
                 multiple
+                searchable
                 search={search}
                 onValueChange={setReviewers}
                 {...(location.pathname === '/translated' && translated)}
@@ -439,6 +450,7 @@ function MaxItemsExample() {
                 name="labels"
                 label="Labels"
                 multiple
+                searchable
                 maxItems={2}
                 options={labels}
                 defaultValue={['bug']}
@@ -447,6 +459,7 @@ function MaxItemsExample() {
                 name="reviewers"
                 label="Reviewers"
                 multiple={multiple}
+                searchable
                 maxItems={1}
                 maxItemsMessage="Pick up to :count reviewer."
                 options={labels}
@@ -490,6 +503,7 @@ function AffixesExample() {
                 options={options}
                 defaultValue={['draft', 'published']}
                 multiple
+                searchable
                 prefix="Tags"
                 suffix="max 3"
                 inlineSuffix
@@ -505,9 +519,30 @@ function AffixesExample() {
     )
 }
 
+function PlainMultipleExample() {
+    const [topics, setTopics] = useState<string | string[] | null>(null)
+
+    return (
+        <main>
+            <Select
+                name="topics"
+                label="Topics"
+                options={options}
+                defaultValue={['draft']}
+                multiple
+                maxItems={2}
+                onValueChange={setTopics}
+            />
+            <output aria-label="Topics value">{JSON.stringify(topics)}</output>
+        </main>
+    )
+}
+
 createRoot(document.getElementById('root')!).render(
     location.pathname === '/bound' ? (
         <BoundExample />
+    ) : location.pathname === '/plain' ? (
+        <PlainMultipleExample />
     ) : location.pathname === '/affixes' ? (
         <AffixesExample />
     ) : location.pathname === '/local' ? (

@@ -1606,6 +1606,7 @@ func conformanceSelectCounts() *filament.Page {
 		forms.NewSelect("tags").Multiple(true).Options(options).MinItems(1).MaxItems(3),
 		forms.NewSelect("worded").
 			Multiple(true).
+			Searchable(true).
 			Options(options).
 			MinItems(2).
 			MaxItems(2).

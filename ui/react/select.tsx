@@ -180,8 +180,16 @@ export function Select({
         maxItems != null && Number.isInteger(maxItems) && maxItems > 0
             ? maxItems
             : undefined
-    // A multiple select always filters as the user types in it.
-    const filterable = searchable || multiple || search !== undefined
+    // As in Classic, only a searchable select filters as the user types.
+    const filterable = searchable || search !== undefined
+    // A multiple select that can't be searched holds its own choices while
+    // uncontrolled, so its badges can remove them.
+    const [ownChoices, setOwnChoices] = useState<string[]>(
+        toList(defaultValue) ?? [],
+    )
+    const choices = value === undefined ? ownChoices : (toList(value) ?? [])
+    // Its list opens under the whole row of badges, not only its button.
+    const [badges, setBadges] = useState<HTMLElement | null>(null)
     const options = distinctOptions(initialOptions)
     const matches = search
         ? query.trim()
@@ -260,6 +268,60 @@ export function Select({
     const panelClass = wrapOptionLabels
         ? 'fi-dropdown-panel'
         : 'fi-dropdown-panel fi-select-input-ctn-option-labels-not-wrapped'
+    const choose = (next: string[]) => {
+        if (value === undefined) {
+            setOwnChoices(next)
+        }
+
+        root.onValueChange(next)
+    }
+    const maxItemsText = (count: number) =>
+        maxSelected !== undefined && count >= maxSelected
+            ? (maxItemsMessage || 'Only :count can be selected.').replaceAll(
+                  ':count',
+                  () => String(maxSelected),
+              )
+            : null
+    const selectList = (
+        <SelectList className="fi-select-input-options-ctn">
+            {(state) =>
+                renderEntries(
+                    state.items as ListEntries,
+                    (item) => (
+                        <SelectItem
+                            key={item.value}
+                            value={item.value}
+                            label={item.label}
+                            disabled={
+                                item.disabled ||
+                                (multiple &&
+                                    maxSelected !== undefined &&
+                                    choices.length >= maxSelected &&
+                                    !choices.includes(item.value))
+                            }
+                            className="fi-select-input-option"
+                        >
+                            <SelectItemText>{item.label}</SelectItemText>
+                            <SelectItemIndicator className="fi-select-input-option-indicator">
+                                ✓
+                            </SelectItemIndicator>
+                        </SelectItem>
+                    ),
+                    (group, children) => (
+                        <SelectGroup
+                            key={`group:${group}`}
+                            className="fi-select-input-option-group"
+                        >
+                            <SelectGroupLabel className="fi-dropdown-header">
+                                {group}
+                            </SelectGroupLabel>
+                            {children}
+                        </SelectGroup>
+                    ),
+                )
+            }
+        </SelectList>
+    )
     const messages = (
         empty: typeof SelectEmpty | typeof ComboboxEmpty,
         status: typeof SelectStatus | typeof ComboboxStatus,
@@ -276,7 +338,7 @@ export function Select({
                         (search && results.status === 'error')
                             ? null
                             : search && !state.query
-                              ? searchPrompt || 'Start typing to search.'
+                              ? searchPrompt || 'Start typing to search'
                               : state.query
                                 ? noSearchResultsMessage ||
                                   'No options match your search.'
@@ -287,7 +349,7 @@ export function Select({
                     <Status className="fi-select-input-message">
                         {(state) =>
                             state.loading
-                                ? searchingMessage || 'Searching…'
+                                ? searchingMessage || 'Searching...'
                                 : results.status === 'error'
                                   ? 'The search failed. Try again.'
                                   : state.count > 0
@@ -310,8 +372,7 @@ export function Select({
             field={{ id, descriptionId, errorId, error }}
             className="fi-fo-select"
         >
-            {multiple ? (
-                // Only a combobox shows chosen options as removable chips.
+            {multiple && filterable ? (
                 <Combobox<string, true>
                     {...root}
                     multiple
@@ -321,7 +382,10 @@ export function Select({
                 >
                     <InputWrapper {...affixes}>
                         <ComboboxChips
-                            className={`fi-select-input-value-badges-ctn ${containerClass('fi-select-input-ctn-multiple')}`}
+                            className={[
+                                'fi-select-input-value-badges-ctn',
+                                containerClass('fi-select-input-ctn-multiple'),
+                            ].join(' ')}
                         >
                             <ComboboxValue>
                                 {(state) =>
@@ -423,6 +487,100 @@ export function Select({
                         </ComboboxValue>
                     </ComboboxContent>
                 </Combobox>
+            ) : multiple ? (
+                <SelectRoot<string, true>
+                    {...root}
+                    multiple
+                    value={choices}
+                    onValueChange={(next) => {
+                        // Its options at the limit are disabled, but a keyboard
+                        // shortcut could still choose past it.
+                        if (
+                            maxSelected === undefined ||
+                            (next as string[]).length <= maxSelected
+                        ) {
+                            choose(next as string[])
+                        }
+                    }}
+                    placeholder={placeholder}
+                >
+                    <InputWrapper {...affixes}>
+                        <div
+                            ref={setBadges}
+                            className={[
+                                'fi-select-input-value-badges-ctn',
+                                containerClass('fi-select-input-ctn-multiple'),
+                            ].join(' ')}
+                        >
+                            {choices.map((chosen) => {
+                                const chosenLabel = selectedLabel(
+                                    chosen,
+                                    ownValue(labels, chosen) ?? chosen,
+                                )
+
+                                return (
+                                    <span key={chosen} className="fi-badge">
+                                        {chosenLabel}
+                                        {!disabled && (
+                                            <button
+                                                type="button"
+                                                className="fi-badge-delete-btn"
+                                                aria-label={`Remove ${chosenLabel}`}
+                                                onClick={() =>
+                                                    choose(
+                                                        choices.filter(
+                                                            (other) =>
+                                                                other !==
+                                                                chosen,
+                                                        ),
+                                                    )
+                                                }
+                                            >
+                                                <Icon
+                                                    alias="badge.delete-button"
+                                                    size="sm"
+                                                />
+                                            </button>
+                                        )}
+                                    </span>
+                                )
+                            })}
+                            <SelectTrigger
+                                {...withInputAttributes(extraInputAttributes, {
+                                    id,
+                                    className: [
+                                        'fi-input',
+                                        'fi-select-input-btn',
+                                    ].join(' '),
+                                })}
+                            >
+                                <SelectValue className="fi-select-input-value-ctn">
+                                    {(state) =>
+                                        state.placeholder ? (
+                                            <span className="fi-select-input-placeholder">
+                                                {placeholder}
+                                            </span>
+                                        ) : null
+                                    }
+                                </SelectValue>
+                            </SelectTrigger>
+                        </div>
+                    </InputWrapper>
+                    <SelectContent
+                        className={panelClass}
+                        anchor={badges}
+                        alignItemWithTrigger={false}
+                    >
+                        {selectList}
+                        {messages(SelectEmpty, SelectStatus)}
+                        <p
+                            className="fi-select-input-max-items-message"
+                            role="status"
+                        >
+                            {maxItemsText(choices.length)}
+                        </p>
+                    </SelectContent>
+                </SelectRoot>
             ) : (
                 <SelectRoot<string, false>
                     {...root}
@@ -441,7 +599,10 @@ export function Select({
                             <SelectTrigger
                                 {...withInputAttributes(extraInputAttributes, {
                                     id,
-                                    className: `${inputClassName(affixes)} fi-select-input-btn`,
+                                    className: [
+                                        inputClassName(affixes),
+                                        'fi-select-input-btn',
+                                    ].join(' '),
                                 })}
                             >
                                 <SelectValue className="fi-select-input-value-ctn">
@@ -482,40 +643,7 @@ export function Select({
                                 placeholder="Search…"
                             />
                         )}
-                        <SelectList className="fi-select-input-options-ctn">
-                            {(state) =>
-                                renderEntries(
-                                    state.items as ListEntries,
-                                    (item) => (
-                                        <SelectItem
-                                            key={item.value}
-                                            value={item.value}
-                                            label={item.label}
-                                            disabled={item.disabled}
-                                            className="fi-select-input-option"
-                                        >
-                                            <SelectItemText>
-                                                {item.label}
-                                            </SelectItemText>
-                                            <SelectItemIndicator className="fi-select-input-option-indicator">
-                                                ✓
-                                            </SelectItemIndicator>
-                                        </SelectItem>
-                                    ),
-                                    (group, children) => (
-                                        <SelectGroup
-                                            key={`group:${group}`}
-                                            className="fi-select-input-option-group"
-                                        >
-                                            <SelectGroupLabel className="fi-dropdown-header">
-                                                {group}
-                                            </SelectGroupLabel>
-                                            {children}
-                                        </SelectGroup>
-                                    ),
-                                )
-                            }
-                        </SelectList>
+                        {selectList}
                         {messages(SelectEmpty, SelectStatus)}
                     </SelectContent>
                 </SelectRoot>

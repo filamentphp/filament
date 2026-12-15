@@ -160,7 +160,7 @@ test('a `Select` limits distinct choices, keeps the first enabled label and rest
     await expect(owner).toHaveText('Grace Hopper')
     await owner.click()
     await expect(page.getByRole('option')).toHaveText(['Ada'])
-    await expect(page.getByText('Start typing to search.')).toHaveCount(0)
+    await expect(page.getByText('Start typing to search')).toHaveCount(0)
     const input = page.getByLabel('Search owner', { exact: true })
     const start = await page.evaluate(() => Date.now() + 1000)
     await page.clock.pauseAt(start)
@@ -679,6 +679,30 @@ test('a single `Select` clears back to its placeholder, focuses its button, and 
     ).toHaveCount(0)
 })
 
+test("a multiple `Select` that isn't searchable chooses from its list and removes badges, without a search input", async (context) => {
+    const page = await renderSelect(context, undefined, '/plain')
+    const control = page.getByRole('combobox', { name: 'Topics', exact: true })
+
+    await expect(page.locator('input:not([type=hidden])')).toHaveCount(0)
+    await expect(page.locator('.fi-badge')).toHaveText(['Draft'])
+
+    await control.click()
+    await expect(page.getByRole('searchbox')).toHaveCount(0)
+    await page.getByRole('option', { name: 'Published' }).click()
+    await expect(page.getByLabel('Topics value')).toHaveText(
+        '["draft","published"]',
+    )
+    await expect(page.getByText('Only 2 can be selected.')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.fi-badge')).toHaveText(['Draft', 'Published'])
+
+    await page
+        .getByRole('button', { name: 'Remove Draft', exact: true })
+        .click()
+    await expect(page.getByLabel('Topics value')).toHaveText('["published"]')
+    await expect(page.locator('.fi-badge')).toHaveText(['Published'])
+})
+
 test('a `Select` without options says so instead of reporting no search matches, and uses its own messages', async (context) => {
     const page = await renderSelect(context, undefined, '/messages')
 
@@ -944,7 +968,7 @@ for (const multiple of [false, true]) {
             await page.clock.runFor(350)
             await pending.promise
             await expect(
-                page.getByRole('status').filter({ hasText: 'Searching…' }),
+                page.getByRole('status').filter({ hasText: 'Searching...' }),
             ).toBeVisible()
             await expect(status).toHaveCount(0)
             release.resolve()
@@ -1084,9 +1108,7 @@ for (const multiple of [false, true]) {
             await input.press('ControlOrMeta+A')
             await input.press('Backspace')
             await page.clock.runFor(350)
-            await expect(
-                page.getByText('Start typing to search.'),
-            ).toBeVisible()
+            await expect(page.getByText('Start typing to search')).toBeVisible()
             await expect(page.getByRole('option')).toHaveCount(0)
             await expect(
                 page.getByText('The search failed. Try again.'),
@@ -1131,7 +1153,7 @@ for (const multiple of [false, true]) {
             await input.fill('Ada')
             await page.clock.runFor(350)
             await pending.promise
-            await expect(page.getByText('Searching…')).toBeVisible()
+            await expect(page.getByText('Searching...')).toBeVisible()
 
             const cancelled = page.waitForEvent('requestfailed', {
                 predicate: (request) => request.url().endsWith('/search'),
@@ -1139,10 +1161,8 @@ for (const multiple of [false, true]) {
             await input.press('ControlOrMeta+A')
             await input.press('Backspace')
             await cancelled
-            await expect(
-                page.getByText('Start typing to search.'),
-            ).toBeVisible()
-            await expect(page.getByText('Searching…')).toHaveCount(0)
+            await expect(page.getByText('Start typing to search')).toBeVisible()
+            await expect(page.getByText('Searching...')).toHaveCount(0)
 
             await input.fill('Grace')
             await page.clock.runFor(350)

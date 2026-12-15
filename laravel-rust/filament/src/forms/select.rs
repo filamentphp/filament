@@ -184,7 +184,7 @@ impl From<Duration> for Prop<Duration> {
 pub struct Select {
     pub(super) field: FieldBase,
     pub(super) default: Option<Prop<Value>>,
-    pub(super) placeholder: Prop<String>,
+    pub(super) placeholder: Option<Prop<String>>,
     pub(super) affixes: Affixes,
     pub(super) multiple: Prop<bool>,
     pub(super) searchable: Prop<bool>,
@@ -202,7 +202,7 @@ pub struct Select {
     pub(super) messages: Messages,
 }
 
-/// The select's own text, each sent as `null` until it's set, which keeps the browser's English.
+/// The select's own text, each Classic's English until it's set, and again when it's blank.
 #[derive(Clone, Debug)]
 pub(super) struct Messages {
     no_options: Prop<String>,
@@ -212,16 +212,21 @@ pub(super) struct Messages {
     max_items: Prop<String>,
 }
 
+const NO_OPTIONS_MESSAGE: &str = "No options available.";
+const NO_SEARCH_RESULTS_MESSAGE: &str = "No options match your search.";
+const SEARCH_PROMPT: &str = "Start typing to search";
+const SEARCHING_MESSAGE: &str = "Searching...";
+const MAX_ITEMS_MESSAGE: &str = "Only :count can be selected.";
+const PLACEHOLDER: &str = "Select an option";
+
 impl Default for Messages {
     fn default() -> Self {
-        let text = || Prop::fixed(String::new());
-
         Self {
-            no_options: text(),
-            no_search_results: text(),
-            search_prompt: text(),
-            searching: text(),
-            max_items: text(),
+            no_options: Prop::fixed(NO_OPTIONS_MESSAGE.to_owned()),
+            no_search_results: Prop::fixed(NO_SEARCH_RESULTS_MESSAGE.to_owned()),
+            search_prompt: Prop::fixed(SEARCH_PROMPT.to_owned()),
+            searching: Prop::fixed(SEARCHING_MESSAGE.to_owned()),
+            max_items: Prop::fixed(MAX_ITEMS_MESSAGE.to_owned()),
         }
     }
 }
@@ -237,7 +242,7 @@ impl Select {
         Self {
             field: FieldBase::new("select", name),
             default: None,
-            placeholder: Prop::fixed(String::new()),
+            placeholder: None,
             affixes: Affixes::default(),
             multiple: Prop::fixed(false),
             searchable: Prop::fixed(false),
@@ -267,41 +272,44 @@ impl Select {
         self
     }
 
-    /// Sets the message shown when the select has no options. Like every message of the select,
-    /// it takes text, a closure or an [`Expression`](crate::expression::Expression), and an empty
-    /// text keeps the English one.
+    /// Sets the message shown when the select has no options, "No options available." by
+    /// default. Like every message of the select, it takes text, a closure or an
+    /// [`Expression`](crate::expression::Expression), and a blank text keeps the default.
     #[must_use]
     pub fn no_options_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.messages.no_options = message.into();
+        self.messages.no_options = message.into().or_if_blank(NO_OPTIONS_MESSAGE);
         self
     }
 
-    /// Sets the message shown when no option matches the user's search.
+    /// Sets the message shown when no option matches the user's search, "No options match
+    /// your search." by default.
     #[must_use]
     pub fn no_search_results_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.messages.no_search_results = message.into();
+        self.messages.no_search_results = message.into().or_if_blank(NO_SEARCH_RESULTS_MESSAGE);
         self
     }
 
-    /// Sets the message a select that searches the server shows before the user types.
+    /// Sets the message a select that searches the server shows before the user types, "Start
+    /// typing to search" by default.
     #[must_use]
     pub fn search_prompt(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.messages.search_prompt = message.into();
+        self.messages.search_prompt = message.into().or_if_blank(SEARCH_PROMPT);
         self
     }
 
-    /// Sets the message shown while a server search loads.
+    /// Sets the message shown while a server search loads, "Searching..." by default.
     #[must_use]
     pub fn searching_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.messages.searching = message.into();
+        self.messages.searching = message.into().or_if_blank(SEARCHING_MESSAGE);
         self
     }
 
     /// Sets the message the list shows once a multiple select holds its
-    /// [`max_items()`](Select::max_items), in which `:count` is the maximum.
+    /// [`max_items()`](Select::max_items), in which `:count` is the maximum, "Only :count can
+    /// be selected." by default.
     #[must_use]
     pub fn max_items_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.messages.max_items = message.into();
+        self.messages.max_items = message.into().or_if_blank(MAX_ITEMS_MESSAGE);
         self
     }
 
@@ -474,9 +482,10 @@ impl Select {
 
     /// Sets the text shown when nothing is chosen: text, a closure, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows. An empty text shows none.
+    /// Until it's set, it's "Select an option", or none while the select is disabled.
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
-        self.placeholder = placeholder.into();
+        self.placeholder = Some(placeholder.into());
         self
     }
 
@@ -678,7 +687,7 @@ impl Field for Select {
             && self.options.is_local()
             && self.affixes.is_local()
             && self.multiple.is_local()
-            && self.placeholder.is_local()
+            && self.placeholder.as_ref().is_none_or(Prop::is_local)
             && self.searchable.is_local()
             && self.search_debounce.value().is_some()
             && self.options_limit.is_local()
@@ -709,11 +718,19 @@ impl Field for Select {
             let options = self.loaded_options(context).await?;
             let option_labels = self.option_labels(context, field, &options).await?;
             let messages = &self.messages;
+            // As in Classic, a disabled select has no default placeholder.
+            let placeholder = self.placeholder.clone().unwrap_or_else(|| {
+                Prop::fixed(if field.disabled {
+                    String::new()
+                } else {
+                    PLACEHOLDER.to_owned()
+                })
+            });
             let props = self
                 .affixes
                 .props(Props::new(), context)
                 .await?
-                .prop_map("placeholder", &self.placeholder, context, non_empty)
+                .prop_map("placeholder", &placeholder, context, non_empty)
                 .await?
                 .prop(
                     "selectablePlaceholder",

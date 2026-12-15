@@ -789,6 +789,7 @@ fn select_counts() -> Page {
                 .into(),
             Select::new("worded")
                 .multiple(true)
+                .searchable(true)
                 .options(options())
                 .min_items(2)
                 .max_items(2)

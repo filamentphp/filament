@@ -174,9 +174,9 @@ class Select extends Field
         return $this;
     }
 
-    public function searchDebounce(int | Closure $milliseconds): static
+    public function searchDebounce(int | Closure $debounce): static
     {
-        $this->searchDebounce = $milliseconds;
+        $this->searchDebounce = $debounce;
 
         return $this;
     }
@@ -272,10 +272,10 @@ class Select extends Field
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $text */
-    public function placeholder(string | Expression | Closure | null $text): static
+    /** @param string | Expression<string> | Closure | null $placeholder */
+    public function placeholder(string | Expression | Closure | null $placeholder): static
     {
-        $this->placeholder = $text;
+        $this->placeholder = $placeholder;
 
         return $this;
     }
@@ -324,6 +324,10 @@ class Select extends Field
 
         if (is_int($this->optionsLimit) && $this->optionsLimit < 1) {
             throw new LogicException('optionsLimit() must be a positive integer.');
+        }
+
+        if (is_array($this->options)) {
+            $this->normalizeOptions($this->options);
         }
     }
 
@@ -505,6 +509,7 @@ class Select extends Field
         return match (true) {
             is_bool($value) => $value ? 'true' : 'false',
             is_scalar($value) => (string) $value,
+            $value instanceof UnitEnum => static::getEnumCaseValue($value),
             default => $value,
         };
     }
@@ -576,7 +581,10 @@ class Select extends Field
 
         return [
             ...parent::getProps($context),
-            'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder'),
+            // As in Classic, a disabled select has no default placeholder.
+            'placeholder' => $this->placeholder === null
+                ? ($this->isDisabled($context) ? null : 'Select an option')
+                : $this->evaluateText($this->placeholder, $context, 'placeholder'),
             ...$this->getAffixProps($context),
             'multiple' => $this->evaluateBoolean($this->isMultiple, $context, 'multiple'),
             'searchable' => $this->searchesServer() || $this->evaluateBoolean($this->isSearchable, $context, 'searchable'),
@@ -589,13 +597,25 @@ class Select extends Field
             'searchValues' => $this->evaluateBoolean($this->shouldSearchValues, $context, 'searchValues'),
             'wrapOptionLabels' => $this->evaluateBoolean($this->canOptionLabelsWrap, $context, 'wrapOptionLabels'),
             ...$this->getItemCountProps($context),
-            'maxItemsMessage' => $this->evaluateText($this->maxItemsMessage, $context, 'maxItemsMessage'),
+            'maxItemsMessage' => $this->evaluateMessage($this->maxItemsMessage, 'Only :count can be selected.', $context, 'maxItemsMessage'),
             'selectablePlaceholder' => $this->evaluateBoolean($this->canSelectPlaceholder, $context, 'selectablePlaceholder'),
-            'noOptionsMessage' => $this->evaluateText($this->noOptionsMessage, $context, 'noOptionsMessage'),
-            'noSearchResultsMessage' => $this->evaluateText($this->noSearchResultsMessage, $context, 'noSearchResultsMessage'),
-            'searchPrompt' => $this->evaluateText($this->searchPrompt, $context, 'searchPrompt'),
-            'searchingMessage' => $this->evaluateText($this->searchingMessage, $context, 'searchingMessage'),
+            'noOptionsMessage' => $this->evaluateMessage($this->noOptionsMessage, 'No options available.', $context, 'noOptionsMessage'),
+            'noSearchResultsMessage' => $this->evaluateMessage($this->noSearchResultsMessage, 'No options match your search.', $context, 'noSearchResultsMessage'),
+            'searchPrompt' => $this->evaluateMessage($this->searchPrompt, 'Start typing to search', $context, 'searchPrompt'),
+            'searchingMessage' => $this->evaluateMessage($this->searchingMessage, 'Searching...', $context, 'searchingMessage'),
         ];
+    }
+
+    /**
+     * Classic's English default stands in for a message that's unset or blank.
+     *
+     * @param  string | Expression<string> | Closure | null  $message
+     */
+    protected function evaluateMessage(string | Expression | Closure | null $message, string $default, Context $context, string $name): string
+    {
+        $text = $this->evaluateText($message instanceof Expression ? $message->orIfBlank($default) : $message, $context, $name);
+
+        return trim($text ?? '') === '' ? $default : $text;
     }
 
     /**
@@ -632,7 +652,7 @@ class Select extends Field
                 $option = $option->jsonSerialize();
             } elseif ($option instanceof stdClass) {
                 $option = (array) $option;
-            } elseif (is_array($option) && ! array_key_exists('label', $option)) {
+            } elseif (is_array($option) && ! array_key_exists('options', $option) && ! (array_key_exists('value', $option) && array_key_exists('label', $option))) {
                 // A nested value-to-label array is a group, keyed by its label, as in Classic.
                 $option = ['label' => (string) $value, 'options' => $option];
             }

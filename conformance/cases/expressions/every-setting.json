@@ -315,7 +315,7 @@
                                                         "value": "off"
                                                     }
                                                 ],
-                                                "placeholder": null,
+                                                "placeholder": "Select an option",
                                                 "prefix": null,
                                                 "suffix": null,
                                                 "prefixIcon": null,
@@ -334,12 +334,12 @@
                                                 "wrapOptionLabels": true,
                                                 "minItems": null,
                                                 "maxItems": null,
-                                                "maxItemsMessage": null,
+                                                "maxItemsMessage": "Only :count can be selected.",
                                                 "selectablePlaceholder": true,
-                                                "noOptionsMessage": null,
-                                                "noSearchResultsMessage": null,
-                                                "searchPrompt": null,
-                                                "searchingMessage": null
+                                                "noOptionsMessage": "No options available.",
+                                                "noSearchResultsMessage": "No options match your search.",
+                                                "searchPrompt": "Start typing to search",
+                                                "searchingMessage": "Searching..."
                                             },
                                             "type": "select"
                                         },
@@ -401,7 +401,7 @@
                                                         "value": "a"
                                                     }
                                                 ],
-                                                "placeholder": null,
+                                                "placeholder": "Select an option",
                                                 "prefix": null,
                                                 "suffix": null,
                                                 "prefixIcon": null,
@@ -420,12 +420,12 @@
                                                 "wrapOptionLabels": true,
                                                 "minItems": null,
                                                 "maxItems": null,
-                                                "maxItemsMessage": null,
+                                                "maxItemsMessage": "Only :count can be selected.",
                                                 "selectablePlaceholder": true,
-                                                "noOptionsMessage": null,
-                                                "noSearchResultsMessage": null,
-                                                "searchPrompt": null,
-                                                "searchingMessage": null
+                                                "noOptionsMessage": "No options available.",
+                                                "noSearchResultsMessage": "No options match your search.",
+                                                "searchPrompt": "Start typing to search",
+                                                "searchingMessage": "Searching..."
                                             },
                                             "type": "select"
                                         },

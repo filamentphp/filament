@@ -70,6 +70,7 @@ type Select struct {
 	value          func(*filament.Context) (any, error)
 	dynamicDefault bool
 	placeholder    filament.Prop[string]
+	hasPlaceholder bool
 	multiple       filament.Prop[bool]
 	searchable     filament.Prop[bool]
 	options        filament.Prop[[]SelectOption]
@@ -86,8 +87,8 @@ type Select struct {
 	messages       selectMessages
 }
 
-// selectMessages holds the select's own text, each sent as nil until it's
-// set, which keeps the browser's English.
+// selectMessages holds the select's own text, each sent as Classic's English
+// until it's set to text that isn't blank.
 type selectMessages struct {
 	noOptions       filament.Prop[string]
 	noSearchResults filament.Prop[string]
@@ -296,9 +297,12 @@ func (s *Select) Default[V string | []string | func(ctx *filament.Context) (stri
 }
 
 // Placeholder sets the text shown when nothing is chosen: a string, a
-// callback, or an [filament.Expression] the browser follows. An empty text shows none.
+// callback, or an [filament.Expression] the browser follows. Until it's set,
+// the placeholder is "Select an option", or none while the select is
+// disabled. An empty text shows none.
 func (s *Select) Placeholder[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](placeholder V) *Select {
 	s.placeholder = filament.NewProp[string](placeholder)
+	s.hasPlaceholder = true
 
 	return s
 }
@@ -315,9 +319,10 @@ func (s *Select) SelectablePlaceholder[V bool | func(ctx *filament.Context) (boo
 	return s
 }
 
-// NoOptionsMessage sets the message shown when the select has no options.
-// Like every message of the select, it takes a string, a callback or an
-// [filament.Expression], and an empty text keeps the English one.
+// NoOptionsMessage sets the message shown when the select has no options,
+// "No options available." until it's set. Like every message of the select,
+// it takes a string, a callback or an [filament.Expression], and an empty or
+// blank text keeps the English one.
 func (s *Select) NoOptionsMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *Select {
 	s.messages.noOptions = filament.NewProp[string](message)
 
@@ -325,7 +330,7 @@ func (s *Select) NoOptionsMessage[V string | func(ctx *filament.Context) (string
 }
 
 // NoSearchResultsMessage sets the message shown when no option matches the
-// user's search.
+// user's search, "No options match your search." until it's set.
 func (s *Select) NoSearchResultsMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *Select {
 	s.messages.noSearchResults = filament.NewProp[string](message)
 
@@ -333,14 +338,16 @@ func (s *Select) NoSearchResultsMessage[V string | func(ctx *filament.Context) (
 }
 
 // SearchPrompt sets the message a select that searches the server shows
-// when the search is empty and there are no initial options.
+// when the search is empty and there are no initial options, "Start typing
+// to search" until it's set.
 func (s *Select) SearchPrompt[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *Select {
 	s.messages.searchPrompt = filament.NewProp[string](message)
 
 	return s
 }
 
-// SearchingMessage sets the message shown while a server search loads.
+// SearchingMessage sets the message shown while a server search loads,
+// "Searching..." until it's set.
 func (s *Select) SearchingMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *Select {
 	s.messages.searching = filament.NewProp[string](message)
 
@@ -348,7 +355,8 @@ func (s *Select) SearchingMessage[V string | func(ctx *filament.Context) (string
 }
 
 // MaxItemsMessage sets the message the list shows once a multiple select
-// holds its [Select.MaxItems], in which `:count` is the maximum.
+// holds its [Select.MaxItems], in which `:count` is the maximum, "Only :count
+// can be selected." until it's set.
 func (s *Select) MaxItemsMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *Select {
 	s.messages.maxItems = filament.NewProp[string](message)
 
@@ -663,7 +671,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 		"searchLabels":     s.searchLabels,
 		"searchValues":     s.searchValues,
 		"wrapOptionLabels": s.wrapLabels,
-		"placeholder":      filament.MapProp(s.placeholder, wire.TextOrNull),
+		"placeholder":      s.placeholderProp(field),
 		"multiple":         s.multiple,
 		"searchable":       s.searchable,
 		"searchesServer":   s.search != nil,
@@ -671,11 +679,11 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 		"optionLabels":     labels,
 
 		"selectablePlaceholder":  s.selectable,
-		"noOptionsMessage":       filament.MapProp(s.messages.noOptions, wire.TextOrNull),
-		"noSearchResultsMessage": filament.MapProp(s.messages.noSearchResults, wire.TextOrNull),
-		"searchPrompt":           filament.MapProp(s.messages.searchPrompt, wire.TextOrNull),
-		"searchingMessage":       filament.MapProp(s.messages.searching, wire.TextOrNull),
-		"maxItemsMessage":        filament.MapProp(s.messages.maxItems, wire.TextOrNull),
+		"noOptionsMessage":       filament.OrIfBlank(s.messages.noOptions, "No options available."),
+		"noSearchResultsMessage": filament.OrIfBlank(s.messages.noSearchResults, "No options match your search."),
+		"searchPrompt":           filament.OrIfBlank(s.messages.searchPrompt, "Start typing to search"),
+		"searchingMessage":       filament.OrIfBlank(s.messages.searching, "Searching..."),
+		"maxItemsMessage":        filament.OrIfBlank(s.messages.maxItems, "Only :count can be selected."),
 	}
 	maps.Copy(props, s.itemCount.props())
 	maps.Copy(props, s.AffixProps())
@@ -688,6 +696,19 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	}
 
 	return props, nil
+}
+
+// placeholderProp returns the placeholder as set, or, as in Classic,
+// "Select an option" until it's set, and none while the select is disabled.
+func (s *Select) placeholderProp(field filament.ResolvedField) any {
+	switch {
+	case s.hasPlaceholder:
+		return filament.MapProp(s.placeholder, wire.TextOrNull)
+	case field.IsDisabled():
+		return nil
+	}
+
+	return "Select an option"
 }
 
 func (s *Select) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
