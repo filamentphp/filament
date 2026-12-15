@@ -1,12 +1,6 @@
 import { matchRanges } from '@ui-sdk/core/text-match'
 import { useAsyncOptions } from '@ui-sdk/react/async-options'
 import {
-    Field,
-    FieldDescription,
-    FieldError,
-    FieldLabel,
-} from '@ui-sdk/react/field'
-import {
     Combobox,
     ComboboxChip,
     ComboboxChipRemove,
@@ -46,6 +40,7 @@ import type {
 } from '../core/contract'
 import { ownValue } from '../core/object'
 import { useComponentMethod, useField } from './component-methods'
+import { FieldWrapper } from './field-wrapper'
 import { useFormContext } from './form'
 import { withInputAttributes } from './input-attributes'
 
@@ -285,13 +280,14 @@ export function Select({
     }
 
     return (
-        <Field
+        <FieldWrapper
             name={name}
+            label={label}
+            helperText={helperText}
+            required={required}
             disabled={disabled}
-            invalid={error ? true : undefined}
-            className="fi-fo-field"
+            field={{ id, descriptionId, errorId, error }}
         >
-            <FieldLabel className="fi-fo-field-label">{label}</FieldLabel>
             {multiple ? (
                 // Only a combobox shows chosen options as removable chips.
                 <Combobox<string, true>
@@ -469,24 +465,7 @@ export function Select({
                     </SelectContent>
                 </SelectRoot>
             )}
-            {helperText && (
-                <FieldDescription
-                    id={descriptionId}
-                    className="fi-fo-field-wrp-helper-text"
-                >
-                    {helperText}
-                </FieldDescription>
-            )}
-            {error && (
-                <FieldError
-                    id={errorId}
-                    match
-                    className="fi-fo-field-wrp-error-message"
-                >
-                    {error}
-                </FieldError>
-            )}
-        </Field>
+        </FieldWrapper>
     )
 }
 

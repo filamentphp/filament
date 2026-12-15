@@ -264,7 +264,7 @@
 
         grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr));
 
-        & .fi-fo-field-label span {
+        & .fi-fo-file-upload-editor-unit {
             @apply text-fi-caption text-fi-muted;
         }
 

@@ -315,7 +315,7 @@ Each part of a component has a semantic `fi-` class that you may style in your t
 - The panel: `.fi-layout`, `.fi-topbar`, `.fi-logo`, `.fi-topbar-item`, `.fi-topbar-item-btn`, `.fi-topbar-item-label`, `.fi-main` and `.fi-header-heading`. The current page's navigation item also has `.fi-active`.
 - Schemas: `.fi-sc`, `.fi-sc-item`, `.fi-sc-text` and `.fi-sc-unordered-list`.
 - Sections: `.fi-section`, `.fi-section-header`, `.fi-section-header-heading`, `.fi-section-header-description` and `.fi-section-content`.
-- Fields: `.fi-fo-field`, `.fi-fo-field-label`, `.fi-fo-field-wrp-helper-text`, `.fi-fo-field-wrp-error-message`, `.fi-input-wrp`, `.fi-input`, `.fi-input-wrp-prefix` and `.fi-input-wrp-suffix`.
+- Fields: `.fi-fo-field`, `.fi-fo-field-label`, `.fi-fo-field-label-required-mark`, `.fi-fo-field-wrp-helper-text`, `.fi-fo-field-wrp-error-message`, `.fi-input-wrp`, `.fi-input`, `.fi-input-wrp-prefix` and `.fi-input-wrp-suffix`.
 - Repeaters: `.fi-fo-repeater`, `.fi-fo-repeater-items`, `.fi-fo-repeater-item` and `.fi-fo-repeater-item-actions`.
 - Entries: `.fi-entry`, `.fi-entry-label`, `.fi-entry-content`, `.fi-entry-value`, `.fi-repeatable` and `.fi-repeatable-table`.
 

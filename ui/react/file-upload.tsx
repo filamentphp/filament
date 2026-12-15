@@ -1,10 +1,4 @@
 import {
-    Field,
-    FieldDescription,
-    FieldError,
-    FieldLabel,
-} from '@ui-sdk/react/field'
-import {
     createFileInputController,
     FileInput,
     FileInputDropzone,
@@ -31,6 +25,7 @@ import {
 } from '../core/upload'
 import { ImageExportError } from '../core/upload-image'
 import { useField } from './component-methods'
+import { FieldWrapper } from './field-wrapper'
 import { withInputAttributes } from './input-attributes'
 import { useUploadTarget } from './upload'
 import { UploadImageEditor } from './upload-image'
@@ -657,30 +652,29 @@ function FileUploadControl(
     if (props.image?.editableSvgs) types.push('SVG to PNG')
 
     return (
-        <Field
+        <FieldWrapper
             name={props.name}
-            invalid={field.error ? true : undefined}
+            label={label}
+            helperText={helperText}
+            required={required}
             disabled={disabled}
+            field={field}
             className={[
-                'fi-fo-field fi-fo-file-upload',
+                'fi-fo-file-upload',
                 avatar && 'fi-fo-file-upload-avatar',
             ]
                 .filter(Boolean)
                 .join(' ')}
-            data-panel-layout={grid ? 'grid' : undefined}
-        >
-            <FieldLabel
-                className="fi-fo-field-label"
-                data-required={required || undefined}
-            >
-                {label}
-                {required && (
+            rootProps={{ 'data-panel-layout': grid ? 'grid' : undefined }}
+            labelSuffix={
+                required && (
                     <span className="fi-fo-file-upload-required">
                         {' '}
                         (required)
                     </span>
-                )}
-            </FieldLabel>
+                )
+            }
+        >
             <div className="fi-fo-file-upload-input-ctn" ref={picker}>
                 <FileInput
                     controller={controller}
@@ -933,23 +927,6 @@ function FileUploadControl(
                     </UploadList>
                 )}
             </div>
-            {helperText && (
-                <FieldDescription
-                    id={field.descriptionId}
-                    className="fi-fo-field-wrp-helper-text"
-                >
-                    {helperText}
-                </FieldDescription>
-            )}
-            {field.error && (
-                <FieldError
-                    id={field.errorId}
-                    match
-                    className="fi-fo-field-wrp-error-message"
-                >
-                    {field.error}
-                </FieldError>
-            )}
             {props.image && editor && (
                 <UploadImageEditor
                     key={editor.key}
@@ -959,6 +936,6 @@ function FileUploadControl(
                     onCancel={editor.onCancel}
                 />
             )}
-        </Field>
+        </FieldWrapper>
     )
 }

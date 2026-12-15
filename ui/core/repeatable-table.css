@@ -79,7 +79,7 @@
 
                     &:not(
                             :has(
-                                > .fi-sc > .fi-sc-item > * > .fi-fo-field-label,
+                                > .fi-sc > .fi-sc-item > * > .fi-fo-field-label-col,
                                 > .fi-sc
                                     > .fi-sc-item
                                     > .fi-entry
@@ -99,7 +99,7 @@
 
         @container fi-repeatable (width >= 36rem) {
             & > tbody > tr > td > .fi-sc > .fi-sc-item {
-                & > * > .fi-fo-field-label {
+                & > * > .fi-fo-field-label-col {
                     @apply sr-only;
                 }
 

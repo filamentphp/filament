@@ -1,9 +1,3 @@
-import {
-    Field,
-    FieldDescription,
-    FieldError,
-    FieldLabel,
-} from '@ui-sdk/react/field'
 import { Input, InputGroup } from '@ui-sdk/react/input'
 import {
     PasswordInput,
@@ -26,6 +20,7 @@ import type {
 } from '../core/contract'
 import { useClipboard } from './clipboard'
 import { useField } from './component-methods'
+import { FieldWrapper } from './field-wrapper'
 import { withInputAttributes } from './input-attributes'
 
 /** The input types the server validates; an expression may work out another, which shows as text, as the server treats it. */
@@ -202,13 +197,14 @@ export function TextInput({
     )
 
     return (
-        <Field
+        <FieldWrapper
             name={name}
+            label={label}
+            helperText={helperText}
+            required={required}
             disabled={disabled}
-            invalid={error ? true : undefined}
-            className="fi-fo-field"
+            field={{ id, descriptionId, errorId, error }}
         >
-            <FieldLabel className="fi-fo-field-label">{label}</FieldLabel>
             {isRevealable ? (
                 <PasswordInput
                     className="fi-input-wrp"
@@ -293,24 +289,7 @@ export function TextInput({
                     ))}
                 </datalist>
             )}
-            {helperText && (
-                <FieldDescription
-                    id={descriptionId}
-                    className="fi-fo-field-wrp-helper-text"
-                >
-                    {helperText}
-                </FieldDescription>
-            )}
-            {error && (
-                <FieldError
-                    id={errorId}
-                    match
-                    className="fi-fo-field-wrp-error-message"
-                >
-                    {error}
-                </FieldError>
-            )}
-        </Field>
+        </FieldWrapper>
     )
 }
 
@@ -347,13 +326,14 @@ function NumberInputField({
     })
 
     return (
-        <Field
+        <FieldWrapper
             name={name}
+            label={label}
+            helperText={helperText}
+            required={required}
             disabled={disabled}
-            invalid={field.error ? true : undefined}
-            className="fi-fo-field"
+            field={field}
         >
-            <FieldLabel className="fi-fo-field-label">{label}</FieldLabel>
             <NumberInput
                 value={typeof field.value === 'number' ? field.value : null}
                 onValueChange={field.setValue}
@@ -401,24 +381,7 @@ function NumberInputField({
                 </NumberInputGroup>
             </NumberInput>
             {copyFeedback}
-            {helperText && (
-                <FieldDescription
-                    id={field.descriptionId}
-                    className="fi-fo-field-wrp-helper-text"
-                >
-                    {helperText}
-                </FieldDescription>
-            )}
-            {field.error && (
-                <FieldError
-                    id={field.errorId}
-                    match
-                    className="fi-fo-field-wrp-error-message"
-                >
-                    {field.error}
-                </FieldError>
-            )}
-        </Field>
+        </FieldWrapper>
     )
 }
 

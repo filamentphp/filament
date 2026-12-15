@@ -1,30 +1,3 @@
-.fi-fo-field {
-    @apply gap-fi-field grid;
-
-    grid-template-columns: minmax(0, 1fr);
-}
-
-.fi-fo-field-label {
-    @apply text-fi-tight text-fi-label;
-
-    font-weight: var(--font-weight-medium, 500);
-
-    /* UI SDK marks every part of a field whose control is required. The empty
-       alternative text keeps the mark out of the control's accessible name. */
-    &[data-required]::after {
-        content: '*' / '';
-        margin-inline-start: calc(var(--spacing, 0.25rem) * 0.5);
-        color: var(--fi-danger-text-color);
-        font-weight: var(--font-weight-medium, 500);
-    }
-
-    /* A legend labels a group, such as a repeater's, which has no required
-       state of its own to announce, so the mark is read out. */
-    &:is(legend)[data-required]::after {
-        content: '*' / ' required';
-    }
-}
-
 .fi-input-wrp {
     @apply rounded-fi flex;
 
@@ -185,12 +158,4 @@
         color: var(--fi-muted-color);
         -webkit-text-fill-color: var(--fi-muted-color);
     }
-}
-
-.fi-fo-field-wrp-helper-text {
-    @apply text-fi-tight text-fi-muted m-0;
-}
-
-.fi-fo-field-wrp-error-message {
-    @apply text-fi-tight text-fi-danger m-0;
 }

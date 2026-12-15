@@ -12,7 +12,7 @@ import {
     DialogDescription,
     DialogTitle,
 } from '@ui-sdk/react/dialog'
-import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { Field } from '@ui-sdk/react/field'
 import {
     createImageCropperController,
     ImageCropper,
@@ -49,6 +49,7 @@ import {
     rasterizeImage,
 } from '../core/upload-image'
 import { Button } from './button'
+import { FieldWrapper } from './field-wrapper'
 
 const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const
 const maxZoom = 10
@@ -158,10 +159,18 @@ function PrecisionInput({
     const [draft, setDraft] = useState<number | null>()
     const step = angle ? 0.1 : 1
     return (
-        <Field className="fi-fo-field">
-            <FieldLabel className="fi-fo-field-label">
-                {label} <span>{angle ? '°' : 'px'}</span>
-            </FieldLabel>
+        <FieldWrapper
+            label={label}
+            field={{}}
+            labelSuffix={
+                <>
+                    {' '}
+                    <span className="fi-fo-file-upload-editor-unit">
+                        {angle ? '°' : 'px'}
+                    </span>
+                </>
+            }
+        >
             <NumberInput
                 value={draft === undefined ? value : draft}
                 min={minimum}
@@ -179,7 +188,7 @@ function PrecisionInput({
                     <NumberInputControl className="fi-input" />
                 </NumberInputGroup>
             </NumberInput>
-        </Field>
+        </FieldWrapper>
     )
 }
 

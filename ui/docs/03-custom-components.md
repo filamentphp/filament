@@ -222,70 +222,50 @@ A writing method outside a form sends an independent request with empty state. H
 A custom field binds to its form with `useField()`, exactly as Filament's own fields do. Its props extend `FieldProps` with the settings its backend sends. For example, the `rating` field in [Laravel PHP](../../laravel-php/docs/04-forms/06-custom-fields.md#building-a-custom-field), [Laravel Rust](../../laravel-rust/docs/04-forms/06-custom-fields.md) and [Laravel Go](../../laravel-go/docs/04-forms/06-custom-fields.md) sends `stars` and expects an integer from 1 to that number. Save its React component in `resources/js/rating.tsx`:
 
 ```tsx
-import { type FieldProps, useField } from '@filament-hq/ui/react'
+import { type FieldProps, FieldWrapper, useField } from '@filament-hq/ui/react'
 
 export interface RatingFieldProps extends FieldProps {
     stars: number
 }
 
-export function RatingField({
-    name,
-    label,
-    helperText,
-    required,
-    disabled,
-    live,
-    stars,
-}: RatingFieldProps) {
-    const field = useField({ name, live })
+export function RatingField({ stars, ...props }: RatingFieldProps) {
+    const field = useField(props)
     const selectedRating = typeof field.value === 'number' ? field.value : 0
 
     // Each radio carries the description, since a fieldset can't take focus.
     const describedBy = [
-        helperText && field.descriptionId,
+        props.helperText && field.descriptionId,
         field.error && field.errorId,
     ]
         .filter(Boolean)
         .join(' ')
 
     return (
-        <fieldset disabled={disabled} onBlur={field.blurred}>
-            <legend
-                className="fi-fo-field-label"
-                data-required={required ? '' : undefined}
-            >
-                {label}
-            </legend>
-            {Array.from({ length: stars }, (_, index) => index + 1).map(
-                (star) => (
-                    <label key={star}>
-                        <input
-                            type="radio"
-                            name={name}
-                            checked={star === selectedRating}
-                            onChange={() => field.commit(star)}
-                            aria-label={`${star} of ${stars} stars`}
-                            aria-invalid={field.error ? true : undefined}
-                            aria-describedby={describedBy || undefined}
-                        />
-                        ★
-                    </label>
-                ),
-            )}
-            {helperText && (
-                <p
-                    id={field.descriptionId}
-                    className="fi-fo-field-wrp-helper-text"
-                >
-                    {helperText}
-                </p>
-            )}
-            {field.error && (
-                <p id={field.errorId} className="fi-fo-field-wrp-error-message">
-                    {field.error}
-                </p>
-            )}
-        </fieldset>
+        <FieldWrapper
+            {...props}
+            field={field}
+            group
+            rootProps={{ onBlur: field.blurred }}
+        >
+            <div>
+                {Array.from({ length: stars }, (_, index) => index + 1).map(
+                    (star) => (
+                        <label key={star}>
+                            <input
+                                type="radio"
+                                name={props.name}
+                                checked={star === selectedRating}
+                                onChange={() => field.commit(star)}
+                                aria-label={`${star} of ${stars} stars`}
+                                aria-invalid={field.error ? true : undefined}
+                                aria-describedby={describedBy || undefined}
+                            />
+                            ★
+                        </label>
+                    ),
+                )}
+            </div>
+        </FieldWrapper>
     )
 }
 ```
@@ -309,9 +289,9 @@ const components = {
 - `commit()`, to call when the user chooses a value. A live field sends it at once, or after `live.debounce` when it's set, even when it's live on blur.
 - `blurred()`, to call when the user leaves the field, for fields that are live on blur.
 
-Reuse Filament's `fi-` classes, such as `fi-fo-field-label` and `fi-fo-field-wrp-error-message`, so your field looks like Filament's own.
+`FieldWrapper` renders the field's label, required mark, helper text and error around your control, so your field looks like Filament's own. Pass it the field's props and the result of `useField()`. A single UI SDK control inside it, such as an `Input`, connects to the label and messages itself.
 
-With `data-required`, `fi-fo-field-label` marks the field as required. Screen readers skip the mark on a `<label>`, since the control announces it, and read it out on a `<legend>`, since a group has no required state of its own.
+For a group of controls, such as these radios, pass `group`. The wrapper becomes a `fieldset` named by the label, and screen readers read out the required mark, since a group has no required state of its own. Put `aria-invalid` and `aria-describedby` on each control in the group.
 
 ### Applying extra input attributes
 
