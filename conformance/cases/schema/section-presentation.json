@@ -73,6 +73,14 @@
                                 {
                                     "type": "section",
                                     "props": {
+                                        "heading": "Blank",
+                                        "description": null,
+                                        "icon": null
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
                                         "heading": "Server",
                                         "description": null,
                                         "icon": "heroicon-credit-card",

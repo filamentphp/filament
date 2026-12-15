@@ -2035,6 +2035,9 @@ fn sections() -> Page {
             .contained(|_| async { Err(laravel::Error::msg("replaced contained ran")) })
             .contained(true)
             .into(),
+        Section::new("Blank")
+            .icon(|_| async { Ok(String::new()) })
+            .into(),
         Section::new("Server")
             .icon(|_| async { Ok("heroicon-credit-card".to_owned()) })
             .icon_color(|_| async { Ok(Some(Color::Indigo)) })

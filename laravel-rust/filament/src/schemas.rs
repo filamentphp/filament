@@ -47,7 +47,15 @@ macro_rules! optional_settings {
         impl $settings {
             async fn render(&self, mut props: Props, context: &Context) -> laravel::Result<Props> {
                 $(if let Some(value) = &self.$field {
-                    props = props.prop($name, value, context).await?;
+                    props = props.prop_map($name, value, context, |value| {
+                        let value = serde_json::to_value(value).unwrap_or(serde_json::Value::Null);
+                        // A blank icon is no icon, as Classic renders nothing for it.
+                        if $name == "icon" && value.as_str() == Some("") {
+                            serde_json::Value::Null
+                        } else {
+                            value
+                        }
+                    }).await?;
                 })+
                 Ok(props)
             }

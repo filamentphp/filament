@@ -179,7 +179,7 @@ NewCard().
 
 ## Validating custom configuration
 
-You may reject invalid configuration by implementing `filament.ValidatedComponent`, whose `Validate()` returns an error for each problem as a sentence about the component, joined with `errors.Join()`. Filament reports problems at startup, and fails a request when a component that a `Schema()` callback returns has one. Checks shouldn't run request callbacks:
+You may reject invalid configuration by implementing `filament.ValidatedComponent`, whose `Validate()` returns an error for each problem as a sentence about the component, joined with `errors.Join()`. A component that embeds `ComponentBase` reads its settings with `GetKey()`, `GetStatePath()`, `GetSchema()` and `HasDynamicSchema()`. Filament reports problems at startup, and fails a request when a component that a `Schema()` callback returns has one. Checks shouldn't run request callbacks:
 
 ```go
 import (

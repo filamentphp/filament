@@ -32,7 +32,6 @@ const (
 type Section struct {
 	filament.ComponentBase[*Section]
 
-	key              string
 	heading          filament.Prop[string]
 	description      filament.Prop[string]
 	label            filament.Prop[string]
@@ -224,18 +223,10 @@ func (s *Section) BelowContent[V []filament.Component | *filament.Schema | func(
 	return s.Slot("belowContent", schema)
 }
 
-// Key sets the key that addresses the section on its page, which
-// [Section.PersistCollapsed] also stores the user's choice under.
-func (s *Section) Key(key string) *Section {
-	s.key = key
-
-	return s.ComponentBase.Key(key)
-}
-
 // Validate reports a section that persists whether it's collapsed without a
-// [Section.Key].
+// Key().
 func (s *Section) Validate() error {
-	if persist, isFixed := s.persistCollapsed.Value(); s.key != "" || (isFixed && !persist) {
+	if persist, isFixed := s.persistCollapsed.Value(); s.GetKey() != "" || (isFixed && !persist) {
 		return nil
 	}
 

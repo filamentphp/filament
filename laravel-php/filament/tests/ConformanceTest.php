@@ -1128,7 +1128,7 @@ class ConformanceFixture
                 ->aside()->contentBefore()->compact()->secondary()->divided()->contained(false),
             Section::make('Unstyled')
                 ->label(static fn (): never => throw new RuntimeException('replaced label ran'))->label('')
-                ->icon(static fn (): never => throw new RuntimeException('replaced icon ran'))->icon(null)
+                ->icon(static fn (): never => throw new RuntimeException('replaced icon ran'))->icon('')
                 ->iconColor(static fn (): never => throw new RuntimeException('replaced icon color ran'))->iconColor(null)
                 ->iconSize(static fn (): never => throw new RuntimeException('replaced icon size ran'))->iconSize(null)
                 ->contentBefore(static fn (): never => throw new RuntimeException('replaced content before ran'))->contentBefore(false)
@@ -1136,6 +1136,7 @@ class ConformanceFixture
                 ->secondary(static fn (): never => throw new RuntimeException('replaced secondary ran'))->secondary(false)
                 ->divided(static fn (): never => throw new RuntimeException('replaced divided ran'))->divided(false)
                 ->contained(static fn (): never => throw new RuntimeException('replaced contained ran'))->contained(),
+            Section::make('Blank')->icon(static fn (): string => ''),
             Section::make('Server')->icon(static fn (): string => 'heroicon-credit-card')->iconColor(static fn (): Color => Color::Indigo)->iconSize(static fn (): IconSize => IconSize::Small)
                 ->compact(static fn (): bool => true)->contained(static fn (): bool => false),
             Section::make('Positions')->key('positions')->label('Owner')

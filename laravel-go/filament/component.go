@@ -100,6 +100,34 @@ func (c *ComponentBase[Self]) Key(key string) Self {
 	return c.self
 }
 
+// GetKey returns the key given to [ComponentBase.Key], or "" without one, so
+// a component's Validate can check it, as Laravel PHP's getKey() does.
+func (c *ComponentBase[Self]) GetKey() string {
+	return c.key
+}
+
+// GetStatePath returns the state path given to [ComponentBase.StatePath], or
+// for a singular relationship without one, the relationship's name.
+func (c *ComponentBase[Self]) GetStatePath() string {
+	return c.statePath
+}
+
+// GetSchema returns the components given to [ComponentBase.Schema], or nil
+// when a callback works them out.
+func (c *ComponentBase[Self]) GetSchema() *Schema {
+	schema, _ := c.schema.Value()
+
+	return schema
+}
+
+// HasDynamicSchema reports whether [ComponentBase.Schema] takes the
+// components from a callback.
+func (c *ComponentBase[Self]) HasDynamicSchema() bool {
+	_, isFixed := c.schema.Value()
+
+	return !isFixed
+}
+
 // StatePath nests fields and entry lookups inside the component under path.
 // A `city` field or entry inside StatePath("address") uses `address.city`.
 // Fields and previews start again at each form. Lookups on a map subject

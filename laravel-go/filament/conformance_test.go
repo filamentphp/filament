@@ -1750,6 +1750,8 @@ func conformanceSections() *filament.Page {
 			Secondary(func(*filament.Context) (bool, error) { panic("replaced secondary ran") }).Secondary(false).
 			Divided(func(*filament.Context) (bool, error) { panic("replaced divided ran") }).Divided(false).
 			Contained(func(*filament.Context) (bool, error) { panic("replaced contained ran") }).Contained(true),
+		schemas.NewSection("Blank").
+			Icon(func(*filament.Context) (string, error) { return "", nil }),
 		schemas.NewSection("Server").
 			Icon(func(*filament.Context) (string, error) { return filament.HeroiconCreditCard, nil }).
 			IconColor(func(*filament.Context) (filament.Color, error) { return filament.ColorIndigo, nil }).
