@@ -11,6 +11,7 @@ func Panel(documents *filament.Upload) *filament.Panel {
 	return filament.NewPanel("admin").
 		BrandName("Admin").
 		ViteTheme("resources/css/filament/admin/theme.css").
+		NavigationGroups(filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth)).
 		Pages(
 			pages.Dashboard().
 				NavigationIcon(filament.HeroiconOutlinedHome).

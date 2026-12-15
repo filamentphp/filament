@@ -14,6 +14,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::Context;
+use crate::navigation::NavigationGroup;
 use crate::page::{Page, filled};
 use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
 
@@ -67,6 +68,7 @@ pub struct Panel {
     middleware_group: Option<MiddlewareGroup>,
     middleware: MiddlewareGroup,
     pages: Vec<Arc<Page>>,
+    navigation_groups: Vec<NavigationGroup>,
 }
 
 impl Panel {
@@ -84,6 +86,7 @@ impl Panel {
             middleware_group: None,
             middleware: MiddlewareGroup::new(),
             pages: vec![Arc::new(Page::new("dashboard"))],
+            navigation_groups: Vec::new(),
         }
     }
 
@@ -137,14 +140,29 @@ impl Panel {
         self
     }
 
+    /// Registers groups for the panel's navigation, after any that earlier calls registered.
+    /// They come after ungrouped pages, in this order, and before groups that aren't
+    /// registered. A page joins one with [`Page::navigation_group`] and its label, and the
+    /// group's icon shows beside it.
+    #[must_use]
+    pub fn navigation_groups(
+        mut self,
+        groups: impl IntoIterator<Item = impl Into<NavigationGroup>>,
+    ) -> Self {
+        self.navigation_groups
+            .extend(groups.into_iter().map(Into::into));
+        self
+    }
+
     fn url(&self, page: &Page) -> String {
         format!("{}/{}", self.path.trim_end_matches('/'), page.slug())
     }
 
-    /// The pages in the panel's navigation, by group: ungrouped pages first, then each group
-    /// in the order of its first page. Pages without a sort count as `-1`, and a stable sort
-    /// keeps pages that sort the same in their registration order.
-    fn navigation_groups(&self) -> Vec<(Option<&str>, Vec<&Arc<Page>>)> {
+    /// The pages in the panel's navigation, by group: ungrouped pages first, then the groups
+    /// that [`Panel::navigation_groups`] registers, in its order, then the others in the order
+    /// of their first page. Pages without a sort count as `-1`, and a stable sort keeps pages
+    /// that sort the same in their registration order.
+    fn navigation(&self) -> Vec<Navigation<'_>> {
         let mut pages: Vec<&Arc<Page>> = self
             .pages
             .iter()
@@ -152,26 +170,46 @@ impl Panel {
             .collect();
         pages.sort_by_key(|page| page.navigation_sort_value());
 
-        let mut groups: Vec<(Option<&str>, Vec<&Arc<Page>>)> = vec![(None, Vec::new())];
+        let mut groups: Vec<Navigation<'_>> = Vec::new();
         for page in pages {
             let label = page.navigation_group_label();
-            match groups.iter_mut().find(|(group, _)| *group == label) {
-                Some((_, pages)) => pages.push(page),
-                None => groups.push((label, vec![page])),
+            if let Some(group) = groups.iter_mut().find(|group| group.label == label) {
+                group.pages.push(page);
+                continue;
             }
+
+            // A group matches the first registered group with its label.
+            let registered = label.and_then(|label| {
+                self.navigation_groups
+                    .iter()
+                    .position(|group| group.label() == label)
+            });
+            groups.push(Navigation {
+                label,
+                icon: registered.and_then(|index| self.navigation_groups[index].icon_name()),
+                position: match (label, registered) {
+                    (None, _) => -1,
+                    (Some(_), Some(index)) => index_position(index),
+                    (Some(_), None) => index_position(self.navigation_groups.len()),
+                },
+                pages: vec![page],
+            });
         }
-        groups.retain(|(_, pages)| !pages.is_empty());
+        // Stable, so groups in the same position keep the order of their first page.
+        groups.sort_by_key(|group| group.position);
         groups
     }
 
     /// The `panel` prop of one of the panel's pages.
     fn props(&self, current: &Page) -> PanelProps {
         let navigation = self
-            .navigation_groups()
+            .navigation()
             .into_iter()
-            .map(|(label, pages)| NavigationGroup {
-                label: label.map(str::to_owned),
-                items: pages
+            .map(|group| NavigationGroupProps {
+                label: group.label.map(str::to_owned),
+                icon: group.icon.map(str::to_owned),
+                items: group
+                    .pages
                     .into_iter()
                     .map(|page| {
                         let active = page.slug() == current.slug();
@@ -260,9 +298,9 @@ impl ServiceProvider for Panel {
                 // The panel's path goes to the first navigation item, or the first page when
                 // every page is left out of the navigation.
                 let first = panel
-                    .navigation_groups()
+                    .navigation()
                     .first()
-                    .and_then(|(_, pages)| pages.first().copied())
+                    .and_then(|group| group.pages.first().copied())
                     .or(panel.pages.first());
                 if let Some(first) = first {
                     let url = panel.url(first);
@@ -354,6 +392,21 @@ impl ServiceProvider for Panel {
     }
 }
 
+/// A group of pages in a panel's navigation, before it's rendered.
+struct Navigation<'a> {
+    label: Option<&'a str>,
+    icon: Option<&'a str>,
+    /// Where the group sorts: `-1` without a label, then its index among the registered
+    /// groups, then after every registered group.
+    position: i64,
+    pages: Vec<&'a Arc<Page>>,
+}
+
+/// `index` as a group's position.
+fn index_position(index: usize) -> i64 {
+    i64::try_from(index).unwrap_or(i64::MAX)
+}
+
 /// The IDs of the app's panels that have booted.
 #[derive(Default)]
 struct PanelIds(Mutex<BTreeSet<String>>);
@@ -440,13 +493,15 @@ struct PanelProps {
     id: String,
     path: String,
     brand_name: String,
-    navigation: Vec<NavigationGroup>,
+    navigation: Vec<NavigationGroupProps>,
 }
 
 #[derive(Serialize)]
-struct NavigationGroup {
+struct NavigationGroupProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
     items: Vec<NavigationItem>,
 }
 

@@ -20,6 +20,7 @@ it('renders the shared panel page and only loads its selected theme', function (
         ->assertOk()
         ->assertJsonPath('component', 'filament/Page')
         ->assertJsonPath('props.panel.navigation.1.label', 'Settings')
+        ->assertJsonPath('props.panel.navigation.1.icon', 'heroicon-o-cog-6-tooth')
         ->assertJsonPath('props.panel.navigation.1.items.0.active', true)
         ->assertJsonPath('props.page.schema.0.props.heading', 'Site settings');
 

@@ -14,6 +14,7 @@ use App\Filament\Settings;
 use App\Filament\Site;
 use App\Filament\Teams;
 use Filament\Heroicon;
+use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Panel;
 use Illuminate\Support\ServiceProvider;
@@ -25,6 +26,7 @@ class FilamentServiceProvider extends ServiceProvider
         Panel::make('admin')
             ->brandName('Admin')
             ->viteTheme('resources/css/filament/admin/theme.css')
+            ->navigationGroups([NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth)])
             ->pages([
                 Dashboard::make()->navigationIcon(Heroicon::OutlinedHome)->activeNavigationIcon(Heroicon::Home)->subheading('Your workspace at a glance.'),
                 Sections::class,

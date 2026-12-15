@@ -3,6 +3,7 @@
 mod common;
 
 use filament::forms::{Form, Select, TextInput};
+use filament::navigation::NavigationGroup;
 use filament::schemas::{Component, Text};
 use filament::{Context, Heroicon, Page, Panel, Subject};
 use laravel::cookie::EncryptCookies;
@@ -484,4 +485,28 @@ async fn a_panel_replaces_only_its_base_group_and_retains_additions_and_native_p
         .json(json!({ "padding": "x".repeat(512 * 1024) }))
         .await
         .assert_status(413);
+}
+
+#[laravel::test]
+async fn each_navigation_groups_call_adds_to_the_registered_groups() {
+    let app = common::app([Panel::new("admin")
+        .navigation_groups(["Reports"])
+        .navigation_groups([NavigationGroup::new("Settings").icon(Heroicon::OutlinedCog6Tooth)])
+        .pages([
+            Page::new("billing").navigation_group("Settings"),
+            Page::new("weekly").navigation_group("Reports"),
+        ])]);
+
+    app.get("/admin").await.assert_redirect_to("/admin/weekly");
+    app.get("/admin/billing").await.assert_inertia().equals(
+        "panel.navigation",
+        json!([
+            { "label": "Reports", "items": [
+                { "label": "Weekly", "url": "/admin/weekly", "active": false },
+            ] },
+            { "label": "Settings", "icon": "heroicon-o-cog-6-tooth", "items": [
+                { "label": "Billing", "url": "/admin/billing", "active": true },
+            ] },
+        ]),
+    );
 }

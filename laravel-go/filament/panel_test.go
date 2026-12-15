@@ -122,15 +122,42 @@ func TestAPanelRedirectsToItsFirstNavigationItemOrItsFirstPage(t *testing.T) {
 }
 
 func TestTwoPanelsWithTheSameIDStopTheApp(t *testing.T) {
-	_, err := laravel.New(laravel.Options{
-		Config:   laraveltest.Config(),
-		Env:      config.NewEnv(nil),
-		Packages: []laravel.Package{filament.NewPanel("admin"), filament.NewPanel("admin").Path("staff")},
-	})
+	for name, panels := range map[string][]laravel.Package{
+		"with pages":    {filament.NewPanel("admin"), filament.NewPanel("admin").Path("staff")},
+		"without pages": {filament.NewPanel("admin").Pages(), filament.NewPanel("admin").Path("staff").Pages()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := laravel.New(laravel.Options{Config: laraveltest.Config(), Env: config.NewEnv(nil), Packages: panels})
 
-	if err == nil || !strings.Contains(err.Error(), `the name "filament.admin.home" already belongs to GET /admin`) {
-		t.Fatalf("got the error %v, want one for the duplicate route name filament.admin.home", err)
+			if want := wantStartupError(`panel "admin": another panel has the same ID`); err == nil || err.Error() != want {
+				t.Fatalf("got the error:\n%v\nwant:\n%s", err, want)
+			}
+		})
 	}
+}
+
+func TestRegisteredNavigationGroupsComeFirstWithTheirIcons(t *testing.T) {
+	client := newClient(t, filament.NewPanel("admin").
+		NavigationGroups(filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth)).
+		NavigationGroups(filament.NewNavigationGroup("Content")).
+		Pages(
+			filament.NewPage("archive").NavigationGroup("Archive").NavigationSort(-5),
+			filament.NewPage("posts").NavigationGroup("Content"),
+			filament.NewPage("billing").NavigationGroup("Settings"),
+			filament.NewPage("help"),
+			filament.NewPage("logs").NavigationGroup("Audit"),
+		))
+
+	client.Get("/admin/help").
+		AssertOK().
+		AssertProp("panel.navigation", []map[string]any{
+			{"items": []map[string]any{{"label": "Help", "url": "/admin/help", "active": true}}},
+			{"label": "Settings", "icon": "heroicon-o-cog-6-tooth", "items": []map[string]any{{"label": "Billing", "url": "/admin/billing", "active": false}}},
+			{"label": "Content", "items": []map[string]any{{"label": "Posts", "url": "/admin/posts", "active": false}}},
+			{"label": "Archive", "items": []map[string]any{{"label": "Archive", "url": "/admin/archive", "active": false}}},
+			{"label": "Audit", "items": []map[string]any{{"label": "Logs", "url": "/admin/logs", "active": false}}},
+		})
+	client.WithoutRedirects().Get("/admin").AssertRedirect("/admin/help")
 }
 
 func TestANewPanelHasADashboard(t *testing.T) {

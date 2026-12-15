@@ -172,7 +172,44 @@ filament.NewPanel("admin").
 	)
 ```
 
-Pages without a group come first. Groups follow the order of their first page.
+Pages without a group come first. Groups follow the order of their first page, unless you [order them](#ordering-navigation-groups).
+
+### Customizing navigation groups
+
+You may customize navigation groups by calling `NavigationGroups()` on the panel, and passing `NewNavigationGroup()` groups in order:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	NavigationGroups(
+		filament.NewNavigationGroup("Shop").
+			Icon(filament.HeroiconOutlinedShoppingCart),
+		filament.NewNavigationGroup("Blog").
+			Icon(filament.HeroiconOutlinedPencil),
+		filament.NewNavigationGroup("Settings").
+			Icon(filament.HeroiconOutlinedCog6Tooth),
+	)
+```
+
+In this example, we pass in a custom `Icon()` for the groups. A page's `NavigationGroup()` matches a group by its label. Each `NavigationGroups()` call adds its groups after those of earlier calls.
+
+#### Ordering navigation groups
+
+By using `NavigationGroups()`, you are defining a new order for the navigation groups. If you just want to reorder the groups, pass groups without an icon in the new order:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	NavigationGroups(
+		filament.NewNavigationGroup("Shop"),
+		filament.NewNavigationGroup("Blog"),
+		filament.NewNavigationGroup("Settings"),
+	)
+```
+
+Groups you don't register come after the registered ones, in the order of their first page.
 
 ## Disabling page navigation items
 

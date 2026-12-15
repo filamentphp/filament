@@ -5,10 +5,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"weak"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -36,6 +39,7 @@ type Panel struct {
 	middlewareGroup *web.Stack
 	middleware      []web.Middleware
 	pages           []*Page
+	groups          []*NavigationGroup
 }
 
 // NewPanel returns a panel served at /{id}, with the app's name as its brand
@@ -99,6 +103,16 @@ func (p *Panel) Middleware(middleware ...web.Middleware) *Panel {
 	return p
 }
 
+// NavigationGroups registers groups of the panel's navigation, after those
+// of earlier calls. Registered groups follow the ungrouped pages in this
+// order, with their labels and icons, and other groups follow them in the
+// order of their first page.
+func (p *Panel) NavigationGroups(groups ...*NavigationGroup) *Panel {
+	p.groups = append(p.groups, groups...)
+
+	return p
+}
+
 // Pages replaces the panel's pages. They appear in the navigation in this
 // order unless [Page.NavigationSort] changes it, and the panel's own path
 // redirects to the first.
@@ -110,10 +124,14 @@ func (p *Panel) Pages(pages ...*Page) *Panel {
 
 // Register installs the panel's routes in an application. It fails when the
 // panel can't work as configured, such as with a select that searches the
-// server without forms.Select.ResolveOptionsUsing or two pages with the same
-// slug, so the app fails when it starts instead of on a request. The error
+// server without forms.Select.ResolveOptionsUsing, two pages with the same
+// slug or another panel with the same ID, so the app fails when it starts instead of on a request. The error
 // lists every problem.
 func (p *Panel) Register(app *laravel.Registrar) error {
+	if !panelIDs.claim(app, p.id) {
+		return location{"panel", p.id}.problem("another panel has the same ID")
+	}
+
 	uploadLimits, err := p.check(app.Config().Filesystems)
 	if err != nil {
 		return err
@@ -181,6 +199,44 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	return nil
 }
 
+// panelIDs holds the IDs of each app's panels. Packages share no state
+// while they register, so the app's registrar keys them, and its entry goes
+// once the registrar is collected.
+var panelIDs = registeredPanelIDs{byApp: map[weak.Pointer[laravel.Registrar]]map[string]bool{}}
+
+type registeredPanelIDs struct {
+	sync.Mutex
+	byApp map[weak.Pointer[laravel.Registrar]]map[string]bool
+}
+
+// claim records that app has a panel with this ID, and reports whether no
+// other panel of app has it.
+func (r *registeredPanelIDs) claim(app *laravel.Registrar, id string) bool {
+	r.Lock()
+	defer r.Unlock()
+
+	key := weak.Make(app)
+	ids, ok := r.byApp[key]
+	if !ok {
+		ids = map[string]bool{}
+		r.byApp[key] = ids
+		runtime.AddCleanup(app, r.forget, key)
+	}
+	if ids[id] {
+		return false
+	}
+	ids[id] = true
+
+	return true
+}
+
+func (r *registeredPanelIDs) forget(key weak.Pointer[laravel.Registrar]) {
+	r.Lock()
+	defer r.Unlock()
+
+	delete(r.byApp, key)
+}
+
 func (p *Panel) url(page *Page) string {
 	return strings.TrimSuffix(p.path, "/") + "/" + page.slug
 }
@@ -202,6 +258,7 @@ type panelProps struct {
 
 type navigationGroup struct {
 	Label string           `json:"label,omitempty"`
+	Icon  string           `json:"icon,omitempty"`
 	Items []navigationItem `json:"items"`
 }
 
@@ -227,8 +284,10 @@ func (p *Panel) navigation(current *Page) []navigationGroup {
 	pages := slices.DeleteFunc(slices.Clone(p.pages), func(page *Page) bool { return page.hiddenFromNavigation })
 	slices.SortStableFunc(pages, func(first, second *Page) int { return cmp.Compare(first.navigationSort, second.navigationSort) })
 
-	// Ungrouped pages come first, then each group in the order of its first page.
+	// Ungrouped pages come first, then the registered groups in their order,
+	// then the others in the order of their first page.
 	navigation := []navigationGroup{{}}
+	sorts := []int{-1}
 	for _, page := range pages {
 		active := page == current
 		icon := page.navigationIcon
@@ -238,8 +297,17 @@ func (p *Panel) navigation(current *Page) []navigationGroup {
 
 		index := slices.IndexFunc(navigation, func(group navigationGroup) bool { return group.Label == page.navigationGroup })
 		if index < 0 {
+			position := slices.IndexFunc(p.groups, func(group *NavigationGroup) bool { return group.label == page.navigationGroup })
+			group := navigationGroup{Label: page.navigationGroup}
+			if position < 0 {
+				position = len(p.groups)
+			} else {
+				group.Icon = p.groups[position].icon
+			}
+
 			index = len(navigation)
-			navigation = append(navigation, navigationGroup{Label: page.navigationGroup})
+			navigation = append(navigation, group)
+			sorts = append(sorts, position)
 		}
 		navigation[index].Items = append(navigation[index].Items, navigationItem{
 			Label:  cmp.Or(page.navigationLabel, page.displayTitle()),
@@ -248,11 +316,20 @@ func (p *Panel) navigation(current *Page) []navigationGroup {
 			Active: active,
 		})
 	}
-	if len(navigation[0].Items) == 0 {
-		navigation = navigation[1:]
+	order := make([]int, len(navigation))
+	for index := range order {
+		order[index] = index
+	}
+	slices.SortStableFunc(order, func(first, second int) int { return cmp.Compare(sorts[first], sorts[second]) })
+
+	sorted := make([]navigationGroup, 0, len(navigation))
+	for _, index := range order {
+		if len(navigation[index].Items) > 0 {
+			sorted = append(sorted, navigation[index])
+		}
 	}
 
-	return navigation
+	return sorted
 }
 
 // viewData is what the root view loads on a panel page, in place of the app's

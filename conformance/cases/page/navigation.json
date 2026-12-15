@@ -1,5 +1,5 @@
 {
-    "description": "Pages sort, group and hide their navigation items, use their active icon when active or else their icon, and send their headings. Titles default to the headline of the slug, and empty text counts as unset.",
+    "description": "Pages sort, group and hide their navigation items, use their active icon when active or else their icon, and send their headings. Registered navigation groups come first in their order and set the group's icon, then other groups in the order of their first page. Titles default to the headline of the slug, and empty text counts as unset.",
     "steps": [
         {
             "request": {
@@ -42,6 +42,7 @@
                                 },
                                 {
                                     "label": "Settings",
+                                    "icon": "heroicon-o-cog-6-tooth",
                                     "items": [
                                         {
                                             "label": "Billing",
@@ -53,6 +54,26 @@
                                             "url": "/navigation/site-settings",
                                             "icon": "heroicon-s-cog-6-tooth",
                                             "active": true
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Content",
+                                    "items": [
+                                        {
+                                            "label": "Posts",
+                                            "url": "/navigation/posts",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Archive",
+                                    "items": [
+                                        {
+                                            "label": "Archive",
+                                            "url": "/navigation/archive",
+                                            "active": false
                                         }
                                     ]
                                 }
@@ -108,6 +129,7 @@
                                 },
                                 {
                                     "label": "Settings",
+                                    "icon": "heroicon-o-cog-6-tooth",
                                     "items": [
                                         {
                                             "label": "Billing",
@@ -118,6 +140,26 @@
                                             "label": "Site Settings",
                                             "url": "/navigation/site-settings",
                                             "icon": "heroicon-o-cog-6-tooth",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Content",
+                                    "items": [
+                                        {
+                                            "label": "Posts",
+                                            "url": "/navigation/posts",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Archive",
+                                    "items": [
+                                        {
+                                            "label": "Archive",
+                                            "url": "/navigation/archive",
                                             "active": false
                                         }
                                     ]
@@ -175,6 +217,7 @@
                                 },
                                 {
                                     "label": "Settings",
+                                    "icon": "heroicon-o-cog-6-tooth",
                                     "items": [
                                         {
                                             "label": "Billing",
@@ -185,6 +228,26 @@
                                             "label": "Site Settings",
                                             "url": "/navigation/site-settings",
                                             "icon": "heroicon-o-cog-6-tooth",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Content",
+                                    "items": [
+                                        {
+                                            "label": "Posts",
+                                            "url": "/navigation/posts",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Archive",
+                                    "items": [
+                                        {
+                                            "label": "Archive",
+                                            "url": "/navigation/archive",
                                             "active": false
                                         }
                                     ]
@@ -241,6 +304,7 @@
                                 },
                                 {
                                     "label": "Settings",
+                                    "icon": "heroicon-o-cog-6-tooth",
                                     "items": [
                                         {
                                             "label": "Billing",
@@ -251,6 +315,26 @@
                                             "label": "Site Settings",
                                             "url": "/navigation/site-settings",
                                             "icon": "heroicon-o-cog-6-tooth",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Content",
+                                    "items": [
+                                        {
+                                            "label": "Posts",
+                                            "url": "/navigation/posts",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Archive",
+                                    "items": [
+                                        {
+                                            "label": "Archive",
+                                            "url": "/navigation/archive",
                                             "active": false
                                         }
                                     ]
@@ -307,6 +391,7 @@
                                 },
                                 {
                                     "label": "Settings",
+                                    "icon": "heroicon-o-cog-6-tooth",
                                     "items": [
                                         {
                                             "label": "Billing",
@@ -317,6 +402,26 @@
                                             "label": "Site Settings",
                                             "url": "/navigation/site-settings",
                                             "icon": "heroicon-o-cog-6-tooth",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Content",
+                                    "items": [
+                                        {
+                                            "label": "Posts",
+                                            "url": "/navigation/posts",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Archive",
+                                    "items": [
+                                        {
+                                            "label": "Archive",
+                                            "url": "/navigation/archive",
                                             "active": false
                                         }
                                     ]

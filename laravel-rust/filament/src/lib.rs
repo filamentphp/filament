@@ -16,6 +16,7 @@ mod heroicon;
 mod icon_position;
 mod icon_size;
 pub mod infolists;
+pub mod navigation;
 mod page;
 mod panel;
 pub mod persistence;

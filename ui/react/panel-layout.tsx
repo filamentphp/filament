@@ -2,7 +2,7 @@ import { Head, Link } from '@inertiajs/react'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu'
 import { type ReactNode, useState } from 'react'
 
-import type { NavigationItem, Page, Panel } from '../core/contract'
+import type { Page, Panel } from '../core/contract'
 import { Icon } from './icon'
 
 export interface PanelLayoutProps {
@@ -12,17 +12,17 @@ export interface PanelLayoutProps {
 }
 
 function ItemContent({
-    item,
+    icon,
     label,
     hook = 'fi-topbar-item',
 }: {
-    item?: NavigationItem
+    icon?: string
     label: string
     hook?: string
 }) {
     return (
         <>
-            {item?.icon && <Icon name={item.icon} className={`${hook}-icon`} />}
+            {icon && <Icon name={icon} className={`${hook}-icon`} />}
             <span className={`${hook}-label`}>{label}</span>
         </>
     )
@@ -36,6 +36,9 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
     return (
         <div className="fi-layout" data-panel={panel.id} ref={setLayout}>
             <Head title={`${page.title} - ${panel.brandName}`} />
+            <a href="#fi-main-content" className="fi-skip-link">
+                Skip to content
+            </a>
             <div className="fi-topbar-ctn">
                 <nav className="fi-topbar" aria-label="Topbar">
                     <div className="fi-topbar-start">
@@ -63,7 +66,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                             }
                                         >
                                             <ItemContent
-                                                item={item}
+                                                icon={item.icon}
                                                 label={item.label}
                                             />
                                         </Link>
@@ -88,7 +91,10 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                             className="fi-topbar-item-btn"
                                             render={<button type="button" />}
                                         >
-                                            <ItemContent label={group.label} />
+                                            <ItemContent
+                                                icon={group.icon}
+                                                label={group.label}
+                                            />
                                             <Icon
                                                 alias="panels::topbar.group.toggle-button"
                                                 size="sm"
@@ -120,7 +126,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                                     }
                                                 >
                                                     <ItemContent
-                                                        item={item}
+                                                        icon={item.icon}
                                                         label={item.label}
                                                         hook="fi-dropdown-list-item"
                                                     />
@@ -135,7 +141,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                 </nav>
             </div>
             <div className="fi-main-ctn">
-                <main className="fi-main">
+                <main id="fi-main-content" className="fi-main" tabIndex={-1}>
                     <div className="fi-page">
                         <header
                             className={

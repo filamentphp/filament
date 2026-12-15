@@ -24,7 +24,7 @@ func TestTheAdminPanelListsItsPages(t *testing.T) {
 				{"label": "Projects", "url": "/admin/projects", "active": false},
 				{"label": "File uploads", "url": "/admin/file-uploads", "active": false},
 			}},
-			{"label": "Settings", "items": []map[string]any{
+			{"label": "Settings", "icon": "heroicon-o-cog-6-tooth", "items": []map[string]any{
 				{"label": "Site settings", "url": "/admin/site", "active": false},
 				{"label": "Billing", "url": "/admin/billing", "active": false},
 				{"label": "Preferences", "url": "/admin/settings", "active": false},

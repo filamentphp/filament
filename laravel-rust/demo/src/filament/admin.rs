@@ -1,11 +1,13 @@
 mod pages;
 
+use filament::navigation::NavigationGroup;
 use filament::{Heroicon, Panel};
 
 pub fn panel(upload_documents_to_s3: bool) -> Panel {
     Panel::new("admin")
         .brand_name("Admin")
         .vite_theme("resources/css/filament/admin/theme.css")
+        .navigation_groups([NavigationGroup::new("Settings").icon(Heroicon::OutlinedCog6Tooth)])
         .pages([
             pages::dashboard::page()
                 .navigation_icon(Heroicon::OutlinedHome)

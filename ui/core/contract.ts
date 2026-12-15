@@ -13,6 +13,7 @@ export interface Panel {
 export interface NavigationGroup {
     /** Absent for pages without a group. */
     label?: string
+    icon?: string
     items: NavigationItem[]
 }
 

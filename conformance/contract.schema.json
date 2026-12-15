@@ -37,6 +37,9 @@
                     "type": "string",
                     "description": "Absent for pages without a group."
                 },
+                "icon": {
+                    "type": "string"
+                },
                 "items": {
                     "type": "array",
                     "items": {

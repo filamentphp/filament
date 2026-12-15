@@ -1,9 +1,12 @@
 <?php
 
 use Filament\Context;
+use Filament\Contracts\HasIcon;
+use Filament\Contracts\HasLabel;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
+use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
@@ -158,6 +161,50 @@ it('sorts, groups and hides navigation items and sends page headings', function 
     Panel::make('archive')->pages([Page::make('report')->navigationGroup('2024'), Page::make('help')])->register();
     $this->get('/archive/help', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.panel.navigation.1.label', '2024');
+});
+
+it('orders navigation groups and takes their labels and icons from `navigationGroups()` and enums', function (): void {
+    Panel::make('admin')
+        ->navigationGroups(['team' => NavigationGroup::make('Your team')->icon(Heroicon::OutlinedUsers), 'Reports'])
+        ->pages([
+            Page::make('help')->navigationGroup('Support'),
+            Page::make('billing')->navigationGroup('Reports'),
+            Page::make('members')->navigationGroup('team'),
+        ])
+        ->register();
+
+    // Registered groups come in their order, matched by key or label, and other groups follow.
+    $this->get('/admin/help', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.panel.navigation', [
+            ['label' => 'Your team', 'icon' => 'heroicon-o-users', 'items' => [['label' => 'Members', 'url' => '/admin/members', 'active' => false]]],
+            ['label' => 'Reports', 'items' => [['label' => 'Billing', 'url' => '/admin/billing', 'active' => false]]],
+            ['label' => 'Support', 'items' => [['label' => 'Help', 'url' => '/admin/help', 'active' => true]]],
+        ]);
+
+    // Enum groups take their label and icon from the case, and follow the order of the cases.
+    Panel::make('staff')->pages([
+        Page::make('preferences')->navigationGroup(PanelTestNavigationGroup::Settings),
+        Page::make('posts')->navigationGroup(PanelTestNavigationGroup::Content),
+    ])->register();
+
+    $this->get('/staff/posts', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.panel.navigation.0.label', 'Content')
+        ->assertJsonMissingPath('props.panel.navigation.0.icon')
+        ->assertJsonPath('props.panel.navigation.1.label', 'Site settings')
+        ->assertJsonPath('props.panel.navigation.1.icon', 'heroicon-o-cog-6-tooth');
+
+    // Registering the enum class lets a group set as a string match a case by its name.
+    Panel::make('editor')->navigationGroups(PanelTestNavigationGroup::class)->pages([
+        Page::make('preferences')->navigationGroup('Settings'),
+        Page::make('posts')->navigationGroup('Drafts'),
+    ])->register();
+
+    $this->get('/editor/posts', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.panel.navigation.0.label', 'Site settings')
+        ->assertJsonPath('props.panel.navigation.1.label', 'Drafts');
+
+    expect(fn () => Panel::make('broken')->navigationGroups('MissingNavigationGroup'))
+        ->toThrow(LogicException::class, 'Enum class [MissingNavigationGroup] does not exist for navigation groups.');
 });
 
 it('runs application middleware on panel pages and the redirect', function (): void {
@@ -360,5 +407,22 @@ class Reports extends Page
     public function getContent(): Schema
     {
         return Schema::make()->components([Text::make(static fn (Context $context): string => $context->request->header('X-Content', 'Ready'))]);
+    }
+}
+
+enum PanelTestNavigationGroup implements HasIcon, HasLabel
+{
+    case Content;
+
+    case Settings;
+
+    public function getLabel(): ?string
+    {
+        return $this === self::Settings ? 'Site settings' : null;
+    }
+
+    public function getIcon(): ?Heroicon
+    {
+        return $this === self::Settings ? Heroicon::OutlinedCog6Tooth : null;
     }
 }

@@ -9,6 +9,7 @@ use Filament\Http\UploadRequest;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Tree;
 use Illuminate\Support\Str;
+use UnitEnum;
 
 class Page
 {
@@ -26,7 +27,7 @@ class Page
 
     protected ?int $navigationSort = null;
 
-    protected ?string $navigationGroup = null;
+    protected string | UnitEnum | null $navigationGroup = null;
 
     protected bool $shouldRegisterNavigation = true;
 
@@ -129,14 +130,14 @@ class Page
         return $this->navigationSort;
     }
 
-    public function navigationGroup(?string $group): static
+    public function navigationGroup(string | UnitEnum | null $group): static
     {
         $this->navigationGroup = $group;
 
         return $this;
     }
 
-    public function getNavigationGroup(): ?string
+    public function getNavigationGroup(): string | UnitEnum | null
     {
         return filled($this->navigationGroup) ? $this->navigationGroup : null;
     }

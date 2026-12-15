@@ -2981,13 +2981,18 @@ func conforms(contract map[string]*jsonschema.Schema, name string, value any, at
 }
 
 func navigationConformancePanel() *filament.Panel {
-	return filament.NewPanel("navigation").BrandName("Acme").Pages(
+	return filament.NewPanel("navigation").BrandName("Acme").NavigationGroups(
+		filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth),
+		filament.NewNavigationGroup("Content"),
+	).Pages(
 		filament.NewPage("site-settings").NavigationGroup("Settings").NavigationIcon("heroicon-o-cog-6-tooth").ActiveNavigationIcon("heroicon-s-cog-6-tooth"),
 		filament.NewPage("billing").NavigationGroup("Settings").NavigationSort(-2),
 		filament.NewPage("reports").NavigationLabel("All reports").NavigationIcon(filament.HeroiconChartBar).NavigationSort(2),
 		filament.NewPage("audit").RegisterNavigation(false),
 		filament.NewPage("overview").Title("Overview").Heading("Welcome back").Subheading("Here is what changed.").NavigationSort(1),
 		filament.NewPage("help").Subheading("").NavigationIcon(""),
+		filament.NewPage("archive").NavigationGroup("Archive").NavigationSort(-5),
+		filament.NewPage("posts").NavigationGroup("Content"),
 	)
 }
 

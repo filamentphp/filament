@@ -24,7 +24,7 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
                     { "label": "Projects", "url": "/admin/projects", "active": false },
                     { "label": "File uploads", "url": "/admin/file-uploads", "active": false },
                 ] },
-                { "label": "Settings", "items": [
+                { "label": "Settings", "icon": "heroicon-o-cog-6-tooth", "items": [
                     { "label": "Site settings", "url": "/admin/site", "active": false },
                     { "label": "Billing", "url": "/admin/billing", "active": false },
                     { "label": "Preferences", "url": "/admin/settings", "active": false },

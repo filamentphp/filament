@@ -5,6 +5,20 @@
     color: var(--fi-text-color);
 }
 
+/* Hidden until a keyboard user tabs to it, like Classic's. */
+.fi-skip-link {
+    @apply sr-only;
+
+    &:focus {
+        @apply bg-fi-surface rounded-fi not-sr-only fixed start-4 top-4 z-50 px-4 py-2 no-underline;
+
+        color: var(--fi-text-color);
+        font-weight: var(--font-weight-medium, 500);
+        box-shadow: var(--fi-raised-shadow);
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+    }
+}
+
 /* The navigation wraps under the logo on narrow screens. */
 .fi-topbar {
     @apply bg-fi-surface flex min-h-14 flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2;
@@ -146,6 +160,10 @@
 
 .fi-main {
     @apply mx-auto;
+
+    &:focus {
+        outline: none;
+    }
 
     padding-inline: var(--fi-page-padding);
     padding-block: calc(var(--fi-page-padding) * 2);

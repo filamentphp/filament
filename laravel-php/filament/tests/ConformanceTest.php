@@ -25,6 +25,7 @@ use Filament\IconSize;
 use Filament\Infolists\Components\Entry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
@@ -677,13 +678,18 @@ class ConformanceFixture
 
     public static function navigationPanel(): Panel
     {
-        return Panel::make('navigation')->brandName('Acme')->pages([
+        return Panel::make('navigation')->brandName('Acme')->navigationGroups([
+            NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth),
+            NavigationGroup::make('Content'),
+        ])->pages([
             Page::make('site-settings')->navigationGroup('Settings')->navigationIcon('heroicon-o-cog-6-tooth')->activeNavigationIcon('heroicon-s-cog-6-tooth'),
             Page::make('billing')->navigationGroup('Settings')->navigationSort(-2),
             Page::make('reports')->navigationLabel('All reports')->navigationIcon(Heroicon::ChartBar)->navigationSort(2),
             Page::make('audit')->registerNavigation(false),
             Page::make('overview')->title('Overview')->heading('Welcome back')->subheading('Here is what changed.')->navigationSort(1),
             Page::make('help')->subheading('')->navigationIcon(''),
+            Page::make('archive')->navigationGroup('Archive')->navigationSort(-5),
+            Page::make('posts')->navigationGroup('Content'),
         ]);
     }
 

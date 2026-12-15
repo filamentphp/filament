@@ -32,6 +32,7 @@ use filament::forms::{
     Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
 use filament::infolists::TextEntry;
+use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
     Breakpoint, Component, CustomComponent, HeadingLevel, Section, Span, Text, UnorderedList,
@@ -4194,26 +4195,36 @@ fn bubbling() -> Form {
 
 /// The second fixture panel, whose pages sort, group and hide their navigation items.
 fn navigation() -> Panel {
-    Panel::new("navigation").brand_name("Acme").pages([
-        Page::new("site-settings")
-            .navigation_group("Settings")
-            .navigation_icon("heroicon-o-cog-6-tooth")
-            .active_navigation_icon("heroicon-s-cog-6-tooth"),
-        Page::new("billing")
-            .navigation_group("Settings")
-            .navigation_sort(-2),
-        Page::new("reports")
-            .navigation_label("All reports")
-            .navigation_icon(Heroicon::ChartBar)
-            .navigation_sort(2),
-        Page::new("audit").register_navigation(false),
-        Page::new("overview")
-            .title("Overview")
-            .heading("Welcome back")
-            .subheading("Here is what changed.")
-            .navigation_sort(1),
-        Page::new("help").subheading("").navigation_icon(""),
-    ])
+    Panel::new("navigation")
+        .brand_name("Acme")
+        .navigation_groups([
+            NavigationGroup::new("Settings").icon(Heroicon::OutlinedCog6Tooth),
+            NavigationGroup::new("Content"),
+        ])
+        .pages([
+            Page::new("site-settings")
+                .navigation_group("Settings")
+                .navigation_icon("heroicon-o-cog-6-tooth")
+                .active_navigation_icon("heroicon-s-cog-6-tooth"),
+            Page::new("billing")
+                .navigation_group("Settings")
+                .navigation_sort(-2),
+            Page::new("reports")
+                .navigation_label("All reports")
+                .navigation_icon(Heroicon::ChartBar)
+                .navigation_sort(2),
+            Page::new("audit").register_navigation(false),
+            Page::new("overview")
+                .title("Overview")
+                .heading("Welcome back")
+                .subheading("Here is what changed.")
+                .navigation_sort(1),
+            Page::new("help").subheading("").navigation_icon(""),
+            Page::new("archive")
+                .navigation_group("Archive")
+                .navigation_sort(-5),
+            Page::new("posts").navigation_group("Content"),
+        ])
 }
 
 #[laravel::test]
