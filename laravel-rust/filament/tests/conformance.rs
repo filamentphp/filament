@@ -37,7 +37,10 @@ use filament::schemas::{
     Breakpoint, Component, CustomComponent, HeadingLevel, Section, Span, Text, TextSize,
     TextWeight, UnorderedList,
 };
-use filament::{Alignment, Color, Context, Page, Panel, Schema, Upload};
+use filament::{
+    Alignment, Color, Context, FilamentIcon, Heroicon, Page, Panel, Schema, SupportIconAlias,
+    Upload,
+};
 use laravel::http::client::Attachment;
 use laravel::storage;
 use laravel::testing::TestResponse;
@@ -180,6 +183,11 @@ fn fixture() -> Panel {
         .max_size(1)
         .accepted_file_types(["image/png"])
         .scope_using(|_| async { Ok(None) });
+
+    FilamentIcon::register([(
+        SupportIconAlias::MODAL_CLOSE_BUTTON,
+        Heroicon::OutlinedXCircle,
+    )]);
 
     Panel::new("admin").pages([
         Page::new("conformance")

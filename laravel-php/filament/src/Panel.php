@@ -169,9 +169,11 @@ class Panel
         abort(404);
     }
 
-    /** @return array{id: string, path: string, brandName: string, navigation: list<array{label: string, url: string, active: bool}>} */
+    /** @return array{id: string, path: string, brandName: string, navigation: list<array{label: string, url: string, active: bool}>, icons?: array<string, string>} */
     public function getProps(Page $current): array
     {
+        $icons = FilamentIcon::getIcons();
+
         return [
             'id' => $this->id,
             'path' => $this->path,
@@ -181,6 +183,7 @@ class Panel
                 'url' => $this->url($page),
                 'active' => $page === $current,
             ], $this->pages),
+            ...($icons === [] ? [] : ['icons' => $icons]),
         ];
     }
 }

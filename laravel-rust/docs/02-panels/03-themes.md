@@ -33,6 +33,21 @@ To learn how to write the theme, including its CSS variables and classes and the
 
 Keep theme imports in the CSS file, not in `resources/js/app.tsx`, so styles load only for the current panel. The theme includes UI SDK's behavior styles and Filament's CSS layers. Write overrides outside a layer so they take priority. Changing panels loads a new document to discard the previous styles.
 
+## Replacing the default icons
+
+Use `FilamentIcon::register()` before your app starts serving requests to replace an icon that Filament draws by default. Each pair is an icon alias and the name of another icon, such as a `Heroicon` or an [icon you added](../../../ui/docs/07-icons.md#registering-icon-sets):
+
+```rust
+use filament::{FilamentIcon, Heroicon, SupportIconAlias};
+
+FilamentIcon::register([
+    (SupportIconAlias::MODAL_CLOSE_BUTTON, String::from(Heroicon::OutlinedXCircle)),
+    (SupportIconAlias::SECTION_COLLAPSE_BUTTON, String::from("lucide-chevron-up")),
+]);
+```
+
+The alias constants are on `SupportIconAlias`, `PanelsIconAlias`, `ActionsIconAlias` and `FormsIconAlias`. Replacements apply to every panel.
+
 ## Supporting dark mode
 
 Filament's components follow the `dark` class on `<html>`. To follow the user's operating system, add this script to your root view's `<head>`, before the first paint:

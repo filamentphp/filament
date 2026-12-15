@@ -10,6 +10,7 @@ pub mod forms;
     reason = "the generated icon key lookup matches every Heroicon variant"
 )]
 mod heroicon;
+mod icon;
 pub mod infolists;
 mod page;
 mod panel;
@@ -25,6 +26,7 @@ pub use alignment::Alignment;
 pub use color::Color;
 pub use context::Context;
 pub use heroicon::Heroicon;
+pub use icon::{ActionsIconAlias, FilamentIcon, FormsIconAlias, PanelsIconAlias, SupportIconAlias};
 pub use page::Page;
 pub use panel::Panel;
 pub use schemas::Schema;

@@ -1,4 +1,10 @@
-import { type ReactNode, useId, useSyncExternalStore } from 'react'
+import {
+    createContext,
+    type ReactNode,
+    useContext,
+    useId,
+    useSyncExternalStore,
+} from 'react'
 
 import { ownValue } from '../core/object'
 import { customIcons, type IconLoader } from './custom-icons'
@@ -8,12 +14,18 @@ import { controls, names, packs, packSize, withoutMicro } from './heroicons'
 declare const process: { env: { NODE_ENV: string } }
 
 export interface IconProps {
+    /** The icon, or the default when `alias` names a replacement. */
     name: string
+    /** An icon alias, such as `modal.close-button`, that apps can point at another icon. */
+    alias?: string
     size?: 'sm' | 'md' | 'lg'
     className?: string
     /** Shown while loading, for an unknown name or if the icon pack couldn't load. */
     fallback?: ReactNode
 }
+
+/** Icon names that replace Filament's default icons, by alias, from the panel's `icons` prop. */
+export const IconAliasesContext = createContext<Record<string, string>>({})
 
 const heroicons = new Map(
     names.map((name, index) => [name, Math.floor(index / packSize)]),
@@ -93,12 +105,14 @@ const skip = () => empty
 /** A decorative icon. Give the surrounding control an accessible name. */
 export function Icon({
     name,
+    alias,
     size = 'md',
     className,
     fallback = null,
 }: IconProps) {
     const id = useId()
-    const icon = resolve(name, size)
+    const aliases = useContext(IconAliasesContext)
+    const icon = resolve((alias && ownValue(aliases, alias)) || name, size)
     let pack
     if (icon && !icon.body) {
         pack = cache.get(icon.load)

@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use laravel::OrAbort;
@@ -13,9 +13,9 @@ use laravel::validation::InvalidInput;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::Context;
 use crate::page::Page;
 use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
+use crate::{Context, FilamentIcon};
 
 /// The theme of panels that don't set their own, which the Vite plugin adds to the app's build.
 const DEFAULT_THEME: &str = "node_modules/@filament-hq/ui/core/theme.css";
@@ -155,6 +155,7 @@ impl Panel {
                     active: page.slug() == current.slug(),
                 })
                 .collect(),
+            icons: FilamentIcon::icons(),
         }
     }
 
@@ -375,6 +376,8 @@ struct PanelProps {
     path: String,
     brand_name: String,
     navigation: Vec<NavigationItem>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    icons: BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]

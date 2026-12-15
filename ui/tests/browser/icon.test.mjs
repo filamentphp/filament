@@ -171,3 +171,68 @@ test('`Icon` shows its fallback until the pack loads and scopes shared SVG IDs t
         assert.equal(href, `#${shape}`)
     }
 })
+
+test('`Icon` uses the icon its alias names in the panel, and its own name otherwise', async (context) => {
+    const root = mkdtempSync(join(tmpdir(), 'filament-icon-alias-'))
+    context.after(() => rmSync(root, { recursive: true, force: true }))
+    const bundle = await build({
+        stdin: {
+            resolveDir: resolve('ui'),
+            loader: 'tsx',
+            contents: `import { createRoot } from 'react-dom/client'
+                import { Icon, IconAliasesContext } from './react/icon'
+                createRoot(document.querySelector('main')).render(<>
+                    <Icon alias="modal.close-button" name="heroicon-m-x-mark" />
+                    <IconAliasesContext.Provider value={{ 'modal.close-button': 'heroicon-m-chevron-down' }}>
+                        <Icon alias="modal.close-button" name="heroicon-m-x-mark" />
+                        <Icon alias="section.collapse-button" name="heroicon-m-x-mark" />
+                        <Icon alias="constructor" name="heroicon-m-x-mark" />
+                    </IconAliasesContext.Provider>
+                </>)`,
+        },
+        nodePaths: [resolve('laravel-php/demo/node_modules')],
+        outdir: root,
+        format: 'esm',
+        splitting: true,
+        jsx: 'automatic',
+        write: false,
+        bundle: true,
+    })
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage()
+    await page.route('http://filament.test/**', async (route) => {
+        const file = new URL(route.request().url()).pathname.slice(1)
+        if (!file)
+            return route.fulfill({
+                contentType: 'text/html',
+                body: '<main></main><script type="module" src="/stdin.js"></script>',
+            })
+        return route.fulfill({
+            contentType: 'text/javascript',
+            body: bundle.outputFiles.find(
+                (output) => output.path === join(root, file),
+            ).text,
+        })
+    })
+    await page.goto('http://filament.test/')
+    const paths = page.locator('main > svg path:first-child')
+    await expect(paths).toHaveCount(4)
+    const artwork = (file) =>
+        readFileSync(
+            `ui/node_modules/heroicons/20/solid/${file}.svg`,
+            'utf8',
+        ).match(/ d="([^"]+)"/)[1]
+
+    assert.deepEqual(
+        await paths.evaluateAll((icons) =>
+            icons.map((icon) => icon.getAttribute('d')),
+        ),
+        [
+            artwork('x-mark'),
+            artwork('chevron-down'),
+            artwork('x-mark'),
+            artwork('x-mark'),
+        ],
+    )
+})

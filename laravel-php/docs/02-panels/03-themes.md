@@ -37,6 +37,23 @@ Add that file to the Laravel Vite plugin's `input` array and start it with:
 
 The Filament Vite plugin includes the default theme automatically. Keep CSS in the Blade root, never in React imports. See the [shared theme guide](../../../ui/docs/04-themes.md) for tokens, light and dark styling, and component-only styles.
 
+## Replacing the default icons
+
+Use `FilamentIcon::register()` in a service provider's `boot()` method to replace an icon that Filament draws by default. Each key is an icon alias, and each value is the name of another icon, such as a `Heroicon` or an [icon you added](../../../ui/docs/07-icons.md#registering-icon-sets):
+
+```php
+use Filament\FilamentIcon;
+use Filament\Heroicon;
+use Filament\View\SupportIconAlias;
+
+FilamentIcon::register([
+    SupportIconAlias::MODAL_CLOSE_BUTTON => Heroicon::OutlinedXCircle,
+    SupportIconAlias::SECTION_COLLAPSE_BUTTON => 'lucide-chevron-up',
+]);
+```
+
+The alias constants are in `Filament\View\SupportIconAlias`, `Filament\View\PanelsIconAlias`, `Filament\Actions\View\ActionsIconAlias` and `Filament\Forms\View\FormsIconAlias`. Replacements apply to every panel.
+
 ## Supporting dark mode
 
 Filament's components follow the `dark` class on `<html>`. To follow the user's operating system, add this script to your root view's `<head>`, before the first paint:

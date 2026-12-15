@@ -188,10 +188,11 @@ func withQuery(request *web.Request, url string) string {
 }
 
 type panelProps struct {
-	ID         string           `json:"id"`
-	Path       string           `json:"path"`
-	BrandName  string           `json:"brandName"`
-	Navigation []navigationItem `json:"navigation"`
+	ID         string            `json:"id"`
+	Path       string            `json:"path"`
+	BrandName  string            `json:"brandName"`
+	Navigation []navigationItem  `json:"navigation"`
+	Icons      map[string]string `json:"icons,omitempty"`
 }
 
 type navigationItem struct {
@@ -210,7 +211,7 @@ func (p *Panel) props(current *Page) panelProps {
 		})
 	}
 
-	return panelProps{ID: p.id, Path: p.path, BrandName: p.brandName, Navigation: navigation}
+	return panelProps{ID: p.id, Path: p.path, BrandName: p.brandName, Navigation: navigation, Icons: registeredIcons()}
 }
 
 // viewData is what the root view loads on a panel page, in place of the app's

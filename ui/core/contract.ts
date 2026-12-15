@@ -6,6 +6,8 @@ export interface Panel {
     path: string
     brandName: string
     navigation: NavigationItem[]
+    /** Icon names that replace Filament's default icons, by icon alias, such as `modal.close-button`. */
+    icons?: Record<string, string>
 }
 
 /** A link in the panel's navigation. */
