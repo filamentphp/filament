@@ -110,23 +110,7 @@ Replace the `viteReactRefresh` and `vite` calls in your root view's `<head>` wit
 {{filamentVite . "resources/js/app.tsx"}}
 ```
 
-It loads the current panel's theme, your entry point and Filament's page module. Keep application CSS out of your JavaScript imports, so it doesn't load on panel pages. Pass your application's stylesheets after the entry point, such as `{{filamentVite . "resources/js/app.tsx" "resources/css/app.css"}}`, and they load only outside a panel. The [themes documentation](../panels/themes) covers custom themes.
-
-### Supporting dark mode
-
-Filament's components follow the `dark` class on `<html>`. To follow the user's operating system, set it in an inline script in the root view's `<head>`, before the first paint:
-
-```html
-<script>
-    (() => {
-        const query = matchMedia('(prefers-color-scheme: dark)')
-        const apply = () => document.documentElement.classList.toggle('dark', query.matches)
-
-        apply()
-        query.addEventListener('change', apply)
-    })()
-</script>
-```
+It loads the current panel's theme, your entry point and Filament's page module. Keep application CSS out of your JavaScript imports, so it doesn't load on panel pages. Pass your application's stylesheets after the entry point, such as `{{filamentVite . "resources/js/app.tsx" "resources/css/app.css"}}`, and they load only outside a panel. The [themes documentation](../panels/themes) covers custom themes and dark mode.
 
 ## Creating a panel
 

@@ -113,22 +113,6 @@ Replace the `vite_react_refresh()` and `vite()` calls in your root view's `<head
 
 It loads the current panel's theme, your entry point and Filament's page module. Keep application CSS out of your JavaScript imports, so it doesn't load on panel pages. The [themes documentation](../panels/themes) covers application stylesheets, custom themes and dark mode.
 
-### Supporting dark mode
-
-Filament's components follow the `dark` class on `<html>`. To follow the user's operating system, set it in an inline script in the root view's `<head>`, before the first paint:
-
-```html
-<script>
-    (() => {
-        const query = matchMedia('(prefers-color-scheme: dark)')
-        const apply = () => document.documentElement.classList.toggle('dark', query.matches)
-
-        apply()
-        query.addEventListener('change', apply)
-    })()
-</script>
-```
-
 ## Creating a panel
 
 Create `src/filament.rs`, declare `pub mod filament;` in `src/lib.rs`, and define a panel in it:
