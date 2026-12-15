@@ -53,14 +53,32 @@ type MethodComponent interface {
 	Methods() map[string]Method
 }
 
-// CheckedComponent is a component that checks its own setup, such as a
-// setting that needs another. Problems returns each problem as a sentence
-// about the component. The panel reports them at startup, and a request fails
-// when a component that a Schema callback returns has one. Every [Field] is
-// one.
-type CheckedComponent interface {
+// ValidatedComponent is a component that checks its own setup, as Laravel
+// PHP's validate() does, such as a setting that needs another. Validate
+// returns nil, or an error for each problem as a sentence about the component,
+// joined with [errors.Join]. The panel reports them at startup, and a request
+// fails when a component that a Schema callback returns has one. Every [Field]
+// is one.
+type ValidatedComponent interface {
 	Component
-	Problems() []string
+	Validate() error
+}
+
+// validationProblems returns each problem that a Validate error joins.
+func validationProblems(err error) []string {
+	if err == nil {
+		return nil
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		var problems []string
+		for _, inner := range joined.Unwrap() {
+			problems = append(problems, validationProblems(inner)...)
+		}
+
+		return problems
+	}
+
+	return []string{err.Error()}
 }
 
 // Method is a method of a [MethodComponent]. Make one with [NewMethod],

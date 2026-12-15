@@ -515,12 +515,12 @@ func (f *FileUpload) OrientImagesFromExif[V bool | func(ctx *filament.Context) (
 	return f
 }
 
-// Problems reports invalid fixed file limits, layout and image settings.
+// Validate reports invalid fixed file limits, layout and image settings.
 // Callback results are checked when the field evaluates them.
-func (f *FileUpload) Problems() []string {
+func (f *FileUpload) Validate() error {
 	settings, known, _ := f.settings(nil)
 
-	return f.problems(settings, f.UploadPolicy().TransferSettings().AcceptedFileTypes, known)
+	return joinProblems(f.problems(settings, f.UploadPolicy().TransferSettings().AcceptedFileTypes, known))
 }
 
 // Props derives the transfer settings from the field's effective upload policy.

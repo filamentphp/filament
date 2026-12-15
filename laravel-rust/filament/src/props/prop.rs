@@ -55,7 +55,7 @@ impl<T: Clone + Send + 'static> Prop<T> {
     }
 
     /// The fixed value, or `None` for a closure or an [`Expression`], such as for a field's
-    /// [`Field::problems`](crate::forms::Field::problems), which run without a request.
+    /// [`Field::validate`](crate::forms::Field::validate), which run without a request.
     pub fn value(&self) -> Option<&T> {
         match &self.0 {
             Inner::Fixed(value) => Some(value),

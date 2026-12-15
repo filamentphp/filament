@@ -119,10 +119,10 @@ impl Field for Rating {
         )])
     }
 
-    fn problems(&self) -> Vec<String> {
+    fn validate(&self) -> Result<(), Vec<String>> {
         match self.stars.value() {
-            Some(0) => vec!["it has stars(0), which shows no stars".to_owned()],
-            _ => Vec::new(),
+            Some(0) => Err(vec!["it has stars(0), which shows no stars".to_owned()]),
+            _ => Ok(()),
         }
     }
 }

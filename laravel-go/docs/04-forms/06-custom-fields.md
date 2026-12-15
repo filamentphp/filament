@@ -150,14 +150,16 @@ By default, a custom field needs the server to [create or duplicate a repeater i
 
 You may give the field methods its React component calls by implementing `Methods()`, which returns them by name. `NewMethod()` makes one that only reads, and `NewWriteMethod()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-methods) explains.
 
-## Checking the setup at startup
+## Validating custom configuration
 
-You may report mistakes in the field's setup by implementing `Problems()`, which returns each as a sentence about the field. The panel lists them when the app starts, and a request fails when a field that a `Schema()` callback returns has one. Read fixed settings with `Prop.Value()`, whose second result is `false` for a callback or an expression:
+You may reject invalid configuration of the field by implementing `Validate()`, which returns an error for each problem as a sentence about the field, joined with `errors.Join()`. The panel lists them when the app starts, and a request fails when a field that a `Schema()` callback returns has one. Read fixed settings with `Prop.Value()`, whose second result is `false` for a callback or an expression:
 
 ```go
-func (r *Rating) Problems() []string {
+import "errors"
+
+func (r *Rating) Validate() error {
 	if stars, fixed := r.stars.Value(); fixed && stars < 1 {
-		return []string{"it has Stars less than 1, which shows no stars"}
+		return errors.New("it has Stars less than 1, which shows no stars")
 	}
 
 	return nil

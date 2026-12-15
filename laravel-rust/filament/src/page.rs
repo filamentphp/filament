@@ -131,7 +131,7 @@ impl Page {
             }
             if let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
             {
-                for problem in &node.problems {
+                for problem in node.validate().err().unwrap_or_default() {
                     problems.push(match &entry.key {
                         Some(key) => format!(", component \"{key}\": {problem}"),
                         None => format!(": a \"{}\" component: {problem}", node.kind),

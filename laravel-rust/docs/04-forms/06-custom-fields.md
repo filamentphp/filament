@@ -155,15 +155,15 @@ By default, a custom field needs the server to [create or duplicate a repeater i
 
 You may give the field methods its React component calls by overriding `methods()`, which returns them by name. `Method::new()` makes one that only reads, and `Method::write()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-methods) explains.
 
-## Checking the setup at startup
+## Validating custom configuration
 
-You may report mistakes in the field's setup by overriding `problems()`, which returns each as a sentence about the field. The panel lists them when the app starts, and a request fails when a field that a `schema()` callback returns has one. Read fixed settings with `Prop::value()`, which is `None` for a closure or an expression:
+You may reject invalid configuration of the field by overriding `validate()`, which returns each problem as a sentence about the field. The panel lists them when the app starts, and a request fails when a field that a `schema()` callback returns has one. Read fixed settings with `Prop::value()`, which is `None` for a closure or an expression:
 
 ```rust
-fn problems(&self) -> Vec<String> {
+fn validate(&self) -> Result<(), Vec<String>> {
     match self.stars.value() {
-        Some(0) => vec!["it has stars(0), which shows no stars".to_owned()],
-        _ => Vec::new(),
+        Some(0) => Err(vec!["it has stars(0), which shows no stars".to_owned()]),
+        _ => Ok(()),
     }
 }
 ```

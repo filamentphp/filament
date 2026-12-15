@@ -107,8 +107,8 @@ func (t *tree) check(pageAt location) ([]error, error) {
 		entry := &t.entries[index]
 		// A form reports its fields' problems with their state paths.
 		if _, field := entry.component.(Field); !field {
-			if checked, ok := entry.component.(CheckedComponent); ok {
-				for _, problem := range checked.Problems() {
+			if validated, ok := entry.component.(ValidatedComponent); ok {
+				for _, problem := range validationProblems(validated.Validate()) {
 					if entry.key == "" {
 						problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component: %s", entry.kind(), problem)))
 					} else {
@@ -161,7 +161,7 @@ func (f *formSettings) check(formAt location, key string) ([]error, error) {
 			problems = append(problems, fieldAt.problem("it has Default(), which a field with items doesn't support yet"))
 		}
 
-		for _, problem := range field.Problems() {
+		for _, problem := range validationProblems(field.Validate()) {
 			problems = append(problems, fieldAt.problem(problem))
 		}
 		// A rule with its own setup, such as forms.Dimensions, reports it

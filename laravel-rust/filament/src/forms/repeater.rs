@@ -438,7 +438,7 @@ impl Field for Repeater {
         self.simple_item.as_deref()
     }
 
-    fn problems(&self) -> Vec<String> {
+    fn validate(&self) -> Result<(), Vec<String>> {
         let mut problems = Vec::new();
         if self.field.has_order_column() && !self.field.has_relationship() {
             problems.push("it has order_column() without relationship()".to_owned());
@@ -450,7 +450,11 @@ impl Field for Repeater {
             );
         }
 
-        problems
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems)
+        }
     }
 
     fn item_identity(&self) -> Option<&str> {

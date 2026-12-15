@@ -430,13 +430,13 @@ macro_rules! component_builders {
 pub struct Component(pub(crate) Arc<Inner>);
 
 impl Component {
-    /// The problems with its setup: a field's [`Field::problems`], or those a custom component
-    /// reported with [`CustomComponent::problem`].
-    pub(crate) fn problems(&self) -> Vec<String> {
+    /// Checks its setup: a field's [`Field::validate`], or the checks a custom component
+    /// added with [`CustomComponent::validate_using`].
+    pub(crate) fn validate(&self) -> Result<(), Vec<String>> {
         match &*self.0 {
-            Inner::Node(node) => node.problems.clone(),
-            Inner::Field(field) => field.problems(),
-            Inner::Form(_) => Vec::new(),
+            Inner::Node(node) => node.validate(),
+            Inner::Field(field) => field.validate(),
+            Inner::Form(_) => Ok(()),
         }
     }
 
@@ -494,8 +494,23 @@ pub struct CustomComponent {
     pub(crate) hidden: Prop<bool>,
     /// Whether it's disabled, with every field inside it.
     pub(crate) disabled: Prop<bool>,
-    /// The problems with its setup that `problem()` reported.
-    pub(crate) problems: Vec<String>,
+    /// The checks that `validate_using()` added.
+    validators: Validators,
+}
+
+type Validator = Arc<dyn Fn(&CustomComponent) -> Result<(), Vec<String>> + Send + Sync>;
+
+/// A custom component's `validate_using()` checks, in the order they were added.
+#[derive(Clone, Default)]
+struct Validators(Vec<Validator>);
+
+impl fmt::Debug for Validators {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_list()
+            .entries(self.0.iter().map(|_| ".."))
+            .finish()
+    }
 }
 
 impl CustomComponent {
@@ -549,18 +564,92 @@ impl CustomComponent {
             authorized: None,
             hidden: Prop::fixed(false),
             disabled: Prop::fixed(false),
-            problems: Vec::new(),
+            validators: Validators::default(),
         }
     }
 
-    /// Reports a problem with the component's setup, as a sentence about it, such as a setting
-    /// that needs another. A component type built on this one checks its settings as it converts
-    /// into a [`Component`], and calls this for each problem. The panel reports problems at
-    /// startup, and a request fails when a component that a `schema()` callback returns has one.
+    /// Adds a check of the component's setup, as Laravel PHP's `validate()` is: `validate`
+    /// receives the component, whose settings it reads with getters such as
+    /// [`get_key()`](Self::get_key), and returns each problem as a sentence about the
+    /// component. The panel reports problems at startup, and a request fails when a component
+    /// that a `schema()` callback returns has one. A check shouldn't run request callbacks.
     #[must_use]
-    pub fn problem(mut self, problem: impl Into<String>) -> Self {
-        self.problems.push(problem.into());
+    pub fn validate_using(
+        mut self,
+        validate: impl Fn(&Self) -> Result<(), Vec<String>> + Send + Sync + 'static,
+    ) -> Self {
+        self.validators.0.push(Arc::new(validate));
         self
+    }
+
+    /// Runs every check that `validate_using()` added.
+    pub(crate) fn validate(&self) -> Result<(), Vec<String>> {
+        let problems: Vec<String> = self
+            .validators
+            .0
+            .iter()
+            .filter_map(|validate| validate(self).err())
+            .flatten()
+            .collect();
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems)
+        }
+    }
+
+    /// The frontend type given to [`new()`](Self::new), such as `rating-summary`.
+    #[must_use]
+    pub fn get_kind(&self) -> &str {
+        &self.kind
+    }
+
+    /// The key given to [`key()`](Self::key), if any.
+    #[must_use]
+    pub fn get_key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+
+    /// The state path given to [`state_path()`](Self::state_path), if any.
+    #[must_use]
+    pub fn get_state_path(&self) -> Option<&str> {
+        self.state_path.as_deref()
+    }
+
+    /// The span given to `column_span()`.
+    #[must_use]
+    pub fn get_column_span(&self) -> &Responsive<Span> {
+        &self.column_span
+    }
+
+    /// The components given to `schema()`, or `None` when a callback works them out.
+    #[must_use]
+    pub fn get_schema(&self) -> Option<&Schema> {
+        self.schema.value()
+    }
+
+    /// Whether `schema()` takes the components from a callback.
+    #[must_use]
+    pub fn has_dynamic_schema(&self) -> bool {
+        self.schema.value().is_none()
+    }
+
+    /// The components given to its named slots, such as a section's header.
+    #[must_use]
+    pub fn get_slots(&self) -> &[Component] {
+        &self.slots
+    }
+
+    /// The methods given to [`method()`](Self::method), by name.
+    #[must_use]
+    pub fn get_methods(&self) -> &BTreeMap<String, Method> {
+        &self.methods
+    }
+
+    /// The upload policy given to `upload()`, if any.
+    #[must_use]
+    pub fn get_upload(&self) -> Option<&Upload> {
+        self.upload.as_deref()
     }
 
     pub(crate) fn with_item_context(mut self) -> Self {

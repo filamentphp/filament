@@ -1619,7 +1619,7 @@ fn check_component(
     // The startup checks report these for the components they reach. A component that a
     // `schema()` callback returns is checked here instead, as each request resolves it.
     if matches!(mode, Mode::Live { .. })
-        && let Some(problem) = component.problems().into_iter().next()
+        && let Some(problem) = component.validate().err().into_iter().flatten().next()
     {
         let kind = match &*component.0 {
             Inner::Node(node) => node.kind.as_str(),

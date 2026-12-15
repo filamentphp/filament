@@ -1,5 +1,7 @@
 package filament
 
+import "errors"
+
 // ItemSchemaValidator checks the number of immediate components, including
 // hidden ones, in a collection or display item. Fixed schemas are checked at
 // startup when available and when rendering the collection, even if empty.
@@ -83,10 +85,10 @@ func (r *CollectionBase[Self]) OrderColumn(column string) Self {
 	return r.self
 }
 
-// Problems reports an OrderColumn without a Relationship to save it.
-func (r *CollectionBase[Self]) Problems() []string {
+// Validate reports an OrderColumn without a Relationship to save it.
+func (r *CollectionBase[Self]) Validate() error {
 	if r.orderColumn != "" && r.relationship == nil {
-		return []string{"it has OrderColumn without Relationship"}
+		return errors.New("it has OrderColumn without Relationship")
 	}
 
 	return nil

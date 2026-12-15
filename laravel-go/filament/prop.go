@@ -56,7 +56,7 @@ func NewProp[T any](value any) Prop[T] {
 }
 
 // Value returns the fixed value, and whether the setting has one rather than
-// a callback or an Expression, such as for a field's Problems, which run without a
+// a callback or an Expression, such as for a field's Validate, which run without a
 // request.
 func (p Prop[T]) Value() (T, bool) { return p.value, !p.dynamic() }
 

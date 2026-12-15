@@ -907,7 +907,7 @@ impl Field for Select {
         methods
     }
 
-    fn problems(&self) -> Vec<String> {
+    fn validate(&self) -> Result<(), Vec<String>> {
         let mut problems = Vec::new();
 
         match (&self.search, &self.resolve_options) {
@@ -957,7 +957,11 @@ impl Field for Select {
             }
         }
 
-        problems
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems)
+        }
     }
 }
 

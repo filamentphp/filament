@@ -524,7 +524,7 @@ impl Form {
             } else if validated {
                 let resolved = field.for_validation(&at, state, resolved).await?;
 
-                if let Some(message) = field.validate(&at, &value, state, &resolved).await? {
+                if let Some(message) = field.validate_value(&at, &value, state, &resolved).await? {
                     invalid
                         .fields
                         .insert(path.to_owned(), Value::String(message));
@@ -1428,7 +1428,7 @@ impl Form {
         for (index, field, path) in &fields {
             let entry = &tree.entries[*index];
 
-            for problem in field.problems() {
+            for problem in field.validate().err().unwrap_or_default() {
                 problems.push(format!("field \"{path}\": {problem}"));
             }
 

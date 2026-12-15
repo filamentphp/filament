@@ -850,12 +850,18 @@ impl Field for FileUpload {
         &mut self.field
     }
 
-    fn problems(&self) -> Vec<String> {
+    fn validate(&self) -> Result<(), Vec<String>> {
         if self.has_expression() {
-            return vec!["file upload count, storage, layout and image settings take fixed values or closures, not expressions".to_owned()];
+            return Err(vec!["file upload count, storage, layout and image settings take fixed values or closures, not expressions".to_owned()]);
         }
-        self.fixed_settings()
-            .map_or_else(Vec::new, |settings| settings.problems(&self.policy))
+        let problems = self
+            .fixed_settings()
+            .map_or_else(Vec::new, |settings| settings.problems(&self.policy));
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems)
+        }
     }
 
     fn upload_policy(&self) -> Option<&Upload> {

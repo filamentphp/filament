@@ -378,14 +378,16 @@ impl Callout {
 
 impl From<Callout> for Component {
     fn from(callout: Callout) -> Self {
-        let Callout {
-            mut component,
-            tone,
-        } = callout;
-
-        if tone.value().is_some_and(String::is_empty) {
-            component = component.problem("its tone() is empty");
-        }
+        let Callout { component, tone } = callout;
+        let fixed = tone.value().cloned();
+        // Read the component's own settings, as PHP's `validate()` reads `getKey()`.
+        let component = component.validate_using(move |component| match fixed.as_deref() {
+            Some("") => Err(vec!["its tone() is empty".to_owned()]),
+            Some("danger") if component.get_key().is_none() => {
+                Err(vec!["a danger callout needs key()".to_owned()])
+            }
+            _ => Ok(()),
+        });
 
         match tone.value() {
             Some(tone) => component.props(json!({ "tone": tone })),
@@ -405,6 +407,8 @@ async fn a_component_built_outside_the_crate_reports_its_problems_at_startup_or_
         Component::from(Callout::new().tone("")),
         Component::from(Callout::new().key("keyed").tone("")),
         Component::from(Callout::new().tone("info")),
+        Component::from(Callout::new().tone("danger")),
+        Component::from(Callout::new().key("alert").tone("danger")),
     ])])])
     .create()
     .boot()
@@ -414,7 +418,8 @@ async fn a_component_built_outside_the_crate_reports_its_problems_at_startup_or_
     assert!(
         error.ends_with(
             "panel \"admin\", page \"home\": a \"callout\" component: its tone() is empty\n\
-             panel \"admin\", page \"home\", component \"keyed\": its tone() is empty"
+             panel \"admin\", page \"home\", component \"keyed\": its tone() is empty\n\
+             panel \"admin\", page \"home\": a \"callout\" component: a danger callout needs key()"
         ),
         "{error}"
     );

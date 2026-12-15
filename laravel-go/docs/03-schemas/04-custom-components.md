@@ -179,24 +179,28 @@ NewCard().
 
 ## Validating custom configuration
 
-You may report invalid configuration by implementing `filament.CheckedComponent`, whose `Problems()` returns each problem as a sentence about the component. Filament reports problems at startup, and fails a request when a component that a `Schema()` callback returns has one. Checks shouldn't run request callbacks:
+You may reject invalid configuration by implementing `filament.ValidatedComponent`, whose `Validate()` returns an error for each problem as a sentence about the component, joined with `errors.Join()`. Filament reports problems at startup, and fails a request when a component that a `Schema()` callback returns has one. Checks shouldn't run request callbacks:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"errors"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
 
 type Banner struct {
 	tone string
 }
 
-var _ filament.CheckedComponent = (*Banner)(nil)
+var _ filament.ValidatedComponent = (*Banner)(nil)
 
 func (b *Banner) Node() filament.Node {
 	return filament.Node{Type: "banner", Props: map[string]any{"tone": b.tone}}
 }
 
-func (b *Banner) Problems() []string {
+func (b *Banner) Validate() error {
 	if b.tone == "" {
-		return []string{"its tone is empty"}
+		return errors.New("its tone is empty")
 	}
 
 	return nil

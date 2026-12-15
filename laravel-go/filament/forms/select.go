@@ -560,9 +560,9 @@ func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.
 	return "", nil
 }
 
-// Problems reports a select that searches the server without
+// Validate reports a select that searches the server without
 // ResolveOptionsUsing, or the reverse.
-func (s *Select) Problems() []string {
+func (s *Select) Validate() error {
 	var problems []string
 
 	switch {
@@ -594,7 +594,17 @@ func (s *Select) Problems() []string {
 		}
 	}
 
-	return problems
+	return joinProblems(problems)
+}
+
+// joinProblems joins each problem with a field's setup into one Validate error.
+func joinProblems(problems []string) error {
+	errs := make([]error, 0, len(problems))
+	for _, problem := range problems {
+		errs = append(errs, errors.New(problem))
+	}
+
+	return errors.Join(errs...)
 }
 
 // Props returns the select's settings and options for the form's state in

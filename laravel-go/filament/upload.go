@@ -563,7 +563,7 @@ var (
 
 func (e *entry) checkUpload(ctx context.Context) error {
 	if field, ok := e.component.(Field); ok {
-		if problems := field.Problems(); len(problems) > 0 {
+		if problems := validationProblems(field.Validate()); len(problems) > 0 {
 			return fmt.Errorf("field %q: %s", field.base().name, strings.Join(problems, "; "))
 		}
 	}

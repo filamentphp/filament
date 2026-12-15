@@ -2,6 +2,7 @@ package filament_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"testing"
@@ -69,9 +70,9 @@ func (r *rating) SubmittedState(_ *filament.Context, value any) (any, error) {
 	return number, nil
 }
 
-func (r *rating) Problems() []string {
+func (r *rating) Validate() error {
 	if stars, fixed := r.stars.Value(); fixed && stars < 1 {
-		return []string{"it has Stars(0), which shows no stars"}
+		return errors.New("it has Stars(0), which shows no stars")
 	}
 
 	return nil

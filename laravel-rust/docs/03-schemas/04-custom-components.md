@@ -154,28 +154,16 @@ Open it from React using [`useSurface(componentKey).open('details', arguments)`]
 
 ## Validating custom configuration
 
-You may report invalid configuration of your own component type by calling `problem()` on its `CustomComponent` as it converts into a `Component`, with a sentence about the component. Filament reports problems at startup, and fails a request when a component that a `schema()` callback returns has one. Checks shouldn't run request callbacks:
+You may reject invalid configuration using the `validate_using()` method. Its callback receives the component, whose settings it reads with getters such as `get_key()`, and returns each problem as a sentence about the component. Filament reports problems at startup, and fails a request when a component that a `schema()` callback returns has one. Checks shouldn't run request callbacks:
 
 ```rust
-use filament::schemas::{Component, CustomComponent};
-use serde_json::json;
+use filament::schemas::CustomComponent;
 
-pub struct Banner {
-    component: CustomComponent,
-    tone: String,
-}
-
-impl From<Banner> for Component {
-    fn from(banner: Banner) -> Self {
-        let mut component = banner.component.props(json!({ "tone": banner.tone }));
-
-        if banner.tone.is_empty() {
-            component = component.problem("its tone is empty");
-        }
-
-        component.into()
-    }
-}
+CustomComponent::new("dismissible-banner", ())
+    .validate_using(|component| match component.get_key() {
+        Some(_) => Ok(()),
+        None => Err(vec!["it remembers its dismissal, so it needs key()".to_owned()]),
+    })
 ```
 
 ## Adding methods

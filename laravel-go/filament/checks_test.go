@@ -1,6 +1,7 @@
 package filament_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -309,9 +310,9 @@ func (b *banner) Node() filament.Node {
 	return filament.Node{Type: "banner", Props: map[string]any{"tone": b.tone}}
 }
 
-func (b *banner) Problems() []string {
+func (b *banner) Validate() error {
 	if b.tone == "" {
-		return []string{"its tone is empty"}
+		return errors.New("its tone is empty")
 	}
 
 	return nil

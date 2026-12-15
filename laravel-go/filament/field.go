@@ -73,10 +73,9 @@ type Field interface {
 	// ValidatesProtectedState opts into checking even a submitted value
 	// restored from the server, for example a reference whose access can expire.
 	ValidatesProtectedState() bool
-	// Problems returns what's wrong with the field's setup, each as a
-	// sentence about it, which the panel's startup check reports. None by
-	// default.
-	Problems() []string
+	// Validate checks the field's setup, as [ValidatedComponent] does. It
+	// returns nil by default.
+	Validate() error
 	// ItemSchema returns the presentation schema setting inside each item,
 	// for a field whose value is a list of items, such as a repeater, or
 	// nil, as by default. A non-nil empty schema still holds a collection.
@@ -693,8 +692,8 @@ func (f *FieldBase[Self]) ValidateState(_ *Context, value any, field ResolvedFie
 // ValidatesProtectedState skips validation of restored server values by default.
 func (f *FieldBase[Self]) ValidatesProtectedState() bool { return false }
 
-// Problems returns none, as fields do by default.
-func (f *FieldBase[Self]) Problems() []string { return nil }
+// Validate returns nil, as fields do by default.
+func (f *FieldBase[Self]) Validate() error { return nil }
 
 // ItemSchema returns nil: by default a field holds one value, not items.
 func (f *FieldBase[Self]) ItemSchema() *Prop[*Schema] { return nil }

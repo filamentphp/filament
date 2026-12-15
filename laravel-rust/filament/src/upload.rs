@@ -683,7 +683,7 @@ impl Context {
         let upload = component.upload_policy().or_abort(404)?;
         // A schema callback can supply a field and policy not seen at startup.
         if let Inner::Field(field) = &*component.0
-            && let Some(problem) = field.problems().into_iter().next()
+            && let Some(problem) = field.validate().err().into_iter().flatten().next()
         {
             return Err(laravel::Error::msg(problem));
         }

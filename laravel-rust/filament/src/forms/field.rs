@@ -196,10 +196,15 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Vec::new()
     }
 
-    /// Each problem with the field's setup, as a sentence about the field. The panel reports
-    /// these at startup. None by default.
-    fn problems(&self) -> Vec<String> {
-        Vec::new()
+    /// Checks the field's setup, as Laravel PHP's `validate()` does, and returns each problem as
+    /// a sentence about the field. The panel reports problems at startup, and a request fails
+    /// when a field that a `schema()` callback returns has one. No problems by default.
+    ///
+    /// # Errors
+    ///
+    /// Returns each problem with the field's setup.
+    fn validate(&self) -> Result<(), Vec<String>> {
+        Ok(())
     }
 
     /// The policy authorizing uploads and metadata on this field. No uploads by default.
@@ -850,7 +855,7 @@ impl dyn Field {
 
     /// The validation message for `value`, or `None` when it's valid. A field with items needs
     /// them keyed, which the form does with whatever the browser sends.
-    pub(crate) async fn validate(
+    pub(crate) async fn validate_value(
         &self,
         context: &Context,
         value: &Value,
