@@ -20,8 +20,6 @@ languages = ("php", "rust", "go")
 
 # What callbacks read and build, rather than objects you configure.
 skipped_types = {"Context", "Expression", "Operand"}
-# Components and objects that are mid-redesign, checked once their area pushes.
-skipped_types |= {"Action", "ActionGroup", "ActionTrigger", "ActionBase", "ActionGroupBase"}
 # Rust names a setting differently because its PHP name is a reserved word (V12): Rust name -> PHP name.
 renamed = {
     "rust": {"one_of": "in", "not_one_of": "not_in", "input_type": "type"},
@@ -138,12 +136,15 @@ def inherited(declarations, name, seen=None):
 
 def go_settings():
     declarations = {}
+    aliases = {}
     root = repository / "laravel-go/filament"
     for path in sorted(root.rglob("*.go")):
         # The public actions.Action and schemas.Modal are aliases of mutually dependent builders.
         if path.name.endswith("_test.go") or ("internal" in path.parts and path.parent != root / "internal/dialog"):
             continue
         source = path.read_text()
+        for alias in re.finditer(r"^type ([A-Z]\w*) = dialog\.(\w+)\b", source, re.M):
+            aliases[alias[1]] = (alias[2], path.parent.name)
         for struct in re.finditer(r"^type (\w+)(\[[^\]]*\])? struct ?\{(?:\n(.*?)^\}| ?(.*?) ?\}$)", source, re.M | re.S):
             declaration = declarations.setdefault(struct[1], {"parents": [], "setters": set(), "generic": False})
             declaration["generic"] = bool(struct[2])
@@ -161,11 +162,16 @@ def go_settings():
             if returned in ("Self", f"*{method[2]}", method[2]):
                 declarations.setdefault(method[2], {"parents": [], "setters": set(), "generic": False})["setters"].add(method[3])
 
-    return {
+    settings = {
         name: (inherited(declarations, name), declaration.get("area", ""))
         for name, declaration in declarations.items()
-        if name[0].isupper() and not name.endswith("Base") and "area" in declaration
+        if name[0].isupper() and not name.endswith("Base") and declaration.get("area") not in (None, "dialog")
     }
+    for name, (target, area) in aliases.items():
+        if target in declarations:
+            settings[name] = (inherited(declarations, target), area)
+
+    return settings
 
 
 def rust_settings():
@@ -181,19 +187,38 @@ def rust_settings():
             continue
         end = source.find('id="trait-implementations"', start)
         inherent = source[start:end if end > 0 else len(source)]
+        type_name = path.name.removeprefix("struct.").removesuffix(".html")
         setters = set()
         for name, header in re.findall(r'<section id="method\.(\w+)"[^>]*>.*?<h4 class="code-header">(.*?)</h4>', inherent, re.S):
             signature = html.unescape(re.sub(r"<[^>]+>", " ", header))
+            # Actions and groups require their key at construction in Rust.
+            if type_name in ("Action", "ActionGroup") and name == "new" and re.search(r"\(\s*name:\s*impl\s+Into\s*<\s*String\s*>", signature):
+                setters.add("key")
             if re.search(r"\(\s*(mut\s+)?self\b", signature) and re.search(r"\)\s*->\s*Self\b", signature):
                 setters.add(name)
         area = path.relative_to(root).parts[0] if len(path.relative_to(root).parts) > 1 else ""
-        settings.setdefault(path.name.removeprefix("struct.").removesuffix(".html"), (setters, area))
+        settings.setdefault(type_name, (setters, area))
 
     return settings
 
 
-def normalized(language, settings):
-    return {renamed.get(language, {}).get(snake(name), snake(name)) for name in settings}
+def normalized(type_name, language, settings):
+    names = {renamed.get(language, {}).get(snake(name), snake(name)) for name in settings}
+    if type_name == "Action" and language == "go" and "authorize_using" in names:
+        names.remove("authorize_using")
+        names.add("authorize")
+    if type_name in ("Action", "ActionGroup") and language in ("php", "go"):
+        # R13: PHP and Go reject these inherited layout and state setters.
+        names -= {
+            "after_state_updated", "clear_after_state_updated_hooks", "columns", "dense", "gap",
+            "relationship", "slot", "state_path",
+        }
+        if language == "go":
+            names.discard("relationship_condition")
+        if type_name == "ActionGroup":
+            names.discard("schema")  # Groups take actions() instead.
+
+    return names
 
 
 def allowed(type_name, setting, languages_with_it, everywhere):
@@ -214,7 +239,7 @@ def main():
         if len(present) < 2 or "php" not in present:
             continue
         area = found["php"][type_name][1]
-        settings = {language: normalized(language, found[language][type_name][0]) for language in present}
+        settings = {language: normalized(type_name, language, found[language][type_name][0]) for language in present}
         everywhere = set.intersection(*settings.values())
         for setting in sorted(set.union(*settings.values()) - everywhere):
             having = [language for language in present if setting in settings[language]]

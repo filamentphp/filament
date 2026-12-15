@@ -263,6 +263,43 @@ func (t *TextInput) Value() string { return "" }
     def test_settings_match_across_naming_styles(self):
         self.assertIn("0 settings differences", self.check(0))
 
+    def test_action_rules_are_scoped_to_their_owners(self):
+        for name in ("Action", "ActionGroup", "Modal"):
+            methods = ["key", "schema", "columns", "subject", "surface", "clearAfterStateUpdatedHooks"]
+            methods.append("actions" if name == "ActionGroup" else "authorize")
+            self.write(f"laravel-php/filament/src/{name}.php", f"class {name}\n{{\n" + "".join(
+                f"    public function {method}(): static {{ return $this; }}\n" for method in methods
+            ) + "}\n")
+            self.write(f"laravel-go/filament/internal/dialog/{name}.go", f"type {name} struct{{}}\n" + "".join(
+                f"func (a *{name}) {method[0].upper() + method[1:]}() *{name} {{ return a }}\n" for method in methods
+            ).replace("Authorize()", "AuthorizeUsing()"))
+            self.write(f"laravel-go/filament/{name}.go", f"type {name} = dialog.{name}\n")
+            self.write(f"laravel-rust/target/doc/filament/struct.{name}.html", self.rustdoc(
+                ("new", "pub fn new(name: impl Into&lt;String&gt;) -&gt; Self"),
+                ("authorize", "pub fn authorize(self) -&gt; Self") if name != "ActionGroup" else ("label", "pub fn label(self) -&gt; Self"),
+            ))
+
+        output = self.check(1)
+        self.assertNotIn("Action: `authorize", output)
+        self.assertNotIn("Action: `key`", output)
+        self.assertNotIn("ActionGroup: `key`", output)
+        self.assertNotIn("ActionGroup: `schema`", output)
+        for name in ("Action", "ActionGroup"):
+            self.assertNotIn(f"{name}: `columns`", output)
+            self.assertNotIn(f"{name}: `clear_after_state_updated_hooks`", output)
+            self.assertIn(f"{name}: `subject` missing in rust", output)
+            self.assertIn(f"{name}: `surface` missing in rust", output)
+        self.assertIn("ActionGroup: `actions` missing in rust", output)
+        self.assertIn("Action: `schema` missing in rust", output)
+        self.assertIn("Modal: `clear_after_state_updated_hooks` missing in rust", output)
+        self.assertIn("Modal: `columns` missing in rust", output)
+        self.assertIn("Modal: `key` missing in rust", output)
+        self.assertIn("Modal: `authorize` missing in go", output)
+        self.assertIn("Modal: `authorize_using` missing in php, rust", output)
+
+        (self.root / "laravel-go/filament/Modal.go").unlink()
+        self.assertIn("Modal: no go type", self.check(1))
+
     def test_setting_missing_from_a_language_is_reported(self):
         page = self.root / "laravel-go/filament/forms/text_input.go"
         page.write_text(page.read_text().replace("IPv4", "IPAddress"))
