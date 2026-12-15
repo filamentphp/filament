@@ -453,7 +453,7 @@ class ConformanceFixture
                 Form::make('clipboard')->schema([
                     TextInput::make('mode')->live(),
                     TextInput::make('defaults'),
-                    TextInput::make('fixed')->copyable(true, copyMessage: 'Reference copied', copyMessageDuration: 3500.5),
+                    TextInput::make('fixed')->copyable(true, copyMessage: 'Reference copied', copyMessageDuration: 3500),
                     TextInput::make('callback')->copyable(
                         static fn (Get $get): bool => $get('mode') === 'enabled',
                         copyMessage: static fn (Get $get): string => $get('mode') === 'enabled' ? 'Ready' : 'Waiting',

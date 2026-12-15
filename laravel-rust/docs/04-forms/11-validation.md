@@ -368,7 +368,7 @@ TextInput::new("quantity")
 
 ### Not In
 
-The field must not be included in the given list of values. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-not-in)
+The field must not be included in the given list of values. The method is `not_one_of()`, to match [`one_of()`](#in). [See the Laravel documentation.](https://laravel.com/docs/validation#rule-not-in)
 
 ```rust
 use filament::forms::TextInput;
@@ -784,7 +784,17 @@ TextInput::new("email")
     .validation_messages([("unique", "The :attribute has already been registered.")])
 ```
 
-The keys also replace the messages of a field's own checks, such as `max` for a text input's `max_length()`. They don't replace the messages of rules you add with `rules()`; set those with each rule's `.message()`. Calling `validation_messages()` again replaces the previous messages.
+The keys also replace the messages of a field's own checks, such as `max` for a text input's `max_length()`. Calling `validation_messages()` again replaces the previous messages.
+
+Laravel Rust's rules don't expose their names, so `validation_messages()` doesn't reach rules you add with `rules()`. Set their messages with Laravel Rust's `.message()` instead:
+
+```rust
+use filament::forms::TextInput;
+use laravel::validation::Rule;
+
+TextInput::new("name")
+    .rules([Rule::max_length(50).message("Keep the name under 50 characters.")])
+```
 
 ## Disabling validation when fields are not saved
 

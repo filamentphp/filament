@@ -37,7 +37,7 @@
                                 "$etc": true,
                                 "copyable": true,
                                 "copyMessage": "Reference copied",
-                                "copyMessageDuration": 3500.5
+                                "copyMessageDuration": 3500
                             }
                         },
                         {

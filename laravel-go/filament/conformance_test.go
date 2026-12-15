@@ -1252,7 +1252,7 @@ func textInputsConformancePage() *filament.Page {
 		forms.NewForm("clipboard").Schema([]filament.Component{
 			forms.NewTextInput("mode").Live(true),
 			forms.NewTextInput("defaults"),
-			forms.NewTextInput("fixed").Copyable(true).CopyMessage("Reference copied").CopyMessageDuration(3500.5),
+			forms.NewTextInput("fixed").Copyable(true).CopyMessage("Reference copied").CopyMessageDuration(3500),
 			forms.NewTextInput("callback").
 				Copyable(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "enabled", nil }).
 				CopyMessage(func(ctx *filament.Context) (string, error) {
@@ -1262,7 +1262,7 @@ func textInputsConformancePage() *filament.Page {
 
 					return "Waiting", nil
 				}).
-				CopyMessageDuration(func(ctx *filament.Context) (float64, error) {
+				CopyMessageDuration(func(ctx *filament.Context) (int, error) {
 					if ctx.String("mode") == "enabled" {
 						return 3000, nil
 					}
@@ -1272,11 +1272,11 @@ func textInputsConformancePage() *filament.Page {
 			forms.NewTextInput("expression").
 				Copyable(filament.State("mode").Is("enabled")).
 				CopyMessage(filament.When(filament.State("mode").Is("enabled"), "Ready", "Waiting")).
-				CopyMessageDuration(filament.When(filament.State("mode").Is("enabled"), 3000.0, 1000.0)),
+				CopyMessageDuration(filament.When(filament.State("mode").Is("enabled"), 3000, 1000)),
 			forms.NewTextInput("reset").
 				Copyable(func(*filament.Context) (bool, error) { panic("replaced clipboard callback ran") }).
 				CopyMessage(func(*filament.Context) (string, error) { panic("replaced message callback ran") }).
-				CopyMessageDuration(func(*filament.Context) (float64, error) { panic("replaced duration callback ran") }).
+				CopyMessageDuration(func(*filament.Context) (int, error) { panic("replaced duration callback ran") }).
 				Copyable(true).CopyMessage("").CopyMessageDuration(2000),
 			forms.NewTextInput("disabled").Copyable(true).CopyMessage("Kept").CopyMessageDuration(4000).Copyable(false).Disabled(true),
 		}),

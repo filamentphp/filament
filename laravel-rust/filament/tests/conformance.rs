@@ -1362,7 +1362,7 @@ fn text_inputs() -> Page {
                 TextInput::new("fixed")
                     .copyable(true)
                     .copy_message("Reference copied")
-                    .copy_message_duration(3500.5)
+                    .copy_message_duration(3500)
                     .into(),
                 TextInput::new("callback")
                     .copyable(|context: Context| async move {
@@ -1381,9 +1381,9 @@ fn text_inputs() -> Page {
                     .copy_message_duration(|context: Context| async move {
                         Ok(
                             if context.get_string("mode").as_deref() == Some("enabled") {
-                                3000.0
+                                3000
                             } else {
-                                1000.0
+                                1000
                             },
                         )
                     })
@@ -1391,7 +1391,7 @@ fn text_inputs() -> Page {
                 TextInput::new("expression")
                     .copyable(state("mode").is("enabled"))
                     .copy_message(when(state("mode").is("enabled"), "Ready", "Waiting"))
-                    .copy_message_duration(when(state("mode").is("enabled"), 3000.0, 1000.0))
+                    .copy_message_duration(when(state("mode").is("enabled"), 3000_usize, 1000))
                     .into(),
                 TextInput::new("reset")
                     .copyable(|_: Context| async {

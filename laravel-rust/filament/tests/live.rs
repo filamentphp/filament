@@ -447,13 +447,7 @@ fn contact() -> TextInput {
         })
         .suffix(|_| async { Ok(String::new()) })
         .max_length(|context: Context| async move {
-            Ok(
-                if context.state().get_string("method").as_deref() == Some("phone") {
-                    5
-                } else {
-                    0
-                },
-            )
+            Ok((context.state().get("method") == "phone").then_some(5))
         })
 }
 
@@ -510,7 +504,7 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 "revealable": false,
                 "copyable": false,
                 "copyMessage": "Copied",
-                "copyMessageDuration": 2000.0,
+                "copyMessageDuration": 2000,
                 "minValue": null,
                 "maxValue": null,
                 "step": null,

@@ -17,7 +17,7 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Settings {
-    site_name: String,
+    site_name: Option<String>,
     support_email: Option<String>,
 }
 ```
@@ -323,7 +323,7 @@ TextInput::new("code")
     .length(8)
 ```
 
-On a numeric or integer input, these count digits instead of characters. A length of `0` removes a limit.
+On a numeric or integer input, these count digits instead of characters. A closure returns `Some` length, or `None` for no limit.
 
 <DynamicSetting language="rust" methods="min_length() max_length() length()" expressions="browser" />
 

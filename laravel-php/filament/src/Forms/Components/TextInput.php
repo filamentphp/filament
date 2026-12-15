@@ -64,7 +64,7 @@ class TextInput extends Field
     protected string | Expression | Closure | null $copyMessage = null;
 
     /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float) */
-    protected int | float | Expression | Closure $copyMessageDuration = 2000;
+    protected int | Expression | Closure $copyMessageDuration = 2000;
 
     /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float | null) | null */
     protected int | float | Expression | Closure | null $minValue = null;
@@ -340,12 +340,12 @@ class TextInput extends Field
     /**
      * @param  bool | Expression<bool> | Closure  $condition
      * @param  string | Expression<string> | Closure | null  $copyMessage
-     * @param  int | float | Expression<int | float> | Closure  $copyMessageDuration
+     * @param  int | Expression<int> | Closure  $copyMessageDuration
      */
     public function copyable(
         bool | Expression | Closure $condition = true,
         string | Expression | Closure | null $copyMessage = null,
-        int | float | Expression | Closure $copyMessageDuration = 2000,
+        int | Expression | Closure $copyMessageDuration = 2000,
     ): static {
         $this->isCopyable = $condition;
         $this->copyMessage = $copyMessage;

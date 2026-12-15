@@ -96,7 +96,7 @@ type TextInput struct {
 	revealable          filament.Prop[bool]
 	copyable            filament.Prop[bool]
 	copyMessage         filament.Prop[string]
-	copyMessageDuration filament.Prop[float64]
+	copyMessageDuration filament.Prop[int]
 	minValue            filament.Prop[*float64]
 	maxValue            filament.Prop[*float64]
 	step                filament.Prop[float64]
@@ -111,7 +111,7 @@ func NewTextInput(name string) *TextInput {
 	input := &TextInput{
 		inputType:           filament.NewProp[InputType](InputTypeText),
 		copyMessage:         filament.NewProp[string](DefaultCopyMessage),
-		copyMessageDuration: filament.NewProp[float64](2000.0),
+		copyMessageDuration: filament.NewProp[int](2000),
 	}
 	input.FieldBase = filament.NewFieldBase(input, "text-input", name)
 	input.Affixes = NewAffixes(input)
@@ -203,13 +203,8 @@ func (t *TextInput) CopyMessage[V string | func(ctx *filament.Context) (string, 
 
 // CopyMessageDuration sets how long the success message remains visible in
 // milliseconds, 2000 by default: a number, a callback, or an [filament.Expression].
-func (t *TextInput) CopyMessageDuration[V int | float64 | func(ctx *filament.Context) (float64, error) | filament.Expression[float64]](duration V) *TextInput {
-	switch duration := any(duration).(type) {
-	case int:
-		t.copyMessageDuration = filament.NewProp[float64](float64(duration))
-	default:
-		t.copyMessageDuration = filament.NewProp[float64](duration)
-	}
+func (t *TextInput) CopyMessageDuration[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](milliseconds V) *TextInput {
+	t.copyMessageDuration = filament.NewProp[int](milliseconds)
 
 	return t
 }
