@@ -30,6 +30,35 @@ class StatusCard extends Component
 
 Resolve your component through Laravel's container, for example `app(StatusCard::class)->key('status')`, then add it to a schema. Register its React renderer through the [shared frontend component registry](../../../ui/docs/03-custom-components.md).
 
+### Following expressions
+
+Use `Context::prop()` in `getProps()` to resolve a setting and register its [expression](05-expressions.md) for the browser. Calling `evaluate()` alone resolves an expression only on the server:
+
+```php
+use Filament\Context;
+use Filament\Expression;
+use Filament\Schemas\Components\Component;
+
+class ContactStatus extends Component
+{
+    public function getType(): string
+    {
+        return 'contact-status';
+    }
+
+    public function getProps(Context $context): array
+    {
+        return [
+            'message' => $context->prop('message', Expression::when(
+                Expression::state('email')->isFilled(),
+                then: 'Email provided',
+                otherwise: 'Email missing',
+            ), $this),
+        ];
+    }
+}
+```
+
 ### Owning separately mounted content
 
 Any keyed component can own a named surface. Use `surface()` to register a modal or slideover without a hidden button:

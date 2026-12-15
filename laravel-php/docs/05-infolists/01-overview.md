@@ -23,7 +23,7 @@ Schema::make()
     ]);
 ```
 
-The entry displays “Ada” under “Display name”. Its name is a dot-separated lookup path with zero-based list indices, not a field name or a component key. Use `key()` separately when you need to [address the entry](../03-schemas/01-overview.md#addressing-components).
+The entry displays “Ada” under “Display name”. Its name is a dot-separated lookup path with zero-based list indices, not a field name or a component key. Use `key()` separately when you need to [address the entry](../03-schemas/01-overview.md#setting-component-keys).
 
 Use `0`, `1`, `2` and so on for list indices. A segment such as `01` or `+1` can select a literal map key, but not a list item. Entry names must not contain empty or whitespace-only segments. `TextEntry::make()` also rejects names like `___` or `profile.---` that would generate a blank label.
 

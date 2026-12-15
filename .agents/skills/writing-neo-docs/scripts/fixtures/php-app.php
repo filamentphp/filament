@@ -17,7 +17,10 @@ namespace App\Models {
         }
     }
 
-    /** @property string $title */
+    /**
+     * @property string $title
+     * @property string $body
+     */
     class Post extends Model {}
 
     class Comment extends Model {}

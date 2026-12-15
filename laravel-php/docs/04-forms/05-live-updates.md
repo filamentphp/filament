@@ -52,7 +52,24 @@ Custom fields may override `isLive(Context $context)`, `isLiveOnBlur(Context $co
 
 <DynamicSetting language="php" methods="afterStateUpdated()" expressions="none" />
 
-Request `$old`, or use `$context->old()`, for the previous value. A missing or `null` value gives you `null`. Filament converts other old values with the field's `toBrowser()` method without running `fillUsing()` again. Hooks run on shared state, so later hooks see earlier changes. Hidden and disabled fields' hooks do not run. One request permits at most 100 changed fields with their own or an ancestor's hook, checked before any hook runs. See [callback injection](01-overview.md#field-callbacks) for typed utilities and other available arguments.
+Hooks run on shared state, so later hooks see earlier changes. Hidden and disabled fields' hooks do not run. One request permits at most 100 changed fields with their own or an ancestor's hook, checked before any hook runs.
+
+### Reading the value before the change
+
+You may read the field's value before the change by requesting `$old`, or with `$context->old()`. A missing or `null` value gives you `null`:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Set;
+
+TextInput::make('email')
+    ->live(onBlur: true)
+    ->afterStateUpdated(static function (Set $set, ?string $old): void {
+        $set('previous_email', $old);
+    });
+```
+
+Filament converts the old value with the field's `toBrowser()` method without running `fillUsing()` again.
 
 ### Running a hook on a component
 
@@ -71,9 +88,3 @@ Targeting a whole row in a [table repeater](04-repeater.md#editing-items-in-a-ta
 When several fields change, their requested targets combine. If any requests a full render, or a target no longer exists, the whole form renders. Other components' props are not evaluated for a partial render.
 
 When you change the list of items in a repeater, Filament refreshes the whole form if the repeater or a component around it has an update hook, or the form contains a repeatable entry. This keeps the rows and previews in sync even when a hook changes the order or removes an item.
-
-## Resolving child schemas
-
-A form's schema stays fixed, but a section or custom component inside it accepts a `schema()` callback. The callback reads state relative to that component's container, and returned fields nest under its `statePath()`. [Repeater item schemas](04-repeater.md#choosing-each-items-fields) can also change based on each item's values. Do not use browser-selected branches as an authorization policy.
-
-Removing a field from the active branch excludes it from validation and submission. When a field appears, a hook or writing method can set its value. Otherwise, [Eloquent edit forms](08-persistence.md#mapping-allowed-attributes) keep any edit the browser sends, including `null`, then look for a stored attribute before falling back to `default()`.

@@ -81,43 +81,12 @@ TextInput::make('contact')
     ));
 ```
 
-## Evaluating expressions in the browser and on the server
+## Following expressions in the browser
 
-An expression updates in the browser only when the component sends the rule with its props. A server callback sends its resolved result, not executable PHP. Fields read by a callback need [live updates](../04-forms/05-live-updates.md) when their changes should trigger a new server result.
+The browser follows an expression only when the component sends the rule with its props, using `Context::prop()`, as the [custom component guide](04-custom-components.md#following-expressions) explains. A server callback sends its resolved result, not executable PHP. Fields read by a callback need [live updates](../04-forms/05-live-updates.md) when their changes should trigger a new server result.
 
 Some settings accept expressions but evaluate them only on the server, at the point the setting is needed. A field default, for example, supplies a value when filling; it does not keep overwriting the user's edits. Server-only evaluation still uses the same state as the browser: server-hidden fields read as `null`. Use a callback when you need protected values or server services.
 
-The support note beside each method states whether expressions update in the browser, run only on the server, or are unsupported. It also links to callback injection. Fixed values, callbacks and expressions share a setter where supported; the last call replaces the previous setting.
+The note beside each method states whether expressions update in the browser, run only on the server, or are unsupported. The last call to a setter replaces its previous value, callback or expression.
 
-A form inside a section that an expression disables does not follow that expression in the browser: its fields read only their own form's values. The server still disables the form and refuses submission. Use a callback for the outer setting, or put the expression on fields inside the form.
-
-## Following expressions in custom components
-
-Use `Context::prop()` in `getProps()` to resolve a setting and register its expression for the browser. Calling `evaluate()` alone resolves an expression only on the server:
-
-```php
-use Filament\Context;
-use Filament\Expression;
-use Filament\Schemas\Components\Component;
-
-class ContactStatus extends Component
-{
-    public function getType(): string
-    {
-        return 'contact-status';
-    }
-
-    public function getProps(Context $context): array
-    {
-        return [
-            'message' => $context->prop('message', Expression::when(
-                Expression::state('email')->isFilled(),
-                then: 'Email provided',
-                otherwise: 'Email missing',
-            ), $this),
-        ];
-    }
-}
-```
-
-Register a renderer for the custom type through the [shared frontend](../../../ui/docs/03-custom-components.md). Filament sends the resolved prop and its expression through the same contract as built-in components.
+A [form](../04-forms/01-overview.md) inside a section that an expression disables doesn't follow that expression in the browser, since its fields only read its own values. The server still disables it and refuses its submit, so the user sees the change once the page renders again. Disable it with a callback, or put the expression on the inner form's fields.

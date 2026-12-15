@@ -32,7 +32,7 @@ Items are read-only. Use entries, sections, text or custom display components. I
 
 ## Arranging items in a grid
 
-Use `grid()` to arrange the items and `columns()` and `gap()` to arrange the components **inside** each item. Both column settings accept the usual [responsive breakpoints](../03-schemas/01-overview.md#configuring-the-layout). Each item has a styled container by default. Use `contained(false)` to remove it:
+Use `grid()` to arrange the items and `columns()` and `gap()` to arrange the components **inside** each item. Both column settings accept the usual [responsive breakpoints](../03-schemas/01-overview.md#setting-columns). Each item has a styled container by default. Use `contained(false)` to remove it:
 
 ```php
 use Filament\Infolists\Components\RepeatableEntry;

@@ -14,7 +14,7 @@ Filament validates submitted field values against their settings and the [rules]
 
 Setting callbacks read state before submission validation. Submit handlers receive validated values, but must still check permissions.
 
-A user can send any values, call any method of a component on the page, and make any branch of a [`schema()`](../03-schemas/01-overview.md#resolving-child-schemas) callback appear.
+A user can send any values, call any method of a component on the page, and make any branch of a [`schema()`](../03-schemas/01-overview.md#working-out-components-from-the-forms-state) callback appear.
 
 ## Reading the user from the request
 

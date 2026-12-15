@@ -129,7 +129,7 @@ The list's `size()` controls the bullets independently of each item's [text size
 
 <DynamicSetting language="php" methods="size()" expressions="browser" />
 
-To change the items with the request, pass a [callback to `schema()`](01-overview.md#resolving-child-schemas). Give each item a stable [key](01-overview.md#addressing-components), such as `key('backups')`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
+To change the items with the request, pass a [callback to `schema()`](01-overview.md#working-out-components-from-the-forms-state). Give each item a stable [key](01-overview.md#setting-component-keys), such as `key('backups')`, so it keeps its identity when items move. The list shares the surrounding context and adds no form state or persistence of its own.
 
 Put fields in `schema()`. The [built-in list renderer](../../../ui/docs/02-pages-and-schemas.md#rendering-unordered-lists) doesn't display named slots, but the form can still validate and submit fields in them.
 

@@ -81,8 +81,8 @@ Panel::make('admin')
 
 Filament resolves page classes through Laravel's container. You can also pass `Settings::make()` or an instance you resolve yourself. Overridden getters take precedence over fluent setters, unless the override calls the parent getter.
 
-Return a `Schema` to configure the page's immediate layout, for example `Schema::make()->columns(2)->components([...])`. The fluent `schema()` setter accepts either a `Schema` or an array, which uses the default one-column layout. See [configuring the layout](../03-schemas/01-overview.md#configuring-the-layout).
+Return a `Schema` to configure the page's immediate layout, for example `Schema::make()->columns(2)->components([...])`. The fluent `schema()` setter accepts either a `Schema` or an array, which uses the default one-column layout. See [configuring the layout](../03-schemas/01-overview.md#setting-columns).
 
 Without a slug argument or a `getSlug()` override, the slug is the kebab-case class name: `SiteSettings` becomes `site-settings`. The default title is the resolved slug. You can override only the getters you need and keep the fluent setters for the rest.
 
-Keep the slug stable and `getSchema()` independent of the current request: registration calls it to validate component keys, before rendering a page. Use [component callbacks](../03-schemas/01-overview.md#resolving-settings-from-the-request) for request-dependent content and visibility.
+Keep the slug stable and `getSchema()` independent of the current request: registration calls it to validate component keys, before rendering a page. Use [component callbacks](../04-forms/01-overview.md#field-callbacks) for request-dependent content and visibility.

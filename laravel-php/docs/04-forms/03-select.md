@@ -245,7 +245,7 @@ Select::make('topics')
 
 <DynamicSetting language="php" methods="minItems() maxItems()" expressions="browser" />
 
-Once the user chooses `maxItems()` options, the others can't be chosen until they remove one, and the list shows "Only :count can be selected." You may change that text using the `maxItemsMessage()` method, in which `:count` is the maximum. The server checks both limits on submit whatever the browser sends. An empty selection fails `minItems()` even when the field isn't [required](01-overview.md#configuring-fields). `null` sets no limit, and a fixed negative minimum, a fixed maximum below 1 or a fixed minimum above a fixed maximum throws when the panel registers. A single select ignores both limits.
+Once the user chooses `maxItems()` options, the others can't be chosen until they remove one, and the list shows "Only :count can be selected." You may change that text using the `maxItemsMessage()` method, in which `:count` is the maximum. The server checks both limits on submit whatever the browser sends. An empty selection fails `minItems()` even when the field isn't [required](01-overview.md#validating-fields). `null` sets no limit, and a fixed negative minimum, a fixed maximum below 1 or a fixed minimum above a fixed maximum throws when the panel registers. A single select ignores both limits.
 
 <DynamicSetting language="php" methods="maxItemsMessage()" expressions="browser" />
 
@@ -294,7 +294,7 @@ Select::make('status')
     ->clearable(false);
 ```
 
-Clearing is separate from [`required()`](01-overview.md#configuring-fields): a required select that the user clears fails validation when the form submits. A multiple select ignores `clearable()`, since each chosen option has its own remove button.
+Clearing is separate from [`required()`](01-overview.md#validating-fields): a required select that the user clears fails validation when the form submits. A multiple select ignores `clearable()`, since each chosen option has its own remove button.
 
 <DynamicSetting language="php" methods="clearable()" expressions="browser" />
 

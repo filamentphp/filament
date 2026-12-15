@@ -58,6 +58,32 @@ Resolution runs on each request that uses the scope, before dependent schemas, d
 
 A callback may return a class instead of an object to choose creation dynamically. Return a class deliberately; a callback returning `null` is an error, so a missing edit target never silently becomes a creation form. An explicit `subject(null)` clears context. The last `subject()` call replaces the previous setting without running its callback.
 
+## Mapping attributes to fields
+
+Use the form's `fillUsing()` callback to project only the attributes the form needs, renaming or nesting them as necessary:
+
+```php
+use App\Models\Post;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+
+Form::make('post')
+    ->subject(Post::class)
+    ->fillUsing(static fn (?Post $post): ?array => $post ? [
+        'title' => $post->title,
+        'body' => $post->body,
+    ] : null)
+    ->schema([
+        TextInput::make('title')
+            ->required(),
+        TextInput::make('body'),
+    ]);
+```
+
+With a class-only subject this fill returns `null`, leaving fields to their defaults. With a resolver it loads the bound record's values. Missing keys use defaults; explicit `null` replaces them. Your submit handler still maps the input to model writes or services.
+
+For an intentional rename, use `TextInput::make('headline')->attribute('title')` and return `headline` from `fillUsing()`; see [mapping allowed attributes](08-persistence.md#mapping-allowed-attributes). With a passive subject, your submit handler still maps that input explicitly.
+
 ## Binding service-backed objects
 
 A subject does not require an Eloquent model. You can bind a DTO, service, page, request or another application object. For an application `ContactData` object loaded and saved through a service:

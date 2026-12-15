@@ -28,7 +28,7 @@ class FilamentServiceProvider extends ServiceProvider
 }
 ```
 
-Add this provider to your application's `bootstrap/providers.php`. Panel routes support Laravel's `route:cache`. Keep panel and page registration independent of the current user. Resolve request-dependent content through [component callbacks](../03-schemas/01-overview.md#resolving-settings-from-the-request).
+Add this provider to your application's `bootstrap/providers.php`. Panel routes support Laravel's `route:cache`. Keep panel and page registration independent of the current user. Resolve request-dependent content through [component callbacks](../04-forms/01-overview.md#field-callbacks).
 
 A new panel uses `/{id}` as its path and its ID as its brand name, and starts with an empty "Dashboard" page. `pages()` replaces these pages. Navigation follows their configured order, and the panel path redirects to the first page. An empty page list registers no page routes or redirect.
 
