@@ -238,7 +238,7 @@ func TestTriggersRejectTypedNilWhenConfigured(t *testing.T) {
 	var trigger schemas.Trigger = (*schemas.Button)(nil)
 	for name, configure := range map[string]func(schemas.Trigger) *actions.Action{
 		"explicit": actions.NewAction("edit").Trigger,
-		"default": actions.NewAction("edit").DefaultTrigger,
+		"default":  actions.NewAction("edit").DefaultTrigger,
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {

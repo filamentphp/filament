@@ -560,6 +560,7 @@ class ModelPersistence
 
         // A sibling may create or move a record into another repeater's filter during this save.
         $pending = [];
+
         foreach ($mapping['relationships'] as $path => $configuration) {
             if (Arr::has($data, $path)) {
                 $pending[$path] = [$configuration, $configuration['mapping']->loadedRecords($this->relationship($saved, $configuration))];
