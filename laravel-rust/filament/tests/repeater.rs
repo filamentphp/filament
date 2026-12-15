@@ -287,7 +287,7 @@ async fn a_dynamic_section_checks_the_settled_table_and_refreshes_it_when_switch
             }
             Ok(Schema::new([members]))
         })
-        .header([Repeater::new("teams").schema([TextInput::new("name")])]);
+        .after_header([Repeater::new("teams").schema([TextInput::new("name")])]);
     let app = common::form_app(
         Form::new("settings").schema([
             Component::from(
@@ -296,7 +296,7 @@ async fn a_dynamic_section_checks_the_settled_table_and_refreshes_it_when_switch
                     .live(true)
                     .partially_render_components_after_state_updated([
                         "/members.a",
-                        "/header.teams.b",
+                        "/afterHeader.teams.b",
                     ]),
             ),
             section.into(),
@@ -307,7 +307,7 @@ async fn a_dynamic_section_checks_the_settled_table_and_refreshes_it_when_switch
         "Role",
     );
 
-    let values = json!({"mode":"cards", "members":["a"], "members.a.name":"Ada", "header.teams":["b"], "header.teams.b.name":"Design"});
+    let values = json!({"mode":"cards", "members":["a"], "members.a.name":"Ada", "afterHeader.teams":["b"], "afterHeader.teams.b.name":"Design"});
     let response = app
         .post(METHODS)
         .json(common::update("mode", &values))
@@ -316,7 +316,7 @@ async fn a_dynamic_section_checks_the_settled_table_and_refreshes_it_when_switch
         .json();
     let mut keys = common::rendered_keys(&response);
     keys.sort_unstable();
-    assert_eq!(keys, ["settings.header.teams.b", "settings.members"]);
+    assert_eq!(keys, ["settings.afterHeader.teams.b", "settings.members"]);
     assert!(
         response["nodes"]["settings.members"]["props"]
             .get("table")
@@ -549,7 +549,7 @@ async fn a_bound_form_keeps_layout_positions_without_rerendering_unrelated_conte
             Section::new("Data")
                 .key("details")
                 .state_path("data")
-                .header([notice])
+                .after_header([notice])
                 .schema([
                     Component::from(Text::new("Names")),
                     Repeater::new("members")
@@ -664,7 +664,7 @@ async fn unsupported_item_settings_keep_server_edits_without_probing_empty_rows(
         Repeater::new("members").schema(|_: Context| async { Ok(Schema::default()) }),
         Repeater::new("members").schema([TextInput::new("secret").hidden(true).default("private")]),
         Repeater::new("members").schema([Section::new("Fields")
-            .header(async |_: Context| -> laravel::Result<Schema> { panic!("no rows") })]),
+            .after_header(async |_: Context| -> laravel::Result<Schema> { panic!("no rows") })]),
         Repeater::new("members")
             .schema([TextInput::new("name"), TextInput::new("name").key("again")]),
         Repeater::new("teams").schema([

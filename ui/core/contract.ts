@@ -285,19 +285,35 @@ export interface DisclosureProps {
     collapsible?: boolean
     /** Initial collapsed state, used until a user choice or stored preference exists. Defaults to false. */
     collapsed?: boolean
-    /** Explicit, stable identity for opt-in collapse persistence; null or empty disables storage. */
-    collapsePersistenceKey?: string | null
+    /** Remembers the user's choice in the browser, under the component's absolute key. Defaults to false. */
+    persistCollapsed?: boolean
 }
 
-/** The `props` of a `section` component. */
+/** The `props` of a `section` component. Its named positions are the `afterHeader`, `footer`, `beforeLabel`, `afterLabel`, `aboveContent` and `belowContent` slots. */
 export interface SectionProps extends DisclosureProps {
     extraAttributes?: ExtraAttributes
-    heading: string
+    heading: string | null
     description: string | null
+    /** A label above the section, between the `beforeLabel` and `afterLabel` slots. */
+    label?: string | null
     /** The semantic heading element, independent of its appearance. Defaults to `h2`. */
     headingLevel?: HeadingLevel
+    icon?: string | null
+    iconColor?: Color | null
+    /** Defaults to `lg`. */
+    iconSize?: 'sm' | 'md' | 'lg' | null
     /** Places the header beside the content when the section is at least `64rem` wide. Defaults to false. */
     aside?: boolean
+    /** Places the content before the header when it is aside. Defaults to false. */
+    contentBefore?: boolean
+    /** Uses less padding. Defaults to false. */
+    compact?: boolean
+    /** Uses a less contrasting background. Defaults to false. */
+    secondary?: boolean
+    /** Divides the content's components from each other. Defaults to false. */
+    divided?: boolean
+    /** Draws the section as a card. Defaults to true. */
+    contained?: boolean
 }
 
 /**

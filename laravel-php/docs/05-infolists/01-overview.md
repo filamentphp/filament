@@ -283,6 +283,6 @@ TextEntry::make('contact')
     ->schema([Text::make('Available on weekdays')]);
 ```
 
-Use `aboveLabel`, `beforeLabel`, `afterLabel` and `belowLabel` around the label, or `aboveContent`, `beforeContent`, `afterContent` and `belowContent` around the value. The usual [slot and key rules](../03-schemas/02-sections.md#composing-section-headers-and-footers) apply. Fields you place in a slot or the body still belong to the surrounding form.
+Use `aboveLabel`, `beforeLabel`, `afterLabel` and `belowLabel` around the label, or `aboveContent`, `beforeContent`, `afterContent` and `belowContent` around the value. The usual [slot and key rules](../03-schemas/02-sections.md#adding-a-label-above-the-section) apply. Fields you place in a slot or the body still belong to the surrounding form.
 
 <DynamicSetting language="php" methods="schema() slot()" expressions="none" />

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -45,7 +46,7 @@ func TestDynamicSlotsDoNotRepeatAncestorVisibilityCallbacksPerItem(t *testing.T)
 				schemas.NewSection("Outer").
 					Hidden(func(*filament.Context) (bool, error) { calls++; return false, nil }).
 					Schema([]filament.Component{forms.NewRepeater("rows").Schema([]filament.Component{
-						schemas.NewSection("Row").Header(func(*filament.Context) ([]filament.Component, error) {
+						schemas.NewSection("Row").AfterHeader(func(*filament.Context) ([]filament.Component, error) {
 							return []filament.Component{schemas.NewText("Summary")}, nil
 						}).Schema([]filament.Component{forms.NewTextInput("label")}),
 					})}),
@@ -305,6 +306,45 @@ func TestTextRejectsUnsupportedStylingWithTheValueInTheError(t *testing.T) {
 				}
 				newPage(t, text).Get(editPage).AssertInternalServerError()
 			})
+		}
+	}
+}
+
+func TestSectionsRejectIconSizesTheIconCannotDraw(t *testing.T) {
+	ctx := &filament.Context{Context: context.Background(), State: filament.NewFormState(nil)}
+	const want = `filament: unsupported section icon size ["2xl"]`
+	for index, section := range []*schemas.Section{
+		schemas.NewSection("Billing").IconSize(filament.IconSizeTwoExtraLarge),
+		schemas.NewSection("Billing").IconSize(func(*filament.Context) (filament.IconSize, error) { return filament.IconSizeTwoExtraLarge, nil }),
+		schemas.NewSection("Billing").IconSize(filament.When(filament.Value(true).Is(true), filament.IconSizeLarge, filament.IconSizeTwoExtraLarge)),
+	} {
+		t.Run([]string{"fixed", "callback", "expression"}[index], func(t *testing.T) {
+			if _, err := section.Icon(filament.HeroiconCreditCard).Render(ctx); err == nil || err.Error() != want {
+				t.Fatalf("got %v, want %s", err, want)
+			}
+			newPage(t, section).Get(editPage).AssertInternalServerError()
+		})
+	}
+}
+
+func TestSectionsNeedAKeyToPersistWhetherTheyAreCollapsed(t *testing.T) {
+	const want = "it persists its collapsed state, so it needs Key()"
+	for _, persist := range []*schemas.Section{
+		schemas.NewSection("Billing").Collapsible(true).PersistCollapsed(true),
+		schemas.NewSection("Billing").PersistCollapsed(func(*filament.Context) (bool, error) { panic("persistence ran at startup") }),
+	} {
+		err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{persist})))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want error containing %q", err, want)
+		}
+	}
+
+	for _, section := range []*schemas.Section{
+		schemas.NewSection("Billing").Key("billing").Collapsible(true).PersistCollapsed(true),
+		schemas.NewSection("Billing").PersistCollapsed(true).PersistCollapsed(false),
+	} {
+		if err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{section}))); err != nil {
+			t.Errorf("got %v, want no startup error", err)
 		}
 	}
 }

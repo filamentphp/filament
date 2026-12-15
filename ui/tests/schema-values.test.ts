@@ -70,8 +70,8 @@ test('`fieldNames()` collects the names of the fields rendered at any depth, and
                 input('billing_type', 'form.billing.billing_type'),
                 {
                     type: 'slot',
-                    key: 'form.billing.header',
-                    props: { slot: 'header' },
+                    key: 'form.billing.afterHeader',
+                    props: { slot: 'afterHeader' },
                     schema: [input('header.note')],
                 },
                 {

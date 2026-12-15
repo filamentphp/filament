@@ -46,7 +46,7 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 
 				return &marked, nil
 			})
-			section := schemas.NewSection("Bound").Subject(bound).Hidden(true).Header(func(ctx *filament.Context) ([]filament.Component, error) {
+			section := schemas.NewSection("Bound").Subject(bound).Hidden(true).AfterHeader(func(ctx *filament.Context) ([]filament.Component, error) {
 				note, err := ctx.Subject[persistedNote]()
 				if err != nil {
 					return nil, err

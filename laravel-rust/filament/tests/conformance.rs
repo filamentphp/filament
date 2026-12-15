@@ -36,7 +36,10 @@ use filament::props::{Prop, Props};
 use filament::schemas::{
     Breakpoint, Component, CustomComponent, HeadingLevel, Section, Span, Text, UnorderedList,
 };
-use filament::{Alignment, Color, Context, FontWeight, Page, Panel, Schema, TextSize, Upload};
+use filament::{
+    Alignment, Color, Context, FontWeight, Heroicon, IconSize, Page, Panel, Schema, TextSize,
+    Upload,
+};
 use laravel::http::client::Attachment;
 use laravel::storage;
 use laravel::testing::TestResponse;
@@ -2000,6 +2003,55 @@ fn sections() -> Page {
             .aside(|_| async { Err(laravel::Error::msg("replaced aside ran")) })
             .aside(false)
             .into(),
+        Section::new("Styled")
+            .label("Account")
+            .icon(Heroicon::CreditCard)
+            .icon_color(Color::Primary)
+            .icon_size(IconSize::Medium)
+            .aside(true)
+            .content_before(true)
+            .compact(true)
+            .secondary(true)
+            .divided(true)
+            .contained(false)
+            .into(),
+        Section::new("Unstyled")
+            .label(|_| async { Err(laravel::Error::msg("replaced label ran")) })
+            .label("")
+            .icon(|_| async { Err(laravel::Error::msg("replaced icon ran")) })
+            .icon("")
+            .icon_color(|_| async { Err(laravel::Error::msg("replaced icon color ran")) })
+            .icon_color(None)
+            .icon_size(|_| async { Err(laravel::Error::msg("replaced icon size ran")) })
+            .icon_size(None)
+            .content_before(|_| async { Err(laravel::Error::msg("replaced content before ran")) })
+            .content_before(false)
+            .compact(|_| async { Err(laravel::Error::msg("replaced compact ran")) })
+            .compact(false)
+            .secondary(|_| async { Err(laravel::Error::msg("replaced secondary ran")) })
+            .secondary(false)
+            .divided(|_| async { Err(laravel::Error::msg("replaced divided ran")) })
+            .divided(false)
+            .contained(|_| async { Err(laravel::Error::msg("replaced contained ran")) })
+            .contained(true)
+            .into(),
+        Section::new("Server")
+            .icon(|_| async { Ok("heroicon-credit-card".to_owned()) })
+            .icon_color(|_| async { Ok(Some(Color::Indigo)) })
+            .icon_size(|_| async { Ok(Some(IconSize::Small)) })
+            .compact(|_| async { Ok(true) })
+            .contained(|_| async { Ok(false) })
+            .into(),
+        Section::new("Positions")
+            .key("positions")
+            .label("Owner")
+            .after_header([Text::new("After header")])
+            .footer([Text::new("Footer")])
+            .before_label([Text::new("Before label")])
+            .after_label([Text::new("After label")])
+            .above_content([Text::new("Above content")])
+            .below_content([Text::new("Below content")])
+            .into(),
         Form::new("presentation")
             .schema([
                 Component::from(TextInput::new("layout").default("card").live(true)),
@@ -2102,8 +2154,8 @@ fn section_collapse() -> Page {
                 .key("fixed")
                 .collapsible(true)
                 .collapsed(true)
-                .collapse_persistence_key("billing")
-                .header([TextInput::new("note").default("Header").required(true)])
+                .persist_collapsed(true)
+                .after_header([TextInput::new("note").default("Header").required(true)])
                 .schema([TextInput::new("name")
                     .default("Ada")
                     .fill_using(|_, value: Value| async move {
@@ -2128,23 +2180,17 @@ fn section_collapse() -> Page {
                 .collapsible(false)
                 .collapsed(|_| async { Err(laravel::Error::msg("replaced collapsed ran")) })
                 .collapsed(false)
-                .collapse_persistence_key(|_| async {
-                    Err(laravel::Error::msg("replaced persistence key ran"))
+                .persist_collapsed(|_| async {
+                    Err(laravel::Error::msg("replaced persistence ran"))
                 })
-                .collapse_persistence_key(None)
+                .persist_collapsed(false)
                 .into(),
-            Section::new("Empty")
-                .collapse_persistence_key(String::new())
-                .into(),
+            Section::new("Implied").collapsed(true).into(),
             Section::new("Expression")
                 .key("expression")
                 .collapsible(state("mode").is("closed"))
                 .collapsed(state("mode").is("closed"))
-                .collapse_persistence_key(when(
-                    state("mode").is("closed"),
-                    Some("dynamic".to_owned()),
-                    None,
-                ))
+                .persist_collapsed(state("mode").is("closed"))
                 .into(),
             Section::new("Callback")
                 .key("callback")
@@ -2154,9 +2200,8 @@ fn section_collapse() -> Page {
                 .collapsed(|context: Context| async move {
                     Ok(context.get_string("mode").as_deref() == Some("closed"))
                 })
-                .collapse_persistence_key(|context: Context| async move {
-                    Ok((context.get_string("mode").as_deref() == Some("closed"))
-                        .then(|| "dynamic".to_owned()))
+                .persist_collapsed(|context: Context| async move {
+                    Ok(context.get_string("mode").as_deref() == Some("closed"))
                 })
                 .into(),
         ],

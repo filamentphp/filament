@@ -50,12 +50,7 @@ registerBuiltIns({
     ),
     section: Object.assign(
         ((props, children, _schema, key, _layout, slots) => (
-            <Section
-                {...props}
-                componentKey={key}
-                header={slots.header}
-                footer={slots.footer}
-            >
+            <Section {...props} componentKey={key} slots={slots}>
                 {children}
             </Section>
         )) satisfies ComponentRenderer<SchemaComponentProps['section']>,

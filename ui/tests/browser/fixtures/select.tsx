@@ -58,8 +58,8 @@ function BoundExample() {
         schema: [
             {
                 type: 'slot',
-                key: 'form.section.header',
-                props: { slot: 'header' },
+                key: 'form.section.afterHeader',
+                props: { slot: 'afterHeader' },
                 schema: [topics],
             },
         ],

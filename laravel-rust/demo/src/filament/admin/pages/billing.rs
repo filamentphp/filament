@@ -26,7 +26,7 @@ pub fn page() -> Page {
             .schema([Section::new("Subscription")
                 .key("subscription")
                 .description("Manage your plan and invoice details.")
-                .header([Text::new("")
+                .after_header([Text::new("")
                     .content(when(
                         state("../plan").is("annual"),
                         "Annual plan · £240 per year",

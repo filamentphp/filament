@@ -1,5 +1,7 @@
 package filament
 
+import "fmt"
+
 // IconSize is the size of an icon.
 type IconSize string
 
@@ -17,3 +19,39 @@ const (
 	// IconSizeTwoExtraLarge is the `2xl` size.
 	IconSizeTwoExtraLarge IconSize = "2xl"
 )
+
+// IconSizeProp validates the icon size of a component, such as "section",
+// against the sizes it can draw, including every possible expression result.
+// An empty size is sent as null, so the component uses its default.
+func IconSizeProp(ctx *Context, setting Prop[IconSize], component string, sizes ...IconSize) (any, error) {
+	check := func(value any) (any, error) {
+		if value == nil || value == "" {
+			return value, nil
+		}
+		for _, size := range sizes {
+			if value == string(size) {
+				return value, nil
+			}
+		}
+
+		return nil, fmt.Errorf("filament: unsupported %s icon size [%q]", component, value)
+	}
+
+	if setting.expr != nil {
+		expression, err := setting.expr.mapResults(check)
+		setting.expr = expression
+
+		return setting, err
+	}
+
+	size, err := setting.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if size == "" {
+		return nil, nil
+	}
+
+	return check(string(size))
+}

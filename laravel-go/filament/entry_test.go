@@ -769,7 +769,7 @@ func TestEntriesResolveStatePathsWithinRepeaterItemsAndSlots(t *testing.T) {
 		forms.NewRepeater("people").Schema(func(*filament.Context) (*filament.Schema, error) {
 			return filament.NewSchema([]filament.Component{
 				schemas.NewSection("Contact").StatePath("contact").
-					Header([]filament.Component{forms.NewTextInput("profile.name"), infolists.NewTextEntry("profile.name")}).
+					AfterHeader([]filament.Component{forms.NewTextInput("profile.name"), infolists.NewTextEntry("profile.name")}).
 					Schema([]filament.Component{
 						forms.NewTextInput("profile.office.name").Live(true), name,
 						infolists.NewTextEntry("copy").State(name.ResolveState),
@@ -778,10 +778,10 @@ func TestEntriesResolveStatePathsWithinRepeaterItemsAndSlots(t *testing.T) {
 		}),
 	}).FromState(true)))
 	client.PostJSON(methodsURL, update("people.a.contact.profile.office.name", map[string]any{
-		"people": []string{"a"}, "people.a.contact.header.profile.name": "Ada", "people.a.contact.profile.office.name": "York",
+		"people": []string{"a"}, "people.a.contact.afterHeader.profile.name": "Ada", "people.a.contact.profile.office.name": "York",
 	})).AssertOK().
 		AssertJSONPath("schema.0.schema.0.schema.0.schema.0.schema.1.props.state", "Ada").
-		AssertJSONPath("schema.0.schema.0.schema.0.schema.0.schema.1.expressions.state.entryState.0.state", "people.a.contact.header.profile.name").
+		AssertJSONPath("schema.0.schema.0.schema.0.schema.0.schema.1.expressions.state.entryState.0.state", "people.a.contact.afterHeader.profile.name").
 		AssertJSONPath("schema.0.schema.0.schema.0.schema.2.props.state", "York").
 		AssertJSONPath("schema.0.schema.0.schema.0.schema.2.expressions.state.entryState.0.state", "people.a.contact.profile.office.name").
 		AssertJSONPath("schema.0.schema.0.schema.0.schema.3.props.state", "York").
@@ -1000,7 +1000,7 @@ func TestEntriesKeepTheirScopeWhenPersistenceLoadsAndReconstructsRelatedItems(t 
 			article := persistedArticle{Title: "Article", Owner: "Owner"}
 			item := filament.NewSchema([]filament.Component{
 				schemas.NewSection("Note").Visible(visible("Item")).
-					Header([]filament.Component{plan.Visible(visible("Header"))}).
+					AfterHeader([]filament.Component{plan.Visible(visible("Header"))}).
 					Schema(func(ctx *filament.Context) (*filament.Schema, error) {
 						if _, err := visible("Item")(ctx); err != nil {
 							return nil, err
@@ -1011,7 +1011,7 @@ func TestEntriesKeepTheirScopeWhenPersistenceLoadsAndReconstructsRelatedItems(t 
 						}).Subject(filament.NewMapSubject(map[string]any{"plan": "Body"})), nil
 					}),
 			}).Subject(filament.NewMapSubject(map[string]any{
-				"plan": "Item", "header": map[string]any{"plan": "Header"},
+				"plan": "Item", "afterHeader": map[string]any{"plan": "Header"},
 			}))
 			policy := filament.NewModelPersistence[persistedNote]().AuthorizeUsing(func(ctx *filament.Context, _ filament.PersistenceOperation) error {
 				owner, err := ctx.ParentSubject[persistedArticle]()

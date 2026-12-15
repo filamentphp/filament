@@ -1738,6 +1738,28 @@ func conformanceSections() *filament.Page {
 			}).
 			HeadingLevel(schemas.HeadingLevelH2).
 			Aside(func(*filament.Context) (bool, error) { panic("replaced aside ran") }).Aside(false),
+		schemas.NewSection("Styled").Label("Account").Icon(filament.HeroiconCreditCard).IconColor(filament.ColorPrimary).IconSize(filament.IconSizeMedium).
+			Aside(true).ContentBefore(true).Compact(true).Secondary(true).Divided(true).Contained(false),
+		schemas.NewSection("Unstyled").
+			Label(func(*filament.Context) (string, error) { panic("replaced label ran") }).Label("").
+			Icon(func(*filament.Context) (string, error) { panic("replaced icon ran") }).Icon("").
+			IconColor(func(*filament.Context) (filament.Color, error) { panic("replaced icon color ran") }).IconColor(filament.Color("")).
+			IconSize(func(*filament.Context) (filament.IconSize, error) { panic("replaced icon size ran") }).IconSize(filament.IconSize("")).
+			ContentBefore(func(*filament.Context) (bool, error) { panic("replaced content before ran") }).ContentBefore(false).
+			Compact(func(*filament.Context) (bool, error) { panic("replaced compact ran") }).Compact(false).
+			Secondary(func(*filament.Context) (bool, error) { panic("replaced secondary ran") }).Secondary(false).
+			Divided(func(*filament.Context) (bool, error) { panic("replaced divided ran") }).Divided(false).
+			Contained(func(*filament.Context) (bool, error) { panic("replaced contained ran") }).Contained(true),
+		schemas.NewSection("Server").
+			Icon(func(*filament.Context) (string, error) { return filament.HeroiconCreditCard, nil }).
+			IconColor(func(*filament.Context) (filament.Color, error) { return filament.ColorIndigo, nil }).
+			IconSize(func(*filament.Context) (filament.IconSize, error) { return filament.IconSizeSmall, nil }).
+			Compact(func(*filament.Context) (bool, error) { return true, nil }).
+			Contained(func(*filament.Context) (bool, error) { return false, nil }),
+		schemas.NewSection("Positions").Key("positions").Label("Owner").
+			AfterHeader([]filament.Component{schemas.NewText("After header")}).Footer([]filament.Component{schemas.NewText("Footer")}).
+			BeforeLabel([]filament.Component{schemas.NewText("Before label")}).AfterLabel([]filament.Component{schemas.NewText("After label")}).
+			AboveContent([]filament.Component{schemas.NewText("Above content")}).BelowContent([]filament.Component{schemas.NewText("Below content")}),
 		forms.NewForm("presentation").Schema([]filament.Component{
 			forms.NewTextInput("layout").Default("card").Live(true),
 			schemas.NewSection("Billing").Key("expression").
@@ -1796,8 +1818,8 @@ func conformanceUnorderedList() *filament.Page {
 func conformanceSectionCollapse() *filament.Page {
 	return filament.NewPage("section-collapse").Schema([]filament.Component{recordingConformanceForm("collapse",
 		forms.NewTextInput("mode").Default("closed").Live(true),
-		schemas.NewSection("Fixed").Key("fixed").Collapsible(true).Collapsed(true).CollapsePersistenceKey("billing").
-			Header([]filament.Component{forms.NewTextInput("note").Default("Header").Required(true)}).
+		schemas.NewSection("Fixed").Key("fixed").Collapsible(true).Collapsed(true).PersistCollapsed(true).
+			AfterHeader([]filament.Component{forms.NewTextInput("note").Default("Header").Required(true)}).
 			Schema([]filament.Component{forms.NewTextInput("name").Default("Ada").FillUsing(func(_ *filament.Context, value any) (any, error) { return "Filled " + value.(string), nil }).Required(true)}).
 			Footer([]filament.Component{forms.NewTextInput("note").Default("Footer").Required(true)}),
 		schemas.NewSection("Initial only").Collapsed(true).Collapsible(false),
@@ -1805,22 +1827,16 @@ func conformanceSectionCollapse() *filament.Page {
 		schemas.NewSection("Reset").
 			Collapsible(func(*filament.Context) (bool, error) { panic("replaced collapsible ran") }).Collapsible(false).
 			Collapsed(func(*filament.Context) (bool, error) { panic("replaced collapsed ran") }).Collapsed(false).
-			CollapsePersistenceKey(func(*filament.Context) (*string, error) { panic("replaced persistence key ran") }).CollapsePersistenceKey((*string)(nil)),
-		schemas.NewSection("Empty").CollapsePersistenceKey(new("")),
+			PersistCollapsed(func(*filament.Context) (bool, error) { panic("replaced persistence ran") }).PersistCollapsed(false),
+		schemas.NewSection("Implied").Collapsed(true),
 		schemas.NewSection("Expression").Key("expression").
 			Collapsible(filament.State("mode").Is("closed")).
 			Collapsed(filament.State("mode").Is("closed")).
-			CollapsePersistenceKey(filament.When(filament.State("mode").Is("closed"), new("dynamic"), (*string)(nil))),
+			PersistCollapsed(filament.State("mode").Is("closed")),
 		schemas.NewSection("Callback").Key("callback").
 			Collapsible(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "closed", nil }).
 			Collapsed(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "closed", nil }).
-			CollapsePersistenceKey(func(ctx *filament.Context) (*string, error) {
-				if ctx.String("mode") == "closed" {
-					return new("dynamic"), nil
-				}
-
-				return nil, nil
-			}),
+			PersistCollapsed(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "closed", nil }),
 	)})
 }
 

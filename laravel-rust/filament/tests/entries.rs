@@ -587,7 +587,7 @@ async fn schema_subjects_reset_inherited_previews_but_keep_explicit_previews_at_
 async fn state_entries_use_the_full_layout_and_slot_containers_inside_each_item() {
     let contact = Section::new("Contact")
         .state_path("profile")
-        .header([
+        .after_header([
             Component::from(TextInput::new("address.city").default("London")),
             TextEntry::new("address.city").into(),
         ])
@@ -624,7 +624,7 @@ async fn state_entries_use_the_full_layout_and_slot_containers_inside_each_item(
         .equals(
             "page.schema.0.schema.0.schema.0.schema.0.schema.0.schema.1.expressions.state",
             json!({"entryState": [
-                {"state": "contacts.lead.profile.header.address.city"}, {"value": null}
+                {"state": "contacts.lead.profile.afterHeader.address.city"}, {"value": null}
             ]}),
         )
         .equals(

@@ -96,6 +96,18 @@ impl From<Color> for Prop<Color> {
     }
 }
 
+impl From<Color> for Prop<Option<Color>> {
+    fn from(color: Color) -> Self {
+        Self::fixed(Some(color))
+    }
+}
+
+impl From<Option<Color>> for Prop<Option<Color>> {
+    fn from(color: Option<Color>) -> Self {
+        Self::fixed(color)
+    }
+}
+
 fn deserialize_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let name = String::deserialize(deserializer)?;
 

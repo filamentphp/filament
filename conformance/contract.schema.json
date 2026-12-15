@@ -1513,18 +1513,18 @@
                     "type": "boolean",
                     "description": "Initial collapsed state, used until a user choice or stored preference exists. Defaults to false."
                 },
-                "collapsePersistenceKey": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "Explicit, stable identity for opt-in collapse persistence; null or empty disables storage."
+                "persistCollapsed": {
+                    "type": "boolean",
+                    "description": "Remembers the user's choice in the browser, under the component's absolute key. Defaults to false."
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes"
                 },
                 "heading": {
-                    "type": "string"
+                    "type": [
+                        "string",
+                        "null"
+                    ]
                 },
                 "description": {
                     "type": [
@@ -1532,13 +1532,69 @@
                         "null"
                     ]
                 },
+                "label": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A label above the section, between the `beforeLabel` and `afterLabel` slots."
+                },
                 "headingLevel": {
                     "$ref": "#/definitions/HeadingLevel",
                     "description": "The semantic heading element, independent of its appearance. Defaults to `h2`."
                 },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "iconColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "iconSize": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        null
+                    ],
+                    "description": "Defaults to `lg`."
+                },
                 "aside": {
                     "type": "boolean",
                     "description": "Places the header beside the content when the section is at least `64rem` wide. Defaults to false."
+                },
+                "contentBefore": {
+                    "type": "boolean",
+                    "description": "Places the content before the header when it is aside. Defaults to false."
+                },
+                "compact": {
+                    "type": "boolean",
+                    "description": "Uses less padding. Defaults to false."
+                },
+                "secondary": {
+                    "type": "boolean",
+                    "description": "Uses a less contrasting background. Defaults to false."
+                },
+                "divided": {
+                    "type": "boolean",
+                    "description": "Divides the content's components from each other. Defaults to false."
+                },
+                "contained": {
+                    "type": "boolean",
+                    "description": "Draws the section as a card. Defaults to true."
                 }
             },
             "required": [
@@ -1546,7 +1602,7 @@
                 "description"
             ],
             "additionalProperties": false,
-            "description": "The `props` of a `section` component."
+            "description": "The `props` of a `section` component. Its named positions are the `afterHeader`, `footer`, `beforeLabel`, `afterLabel`, `aboveContent` and `belowContent` slots."
         },
         "ExtraAttributes": {
             "type": "object",
@@ -1574,6 +1630,11 @@
                 "h6"
             ],
             "description": "A semantic HTML heading level."
+        },
+        "Color": {
+            "type": "string",
+            "description": "A semantic, Tailwind or custom stylesheet color name.",
+            "pattern": "^[a-z][a-z0-9-]*$"
         },
         "ModalSurfaceDefinition": {
             "type": "object",
@@ -1791,11 +1852,6 @@
             ],
             "additionalProperties": false,
             "description": "The `props` of a `text` component."
-        },
-        "Color": {
-            "type": "string",
-            "description": "A semantic, Tailwind or custom stylesheet color name.",
-            "pattern": "^[a-z][a-z0-9-]*$"
         },
         "TextSize": {
             "type": "string",
@@ -3775,12 +3831,9 @@
                     "type": "boolean",
                     "description": "Initial collapsed state, used until a user choice or stored preference exists. Defaults to false."
                 },
-                "collapsePersistenceKey": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "Explicit, stable identity for opt-in collapse persistence; null or empty disables storage."
+                "persistCollapsed": {
+                    "type": "boolean",
+                    "description": "Remembers the user's choice in the browser, under the component's absolute key. Defaults to false."
                 }
             },
             "additionalProperties": false,

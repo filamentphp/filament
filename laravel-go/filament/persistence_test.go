@@ -93,11 +93,11 @@ func TestPersistenceLoadsAndWritesFieldsInRootAndRelatedSectionSlots(t *testing.
 	})).Persistence(filament.NewModelPersistence[persistedArticle]().
 		AuthorizeUsing(allow)).Schema([]filament.Component{
 		schemas.NewSection("Billing").Key("billing").
-			Header([]filament.Component{forms.NewTextInput("headline").Attribute("title").Required(true)}).
+			AfterHeader([]filament.Component{forms.NewTextInput("headline").Attribute("title").Required(true)}).
 			Footer([]filament.Component{
 				schemas.NewSection("Details").Key("details").StatePath("details").
 					Relationship[persistedArticle]("Details", filament.NewModelPersistence[persistedDetails]().AuthorizeUsing(allow)).
-					Header([]filament.Component{forms.NewTextInput("summary").Required(true)}),
+					AfterHeader([]filament.Component{forms.NewTextInput("summary").Required(true)}),
 			}),
 	}))
 	ctx := client.Context()
@@ -111,8 +111,8 @@ func TestPersistenceLoadsAndWritesFieldsInRootAndRelatedSectionSlots(t *testing.
 		t.Fatal(err)
 	}
 	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.props.state", map[string]any{"header.headline": "Original", "footer.details.header.summary": "Original summary"})
-	assertSubmitted(t, submit(client, map[string]any{"header.headline": "Changed", "footer.details.header.summary": "Changed summary"}))
+		AssertProp("page.schema.0.props.state", map[string]any{"afterHeader.headline": "Original", "footer.details.afterHeader.summary": "Original summary"})
+	assertSubmitted(t, submit(client, map[string]any{"afterHeader.headline": "Changed", "footer.details.afterHeader.summary": "Changed summary"}))
 	client.AssertDatabaseHas("persisted_articles", db.Values{"id": selected, "title": "Changed", "owner": "Trusted"}).
 		AssertDatabaseHas("persisted_details", db.Values{"article_id": selected, "summary": "Changed summary"})
 }
@@ -131,13 +131,13 @@ func TestPersistenceLoadsFixedHiddenSlotsWithoutResolvingDynamicSlotsAcrossRelat
 	})).Persistence(filament.NewModelPersistence[persistedArticle]().
 		AuthorizeUsing(allow)).Schema([]filament.Component{
 		schemas.NewSection("Billing").Key("billing").Hidden(true).
-			Header([]filament.Component{forms.NewTextInput("headline").Attribute("title").SubmittedWhenHidden(true)}).
+			AfterHeader([]filament.Component{forms.NewTextInput("headline").Attribute("title").SubmittedWhenHidden(true)}).
 			Footer(dynamic).Schema([]filament.Component{
 			schemas.NewSection("Details").Key("details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").
-				Header([]filament.Component{forms.NewTextInput("summary").SubmittedWhenHidden(true)}).Footer(dynamic),
+				AfterHeader([]filament.Component{forms.NewTextInput("summary").SubmittedWhenHidden(true)}).Footer(dynamic),
 		}),
 		schemas.NewText("Witness").Content(func(ctx *filament.Context) (string, error) {
-			if ctx.Get("header.headline") != "Trusted title" || ctx.Get("details.header.summary") != "Trusted summary" {
+			if ctx.Get("afterHeader.headline") != "Trusted title" || ctx.Get("details.afterHeader.summary") != "Trusted summary" {
 				t.Errorf("fixed hidden slot values were not loaded: %v", ctx.State.All())
 			}
 			witnesses++
@@ -155,7 +155,7 @@ func TestPersistenceLoadsFixedHiddenSlotsWithoutResolvingDynamicSlotsAcrossRelat
 		t.Fatal(err)
 	}
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{})
-	assertSubmitted(t, submit(client, map[string]any{"header.headline": "Forged title", "details.header.summary": "Forged summary"}))
+	assertSubmitted(t, submit(client, map[string]any{"afterHeader.headline": "Forged title", "details.afterHeader.summary": "Forged summary"}))
 	if witnesses == 0 {
 		t.Error("the loading witness did not run")
 	}

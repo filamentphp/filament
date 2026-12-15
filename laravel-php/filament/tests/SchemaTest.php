@@ -260,6 +260,24 @@ it('includes rejected `Text` styling values in errors', function (string $settin
         ->toThrow(LogicException::class, sprintf('Unsupported %s [%s].', $setting === 'weight' ? 'font weight' : "text {$setting}", var_export($value, true)));
 })->with([['color', 'bad name'], ['size', 'huge'], ['weight', 'heavy']])->with(['fixed', 'callback', 'expression']);
 
+it('rejects section icon sizes the icon cannot draw', function (): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->schema([Section::make('Billing')->icon('heroicon-credit-card')->iconSize(Expression::when(Expression::value(true)->is(true), then: 'lg', otherwise: '2xl'))]),
+    ])->register();
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, "Unsupported section icon size ['2xl'].");
+});
+
+it('requires a key to persist whether a section is collapsed', function (): void {
+    expect(fn () => Schema::validate([Section::make('Billing')->collapsible()->persistCollapsed()]))
+        ->toThrow(LogicException::class, 'A section needs a key() to persist whether it is collapsed.');
+
+    Schema::validate([Section::make('Billing')->key('billing')->collapsible()->persistCollapsed()]);
+    Schema::validate([Section::make('Billing')->persistCollapsed()->persistCollapsed(false)]);
+});
+
 it('rejects duplicate static keys without running request callbacks', function (): void {
     expect(fn () => Panel::make('admin')->pages([
         Page::make('dashboard')->schema([
@@ -381,8 +399,8 @@ it('allows `full` only on spans', function (): void {
 
 it('checks fixed slot keys without evaluating callbacks and injects the owning component', function (): void {
     $section = Section::make('Billing')->key('billing')
-        ->header(static fn (): never => throw new RuntimeException('Replaced slot evaluated'))
-        ->header([Text::make('Summary')->key('summary')])
+        ->afterHeader(static fn (): never => throw new RuntimeException('Replaced slot evaluated'))
+        ->afterHeader([Text::make('Summary')->key('summary')])
         ->footer(static fn (Section $component): array => [Text::make($component->getKey())]);
     Schema::validate([$section]);
     Panel::make('admin')->pages([Page::make('dashboard')->schema([$section])])->register();
@@ -390,10 +408,10 @@ it('checks fixed slot keys without evaluating callbacks and injects the owning c
         ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.content', 'billing');
 
     expect(fn () => Schema::validate([
-        Section::make('Billing')->key('billing')->header([
+        Section::make('Billing')->key('billing')->afterHeader([
             Text::make('First')->key('same'), Text::make('Second')->key('same'),
         ]),
-    ]))->toThrow(LogicException::class, '[billing.header.same]');
+    ]))->toThrow(LogicException::class, '[billing.afterHeader.same]');
 });
 
 it('rejects invalid slot names', function (string $name): void {

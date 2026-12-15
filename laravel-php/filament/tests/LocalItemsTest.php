@@ -147,7 +147,7 @@ it('keeps the positions of unrelated fields and content without rendering them t
             $calls++;
 
             return 'Teams';
-        })->header([Text::make($label)])->key('panel')->statePath('details')->schema(Schema::make()->fromState()->components([
+        })->afterHeader([Text::make($label)])->key('panel')->statePath('details')->schema(Schema::make()->fromState()->components([
             Text::make($label),
             Select::make('role')->options(static fn (): array => []),
             Repeater::make('teams')->simple(TextInput::make('name')),
@@ -310,7 +310,7 @@ it('leaves server-dependent or ambiguous forms on the request path without probi
         [Repeater::make('members')->schema([TextInput::make('__fi__')])],
         [Repeater::make('members')->schema([Section::make()->schema(Schema::make()->subject($unused))])],
         [$members, Repeater::make('other')->hidden()],
-        [$members, Repeater::make('other')->schema([Section::make()->header($unused)])],
+        [$members, Repeater::make('other')->schema([Section::make()->afterHeader($unused)])],
         [$members, TextInput::make('members.abc.email')],
         [$members, Repeater::make('members')->key('other')],
         [$members, RepeatableEntry::make('members')],

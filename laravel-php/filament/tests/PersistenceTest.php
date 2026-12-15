@@ -165,19 +165,19 @@ it('loads and persists fields in root and related section slots', function (): v
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())
         ->persistence(postMapping())->schema([
             Section::make('Billing')->key('billing')
-                ->header([TextInput::make('headline')->attribute('title')->required()])
+                ->afterHeader([TextInput::make('headline')->attribute('title')->required()])
                 ->footer([
                     Section::make('Metadata')->key('metadata')->statePath('metadata')
                         ->relationship('metadata', persistence: postMapping())
-                        ->header([TextInput::make('summary')->required()]),
+                        ->afterHeader([TextInput::make('summary')->required()]),
                 ]),
         ]));
     $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.state', [
-            'header.headline' => 'Original', 'footer.metadata.header.summary' => 'Original summary',
+            'afterHeader.headline' => 'Original', 'footer.metadata.afterHeader.summary' => 'Original summary',
         ]);
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
-        'header.headline' => 'Changed', 'footer.metadata.header.summary' => 'Changed summary',
+        'afterHeader.headline' => 'Changed', 'footer.metadata.afterHeader.summary' => 'Changed summary',
     ]])->assertOk()->assertJsonMissingPath('errors')->assertJsonStructure(['submitted']);
     expect($post->fresh()->title)->toBe('Changed');
     expect($metadata->fresh()->summary)->toBe('Changed summary');
@@ -191,26 +191,26 @@ it('loads fixed hidden slot fields without resolving hidden dynamic slots across
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())
         ->persistence(postMapping())->schema([
             Section::make('Billing')->key('billing')->hidden()
-                ->header([TextInput::make('headline')->attribute('title')->submittedWhenHidden()])
+                ->afterHeader([TextInput::make('headline')->attribute('title')->submittedWhenHidden()])
                 ->footer($dynamic)
                 ->schema([
                     Section::make('Metadata')->key('metadata')->statePath('metadata')->relationship('metadata', persistence: postMapping())
-                        ->header([TextInput::make('summary')->submittedWhenHidden()])
+                        ->afterHeader([TextInput::make('summary')->submittedWhenHidden()])
                         ->footer($dynamic),
                 ]),
             Text::make('Witness')->content(static function (Context $context) use (&$witnesses): string {
-                expect($context->get('header.headline'))->toBe('Trusted title')
-                    ->and($context->get('metadata.header.summary'))->toBe('Trusted summary');
+                expect($context->get('afterHeader.headline'))->toBe('Trusted title')
+                    ->and($context->get('metadata.afterHeader.summary'))->toBe('Trusted summary');
                 $witnesses++;
 
                 return 'Loaded';
             }),
         ]));
     $response = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk();
-    expect($response->json('props.page.schema.0.props.state'))->not->toHaveKey('header.headline')
-        ->not->toHaveKey('metadata.header.summary');
+    expect($response->json('props.page.schema.0.props.state'))->not->toHaveKey('afterHeader.headline')
+        ->not->toHaveKey('metadata.afterHeader.summary');
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
-        'header.headline' => 'Forged title', 'metadata.header.summary' => 'Forged summary',
+        'afterHeader.headline' => 'Forged title', 'metadata.afterHeader.summary' => 'Forged summary',
     ]])->assertOk()->assertJsonMissingPath('errors')->assertJsonStructure(['submitted']);
     expect($witnesses)->toBeGreaterThan(0)
         ->and($post->fresh()->title)->toBe('Trusted title')
@@ -1854,7 +1854,7 @@ it('gives a removed row\'s subject-bound section its own subject before authoriz
         Repeater::make('comments')->relationship('comments', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
             TextInput::make('body'),
             // The replies exist only when the section's callback sees the section's own subject.
-            Section::make('Replies')->subject($bound)->hidden()->header(static fn (Context $context): array => $context->getSubject() === $bound ? [
+            Section::make('Replies')->subject($bound)->hidden()->afterHeader(static fn (Context $context): array => $context->getSubject() === $bound ? [
                 Repeater::make('replies')->relationship('replies', persistence: $replies)->schema([TextInput::make('body')]),
             ] : []),
         ]),

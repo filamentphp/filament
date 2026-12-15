@@ -21,13 +21,13 @@ pub(super) fn page() -> Page {
                 .key("billing")
                 .state_path("billing")
                 .after_state_updated(|context: Context| async move {
-                    context.set("event", context.get("billing.header.echo"));
+                    context.set("event", context.get("billing.afterHeader.echo"));
                     Ok(())
                 })
-                .header(|_| async {
+                .after_header(|_| async {
                     Err::<Vec<Component>, _>(laravel::Error::msg("replaced slot evaluated"))
                 })
-                .header(|context: Context| async move {
+                .after_header(|context: Context| async move {
                     let children = if context.get_string("mode").as_deref() == Some("empty") {
                         vec![]
                     } else {
@@ -73,13 +73,13 @@ pub(super) fn page() -> Page {
                 .schema([TextInput::new("mode")
                     .default("monthly")
                     .live(true)
-                    .partially_render_components_after_state_updated(["header"])])
+                    .partially_render_components_after_state_updated(["afterHeader"])])
                 .into(),
             TextInput::new("event").into(),
             Repeater::new("rows")
                 .schema([Section::new("Row")
                     .key("card")
-                    .header([TextInput::new("note").default("Row").into(), tool()])
+                    .after_header([TextInput::new("note").default("Row").into(), tool()])
                     .footer([Text::new("").content(|context: Context| async move {
                         Ok(context.get_string("../label").unwrap_or_default())
                     })])
@@ -88,7 +88,7 @@ pub(super) fn page() -> Page {
             Section::new("Hidden")
                 .key("secret")
                 .hidden(true)
-                .header(|_| async {
+                .after_header(|_| async {
                     Err::<Vec<Component>, _>(laravel::Error::msg("hidden slot evaluated"))
                 })
                 .footer([tool()])

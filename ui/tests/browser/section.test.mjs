@@ -246,3 +246,55 @@ test('`Section` aside presentation follows its own width and RTL without changin
         ),
     )
 })
+
+test('`Section` renders Classic presentation settings, label and content positions, and extra attributes', async (context) => {
+    const page = await renderSections(context)
+    const wrapper = page.getByTestId('presentation')
+    const section = wrapper.getByRole('region', { name: 'Shipping address' })
+
+    await expect(section).toHaveClass(
+        'fi-section fi-section-not-contained fi-section-has-header fi-aside fi-compact fi-divided fi-secondary custom-section',
+    )
+    await expect(section).toHaveAttribute('data-extra', 'kept')
+    // An aside section never collapses.
+    await expect(section.getByRole('button')).toHaveCount(0)
+    await expect(section.locator('.fi-section-header-icon')).toHaveClass(
+        'fi-section-header-icon fi-size-md fi-color',
+    )
+    await expect(wrapper.locator('.fi-sc-section-label-ctn')).toHaveText(
+        'Before labelShipping addressAfter label',
+    )
+
+    const order = await wrapper.evaluate((element) =>
+        [...element.querySelector('.fi-sc-section').childNodes].map((child) =>
+            child.nodeName === 'SECTION' ? 'section' : child.textContent,
+        ),
+    )
+    assert.deepEqual(order, [
+        'Before labelShipping addressAfter label',
+        'Above content',
+        'section',
+        'Below content',
+    ])
+
+    // A transparent, uncontained card leaves the page's surface in place.
+    await section.evaluate((element) =>
+        element.classList.remove('fi-secondary'),
+    )
+    const surface = await section
+        .locator('.fi-section-content-ctn')
+        .evaluate((element) =>
+            getComputedStyle(element).getPropertyValue('--fi-color-surface'),
+        )
+    const pageSurface = await page.evaluate(() =>
+        getComputedStyle(document.body).getPropertyValue('--fi-color-surface'),
+    )
+    assert.equal(surface, pageSurface)
+
+    await expect(
+        page
+            .getByTestId('label-slots-only')
+            .locator('.fi-sc-section-label-ctn'),
+    ).toHaveCount(0)
+    await expect(page.getByText('Orphan label slot')).toHaveCount(0)
+})

@@ -719,10 +719,10 @@ test('named section slots preserve form state, expressions, errors and focus thr
                   nodes: {
                       ...(request.state['billing.header.note'] === 'empty'
                           ? {
-                                'settings.billing.header': {
+                                'settings.billing.afterHeader': {
                                     type: 'slot',
-                                    key: 'settings.billing.header',
-                                    props: { slot: 'header' },
+                                    key: 'settings.billing.afterHeader',
+                                    props: { slot: 'afterHeader' },
                                 },
                             }
                           : { [header.key]: header }),
@@ -766,8 +766,8 @@ test('named section slots preserve form state, expressions, errors and focus thr
                         schema: [
                             {
                                 type: 'slot',
-                                key: 'settings.billing.header',
-                                props: { slot: 'header' },
+                                key: 'settings.billing.afterHeader',
+                                props: { slot: 'afterHeader' },
                                 schema: [
                                     header,
                                     {
@@ -846,7 +846,7 @@ test('named section slots preserve form state, expressions, errors and focus thr
     await headerInput.fill('empty')
     await customerInput.focus()
     await expect(headerInput).toHaveCount(0)
-    await expect(page.locator('.fi-section-header-content')).toHaveCount(0)
+    await expect(page.locator('.fi-section-header-after-ctn')).toHaveCount(0)
     await expect(footerInput).toHaveValue('Finance')
     await expect(customerInput).toHaveValue('Edited customer')
 })

@@ -12,7 +12,7 @@ use filament::props::{Prop, Props};
 use filament::schemas::{
     Breakpoint, Component, CustomComponent, DisplayItem, DisplayItems, Section, Span, Text,
 };
-use filament::{Context, Page, Panel, Schema};
+use filament::{Context, Heroicon, IconSize, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
@@ -44,6 +44,44 @@ async fn a_section_and_text_render_with_their_props() {
             { "type": "section", "props": { "heading": "Empty", "description": null } },
         ]),
     );
+}
+
+#[laravel::test]
+async fn a_section_rejects_icon_sizes_its_icon_cannot_draw() {
+    let section = |size: Prop<Option<IconSize>>| -> Vec<Component> {
+        vec![
+            Section::new("Billing")
+                .icon(Heroicon::CreditCard)
+                .icon_size(size)
+                .into(),
+        ]
+    };
+
+    for size in [
+        Prop::<Option<IconSize>>::from(IconSize::ExtraLarge),
+        // The browser could reach the unsupported size, though the server's state doesn't.
+        when(
+            state("plan").is("pro"),
+            IconSize::TwoExtraLarge,
+            IconSize::Large,
+        )
+        .into(),
+        Prop::from(|_: Context| async { Ok(Some(IconSize::ExtraSmall)) }),
+    ] {
+        app(section(size))
+            .get("/admin/home")
+            .await
+            .assert_server_error();
+    }
+
+    app(section(
+        when(state("plan").is("pro"), IconSize::Small, IconSize::Large).into(),
+    ))
+    .get("/admin/home")
+    .await
+    .assert_ok()
+    .assert_inertia()
+    .equals("page.schema.0.props.iconSize", "lg");
 }
 
 #[laravel::test]
@@ -82,7 +120,7 @@ async fn dynamic_slots_do_not_repeat_ancestor_visibility_callbacks_per_item() {
                         async { Ok(false) }
                     })
                     .schema([Repeater::new("rows").schema([Section::new("Row")
-                        .header(|_| async { Ok(vec![Component::from(Text::new("Summary"))]) })
+                        .after_header(|_| async { Ok(vec![Component::from(Text::new("Summary"))]) })
                         .schema([TextInput::new("label")])])])]),
         );
         app.get(PAGE).await.assert_ok();

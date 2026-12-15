@@ -1,5 +1,5 @@
 {
-    "description": "Sections share fixed, callback and expression presentation settings, preserve default props and replace settings without running old callbacks.",
+    "description": "Sections share fixed, callback and expression presentation and styling settings, preserve default props and replace settings without running old callbacks.",
     "steps": [
         {
             "request": {
@@ -26,7 +26,7 @@
                                 {
                                     "type": "section",
                                     "props": {
-                                        "heading": "",
+                                        "heading": null,
                                         "description": "Description only"
                                     }
                                 },
@@ -45,6 +45,83 @@
                                         "heading": "Reset",
                                         "description": null
                                     }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "Styled",
+                                        "description": null,
+                                        "label": "Account",
+                                        "icon": "heroicon-credit-card",
+                                        "iconColor": "primary",
+                                        "iconSize": "md",
+                                        "aside": true,
+                                        "contentBefore": true,
+                                        "compact": true,
+                                        "secondary": true,
+                                        "divided": true,
+                                        "contained": false
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "Unstyled",
+                                        "description": null
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "Server",
+                                        "description": null,
+                                        "icon": "heroicon-credit-card",
+                                        "iconColor": "indigo",
+                                        "iconSize": "sm",
+                                        "compact": true,
+                                        "contained": false
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "positions",
+                                    "props": {
+                                        "heading": "Positions",
+                                        "description": null,
+                                        "label": "Owner"
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "positions.afterHeader",
+                                            "props": { "slot": "afterHeader" }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "positions.footer",
+                                            "props": { "slot": "footer" }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "positions.beforeLabel",
+                                            "props": { "slot": "beforeLabel" }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "positions.afterLabel",
+                                            "props": { "slot": "afterLabel" }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "positions.aboveContent",
+                                            "props": { "slot": "aboveContent" }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "positions.belowContent",
+                                            "props": { "slot": "belowContent" }
+                                        }
+                                    ]
                                 },
                                 {
                                     "$etc": true,
@@ -183,7 +260,7 @@
                             "$etc": true,
                             "key": "presentation.expression",
                             "props": {
-                                "heading": "",
+                                "heading": null,
                                 "description": null,
                                 "headingLevel": "h3",
                                 "aside": false

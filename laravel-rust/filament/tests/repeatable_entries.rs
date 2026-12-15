@@ -502,7 +502,7 @@ async fn an_empty_display_table_in_a_dynamic_section_checks_its_schema_after_def
 async fn fixed_and_dynamic_display_rows_reject_interactive_components_and_mismatched_tables() {
     for (child, error) in [
         (
-            Component::from(Section::new("Details").slot("header", [TextInput::new("name")])),
+            Component::from(Section::new("Details").after_header([TextInput::new("name")])),
             "fields or forms",
         ),
         (Form::new("nested").into(), "fields or forms"),

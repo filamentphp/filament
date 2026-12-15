@@ -209,6 +209,6 @@ it('rejects interactive components and persistence mappings even in nested slots
         'method' => TextEntry::make('name')->key('name')->methods(['read' => Method::make(static fn (): string => 'Ada')]),
     };
     $entry = RepeatableEntry::make('members')->state([[]]);
-    expect(static fn () => Schema::validate([$entry->schema([Section::make()->header([$component])])]))->toThrow(LogicException::class, 'cannot contain')
+    expect(static fn () => Schema::validate([$entry->schema([Section::make()->afterHeader([$component])])]))->toThrow(LogicException::class, 'cannot contain')
         ->and(static fn () => Schema::render([$entry->schema(static fn (): array => [$component])], new Context(Request::create('/'))))->toThrow(LogicException::class, 'cannot contain');
 })->with(['field', 'form', 'action', 'group', 'surface', 'relationship', 'method']);

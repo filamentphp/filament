@@ -168,9 +168,9 @@ it('checks the current table columns when `partiallyRenderComponentsAfterStateUp
 
 it('refreshes a dynamically built repeater when switching to cards but keeps fixed non-table row patches local', function (): void {
     $form = Form::make('edit')->schema([
-        TextInput::make('mode')->live()->partiallyRenderComponentsAfterStateUpdated(['/members.a', '/header.teams.b']),
+        TextInput::make('mode')->live()->partiallyRenderComponentsAfterStateUpdated(['/members.a', '/afterHeader.teams.b']),
         Section::make()
-            ->header([Repeater::make('teams')->schema([TextInput::make('name')])])
+            ->afterHeader([Repeater::make('teams')->schema([TextInput::make('name')])])
             ->schema(static fn (Get $get): array => [
                 Repeater::make('members')->table($get('mode') === 'table' ? [TableColumn::make('Name')] : null)
                     ->schema([TextInput::make('name')]),
@@ -179,12 +179,12 @@ it('refreshes a dynamically built repeater when switching to cards but keeps fix
     Panel::make('admin')->pages([Page::make('teams')->schema([$form])])->register();
     $update = fn (string $mode) => $this->postJson('/admin/teams', [
         'component' => 'edit', 'method' => 'afterStateUpdated', 'updated' => ['mode'],
-        'state' => ['mode' => $mode, 'members' => ['a'], 'members.a.name' => 'Ada', 'header.teams' => ['b'], 'header.teams.b.name' => 'Design'],
+        'state' => ['mode' => $mode, 'members' => ['a'], 'members.a.name' => 'Ada', 'afterHeader.teams' => ['b'], 'afterHeader.teams.b.name' => 'Design'],
     ])->assertOk()->assertJsonMissingPath('schema')->json('nodes');
 
     expect($update('table')['edit.members']['props']['table'])->toHaveCount(1);
     $nodes = $update('cards');
-    expect(array_keys($nodes))->toBe(['edit.members', 'edit.header.teams.b'])
+    expect(array_keys($nodes))->toBe(['edit.members', 'edit.afterHeader.teams.b'])
         ->and($nodes['edit.members']['props'])->not->toHaveKey('table');
 });
 

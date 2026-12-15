@@ -31,3 +31,15 @@ impl From<IconSize> for Prop<IconSize> {
         Self::fixed(value)
     }
 }
+
+impl From<IconSize> for Prop<Option<IconSize>> {
+    fn from(value: IconSize) -> Self {
+        Self::fixed(Some(value))
+    }
+}
+
+impl From<Option<IconSize>> for Prop<Option<IconSize>> {
+    fn from(value: Option<IconSize>) -> Self {
+        Self::fixed(value)
+    }
+}

@@ -4,22 +4,59 @@ title: Sections
 
 ## Introduction
 
-A section groups content under a heading and an optional description:
+You may want to separate your fields into sections, each with a heading and description. To do this, you can use a section component:
 
 ```php
+use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Text;
 
-Section::make('Welcome')
-    ->description('Everything you need to run the site.')
+Section::make('Rate limiting')
+    ->description('Prevent abuse by limiting the number of requests per period')
     ->schema([
-        Text::make('Choose a page from the navigation to get started.'),
+        TextInput::make('requests_per_minute')
+            ->numeric(),
     ]);
 ```
 
-## Configuring section presentation
+<DynamicSetting language="php" methods="make() heading() description()" expressions="browser" />
 
-Sections use an `h2` heading by default. Choose `HeadingLevel::H1` through `HeadingLevel::H6` to match the document hierarchy, independently of typography:
+You can also use a section without a header, which just wraps the components in a simple card:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+
+Section::make()
+    ->schema([
+        TextInput::make('site_name'),
+    ]);
+```
+
+## Adding an icon to the section's header
+
+You may add an icon to the section's header using the `icon()` method. `iconColor()` changes its color, and `iconSize()` accepts `IconSize::Small`, `IconSize::Medium` or `IconSize::Large` (the default):
+
+```php
+use Filament\Heroicon;
+use Filament\IconSize;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+
+Section::make('Cart')
+    ->description('The items you have selected for purchase')
+    ->icon(Heroicon::ShoppingBag)
+    ->iconColor('primary')
+    ->iconSize(IconSize::Medium)
+    ->schema([
+        Text::make('Your cart is empty.'),
+    ]);
+```
+
+<DynamicSetting language="php" methods="icon() iconColor() iconSize()" expressions="browser" />
+
+## Setting the heading level
+
+Sections use an `h2` heading by default. You may choose `HeadingLevel::H1` through `HeadingLevel::H6` to match the page's document outline:
 
 ```php
 use Filament\Schemas\Components\Section;
@@ -31,82 +68,253 @@ Section::make('Billing')
 
 <DynamicSetting language="php" methods="headingLevel()" expressions="browser" />
 
-Sections do not infer heading levels from nesting. Unsupported expression results raise a configuration error on the server.
+## Positioning the heading and description aside
 
-Use `aside()` to place the heading and description beside the content card when the section is at least `64rem` wide (1024px at the default root font size). Below that width they stack above the card in reading order. This depends on the section's width, not the viewport:
+You may use `aside()` to align the heading and description on the left, and the components inside a card on the right. They stack when the section is narrower than `64rem`:
 
 ```php
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 
-Section::make('Billing')
-    ->description('Choose where invoices are sent.')
+Section::make('Rate limiting')
+    ->description('Prevent abuse by limiting the number of requests per period')
     ->aside()
     ->schema([
-        TextInput::make('billing_email')
-            ->email(),
+        TextInput::make('requests_per_minute')
+            ->numeric(),
     ]);
 ```
 
 <DynamicSetting language="php" methods="aside()" expressions="browser" />
 
-Use `aside(false)` to restore a standard card. This setting does not configure columns inside the section.
+### Positioning the content before the heading
 
-Use `Section::make()` or an empty heading for a card without a heading. The header disappears when its heading, description and header components are all empty, including with `aside()`, unless the section is collapsible and needs a disclosure button. Changing presentation preserves field values.
-
-## Collapsing sections
-
-Use `collapsible()` to let the user expand and collapse a section, and `collapsed()` to start it collapsed:
+Use `contentBefore()` with `aside()` to position the content before the heading and description on wide sections:
 
 ```php
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 
-Section::make('Billing')
-    ->key('billing')
-    ->collapsible(true)
-    ->collapsed(true)
-    ->collapsePersistenceKey('billing-preferences')
-    ->schema([TextInput::make('billing_email')->email()]);
+Section::make('Rate limiting')
+    ->aside()
+    ->contentBefore()
+    ->schema([
+        TextInput::make('requests_per_minute')
+            ->numeric(),
+    ]);
 ```
 
-Both flags default to `false`. Each setter replaces only its own setting: `collapsed(true)` does not enable `collapsible()`, and `collapsible(false)` does not reset the initial collapsed state. `collapsed()` is an initial presentation default, not a command that overrides the user's browser choice on every server response.
+<DynamicSetting language="php" methods="contentBefore()" expressions="browser" />
 
-<DynamicSetting language="php" methods="collapsible() collapsed() collapsePersistenceKey()" expressions="browser" />
+## Collapsing sections
 
-Persistence is opt-in. Give the section an explicit, stable `key()` and a nonempty `collapsePersistenceKey()`. The browser scopes that identity by panel ID, page URL pathname and the section's absolute component key; headings never provide identity. Changing the heading does not reset the preference. Use distinct keys for distinct sections, and change the persistence identity when you intentionally want a fresh preference. A `null` (the default) or empty persistence key means no browser storage.
-
-Inside a repeater, the absolute component key includes the item key. If item keys come from list positions, a different record may inherit the preference after you reorder and reload the list. Only persist a per-record preference when the item key stays with the record.
-
-The browser remembers the user's expansion choice in `localStorage` on a best-effort basis. Storage can be unavailable or cleared; it is not server-side or cross-device state. A remembered choice takes precedence over the initial collapsed default. Do not put secrets in persistence identities.
-
-Collapsing is presentation only, not authorization or lazy loading. The server still builds the children, including header and footer schemas, and their fields still fill, validate and submit. Protect sensitive data with server authorization rather than collapsing it.
-
-## Composing section headers and footers
-
-Use `header()` to add components below the heading and description, and `footer()` to add them below the body:
+Sections may be `collapsible()` to optionally hide long content:
 
 ```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+
+Section::make('Cart')
+    ->description('The items you have selected for purchase')
+    ->schema([
+        TextInput::make('coupon_code'),
+    ])
+    ->collapsible();
+```
+
+Your sections may be `collapsed()` by default, which also makes them collapsible unless you set `collapsible()` yourself:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+
+Section::make('Cart')
+    ->description('The items you have selected for purchase')
+    ->schema([
+        TextInput::make('coupon_code'),
+    ])
+    ->collapsed();
+```
+
+<DynamicSetting language="php" methods="collapsible() collapsed()" expressions="browser" />
+
+Aside sections don't collapse. Collapsing only hides content. Its fields still fill, validate and submit, so protect sensitive data with authorization instead.
+
+### Persisting collapsed sections in the user's browser
+
+You can remember whether the user collapsed a section in local storage using the `persistCollapsed()` method, so it stays that way when they reload the page. The section needs a `key()`, which identifies it within the panel and page:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+
+Section::make('Cart')
+    ->key('cart')
+    ->schema([
+        TextInput::make('coupon_code'),
+    ])
+    ->collapsible()
+    ->persistCollapsed();
+```
+
+<DynamicSetting language="php" methods="persistCollapsed()" expressions="browser" />
+
+Inside a repeater, the key includes the item's key, so only persist a choice per item when item keys stay with their records.
+
+## Compact section styling
+
+When nesting sections, you can use a more compact styling:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+
+Section::make('Rate limiting')
+    ->description('Prevent abuse by limiting the number of requests per period')
+    ->schema([
+        TextInput::make('requests_per_minute')
+            ->numeric(),
+    ])
+    ->compact();
+```
+
+<DynamicSetting language="php" methods="compact()" expressions="browser" />
+
+## Secondary section styling
+
+By default, sections have a contrasting background color, which makes them stand out against a gray background. Secondary styling gives the section a less contrasting background, which suits a section nested inside another section:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+
+Section::make('Notes')
+    ->schema([
+        TextInput::make('notes'),
+    ])
+    ->secondary()
+    ->compact();
+```
+
+<DynamicSetting language="php" methods="secondary()" expressions="browser" />
+
+## Removing the section's container
+
+You may remove the section's card using `contained(false)`. Use `divided()` to draw a line between the components inside the section:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+
+Section::make('Contact details')
+    ->contained(false)
+    ->divided()
+    ->schema([
+        TextInput::make('email')
+            ->email(),
+        TextInput::make('phone')
+            ->tel(),
+    ]);
+```
+
+<DynamicSetting language="php" methods="contained() divided()" expressions="browser" />
+
+## Inserting actions and other components in the header of a section
+
+You may insert [actions](../06-actions/01-overview.md) and any other schema component (usually [prime components](03-primes.md)) into the header of a section by passing an array of components to the `afterHeader()` method:
+
+```php
+use Filament\Actions\Action;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+
+Section::make('Rate limiting')
+    ->description('Prevent abuse by limiting the number of requests per period')
+    ->afterHeader([
+        Action::make('test'),
+    ])
+    ->schema([
+        Text::make('Requests are limited per API key.'),
+    ]);
+```
+
+## Inserting actions and other components in the footer of a section
+
+You may insert actions and any other schema component into the footer of a section by passing an array of components to the `footer()` method:
+
+```php
+use Filament\Actions\Action;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+
+Section::make('Rate limiting')
+    ->description('Prevent abuse by limiting the number of requests per period')
+    ->schema([
+        Text::make('Requests are limited per API key.'),
+    ])
+    ->footer([
+        Action::make('test'),
+    ]);
+```
+
+## Inserting components above and below the section
+
+`aboveContent()` and `belowContent()` insert components above and below the section:
+
+```php
+use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 
 Section::make('Billing')
-    ->key('billing')
-    ->header([
-        Text::make('Monthly plan')
-            ->key('summary'),
+    ->aboveContent([
+        Text::make('Invoices are sent on the first of the month.'),
     ])
-    ->schema([Text::make('Your current subscription.')])
-    ->footer([
-        Text::make('Prices exclude tax.')
-            ->key('summary'),
+    ->schema([
+        TextInput::make('billing_email')
+            ->email(),
+    ])
+    ->belowContent([
+        Text::make('Prices exclude tax.'),
     ]);
 ```
 
-Both methods accept an array, a `Schema` with its own columns, or a server callback returning either. The last call replaces that position without changing the body or other positions; `[]` clears it. Slot callbacks read the owner's child state scope and receive the owning section as `$component`. Callbacks on components inside a slot read the slot's nested scope. Browser expressions belong on those components, not on the schema itself.
+## Adding a label above the section
 
-Give sections distinct keys when they share slot names under the same keyed ancestor. Use separate state paths too when their fields have the same name; a key alone does not change state paths.
+You may add a label above the section with `label()`, and insert components before and after it with `beforeLabel()` and `afterLabel()`, which only appear with a label:
 
-Header and footer components support the same field settings, hooks and methods as body components. The position's name adds a level to keys and state paths: the summaries above have keys `billing.header.summary` and `billing.footer.summary`. Inside a section with `statePath('billing')`, a header field named `note` has state path `billing.header.note`; its callback reads `../mode` to reach a body field named `mode`. Fields still belong to the enclosing form, including inside repeater items.
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 
-Custom layout components use `slot('name', $schema)` and render named content through the [shared registry](../../../ui/docs/03-custom-components.md#rendering-named-slots). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Give body components different keys from the slot containers; duplicate absolute keys fail as usual. Built-in fields, forms and `Text` do not accept named slots. Additional section positions are not included. Use [actions](../06-actions/01-overview.md) to add links, buttons and modal editors to any schema.
+Section::make()
+    ->label('Shipping address')
+    ->afterLabel([
+        Text::make('Optional')
+            ->badge(),
+    ])
+    ->schema([
+        TextInput::make('street'),
+    ]);
+```
+
+<DynamicSetting language="php" methods="label()" expressions="browser" />
+
+Each of these positions accepts an array, a `Schema` or a callback returning either. Calling the method again replaces that position. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `afterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
+
+## Using grid columns within a section
+
+You may use the `columns()` method to create a [grid](01-overview.md) within the section:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+
+Section::make('Address')
+    ->schema([
+        TextInput::make('city'),
+        TextInput::make('postcode'),
+    ])
+    ->columns(2);
+```

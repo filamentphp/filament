@@ -245,7 +245,7 @@ func TestLocalItemsDoNotProbeUnsafeSchemasOrExposeProtectedDefaults(t *testing.T
 		"reserved name": forms.NewRepeater("rows").Simple(forms.NewTextInput("__fi__")),
 		"duplicate":     forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("name"), forms.NewTextInput("name").Key("other")}),
 		"overlap":       forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("teams.count"), forms.NewRepeater("teams")}),
-		"slot":          forms.NewRepeater("rows").Schema([]filament.Component{schemas.NewSection("Info").Header([]filament.Component{forms.NewTextInput("name")})}),
+		"slot":          forms.NewRepeater("rows").Schema([]filament.Component{schemas.NewSection("Info").AfterHeader([]filament.Component{forms.NewTextInput("name")})}),
 		"nested limit":  forms.NewRepeater("rows").Simple(forms.NewRepeater("teams").MaxItemsForProcessing(func(*filament.Context) (int, error) { panic("limit") })),
 		"modified":      forms.NewRepeater("rows").ModifyDeleteActionUsing(func(*actions.Action) *actions.Action { panic("button") }),
 		"surface":       forms.NewRepeater("rows").Simple(forms.NewTextInput("name").Surface("edit", actions.NewModal().Heading(func(*filament.Context) (string, error) { panic("surface") }))),

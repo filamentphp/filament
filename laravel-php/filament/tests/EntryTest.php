@@ -224,11 +224,11 @@ it('reads the current projection in visibility, slot, body and sibling callbacks
 it('isolates dynamic body and slot schemas and resets the prefix for a new subject', function (): void {
     $name = TextEntry::make('name')->inlineLabel(false)->inlineLabel(null);
     $schema = Schema::make()->subject(static fn (): never => throw new RuntimeException('Replaced subject'))->subject(['account' => [
-        'footer' => ['name' => 'Owner'], 'header' => ['name' => 'Contact'],
+        'footer' => ['name' => 'Owner'], 'afterHeader' => ['name' => 'Contact'],
     ]])->inlineLabel()->components([
         Section::make('Account')->statePath('account')->schema([
             Section::make('Details')
-                ->header(static fn (): Schema => Schema::make()->components([$name]))
+                ->afterHeader(static fn (): Schema => Schema::make()->components([$name]))
                 ->footer([$name])
                 ->schema(static fn (): Schema => Schema::make()->subject(['name' => 'New root'])->inlineLabel(false)->components([$name])),
         ]),
@@ -404,7 +404,7 @@ it('exposes item selectors to the item subject resolver without changing descend
     ])->components([
         Section::make('Details')
             ->hidden(static fn (Context $context): bool => $context->getItemKey() !== null)
-            ->header(static fn (Context $context): array => $context->getItemKey() === null ? [Text::make('Header')] : [])
+            ->afterHeader(static fn (Context $context): array => $context->getItemKey() === null ? [Text::make('Header')] : [])
             ->schema(static fn (Context $context): array => $context->getItemIndex() === null ? [TextEntry::make('name')] : []),
     ]);
     $form = Form::make('edit')->fillUsing(static fn (): array => ['rows' => ['a' => [], 'b' => []]])

@@ -176,7 +176,7 @@ async fn slots_retain_startup_checks_without_evaluating_callbacks() {
     let error = boot_error(
         Panel::new("admin").pages([Page::new("settings").schema([Section::new("Billing")
             .key("billing")
-            .header([
+            .after_header([
                 Text::new("First").key("same"),
                 Text::new("Second").key("same"),
             ])
@@ -185,7 +185,7 @@ async fn slots_retain_startup_checks_without_evaluating_callbacks() {
             })])]),
     )
     .await;
-    assert!(error.contains("billing.header.same"), "{error}");
+    assert!(error.contains("billing.afterHeader.same"), "{error}");
     assert!(!error.contains("slot callback ran"), "{error}");
 }
 
@@ -228,6 +228,40 @@ fn text_rejects_schema_callbacks_without_running_them() {
             panic!("text schema callback must not execute")
         },
     ));
+}
+
+#[laravel::test]
+async fn a_section_needs_a_key_to_persist_whether_it_is_collapsed() {
+    let persisting = [
+        Section::new("Billing")
+            .collapsible(true)
+            .persist_collapsed(true),
+        Section::new("Billing")
+            .key("")
+            .persist_collapsed(state("mode").is("closed")),
+        Section::new("Billing").persist_collapsed(|_: Context| async { Ok(false) }),
+    ];
+    for section in persisting {
+        let error =
+            boot_error(Panel::new("admin").pages([Page::new("settings").schema([section])])).await;
+        assert!(
+            error.contains("it persists its collapsed state, so it needs key()"),
+            "{error}"
+        );
+    }
+
+    common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Section::new("Billing")
+            .key("billing")
+            .persist_collapsed(true),
+        Section::new("Notes")
+            .persist_collapsed(true)
+            .persist_collapsed(false),
+    ])])])
+    .create()
+    .boot()
+    .await
+    .expect("keyed and non-persisting sections boot");
 }
 
 #[laravel::test]

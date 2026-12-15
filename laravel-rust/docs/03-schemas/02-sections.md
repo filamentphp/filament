@@ -4,34 +4,52 @@ title: Sections
 
 ## Introduction
 
-A section groups components under a heading:
+You may want to separate your fields into sections, each with a heading and description. To do this, you can use a section component:
 
 ```rust
 use filament::forms::TextInput;
 use filament::schemas::Section;
 
-Section::new("General")
-    .schema([TextInput::new("site_name")])
+Section::new("Rate limiting")
+    .description("Prevent abuse by limiting the number of requests per period")
+    .schema([TextInput::new("requests_per_minute").numeric()])
 ```
-
-## Adding a description
-
-You may set the text shown under the heading using the `description()` method. An empty description is left out:
-
-```rust
-use filament::schemas::Section;
-
-Section::new("Billing")
-    .description("Invoices are sent to this address.")
-```
-
-You may change the heading using the `heading()` method.
 
 <DynamicSetting language="rust" methods="heading() description()" expressions="browser" />
 
+You can also use a section without a header, which just wraps the components in a simple card. An empty heading or description is left out:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Section;
+
+Section::new("")
+    .schema([TextInput::new("site_name")])
+```
+
+## Adding an icon to the section's header
+
+You may add an icon to the section's header using the `icon()` method. `icon_color()` changes its color, and `icon_size()` accepts `IconSize::Small`, `IconSize::Medium` or `IconSize::Large` (the default):
+
+```rust
+use filament::schemas::{Section, Text};
+use filament::{Color, Heroicon, IconSize};
+
+Section::new("Cart")
+    .description("The items you have selected for purchase")
+    .icon(Heroicon::ShoppingBag)
+    .icon_color(Color::Primary)
+    .icon_size(IconSize::Medium)
+    .schema([Text::new("Your cart is empty.")])
+```
+
+<DynamicSetting language="rust" methods="icon() icon_color() icon_size()" expressions="browser" />
+
+Pass `None` to `icon_color()` or `icon_size()` to clear them. Their callbacks return an `Option`.
+
 ## Setting the heading level
 
-Sections use an `h2` heading by default. Use `heading_level()` with `HeadingLevel::H1` through `HeadingLevel::H6` to match the surrounding document hierarchy. This changes semantics, not typography:
+Sections use an `h2` heading by default. You may choose `HeadingLevel::H1` through `HeadingLevel::H6` to match the page's document outline:
 
 ```rust
 use filament::schemas::{HeadingLevel, Section};
@@ -42,123 +60,207 @@ Section::new("Billing")
 
 <DynamicSetting language="rust" methods="heading_level()" expressions="browser" />
 
-Choose heading levels appropriate to your page; sections do not infer levels from nesting.
+## Positioning the heading and description aside
 
-## Rendering a headerless card
-
-Pass an empty heading to keep the card without a heading:
+You may use `aside()` to align the heading and description on the left, and the components inside a card on the right. They stack when the section is narrower than `64rem`:
 
 ```rust
 use filament::forms::TextInput;
 use filament::schemas::Section;
 
-Section::new("")
-    .schema([TextInput::new("reference")])
-```
-
-A description can appear without a heading. When heading, description and header schema content are all empty, the entire header is omitted unless the section is collapsible and needs a disclosure button. The card and its fields participate in the form normally.
-
-## Placing the heading beside the content
-
-Use `aside(true)` to place the heading and description beside the content card when the section is at least `64rem` wide. In narrower sections they appear above the card, even on a wide screen:
-
-```rust
-use filament::forms::TextInput;
-use filament::schemas::Section;
-
-Section::new("Billing")
-    .description("Choose where invoices are sent.")
+Section::new("Rate limiting")
+    .description("Prevent abuse by limiting the number of requests per period")
     .aside(true)
-    .schema([TextInput::new("billing_email")
-        .email()])
+    .schema([TextInput::new("requests_per_minute").numeric()])
 ```
 
 <DynamicSetting language="rust" methods="aside()" expressions="browser" />
 
-Use `aside(false)` to restore the standard card. Without header content or a disclosure button, it renders as a headerless card. Changing presentation does not clear child field values. This setting does not configure columns inside the section.
+### Positioning the content before the heading
 
-## Collapsing sections
-
-Use `collapsible(true)` to let the user expand and collapse a section, and `collapsed(true)` to start it collapsed:
+Use `content_before()` with `aside()` to position the content before the heading and description on wide sections:
 
 ```rust
 use filament::forms::TextInput;
 use filament::schemas::Section;
 
-Section::new("Billing")
-    .key("billing")
-    .collapsible(true)
-    .collapsed(true)
-    .collapse_persistence_key("billing-preferences")
-    .schema([TextInput::new("billing_email").email()])
+Section::new("Rate limiting")
+    .aside(true)
+    .content_before(true)
+    .schema([TextInput::new("requests_per_minute").numeric()])
 ```
 
-Both flags default to `false`. Each setter replaces only its own setting: `collapsed(true)` does not enable `collapsible()`, and `collapsible(false)` does not reset the initial collapsed state. `collapsed()` is an initial presentation default, not a command that overrides the user's browser choice on every server response.
+<DynamicSetting language="rust" methods="content_before()" expressions="browser" />
 
-<DynamicSetting language="rust" methods="collapsible() collapsed() collapse_persistence_key()" expressions="browser" />
+## Collapsing sections
 
-The persistence setting accepts a string literal, a `String`, or an `Option<String>`. Callbacks return `Option<String>`, and expressions may return a string or `None`. Use `None` to clear it.
-
-Persistence is opt-in. Give the section an explicit, stable `key()` and a nonempty `collapse_persistence_key()`. The browser scopes that identity by panel ID, page URL pathname and the section's absolute component key; headings never provide identity. Changing the heading does not reset the preference. Use distinct keys for distinct sections, and change the persistence identity when you intentionally want a fresh preference. A `None` (the default) or empty persistence key means no browser storage.
-
-Inside a repeater, the absolute component key includes the item key. If item keys come from list positions, a different record may inherit the preference after you reorder and reload the list. Only persist a per-record preference when the item key stays with the record.
-
-The browser remembers the user's expansion choice in `localStorage` on a best-effort basis. Storage can be unavailable or cleared; it is not server-side or cross-device state. A remembered choice takes precedence over the initial collapsed default. Do not put secrets in persistence identities.
-
-Collapsing is presentation only, not authorization or lazy loading. The server still builds the children, including header and footer schemas, and their fields still fill, validate and submit. Protect sensitive data with server authorization rather than collapsing it.
-
-## Composing headers and footers
-
-Use `header()` to add components below the heading and description, and `footer()` to add components below the body:
+Sections may be `collapsible()` to optionally hide long content:
 
 ```rust
+use filament::forms::TextInput;
+use filament::schemas::Section;
+
+Section::new("Cart")
+    .description("The items you have selected for purchase")
+    .schema([TextInput::new("coupon_code")])
+    .collapsible(true)
+```
+
+Your sections may be `collapsed()` by default, which also makes them collapsible unless you set `collapsible()` yourself:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Section;
+
+Section::new("Cart")
+    .description("The items you have selected for purchase")
+    .schema([TextInput::new("coupon_code")])
+    .collapsed(true)
+```
+
+<DynamicSetting language="rust" methods="collapsible() collapsed()" expressions="browser" />
+
+Aside sections don't collapse. Collapsing only hides content. Its fields still fill, validate and submit, so protect sensitive data with authorization instead.
+
+### Persisting collapsed sections in the user's browser
+
+You can remember whether the user collapsed a section in local storage using the `persist_collapsed()` method, so it stays that way when they reload the page. The section needs a `key()`, which identifies it within the panel and page:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Section;
+
+Section::new("Cart")
+    .key("cart")
+    .schema([TextInput::new("coupon_code")])
+    .collapsible(true)
+    .persist_collapsed(true)
+```
+
+<DynamicSetting language="rust" methods="persist_collapsed()" expressions="browser" />
+
+Inside a repeater, the key includes the item's key, so only persist a choice per item when item keys stay with their records.
+
+## Compact section styling
+
+When nesting sections, you can use a more compact styling:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Section;
+
+Section::new("Rate limiting")
+    .description("Prevent abuse by limiting the number of requests per period")
+    .schema([TextInput::new("requests_per_minute").numeric()])
+    .compact(true)
+```
+
+<DynamicSetting language="rust" methods="compact()" expressions="browser" />
+
+## Secondary section styling
+
+By default, sections have a contrasting background color, which makes them stand out against a gray background. Secondary styling gives the section a less contrasting background, which suits a section nested inside another section:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Section;
+
+Section::new("Notes")
+    .schema([TextInput::new("notes")])
+    .secondary(true)
+    .compact(true)
+```
+
+<DynamicSetting language="rust" methods="secondary()" expressions="browser" />
+
+## Removing the section's container
+
+You may remove the section's card using `contained(false)`. Use `divided()` to draw a line between the components inside the section:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Section;
+
+Section::new("Contact details")
+    .contained(false)
+    .divided(true)
+    .schema([
+        TextInput::new("email").email(),
+        TextInput::new("phone").tel(),
+    ])
+```
+
+<DynamicSetting language="rust" methods="contained() divided()" expressions="browser" />
+
+## Inserting actions and other components in the header of a section
+
+You may insert [actions](../06-actions/01-overview.md) and any other schema component (usually [prime components](03-primes.md)) into the header of a section by passing them to the `after_header()` method:
+
+```rust
+use filament::actions::Action;
+use filament::schemas::{Section, Text};
+
+Section::new("Rate limiting")
+    .description("Prevent abuse by limiting the number of requests per period")
+    .after_header([Action::new("test")])
+    .schema([Text::new("Requests are limited per API key.")])
+```
+
+## Inserting actions and other components in the footer of a section
+
+You may insert actions and any other schema component into the footer of a section by passing them to the `footer()` method:
+
+```rust
+use filament::actions::Action;
+use filament::schemas::{Section, Text};
+
+Section::new("Rate limiting")
+    .description("Prevent abuse by limiting the number of requests per period")
+    .schema([Text::new("Requests are limited per API key.")])
+    .footer([Action::new("test")])
+```
+
+## Inserting components above and below the section
+
+`above_content()` and `below_content()` insert components above and below the section:
+
+```rust
+use filament::forms::TextInput;
 use filament::schemas::{Section, Text};
 
 Section::new("Billing")
-    .key("billing")
-    .header([Text::new("Monthly plan")
-        .key("summary")])
-    .schema([Text::new("Your current subscription.")])
-    .footer([Text::new("Prices exclude tax.")
-        .key("summary")])
+    .above_content([Text::new("Invoices are sent on the first of the month.")])
+    .schema([TextInput::new("billing_email").email()])
+    .below_content([Text::new("Prices exclude tax.")])
 ```
 
-Both methods accept arrays, vectors, a `Schema` with its own columns, or a server callback returning `Vec<Component>` or `Schema`. The last call replaces that position without changing the others. An empty schema clears it. Put browser expressions on the components, not on the schema itself.
+## Adding a label above the section
 
-Give sections distinct keys when they share slot names under the same keyed ancestor. Use separate state paths too when their fields have the same name; a key alone does not change state paths.
-
-Header and footer components participate in the enclosing form, including defaults, validation, hooks and methods. Their position adds a level to keys and state paths: the summaries above have keys `billing.header.summary` and `billing.footer.summary`. Inside a section with `state_path("billing")`, a header field named `note` has state path `billing.header.note`; its callback reads `../mode` to reach a body field named `mode`. The `header()` or `footer()` schema callback itself reads the section's child scope, before the position's name is added.
-
-Custom layout components use `slot("name", schema)` through `CustomComponent` or `component_builders!`, and render named content through the [shared registry](../../../ui/docs/03-custom-components.md#rendering-named-slots). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Give body components different keys from slot containers to avoid duplicate absolute keys. Built-in fields, forms and `Text` do not accept named slots.
-
-## Giving a section a key
-
-Sections have no key by default, so they add nothing to the keys of the components inside them. You may give one a key using the `key()` method, which it needs to be [rendered again on its own](../forms/live-updates#rendering-only-some-components-again):
+You may add a label above the section with `label()`, and insert components before and after it with `before_label()` and `after_label()`, which only appear with a label:
 
 ```rust
-use filament::schemas::Section;
+use filament::forms::TextInput;
+use filament::schemas::{Section, Text};
 
-Section::new("Billing")
-    .key("billing")
+Section::new("")
+    .label("Shipping address")
+    .after_label([Text::new("Optional").badge(true)])
+    .schema([TextInput::new("street")])
 ```
 
-## Nesting the state of fields
+<DynamicSetting language="rust" methods="label()" expressions="browser" />
 
-Use `state_path()` to nest fields and [entry lookups](../infolists/overview#sharing-a-subject-and-nesting-entries) inside a section. Here a `city` field has the state path `address.city`:
+Each of these positions accepts components, a `Schema` or a callback returning either. Calling the method again replaces that position. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `after_header()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
+
+## Using grid columns within a section
+
+You may use the `columns()` method to create a [grid](01-overview.md) within the section:
 
 ```rust
 use filament::forms::TextInput;
 use filament::schemas::Section;
 
 Section::new("Address")
-    .state_path("address")
-    .schema([TextInput::new("city")])
+    .schema([TextInput::new("city"), TextInput::new("postcode")])
+    .columns(2)
 ```
-
-## Hiding, disabling and working out the components
-
-Sections have `hidden()`, `visible()`, `disabled()` and `schema()`, which the [schemas documentation](overview#hiding-components) explains, including their callback and expression support.
-
-## Running a hook when a field inside changes
-
-You may run a hook after any field inside the section changes using the `after_state_updated()` method. The [live updates documentation](../forms/live-updates#running-a-hook-on-a-component) explains when it runs.

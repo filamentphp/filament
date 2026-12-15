@@ -131,13 +131,13 @@ async fn persistence_loads_and_writes_fields_in_root_and_related_section_slots()
             )
             .schema([Section::new("Billing")
                 .key("billing")
-                .header([TextInput::new("headline")
+                .after_header([TextInput::new("headline")
                     .attribute(Article::title)
                     .required(true)])
                 .footer([Section::new("Details")
                     .key("details")
                     .relationship(Article::details)
-                    .header([TextInput::new(Details::summary).required(true)])])]),
+                    .after_header([TextInput::new(Details::summary).required(true)])])]),
     ])])])
     .with_migrations(migrations())
     .create();
@@ -155,11 +155,11 @@ async fn persistence_loads_and_writes_fields_in_root_and_related_section_slots()
             .expect("details");
         app.get(PAGE).await.assert_ok().assert_inertia().equals(
             "page.schema.0.props.state",
-            json!({"header.headline": "Original", "footer.details.header.summary": "Original summary"}),
+            json!({"afterHeader.headline": "Original", "footer.details.afterHeader.summary": "Original summary"}),
         );
         app.post(METHODS)
             .json(common::submit(json!({
-                "header.headline": "Changed", "footer.details.header.summary": "Changed summary"
+                "afterHeader.headline": "Changed", "footer.details.afterHeader.summary": "Changed summary"
             })))
             .await
             .assert_submitted();
@@ -349,7 +349,7 @@ async fn retained_relationships_keep_record_ownership_and_scope_slot_and_body_su
                     );
                     Ok(false)
                 })
-                .header(|context: Context| async move {
+                .after_header(|context: Context| async move {
                     assert!(context.subject::<Annotation>()?.is_some());
                     Ok(Schema::new([TextEntry::new("plan")]).subject(json!({"plan": "Header"})))
                 })
@@ -591,6 +591,7 @@ async fn persistence_loads_fixed_hidden_slots_without_resolving_dynamic_slots_ac
     let dynamic = |_: Context| async {
         Err::<Vec<Component>, _>(laravel::Error::msg("a hidden dynamic slot ran"))
     };
+    let summary = TextInput::new(Details::summary).submitted_when_hidden(true);
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
         Form::new("settings")
             .subject(Subject::of::<Article>().resolve_using(move |_| {
@@ -605,7 +606,7 @@ async fn persistence_loads_fixed_hidden_slots_without_resolving_dynamic_slots_ac
                     Section::new("Billing")
                         .key("billing")
                         .hidden(true)
-                        .header([TextInput::new("headline")
+                        .after_header([TextInput::new("headline")
                             .attribute(Article::title)
                             .submitted_when_hidden(true)])
                         .footer(dynamic)
@@ -613,7 +614,7 @@ async fn persistence_loads_fixed_hidden_slots_without_resolving_dynamic_slots_ac
                             .key("details")
                             .state_path("details")
                             .relationship(Article::details)
-                            .header([TextInput::new(Details::summary).submitted_when_hidden(true)])
+                            .after_header([summary])
                             .footer(dynamic)]),
                 ),
                 filament::schemas::Text::new("Witness")
@@ -621,11 +622,11 @@ async fn persistence_loads_fixed_hidden_slots_without_resolving_dynamic_slots_ac
                         let witnesses = Arc::clone(&witnessing);
                         async move {
                             assert_eq!(
-                                context.get_string("header.headline").as_deref(),
+                                context.get_string("afterHeader.headline").as_deref(),
                                 Some("Trusted title")
                             );
                             assert_eq!(
-                                context.get_string("details.header.summary").as_deref(),
+                                context.get_string("details.afterHeader.summary").as_deref(),
                                 Some("Trusted summary")
                             );
                             witnesses.fetch_add(1, Ordering::SeqCst);
@@ -657,7 +658,7 @@ async fn persistence_loads_fixed_hidden_slots_without_resolving_dynamic_slots_ac
             .equals("page.schema.0.props.state", json!({}));
         app.post(METHODS)
             .json(common::submit(json!({
-                "header.headline": "Forged title", "details.header.summary": "Forged summary"
+                "afterHeader.headline": "Forged title", "details.afterHeader.summary": "Forged summary"
             })))
             .await
             .assert_submitted();
@@ -2645,7 +2646,7 @@ async fn omitted_items_reconstruct_native_values_and_defaults_before_recursive_d
             .into(),
         Section::new("Thread")
             .hidden(true)
-            .header(move |context: Context| {
+            .after_header(move |context: Context| {
                 let denied = Arc::clone(&deleting);
                 let attempts = Arc::clone(&authorizing);
                 async move {

@@ -18,6 +18,7 @@ use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
 use Filament\Forms\Set;
 use Filament\Heroicon;
+use Filament\IconSize;
 use Filament\Infolists\Components\Entry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -1123,6 +1124,24 @@ class ConformanceFixture
                 ->headingLevel(static fn (): never => throw new RuntimeException('replaced heading level ran'))
                 ->headingLevel(HeadingLevel::H2)
                 ->aside(static fn (): never => throw new RuntimeException('replaced aside ran'))->aside(false),
+            Section::make('Styled')->label('Account')->icon(Heroicon::CreditCard)->iconColor('primary')->iconSize(IconSize::Medium)
+                ->aside()->contentBefore()->compact()->secondary()->divided()->contained(false),
+            Section::make('Unstyled')
+                ->label(static fn (): never => throw new RuntimeException('replaced label ran'))->label('')
+                ->icon(static fn (): never => throw new RuntimeException('replaced icon ran'))->icon(null)
+                ->iconColor(static fn (): never => throw new RuntimeException('replaced icon color ran'))->iconColor(null)
+                ->iconSize(static fn (): never => throw new RuntimeException('replaced icon size ran'))->iconSize(null)
+                ->contentBefore(static fn (): never => throw new RuntimeException('replaced content before ran'))->contentBefore(false)
+                ->compact(static fn (): never => throw new RuntimeException('replaced compact ran'))->compact(false)
+                ->secondary(static fn (): never => throw new RuntimeException('replaced secondary ran'))->secondary(false)
+                ->divided(static fn (): never => throw new RuntimeException('replaced divided ran'))->divided(false)
+                ->contained(static fn (): never => throw new RuntimeException('replaced contained ran'))->contained(),
+            Section::make('Server')->icon(static fn (): string => 'heroicon-credit-card')->iconColor(static fn (): Color => Color::Indigo)->iconSize(static fn (): IconSize => IconSize::Small)
+                ->compact(static fn (): bool => true)->contained(static fn (): bool => false),
+            Section::make('Positions')->key('positions')->label('Owner')
+                ->afterHeader([Text::make('After header')])->footer([Text::make('Footer')])
+                ->beforeLabel([Text::make('Before label')])->afterLabel([Text::make('After label')])
+                ->aboveContent([Text::make('Above content')])->belowContent([Text::make('Below content')]),
             Form::make('presentation')->schema([
                 TextInput::make('layout')->default('card')->live(),
                 Section::make('Billing')->key('expression')
@@ -1168,8 +1187,8 @@ class ConformanceFixture
     {
         return Page::make('section-collapse')->schema([static::recordingForm('collapse', [
             TextInput::make('mode')->default('closed')->live(),
-            Section::make('Fixed')->key('fixed')->collapsible(true)->collapsed(true)->collapsePersistenceKey('billing')
-                ->header([TextInput::make('note')->default('Header')->required()])
+            Section::make('Fixed')->key('fixed')->collapsible(true)->collapsed(true)->persistCollapsed()
+                ->afterHeader([TextInput::make('note')->default('Header')->required()])
                 ->schema([TextInput::make('name')->default('Ada')->fillUsing(static fn (string $state): string => 'Filled ' . $state)->required()])
                 ->footer([TextInput::make('note')->default('Footer')->required()]),
             Section::make('Initial only')->collapsed(true)->collapsible(false),
@@ -1177,16 +1196,16 @@ class ConformanceFixture
             Section::make('Reset')
                 ->collapsible(static fn (): never => throw new RuntimeException('replaced collapsible ran'))->collapsible(false)
                 ->collapsed(static fn (): never => throw new RuntimeException('replaced collapsed ran'))->collapsed(false)
-                ->collapsePersistenceKey(static fn (): never => throw new RuntimeException('replaced persistence key ran'))->collapsePersistenceKey(null),
-            Section::make('Empty')->collapsePersistenceKey(''),
+                ->persistCollapsed(static fn (): never => throw new RuntimeException('replaced persistence ran'))->persistCollapsed(false),
+            Section::make('Implied')->collapsed(),
             Section::make('Expression')->key('expression')
                 ->collapsible(Expression::state('mode')->is('closed'))
                 ->collapsed(Expression::state('mode')->is('closed'))
-                ->collapsePersistenceKey(Expression::when(Expression::state('mode')->is('closed'), then: 'dynamic', otherwise: null)),
+                ->persistCollapsed(Expression::state('mode')->is('closed')),
             Section::make('Callback')->key('callback')
                 ->collapsible(static fn (Context $context): bool => $context->getString('mode') === 'closed')
                 ->collapsed(static fn (Context $context): bool => $context->getString('mode') === 'closed')
-                ->collapsePersistenceKey(static fn (Context $context): ?string => $context->getString('mode') === 'closed' ? 'dynamic' : null),
+                ->persistCollapsed(static fn (Context $context): bool => $context->getString('mode') === 'closed'),
         ])]);
     }
 
@@ -1869,9 +1888,9 @@ class ConformanceFixture
 
         return Page::make('section-slots')->schema([static::recordingForm('slots', [
             Section::make('Billing')->key('billing')->statePath('billing')
-                ->afterStateUpdated(static fn (Context $context) => $context->set('event', $context->get('billing.header.echo')))
-                ->header(static fn (): never => throw new RuntimeException('Replaced slot evaluated'))
-                ->header(static fn (Context $context): Schema => Schema::make()->columns(2)->components($context->getString('mode') === 'empty' ? [] : [
+                ->afterStateUpdated(static fn (Context $context) => $context->set('event', $context->get('billing.afterHeader.echo')))
+                ->afterHeader(static fn (): never => throw new RuntimeException('Replaced slot evaluated'))
+                ->afterHeader(static fn (Context $context): Schema => Schema::make()->columns(2)->components($context->getString('mode') === 'empty' ? [] : [
                     TextInput::make('note')->default('Header')->required()->live()->partiallyRenderAfterStateUpdated()
                         ->afterStateUpdated(static fn (Context $context) => $context->set('echo', 'Seen ' . $context->getString('note'))),
                     TextInput::make('echo'),
@@ -1879,15 +1898,15 @@ class ConformanceFixture
                     Text::make('Plan')->content(static fn (Context $context): string => 'Plan: ' . $context->getString('../mode'))->key('status'),
                 ]))
                 ->footer([TextInput::make('note')->default('Footer')->required(), $tool()])
-                ->schema([TextInput::make('mode')->default('monthly')->live()->partiallyRenderComponentsAfterStateUpdated(['header'])]),
+                ->schema([TextInput::make('mode')->default('monthly')->live()->partiallyRenderComponentsAfterStateUpdated(['afterHeader'])]),
             TextInput::make('event'),
             Repeater::make('rows')->schema([
-                Section::make('Row')->key('card')->header([TextInput::make('note')->default('Row'), $tool()])
+                Section::make('Row')->key('card')->afterHeader([TextInput::make('note')->default('Row'), $tool()])
                     ->footer([Text::make(static fn (Context $context): string => $context->getString('../label'))])
                     ->schema([TextInput::make('label')]),
             ]),
             Section::make('Hidden')->key('secret')->hidden()
-                ->header(static fn (): never => throw new RuntimeException('Hidden slot evaluated'))
+                ->afterHeader(static fn (): never => throw new RuntimeException('Hidden slot evaluated'))
                 ->footer([$tool()]),
             (new class extends Component
             {

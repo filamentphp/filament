@@ -224,9 +224,9 @@ func TestARepeaterFromADynamicAncestorRendersWithItsItemsEvenWhenSwitchingToCard
 				return []string{"members.a.name"}, nil
 			}
 
-			return []string{"members.a", "members.b", "header.teams.b"}, nil
+			return []string{"members.a", "members.b", "afterHeader.teams.b"}, nil
 		}),
-		schemas.NewSection("Details").Header([]filament.Component{forms.NewRepeater("teams").Schema([]filament.Component{forms.NewTextInput("name")})}).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+		schemas.NewSection("Details").AfterHeader([]filament.Component{forms.NewRepeater("teams").Schema([]filament.Component{forms.NewTextInput("name")})}).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			repeater := members()
 			if ctx.String("mode") != "cards" {
 				repeater.Table([]schemas.TableColumn{schemas.NewTableColumn("Member"), schemas.NewTableColumn("Role")})
@@ -235,11 +235,11 @@ func TestARepeaterFromADynamicAncestorRendersWithItsItemsEvenWhenSwitchingToCard
 			return []filament.Component{schemas.NewSection("Team").Schema([]filament.Component{repeater})}, nil
 		}),
 	}))
-	state := map[string]any{"mode": "table", "members": []string{"a", "b"}, "header.teams": []string{"b"}, "header.teams.b.name": "Design"}
+	state := map[string]any{"mode": "table", "members": []string{"a", "b"}, "afterHeader.teams": []string{"b"}, "afterHeader.teams.b.name": "Design"}
 	for _, mode := range []string{"table", "cards"} {
 		state["mode"] = mode
 		nodes := renderedNodes(t, client.PostJSON(methodsURL, update("mode", state)).AssertOK())
-		assertKeys(t, nodes, "form.members", "form.header.teams.b")
+		assertKeys(t, nodes, "form.members", "form.afterHeader.teams.b")
 		_, table := nodes["form.members"].(map[string]any)["props"].(map[string]any)["table"]
 		assertJSONEqual(t, table, mode == "table")
 	}

@@ -304,7 +304,7 @@ func TestRepeatableEntriesRejectInteractiveRowsAndMismatchedColumnsAtStartupOrRe
 		error string
 	}{
 		{forms.NewForm("form"), "forms"},
-		{schemas.NewSection("Nested").Header([]filament.Component{forms.NewTextInput("name")}), "fields"},
+		{schemas.NewSection("Nested").AfterHeader([]filament.Component{forms.NewTextInput("name")}), "fields"},
 		{schemas.NewSection("Details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details"), "relationships"},
 		{infolists.NewTextEntry("name"), "columns"},
 	} {

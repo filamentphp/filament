@@ -53,7 +53,7 @@ func TestSlotNamesRejectInvalidAddresses(t *testing.T) {
 
 func TestSlotsRetainStartupChecksWithoutEvaluatingCallbacks(t *testing.T) {
 	section := schemas.NewSection("Billing").Key("billing").
-		Header([]filament.Component{schemas.NewText("First").Key("same"), schemas.NewText("Second").Key("same")}).
+		AfterHeader([]filament.Component{schemas.NewText("First").Key("same"), schemas.NewText("Second").Key("same")}).
 		Footer(func(*filament.Context) ([]filament.Component, error) {
 			t.Fatal("slot callback ran at startup")
 			return nil, nil
