@@ -19,7 +19,7 @@ Establish current behaviour from merged code, tests, docs and conformance cases.
 
 ## Differing from Classic
 
-Neo may differ where Livewire, Alpine or CSP mechanics don't carry over, or where a different structure is clearly better. Ask the user before introducing a difference. Ask before you start, or as soon as you find one mid-task. Show the Classic call site, the proposed Neo call site, what the difference buys, and any limitation that could change the decision. Classic is sometimes inconsistent with itself; propose a fix the same way instead of choosing silently. A difference already in Neo isn't necessarily deliberate; when you can't tell, ask.
+Neo may differ where Livewire, Alpine or CSP mechanics don't carry over, or where a different structure is clearly better. Ask the user before introducing a difference. Ask before you start, or as soon as you find one mid-task. Show the Classic call site, the proposed Neo call site, what the difference buys, and any limitation that could change the decision. Classic is sometimes inconsistent with itself; propose a fix the same way instead of choosing silently. A difference already in Neo isn't necessarily deliberate; when you can't tell, ask. That includes a Neo-only object that holds settings Classic puts somewhere else: list each setting where Classic has it, and propose moving it back unless the object needs it.
 
 Examples of deliberate differences (not a complete list; don't add to it):
 
