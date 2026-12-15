@@ -45,7 +45,7 @@ Form::new("settings")
         .schema([TextInput::new("city")])])
 ```
 
-- A form's key is the one you pass to `Form::new()`.
+- A form's key is the one you pass to `Form::new()`, unless you replace it with `key()`.
 - A field's key is its name, unless you set another with `key()`.
 - Components without a key, such as most sections, add nothing to the keys inside them.
 - The page is the root, with no key.

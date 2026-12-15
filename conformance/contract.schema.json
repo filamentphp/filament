@@ -2886,6 +2886,9 @@
         "FormProps": {
             "type": "object",
             "properties": {
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
                 "state": {
                     "type": "object",
                     "additionalProperties": {

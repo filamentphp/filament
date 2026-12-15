@@ -925,8 +925,8 @@ type ownFlags struct {
 	hiddenWhen, disabledWhen *expressionNode
 }
 
-// settings returns the entry's own hidden and disabled settings: a field's
-// or a [ComponentBase]'s, or neither for a form or a repeater item.
+// settings returns the entry's own hidden and disabled settings: a field's,
+// a [ComponentBase]'s or a form's, or neither for a repeater item.
 func (e *entry) settings() (hidden, disabled Prop[bool]) {
 	if e.field != nil {
 		return e.field.hidden, e.field.disabled
@@ -934,6 +934,10 @@ func (e *entry) settings() (hidden, disabled Prop[bool]) {
 
 	if settings := settingsOf(e.component); settings != nil {
 		return settings.hidden, settings.disabled
+	}
+
+	if form := e.form(); form != nil {
+		return form.hidden, form.disabled
 	}
 
 	return hidden, disabled

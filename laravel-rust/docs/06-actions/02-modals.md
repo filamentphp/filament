@@ -151,7 +151,7 @@ Keep schema and fill callbacks read-only, since they may run again on later requ
 
 Filament validates the selected form and runs its `submit_using()` callback or [model persistence](../forms/persistence) before calling `apply_using()`. The callback updates only the immediate parent draft, without submitting it.
 
-Use `submit_result_using()` to return a result from the form, then read it using `context.submit_result()`. Return only results that are safe to send to the browser.
+You may return a serializable result from `submit_using()` instead of `()`, then read it using `context.submit_result()`. Return only results that are safe to send to the browser.
 
 To reject a draft with [field errors](../forms/overview#returning-validation-errors-from-the-submit-handler), return `laravel::validation::InvalidInput` before saving it.
 

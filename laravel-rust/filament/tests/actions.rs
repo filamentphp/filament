@@ -901,7 +901,7 @@ async fn only_the_isolated_forms_submit_handler_merges_submitter_and_opening_arg
             .label(|context: Context| async move {
                 Ok(context.arguments()["title"].as_str().unwrap().to_owned())
             })])
-        .submit_result_using(|context, data: Rename| async move {
+        .submit_using(|context, data: Rename| async move {
             assert_eq!(data.title, "Edited");
             assert_eq!(context.get("title"), "Edited");
             Ok(context.arguments().clone())
@@ -1475,7 +1475,7 @@ async fn same_key_forms_have_distinct_subjects_and_failed_handoffs_discard_owner
     });
     let saving = editor
         .clone()
-        .submit_result_using(|context: Context, data: Rename| async move {
+        .submit_using(|context: Context, data: Rename| async move {
             assert_eq!(context.subject::<usize>()?.as_deref(), Some(&7));
             Ok(format!("Saved {}", data.title))
         });
@@ -1534,7 +1534,7 @@ async fn same_key_forms_have_distinct_subjects_and_failed_handoffs_discard_owner
 async fn failures_after_a_successful_submission_stop_further_writes_at_the_submitted_depth() {
     let editor = Form::new("editor")
         .schema([TextInput::new("title").required(true)])
-        .submit_result_using(|_, data: Rename| async move {
+        .submit_using(|_, data: Rename| async move {
             Ok(if data.title == "Submit" { u128::MAX } else { 1 })
         });
     let modal = Modal::new().schema([editor]).apply_using(

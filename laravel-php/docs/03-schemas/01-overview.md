@@ -53,7 +53,7 @@ Form::make('settings')
     ]);
 ```
 
-- A form's key is the one you pass to `Form::make()`.
+- A form's key is the one you pass to `Form::make()`, unless you replace it with `key()`.
 - A field's key is its name, unless you set another with `key()`.
 - Components without a key, such as most sections, add nothing to the keys inside them.
 - The page is the root, with no key.

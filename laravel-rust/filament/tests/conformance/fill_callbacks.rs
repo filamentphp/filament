@@ -117,8 +117,10 @@ fn restored() -> Form {
                 )),
         ))
         .submit_using(|_, data: Value| async move {
-            Err(InvalidInput::new()
-                .with("outer", data["outer"].to_string())
-                .into())
+            Err::<(), _>(
+                InvalidInput::new()
+                    .with("outer", data["outer"].to_string())
+                    .into(),
+            )
         })
 }

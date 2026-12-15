@@ -69,7 +69,7 @@ TextInput::make('email')
 
 ### Running a hook on a component
 
-Sections, repeaters and custom components accept `afterStateUpdated()` too. Their hooks run once, after the hooks of the fields inside them, innermost first. Their old value is `null`.
+Forms, sections, repeaters and custom components accept `afterStateUpdated()` too. Their hooks run once, after the hooks of the fields inside them, innermost first, so a form's hooks run last. Their old value is `null`.
 
 ## Rendering only some components again
 

@@ -72,6 +72,11 @@ class Form extends Component
         return $this;
     }
 
+    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null): static
+    {
+        throw new LogicException('A form starts a fresh state boundary. Put the relationship on a layout inside the form.');
+    }
+
     public function persistence(?ModelPersistence $mapping): static
     {
         $this->persistence = $mapping;
@@ -190,6 +195,11 @@ class Form extends Component
             ->withExpressionValues(static fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
         $surfaces = $this->renderOwnSurfaces($context, $state, $tree);
         $props = ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label];
+
+        if (($attributes = $this->getExtraAttributes($context->at(clone $state))) !== []) {
+            $props['extraAttributes'] = $attributes;
+        }
+
         $schema = $tree->render($context, $state);
 
         if ($withLocalItems && $tree->hasCollections() && ! $isDisabled && $this->isDisabled === false
@@ -761,7 +771,7 @@ class Form extends Component
                 $collectionUpdated = $collectionUpdated || $field->isCollectionField();
 
                 foreach ([...$field->ancestors, $field] as $ancestor) {
-                    if ($ancestor->component->getAfterStateUpdated() !== []) {
+                    if ($this->afterStateUpdated !== [] || $ancestor->component->getAfterStateUpdated() !== []) {
                         $hooked++;
                         $collectionHooked = $collectionHooked || $field->isCollectionField();
 
@@ -1109,6 +1119,7 @@ class Form extends Component
     protected function bubble(Context $context, FormState $state, string $key, array $updated, ?ResolvedComponent $changedComponent, ?array &$memo, array &$ran, ?string $pendingMethod = null): void
     {
         $limit = null;
+        $changed = false;
 
         for ($runs = 0; ; $runs++) {
             [, $tree, $fields] = $this->resolved($context, $state, $key, $memo);
@@ -1128,7 +1139,11 @@ class Form extends Component
 
             if ($changedComponent !== null && ($entry = $tree->survivingOwner($changedComponent))) {
                 $chains['method'] = [...$entry->ancestors, $entry];
-            } elseif ($pendingMethod !== null && ($entry = $tree->find($pendingMethod))) {
+            }
+
+            $changed = $changed || $chains !== [];
+
+            if ($pendingMethod !== null && ($entry = $tree->find($pendingMethod))) {
                 $chains['method'] = $entry->ancestors;
             }
 
@@ -1153,6 +1168,11 @@ class Form extends Component
             }
 
             if ($pending === []) {
+                if ($changed && $this->afterStateUpdated !== [] && ! isset($ran['form'])) {
+                    $ran['form'] = true;
+                    $this->callAfterStateUpdated($context->withoutItem()->at($state));
+                }
+
                 return;
             }
 
@@ -1489,7 +1509,7 @@ class Form extends Component
             $targets[$methodEntry->key] = $methodEntry;
 
             foreach ([...$methodEntry->ancestors, $methodEntry] as $ancestor) {
-                if ($ancestor->component->getAfterStateUpdated() !== []) {
+                if ($ancestor->component->getAfterStateUpdated() !== [] || $this->afterStateUpdated !== []) {
                     $full = true;
 
                     break;

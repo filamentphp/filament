@@ -1037,3 +1037,24 @@ test('`autofocus` focuses a field when the page loads but not when it appears la
         '',
     )
 })
+
+test('a form element receives its extra attributes beside its own class', async (context) => {
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: {
+                state: { name: '' },
+                submitActionLabel: 'Save',
+                extraAttributes: { class: 'compact', 'data-step': 'one' },
+            },
+            schema: [field('name', 'Name')],
+        },
+    ])
+    const form = page.locator('form')
+
+    await expect(form).toHaveAttribute('data-step', 'one')
+    await expect(form).toHaveClass(/(^| )fi-fo( |$)/)
+    await expect(form).toHaveClass(/(^| )compact( |$)/)
+    await expect(form.getByRole('textbox', { name: 'Name' })).toBeVisible()
+})

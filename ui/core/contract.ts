@@ -667,6 +667,7 @@ export interface UnorderedListProps {
 
 /** The `props` of a `form` component. Its fields are in its `schema`. */
 export interface FormProps {
+    extraAttributes?: ExtraAttributes
     /** Each field's initial value, by state path, such as `address.city`. */
     state: Record<string, FormValue>
     submitActionLabel: string | null

@@ -56,7 +56,7 @@ forms.NewForm("settings").
 	})
 ```
 
-- A form's key is the one you pass to `forms.NewForm()`.
+- A form's key is the one you pass to `forms.NewForm()`, unless you replace it with `Key()`.
 - A field's key is its name, unless you set another with `Key()`.
 - Components without a key, such as most sections, add nothing to the keys inside them.
 - The page is the root, with no key.

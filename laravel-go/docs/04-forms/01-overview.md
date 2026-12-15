@@ -82,6 +82,34 @@ Each field also validates its own settings, such as a text input's `MaxLength()`
 
 The [validation](validation) page lists every validation rule method, such as `In()`, `Unique()` and `RequiredIf()`.
 
+## Disabling or hiding a form
+
+You may disable every field inside a form using the `Disabled()` method, and hide the form using `Hidden()` or `Visible()`. A disabled form can't be submitted, and a hidden form's methods return `404`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewForm("settings").
+	Disabled(true)
+```
+
+<DynamicSetting language="go" methods="Disabled() Hidden() Visible()" expressions="server" />
+
+### Adding extra HTML attributes to a form
+
+You may pass extra HTML attributes to the form element using the `ExtraAttributes()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewForm("settings").
+	ExtraAttributes(map[string]string{"class": "max-w-xl"})
+```
+
+Calling `ExtraAttributes()` again replaces the previous attributes. Use `MergeExtraAttributes()` to add to them instead.
+
+<DynamicSetting language="go" methods="ExtraAttributes()" expressions="none" />
+
 ## Setting a field's label
 
 A field's label comes from its name until you set one, so `support_email` is labelled "Support email". You may set another using the `Label()` method:

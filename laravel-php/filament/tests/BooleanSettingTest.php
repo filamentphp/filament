@@ -18,6 +18,7 @@ use Illuminate\Http\Request;
  */
 const UNEXERCISED_BOOLEAN_SETTINGS = [
     Field::class . '::relationship' => 'A field rejects any relationship condition, so its condition never holds an expression.',
+    Form::class . '::relationship' => 'A form rejects any relationship, which goes on a layout inside it.',
 ];
 
 function isUnexercisedBooleanSetting(string $class, string $method): bool

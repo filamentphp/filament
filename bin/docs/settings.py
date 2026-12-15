@@ -36,6 +36,8 @@ language_only_settings = {
     ("Select", "enum"): (("php",), "V11: Rust and Go pass an enum's values to `one_of()` and `In()`"),
     ("NavigationGroup", "label"): (("php",), "D12: Rust and Go name a navigation group when they make it"),
     ("Schema", "components"): (("php", "go"), "R7: a Rust schema is made from its components"),
+    ("Form", "relationship"): (("php",), "Forms own state through subjects and persistence; PHP rejects a form's relationship, which goes on a layout inside it"),
+    ("Form", "submit_result_using"): (("go",), "Go can't infer a submit handler's values type through one setter that takes both handler shapes"),
     **{
         ("*", f"merge_{name}"): (("rust", "go"), "PHP and Classic pass `merge: true`; a per-call argument is its own method")
         for name in ("extra_attributes", "extra_input_attributes", "extra_field_wrapper_attributes", "extra_entry_wrapper_attributes")

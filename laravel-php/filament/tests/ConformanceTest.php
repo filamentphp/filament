@@ -521,6 +521,12 @@ class ConformanceFixture
             static::entriesPage(),
             static::textEntriesPage(),
             static::repeatableEntriesPage(),
+            Page::make('form-settings')->content([
+                Form::make('draft')->key('shown')->extraAttributes(['class' => 'compact', 'data-step' => 'one'])->schema([TextInput::make('name')]),
+                Form::make('concealed')->hidden()->submitUsing(static fn (): null => null)->schema([TextInput::make('name')]),
+                Form::make('absent')->visible(false)->submitUsing(static fn (): null => null)->schema([TextInput::make('name')]),
+                Form::make('locked')->disabled()->submitUsing(static fn (): null => null)->schema([TextInput::make('name')]),
+            ]),
             static::fieldBasesPage(),
             static::fieldWrapperPage(),
             static::entryWrapperPage(),
@@ -1561,7 +1567,7 @@ class ConformanceFixture
                 $node('card', 'card')->statePath('card')->schema(static fn (): array => [TextInput::make('title')->default('Untitled')]),
                 $node('cloak', 'cloak')->methods(['ping' => Method::make(static fn (): string => 'pong')])->hidden(static fn (): bool => true),
             ]),
-            Form::make('bubbling')->schema([
+            Form::make('bubbling')->afterStateUpdated($log('form'))->schema([
                 TextInput::make('log'), Section::make('Outer')->afterStateUpdated($log('outer'))->schema([
                     Section::make('Inner')->afterStateUpdated($log('inner'))->schema([
                         TextInput::make('a')->afterStateUpdated($log('a')), TextInput::make('b')->afterStateUpdated($log('b')),

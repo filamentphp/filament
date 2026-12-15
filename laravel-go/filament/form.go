@@ -54,6 +54,70 @@ type formSettings struct {
 	maxItemsForProcessing Prop[int]
 	subject               subjectSetting
 	persistence           *persistentForm
+	hidden                Prop[bool]
+	disabled              Prop[bool]
+	extraAttributes       []Prop[map[string]string]
+	afterUpdated          func(ctx *Context) error
+}
+
+// Key replaces the key that addresses the form and, after it, the components
+// inside it.
+func (f *FormBase[Self]) Key(key string) Self {
+	f.key = key
+
+	return f.self
+}
+
+// Hidden sets whether the form and everything inside it are hidden: a bool, a
+// callback that works it out from ctx each time the page renders or the form
+// runs a method, or an [Expression]. A hidden form keeps its place, and its
+// methods respond with a 404.
+func (f *FormBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) | Expression[bool]](hidden V) Self {
+	f.hidden = NewProp[bool](hidden)
+
+	return f.self
+}
+
+// Visible sets whether the form shows, the opposite of [FormBase.Hidden].
+func (f *FormBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Expression[bool]](visible V) Self {
+	f.hidden = not(NewProp[bool](visible))
+
+	return f.self
+}
+
+// Disabled sets whether every field inside the form is disabled, and takes
+// what Hidden takes. A disabled form can't be submitted, and its writing
+// methods respond with a 403.
+func (f *FormBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error) | Expression[bool]](disabled V) Self {
+	f.disabled = NewProp[bool](disabled)
+
+	return f.self
+}
+
+// ExtraAttributes sets HTML attributes for the form element, replacing those
+// set before: a map, or a callback that works it out from ctx.
+func (f *FormBase[Self]) ExtraAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	f.extraAttributes = []Prop[map[string]string]{attributeSetting(attributes)}
+
+	return f.self
+}
+
+// MergeExtraAttributes adds HTML attributes for the form element to those set
+// before, as [FormBase.ExtraAttributes] takes them. A later class joins an
+// earlier one, and other names replace earlier values.
+func (f *FormBase[Self]) MergeExtraAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	f.extraAttributes = append(f.extraAttributes, attributeSetting(attributes))
+
+	return f.self
+}
+
+// AfterStateUpdated runs hook after a field inside the form changes, once a
+// request, after the hooks of the components inside it. Each call adds a hook,
+// which runs after those added before.
+func (f *FormBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
+	f.afterUpdated = chainHooks(f.afterUpdated, hook)
+
+	return f.self
 }
 
 // Surface registers a surface owned by the whole form's draft.
@@ -238,6 +302,7 @@ func (f *FormBase[Self]) Node() Node {
 // formProps are the props of a form, as `FormProps` in `ui/core/contract.ts`
 // types them.
 type formProps struct {
+	ExtraAttributes   map[string]any `json:"extraAttributes,omitempty"`
 	State             map[string]any `json:"state"`
 	SubmitActionLabel any            `json:"submitActionLabel"`
 	LocalItems        *localItems    `json:"localItems,omitempty"`
@@ -309,13 +374,18 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		return wireNode{}, err
 	}
 
+	attributes, err := resolveAttributes(at(ctx, around, state), f.extraAttributes)
+	if err != nil {
+		return wireNode{}, err
+	}
+
 	surfaces, err := f.surfaces.render(at(ctx, around, state))
 
 	return wireNode{
 		Type:         "form",
 		Key:          key,
 		ColumnSpan:   f.columnSpan,
-		Props:        formProps{State: held, SubmitActionLabel: wire.TextOrNull(submitActionLabel), LocalItems: f.localItems(ctx, resolved, children)},
+		Props:        formProps{ExtraAttributes: attributes, State: held, SubmitActionLabel: wire.TextOrNull(submitActionLabel), LocalItems: f.localItems(ctx, resolved, children)},
 		Schema:       children,
 		SchemaLayout: f.childLayout.apply(f.schema.wireLayout()),
 		Surfaces:     surfaces,
@@ -885,9 +955,11 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 	// Each hook may change which fields there are, so the form resolves
 	// again after each, and the browser decides how many there are.
 	hooked := 0
+	formHooked := f.afterUpdated != nil
+	formHookRan := false
 
 	for _, path := range updated {
-		if slices.ContainsFunc(resolved.fieldsAt(path), resolved.hasHooks) {
+		if fields := resolved.fieldsAt(path); formHooked && len(fields) > 0 || slices.ContainsFunc(fields, resolved.hasHooks) {
 			hooked++
 		}
 	}
@@ -913,7 +985,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 		for _, index := range resolved.fieldsAt(path) {
 			if resolved.entries[index].itemSchema() != nil {
 				render.collectionWrite = true
-				if resolved.hasHooks(index) {
+				if formHooked || resolved.hasHooks(index) {
 					render.add(nil)
 				}
 			}
@@ -944,7 +1016,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 			// Record shared ancestors now, but don't trigger the action's own
 			// hooks until it writes. `runMethod()` resolves it again afterwards.
 			bubbling = append(bubbling, change{components: []*entry{write.validatingAction}, pendingMethod: true})
-			if err := f.runBubbled(called, key, bubbling); err != nil {
+			if err := f.runBubbled(called, key, bubbling, &formHookRan); err != nil {
 				return applied{}, true, err
 			}
 			methodChange = bubbling[len(updated)]
@@ -982,7 +1054,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 		render.add(nil)
 	}
 
-	if err := f.runBubbled(called, key, bubbling); err != nil {
+	if err := f.runBubbled(called, key, bubbling, &formHookRan); err != nil {
 		return applied{}, true, err
 	}
 
@@ -1321,7 +1393,7 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	render.collectionWrite = render.collectionWrite || index >= 0 && after.entries[index].itemSchema() != nil
 	// A field's method, such as a repeater's, changes only the field, unless
 	// hooks change more.
-	if !subjectsChanged && index >= 0 && after.entries[index].field != nil && !after.hasHooks(index) && nested == nil {
+	if !subjectsChanged && index >= 0 && after.entries[index].field != nil && f.afterUpdated == nil && !after.hasHooks(index) && nested == nil {
 		render.add([]string{request.Component})
 	} else {
 		render.add(nil)

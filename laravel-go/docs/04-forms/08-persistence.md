@@ -117,7 +117,7 @@ forms.NewRepeater("comments").
 	})
 ```
 
-For a has-one relationship, call `Relationship[models.Post, models.PostMetadata]("Metadata")` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name, such as `metadata`.
+For a has-one relationship, call `Relationship[models.Post, models.PostMetadata]("Metadata")` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name, such as `metadata`. A form has no `Relationship()` of its own: it starts a fresh state boundary, so put the relationship on a section inside it.
 
 The relationship must be a `has_one` or `has_many` field declared with the `model` tag on the owning model. The form around it needs root persistence, or the relationship only gives callbacks the related records without saving them.
 

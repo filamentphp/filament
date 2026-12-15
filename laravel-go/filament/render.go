@@ -138,11 +138,26 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 	}
 
 	if form := entry.form(); form != nil {
+		flags, err := t.own(ctx, index, state)
+		if err != nil {
+			return wireNode{}, err
+		}
+
+		if here.where.rendersHidden || flags.hidden && flags.hiddenWhen == nil {
+			node := hiddenNode("form")
+			node.Key = entry.key
+
+			return node, nil
+		}
+
 		// A form inside a disabled component is disabled, and the browser
 		// can't follow that.
-		disabled := here.where.disabled
+		disabled := here.where.disabled || flags.disabled
 
-		return form.render(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, t.fillTargets[entry.key])
+		node, err := form.render(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, t.fillTargets[entry.key])
+		node.HiddenWhen = flags.hiddenWhen
+
+		return node, err
 	}
 
 	layout := entry.schemaLayout

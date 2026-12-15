@@ -193,6 +193,7 @@ fn fixture() -> Panel {
         entries::page(),
         entries::text(),
         entries::repeatable(),
+        form_settings(),
         subjects::page(),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
@@ -1172,10 +1173,12 @@ fn reject_rows() -> Form {
                 .default_items(0)
                 .schema([TextInput::new("email")])])])
         .submit_using(|_, _: Value| async {
-            Err(InvalidInput::new()
-                .with("teams.0.members.1.email", "Already taken.")
-                .with("teams.4.members.0.email", "Unknown team.")
-                .into())
+            Err::<(), _>(
+                InvalidInput::new()
+                    .with("teams.0.members.1.email", "Already taken.")
+                    .with("teams.4.members.0.email", "Unknown team.")
+                    .into(),
+            )
         })
 }
 
@@ -1849,12 +1852,14 @@ fn lifecycle() -> Form {
             }),
         )
         .submit_using(|_, values: Value| async move {
-            Err(InvalidInput::new()
-                .with("name", values["name"].as_str().expect("name"))
-                .with("fallback", values["fallback"].as_str().expect("fallback"))
-                .with("editable", values["editable"].as_str().expect("editable"))
-                .with("trace", values["trace"].as_str().expect("trace"))
-                .into())
+            Err::<(), _>(
+                InvalidInput::new()
+                    .with("name", values["name"].as_str().expect("name"))
+                    .with("fallback", values["fallback"].as_str().expect("fallback"))
+                    .with("editable", values["editable"].as_str().expect("editable"))
+                    .with("trace", values["trace"].as_str().expect("trace"))
+                    .into(),
+            )
         })
 }
 
@@ -4205,6 +4210,25 @@ fn bubbling() -> Form {
                     .schema([TextInput::new("y")])]),
         ),
     )
+    .after_state_updated(log("form"))
+}
+
+/// Forms with a replaced key and extra attributes, hidden, invisible and disabled.
+fn form_settings() -> Page {
+    let form = |key: &str| {
+        Form::new(key)
+            .schema([TextInput::new("name")])
+            .submit_using(|_, _: Value| async { Ok(()) })
+    };
+
+    Page::new("form-settings").content([
+        form("draft")
+            .key("shown")
+            .extra_attributes([("class", "compact"), ("data-step", "one")]),
+        form("concealed").hidden(true),
+        form("absent").visible(false),
+        form("locked").disabled(true),
+    ])
 }
 
 /// The second fixture panel, whose pages sort, group and hide their navigation items.

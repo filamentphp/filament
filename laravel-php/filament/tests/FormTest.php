@@ -68,6 +68,11 @@ it('rejects nonempty `statePath()` on fields and forms while allowing an empty p
     }
 });
 
+it('rejects `relationship()` on a form, which starts a fresh state boundary', function (): void {
+    expect(static fn () => Form::make('profile')->relationship('profile'))
+        ->toThrow(LogicException::class, 'Put the relationship on a layout inside the form.');
+});
+
 it('rejects children and schema callbacks on text inputs without evaluating them', function (): void {
     foreach ([[], Schema::make()] as $schema) {
         $field = TextInput::make('title');

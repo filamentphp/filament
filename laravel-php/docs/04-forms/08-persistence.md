@@ -90,7 +90,7 @@ Repeater::make('comments')
     ]);
 ```
 
-For a has-one relationship, call `relationship('metadata')` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name.
+For a has-one relationship, call `relationship('metadata')` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name. A form has no `relationship()` of its own: it starts a fresh state boundary, so put the relationship on a section inside it.
 
 The relationship method must be public, take no arguments and declare a `HasOne` or `HasMany` return type. The form around it needs root persistence, or the relationship only gives callbacks the related records without saving them.
 

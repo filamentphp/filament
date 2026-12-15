@@ -698,8 +698,8 @@ impl Tree {
     }
 
     /// Whether the entry `index` is hidden, and whether it's disabled, by its own settings,
-    /// for `state`: a field's or a component's, worked out once for the values the tree was
-    /// resolved for, or neither for a form or a repeater item.
+    /// for `state`, worked out once for the values the tree was resolved for. A repeater
+    /// item has neither setting.
     pub(crate) async fn own(
         &self,
         index: usize,
@@ -710,7 +710,8 @@ impl Tree {
         let (hidden, disabled) = match entry.component.as_ref().map(|component| &*component.0) {
             Some(Inner::Field(field)) => (&field.base().hidden, &field.base().disabled),
             Some(Inner::Node(node)) => (&node.hidden, &node.disabled),
-            _ => return Ok(OwnFlags::default()),
+            Some(Inner::Form(form)) => (&form.hidden, &form.disabled),
+            None => return Ok(OwnFlags::default()),
         };
 
         let authorized = match entry.component.as_ref().map(|component| &*component.0) {
@@ -1154,12 +1155,24 @@ impl Tree {
                     })
                 }
                 Inner::Form(form) => {
-                    let disabled = self.inherited(index, context, state).await?.disabled;
-                    form.render(
-                        &context.disabled_around(disabled),
-                        entry.key.as_deref().unwrap_or_default(),
-                    )
-                    .await
+                    let own = self.own(index, context, state).await?;
+                    let inherited = self.inherited(index, context, state).await?;
+                    if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
+                        return Ok(Node {
+                            kind: "form".to_owned(),
+                            key: entry.key.clone(),
+                            hidden: true,
+                            ..Node::default()
+                        });
+                    }
+                    let mut node = form
+                        .render(
+                            &context.disabled_around(inherited.disabled || own.disabled),
+                            entry.key.as_deref().unwrap_or_default(),
+                        )
+                        .await?;
+                    node.hidden_when = own.hidden_when;
+                    Ok(node)
                 }
                 Inner::Field(field) => {
                     let resolution = self.resolve_field(index, context, state).await?;

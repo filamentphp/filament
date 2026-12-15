@@ -30,6 +30,7 @@ import {
     hasValidationErrors,
     type WriteOptions,
 } from './form-updates'
+import { withInputAttributes } from './input-attributes'
 import { Schema } from './schema'
 import {
     fieldNames,
@@ -127,6 +128,7 @@ export function useFormContext(): FormContextValue {
  */
 export function Form({
     componentKey,
+    extraAttributes,
     state,
     localItems,
     submitActionLabel,
@@ -469,8 +471,10 @@ export function Form({
             >
                 {/* Filament validates on the server, so the browser's own checks stay off. */}
                 <form
+                    {...withInputAttributes(extraAttributes, {
+                        className: 'fi-fo',
+                    })}
                     ref={element}
-                    className="fi-fo"
                     noValidate
                     onInputCapture={() => {
                         pendingFocus.current = null

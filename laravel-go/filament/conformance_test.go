@@ -596,6 +596,7 @@ func conformanceFixture() *filament.Panel {
 		entriesConformancePage(),
 		textEntriesConformancePage(),
 		repeatableEntriesConformancePage(),
+		formSettingsConformancePage(),
 		filament.NewPage("protected-defaults").Content([]filament.Component{
 			recordingConformanceForm("form",
 				forms.NewRepeater("items").DefaultItems(0).Schema([]filament.Component{
@@ -2699,7 +2700,20 @@ func conformanceBubbling() *forms.Form {
 		newConformanceNode("wrap", "wrap", nil).AfterStateUpdated(conformanceLog("wrap")).Schema([]filament.Component{
 			forms.NewRepeater("list").DefaultItems(0).AfterStateUpdated(conformanceLog("list")).Schema([]filament.Component{forms.NewTextInput("y")}),
 		}),
-	)
+	).AfterStateUpdated(conformanceLog("form"))
+}
+
+// formSettingsConformancePage returns forms with a replaced key and extra
+// attributes, hidden, invisible and disabled.
+func formSettingsConformancePage() *filament.Page {
+	form := func(key string) *forms.Form { return acceptingConformanceForm(key, forms.NewTextInput("name")) }
+
+	return filament.NewPage("form-settings").Content([]filament.Component{
+		form("draft").Key("shown").ExtraAttributes(map[string]string{"class": "compact", "data-step": "one"}),
+		form("concealed").Hidden(true),
+		form("absent").Visible(false),
+		form("locked").Disabled(true),
+	})
 }
 
 // TestEveryConformanceCasePasses runs the shared cases in conformance/cases,

@@ -69,6 +69,34 @@ Each field also validates its own settings, such as a text input's `max_length()
 
 The [validation](validation) page lists every validation rule method, such as `one_of()`, `unique()` and `required_if()`.
 
+## Disabling or hiding a form
+
+You may disable every field inside a form using the `disabled()` method, and hide the form using `hidden()` or `visible()`. A disabled form can't be submitted, and a hidden form's methods return `404`:
+
+```rust
+use filament::forms::Form;
+
+Form::new("settings")
+    .disabled(true)
+```
+
+<DynamicSetting language="rust" methods="disabled() hidden() visible()" expressions="server" />
+
+### Adding extra HTML attributes to a form
+
+You may pass extra HTML attributes to the form element using the `extra_attributes()` method:
+
+```rust
+use filament::forms::Form;
+
+Form::new("settings")
+    .extra_attributes([("class", "max-w-xl")])
+```
+
+Calling `extra_attributes()` again replaces the previous attributes. Use `merge_extra_attributes()` to add to them instead.
+
+<DynamicSetting language="rust" methods="extra_attributes()" expressions="none" />
+
 ## Setting a field's label
 
 A field's label comes from its name until you set one, so `support_email` is labelled "Support email". You may set another using the `label()` method:

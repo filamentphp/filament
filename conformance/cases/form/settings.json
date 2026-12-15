@@ -1,0 +1,118 @@
+{
+    "description": "A form sends its key and extra HTML attributes. A hidden or invisible form sends only its place, and its submit method returns `404`. A disabled form disables its fields, and its submit method returns `403`.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/form-settings",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "shown",
+                                    "props": {
+                                        "$etc": true,
+                                        "extraAttributes": {
+                                            "class": "compact",
+                                            "data-step": "one"
+                                        }
+                                    }
+                                },
+                                {
+                                    "type": "form",
+                                    "key": "concealed",
+                                    "hidden": true,
+                                    "props": {}
+                                },
+                                {
+                                    "type": "form",
+                                    "key": "absent",
+                                    "hidden": true,
+                                    "props": {}
+                                },
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "locked",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "text-input",
+                                            "props": {
+                                                "$etc": true,
+                                                "disabled": true
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/form-settings",
+                "json": {
+                    "component": "concealed",
+                    "method": "submit",
+                    "updated": [],
+                    "state": {
+                        "name": "Forged"
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/form-settings",
+                "json": {
+                    "component": "absent",
+                    "method": "submit",
+                    "updated": [],
+                    "state": {
+                        "name": "Forged"
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/form-settings",
+                "json": {
+                    "component": "locked",
+                    "method": "submit",
+                    "updated": [],
+                    "state": {
+                        "name": "Forged"
+                    }
+                }
+            },
+            "response": {
+                "status": 403
+            }
+        }
+    ]
+}

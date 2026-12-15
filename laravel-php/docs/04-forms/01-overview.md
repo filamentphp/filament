@@ -67,6 +67,34 @@ Each field also validates its own settings, such as a text input's `maxLength()`
 
 The [validation](validation) page lists every validation rule method, such as `in()`, `unique()` and `requiredIf()`.
 
+## Disabling or hiding a form
+
+You may disable every field inside a form using the `disabled()` method, and hide the form using `hidden()` or `visible()`. A disabled form can't be submitted, and a hidden form's methods return `404`:
+
+```php
+use Filament\Forms\Components\Form;
+
+Form::make('settings')
+    ->disabled();
+```
+
+<DynamicSetting language="php" methods="disabled() hidden() visible()" expressions="server" />
+
+### Adding extra HTML attributes to a form
+
+You may pass extra HTML attributes to the form element using the `extraAttributes()` method:
+
+```php
+use Filament\Forms\Components\Form;
+
+Form::make('settings')
+    ->extraAttributes(['class' => 'max-w-xl']);
+```
+
+Calling `extraAttributes()` again replaces the previous attributes. Pass `merge: true` to add to them instead.
+
+<DynamicSetting language="php" methods="extraAttributes()" expressions="none" />
+
 ## Setting a field's label
 
 A field's label comes from its name until you set one, so `support_email` is labelled "Support email". You may set another using the `label()` method:
