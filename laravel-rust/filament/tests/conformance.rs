@@ -836,22 +836,28 @@ fn select_siblings() -> Page {
                 Component::from(
                     Select::new("role")
                         .options(options())
-                        .fix_indistinct_state(),
+                        .fix_indistinct_state(true),
                 ),
                 Select::new("topics")
                     .multiple(true)
                     .options(options())
-                    .fix_indistinct_state()
+                    .fix_indistinct_state(true)
                     .into(),
             ]),
         ),
         Repeater::new("teams")
-            .schema([Component::from(
-                Select::new("lead")
-                    .multiple(true)
+            .schema([
+                Component::from(
+                    Select::new("lead")
+                        .multiple(true)
+                        .options(options())
+                        .disable_options_when_selected_in_sibling_repeater_items(),
+                ),
+                Select::new("team")
                     .options(options())
-                    .disable_options_when_selected_in_sibling_repeater_items(),
-            )])
+                    .fix_indistinct_state(|_: Context| async { Ok(false) })
+                    .into(),
+            ])
             .into(),
     ])])
 }

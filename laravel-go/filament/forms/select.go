@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -269,19 +270,27 @@ func (s *Select) DisableOptionWhen(disable func(ctx *filament.Context, value, la
 	return s
 }
 
-// FixIndistinctState makes choosing an option in a repeater item remove it
-// from the same select in the repeater's other items: a single select there
-// loses its value, and a multiple select loses the chosen options. It also
-// makes the select [filament.FieldBase.Distinct] and
+// FixIndistinctState sets whether choosing an option in a repeater item
+// removes it from the same select in the repeater's other items: a single
+// select there loses its value, and a multiple select loses the chosen
+// options. It takes a bool, or a callback that works it out from ctx. While it
+// holds, it also makes the select [filament.FieldBase.Distinct] and
 // [filament.FieldBase.Live].
-func (s *Select) FixIndistinctState() *Select {
-	return s.Distinct().Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
+func (s *Select) FixIndistinctState[V bool | func(ctx *filament.Context) (bool, error)](condition V) *Select {
+	fix := filament.NewProp[bool](condition)
+	fields.DistinctWhen(s, fix)
+
+	return s.Live(condition).AfterStateUpdated(func(ctx *filament.Context) error {
+		if applies, err := fix.Resolve(ctx); err != nil || !applies {
+			return err
+		}
+
 		chosen := stateTexts(ctx.Get(s.stateName))
 		if len(chosen) == 0 {
 			return nil
 		}
 
-		for path, sibling := range s.SiblingRepeaterItemStates(ctx) {
+		for path, sibling := range fields.SiblingRepeaterItemStates(ctx, s) {
 			if list, ok := sibling.([]any); ok {
 				remaining := slices.DeleteFunc(slices.Clone(list), func(item any) bool { return slices.Contains(chosen, stateText(item)) })
 				if len(remaining) != len(list) {
@@ -921,7 +930,7 @@ func (s *Select) siblingChoices(ctx *filament.Context) []string {
 
 	own := stateTexts(ctx.Get(s.stateName))
 	var choices []string
-	for _, sibling := range s.SiblingRepeaterItemStates(ctx) {
+	for _, sibling := range fields.SiblingRepeaterItemStates(ctx, s) {
 		for _, choice := range stateTexts(sibling) {
 			if !slices.Contains(own, choice) {
 				choices = append(choices, choice)

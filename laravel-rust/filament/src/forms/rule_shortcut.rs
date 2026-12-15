@@ -190,8 +190,22 @@ impl RuleShortcut {
     /// repeater's other items.
     #[must_use]
     pub fn distinct() -> Self {
-        Self::new(None, Vec::new(), |context, target| async move {
-            Ok(vec![Rule::custom(Distinct { context, target })])
+        Self::distinct_when(Prop::fixed(true))
+    }
+
+    /// A `distinct` shortcut that applies while `condition` holds.
+    #[must_use]
+    pub fn distinct_when(condition: Prop<bool>) -> Self {
+        Self::new(None, Vec::new(), move |context, target| {
+            let condition = condition.clone();
+
+            async move {
+                Ok(if condition.resolve(&context).await? {
+                    vec![Rule::custom(Distinct { context, target })]
+                } else {
+                    Vec::new()
+                })
+            }
         })
     }
 

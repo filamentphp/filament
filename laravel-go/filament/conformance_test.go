@@ -1711,11 +1711,12 @@ func conformanceSelectSiblings() *filament.Page {
 
 	return filament.NewPage("select-siblings").Content([]filament.Component{forms.NewForm("siblings").Schema([]filament.Component{
 		forms.NewRepeater("members").Schema([]filament.Component{
-			forms.NewSelect("role").Options(options).FixIndistinctState(),
-			forms.NewSelect("topics").Multiple(true).Options(options).FixIndistinctState(),
+			forms.NewSelect("role").Options(options).FixIndistinctState(true),
+			forms.NewSelect("topics").Multiple(true).Options(options).FixIndistinctState(true),
 		}),
 		forms.NewRepeater("teams").Schema([]filament.Component{
 			forms.NewSelect("lead").Multiple(true).Options(options).DisableOptionsWhenSelectedInSiblingRepeaterItems(),
+			forms.NewSelect("team").Options(options).FixIndistinctState(func(*filament.Context) (bool, error) { return false, nil }),
 		}),
 	})})
 }

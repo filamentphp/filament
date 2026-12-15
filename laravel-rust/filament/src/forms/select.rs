@@ -440,20 +440,32 @@ impl Select {
         self
     }
 
-    /// Inside a repeater item, choosing an option removes it from the same select in the
+    /// Sets whether choosing an option in a repeater item removes it from the same select in the
     /// repeater's other items: a single select there loses its value, and a multiple select
-    /// loses the chosen options. Also makes the select [`distinct()`](Self::distinct) and
+    /// loses the chosen options. It takes a `bool`, or a closure that works it out from the
+    /// [`Context`]. While it holds, it also makes the select [`distinct()`](Self::distinct) and
     /// [`live()`](Self::live).
     #[must_use]
-    pub fn fix_indistinct_state(self) -> Self {
+    pub fn fix_indistinct_state(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
         let name = self.field.name.clone();
+        self.field
+            .add_rule_shortcut(super::rule_shortcut::RuleShortcut::distinct_when(
+                condition.clone(),
+            ));
 
-        self.distinct()
-            .live(true)
+        self.live(condition.clone())
             .after_state_updated(move |context: Context| {
-                remove_from_sibling_items(&context, &name);
+                let condition = condition.clone();
+                let name = name.clone();
 
-                std::future::ready(Ok(()))
+                async move {
+                    if condition.resolve(&context).await? {
+                        remove_from_sibling_items(&context, &name);
+                    }
+
+                    Ok(())
+                }
             })
     }
 

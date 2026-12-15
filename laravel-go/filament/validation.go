@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"go.laravel.com/date"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -298,6 +299,12 @@ func (f *FieldBase[Self]) Prohibits(others ...string) Self {
 // value with another item's. A blank value, or a field outside a repeater,
 // passes.
 func (f *FieldBase[Self]) Distinct() Self {
+	return f.distinctWhen(fixed(true))
+}
+
+// distinctWhen adds the rule Distinct adds, which applies while condition
+// holds.
+func (f *FieldBase[Self]) distinctWhen(condition Prop[bool]) Self {
 	settings := &f.fieldSettings
 
 	return f.Rules(func(ctx *Context) ([]validation.Rule, error) {
@@ -305,7 +312,11 @@ func (f *FieldBase[Self]) Distinct() Self {
 			return nil, nil
 		}
 
-		siblings := slices.Collect(maps.Values(f.SiblingRepeaterItemStates(ctx)))
+		if applies, err := condition.Resolve(ctx); err != nil || !applies {
+			return nil, err
+		}
+
+		siblings := slices.Collect(maps.Values(f.siblingRepeaterItemStates(ctx)))
 
 		required, err := settings.required.Resolve(ctx)
 		if err != nil {
@@ -318,11 +329,10 @@ func (f *FieldBase[Self]) Distinct() Self {
 	})
 }
 
-// SiblingRepeaterItemStates returns the field's value in each other item of
+// siblingRepeaterItemStates returns the field's value in each other item of
 // the repeater around it, even through layout components, keyed by the
-// field's state path in that item, which [Context.Set] takes with a leading
-// "/". Outside a repeater it's empty.
-func (f *FieldBase[Self]) SiblingRepeaterItemStates(ctx *Context) map[string]any {
+// field's state path in that item. Outside a repeater it's empty.
+func (f *FieldBase[Self]) siblingRepeaterItemStates(ctx *Context) map[string]any {
 	if ctx.ParentRepeater() == nil {
 		return nil
 	}
@@ -339,6 +349,33 @@ func (f *FieldBase[Self]) SiblingRepeaterItemStates(ctx *Context) map[string]any
 	}
 
 	return states
+}
+
+// siblingField is a field built on [FieldBase], which internal/fields reaches.
+type siblingField interface {
+	siblingRepeaterItemStates(ctx *Context) map[string]any
+	distinctWhenCondition(condition Prop[bool])
+}
+
+func (f *FieldBase[Self]) distinctWhenCondition(condition Prop[bool]) { f.distinctWhen(condition) }
+
+func init() {
+	fields.SiblingRepeaterItemStates = func(ctx context.Context, field any) map[string]any {
+		c, isContext := ctx.(*Context)
+		sibling, isField := field.(siblingField)
+		if !isContext || !isField {
+			return nil
+		}
+
+		return sibling.siblingRepeaterItemStates(c)
+	}
+	fields.DistinctWhen = func(field any, condition any) {
+		sibling, isField := field.(siblingField)
+		prop, isProp := condition.(Prop[bool])
+		if isField && isProp {
+			sibling.distinctWhenCondition(prop)
+		}
+	}
 }
 
 // databaseRules holds what the setters prefixed Unique and Exists set, which

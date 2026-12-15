@@ -1138,6 +1138,7 @@ class ConformanceFixture
             ]),
             Repeater::make('teams')->schema([
                 Select::make('lead')->multiple()->options($options)->disableOptionsWhenSelectedInSiblingRepeaterItems(),
+                Select::make('team')->options($options)->fixIndistinctState(static fn (): bool => false),
             ]),
         ])]);
     }
