@@ -176,6 +176,13 @@ impl Form {
         self
     }
 
+    /// Removes all hooks added to this form with `after_state_updated()`.
+    #[must_use]
+    pub fn clear_after_state_updated_hooks(mut self) -> Self {
+        self.after_state_updated = None;
+        self
+    }
+
     /// Replaces or removes a modal owned by this form, in its draft scope.
     #[must_use]
     pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<Modal>>) -> Self {

@@ -626,6 +626,13 @@ func (f *FieldBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self 
 	return f.self
 }
 
+// ClearAfterStateUpdatedHooks removes all hooks added to this field with AfterStateUpdated.
+func (f *FieldBase[Self]) ClearAfterStateUpdatedHooks() Self {
+	f.afterUpdated = nil
+
+	return f.self
+}
+
 // Live sends the field's changes to the server at once, through its form's
 // afterStateUpdated method, runs its AfterStateUpdated hook and those of
 // other changed fields, and renders the form again, so every setting whose

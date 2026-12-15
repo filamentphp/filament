@@ -667,6 +667,13 @@ macro_rules! field_builders {
                 self
             }
 
+            /// Removes all hooks added to this field with `after_state_updated()`.
+            #[must_use]
+            pub fn clear_after_state_updated_hooks(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).after_state_updated = None;
+                self
+            }
+
             /// Sends the field's changes to the server at once, runs its
             /// [`after_state_updated()`](Self::after_state_updated) hook and those of other
             /// changed fields, and renders the form again, so every setting whose closure

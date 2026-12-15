@@ -206,6 +206,7 @@ it('rejects layout and state settings on actions and groups', function (string $
         ->and(fn () => $trigger->slot('footer', $unused))->toThrow(LogicException::class)
         ->and(fn () => $trigger->statePath('details'))->toThrow(LogicException::class)
         ->and(fn () => $trigger->afterStateUpdated($unused))->toThrow(LogicException::class)
+        ->and(fn () => $trigger->clearAfterStateUpdatedHooks())->toThrow(LogicException::class)
         ->and(fn () => $trigger->relationship('details', $unused, $unused))->toThrow(LogicException::class);
 })->with([Action::class, ActionGroup::class]);
 

@@ -50,7 +50,9 @@ You may run a hook after a field changes using the `afterStateUpdated()` method.
 
 <DynamicSetting language="php" methods="afterStateUpdated()" expressions="none" />
 
-Calling it again adds another hook, which runs after the earlier ones, and `null` removes them all. Hidden and disabled fields don't run their hooks. The browser can replay a change, so keep hooks free of side effects outside the form.
+Calling it again adds another hook, which runs after the earlier ones. To remove all hooks registered so far on the same component, use `clearAfterStateUpdatedHooks()` or `afterStateUpdated(null)`.
+
+Hidden and disabled fields don't run their hooks. The browser can replay a change, so keep hooks free of side effects outside the form.
 
 ### Reading the value before the change
 

@@ -63,7 +63,9 @@ You may run a hook after a field changes using the `after_state_updated()` metho
 
 <DynamicSetting language="rust" methods="after_state_updated()" expressions="none" />
 
-Calling it again adds another hook, which runs after the earlier ones, and hooks can't be removed once added. Hidden and disabled fields don't run their hooks. The browser can replay a change, so keep hooks free of side effects outside the form.
+Calling it again adds another hook, which runs after the earlier ones. To remove all hooks registered so far on the same component, use `clear_after_state_updated_hooks()`.
+
+Hidden and disabled fields don't run their hooks. The browser can replay a change, so keep hooks free of side effects outside the form.
 
 ### Reading the value before the change
 

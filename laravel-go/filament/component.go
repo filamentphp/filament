@@ -22,6 +22,7 @@ type componentSettings struct {
 	slots                 []*slot
 	extraAttributes       []Prop[map[string]string]
 	afterUpdated          func(ctx *Context) error
+	afterUpdatedSet       bool
 	hidden                Prop[bool]
 	disabled              Prop[bool]
 	subject               subjectSetting
@@ -362,6 +363,15 @@ func (s *slot) Node() Node {
 // nil hook.
 func (c *ComponentBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
 	c.afterUpdated = chainHooks(c.afterUpdated, hook)
+	c.afterUpdatedSet = true
+
+	return c.self
+}
+
+// ClearAfterStateUpdatedHooks removes all hooks added to this component with AfterStateUpdated.
+func (c *ComponentBase[Self]) ClearAfterStateUpdatedHooks() Self {
+	c.afterUpdated = nil
+	c.afterUpdatedSet = true
 
 	return c.self
 }

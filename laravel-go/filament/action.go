@@ -70,8 +70,8 @@ func (c *componentSettings) validateActionSettings() error {
 		return errors.New("actions and action groups cannot set Columns, Gap or Dense")
 	case c.statePathSet:
 		return errors.New("actions and action groups cannot set StatePath")
-	case c.afterUpdated != nil:
-		return errors.New("actions and action groups cannot register AfterStateUpdated hooks")
+	case c.afterUpdatedSet:
+		return errors.New("actions and action groups cannot register or clear AfterStateUpdated hooks")
 	case c.relationship != nil || c.relationshipBinding.hasCondition || c.relationshipBinding.hasPersistence:
 		return errors.New("actions and action groups cannot configure a Relationship")
 	}

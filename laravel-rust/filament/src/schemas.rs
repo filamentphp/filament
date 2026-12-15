@@ -402,6 +402,13 @@ macro_rules! component_builders {
                 self
             }
 
+            /// Removes all hooks added to this component with `after_state_updated()`.
+            #[must_use]
+            pub fn clear_after_state_updated_hooks(mut self) -> Self {
+                self.component = self.component.clear_after_state_updated_hooks();
+                self
+            }
+
             /// Sets whether every field inside the component is disabled, as
             /// [`CustomComponent::disabled`]($crate::schemas::CustomComponent::disabled) takes it.
             #[must_use]
@@ -1184,6 +1191,13 @@ impl CustomComponent {
             self.after_state_updated.take(),
             AfterStateUpdated::new(hook),
         );
+        self
+    }
+
+    /// Removes all hooks added to this component with `after_state_updated()`.
+    #[must_use]
+    pub fn clear_after_state_updated_hooks(mut self) -> Self {
+        self.after_state_updated = None;
         self
     }
 

@@ -2686,9 +2686,10 @@ func conformanceCustoms() *forms.Form {
 func conformanceBubbling() *forms.Form {
 	return acceptingConformanceForm("bubbling",
 		forms.NewTextInput("log"),
-		schemas.NewSection("Outer").AfterStateUpdated(conformanceLog("outer")).Schema([]filament.Component{
+		schemas.NewSection("Outer").AfterStateUpdated(conformanceLog("old-section")).ClearAfterStateUpdatedHooks().AfterStateUpdated(conformanceLog("outer")).Schema([]filament.Component{
 			schemas.NewSection("Inner").AfterStateUpdated(conformanceLog("inner")).Schema([]filament.Component{
-				forms.NewTextInput("a").AfterStateUpdated(conformanceLog("a")),
+				forms.NewTextInput("a").AfterStateUpdated(conformanceLog("first")).AfterStateUpdated(conformanceLog("second")).
+					ClearAfterStateUpdatedHooks().AfterStateUpdated(conformanceLog("a")),
 				forms.NewTextInput("b").AfterStateUpdated(conformanceLog("b")),
 			}),
 			forms.NewRepeater("rows").DefaultItems(0).PartiallyRenderComponentsAfterStateUpdated([]string{"/log"}).AfterStateUpdated(conformanceLog("rows")).Schema([]filament.Component{
@@ -2700,7 +2701,7 @@ func conformanceBubbling() *forms.Form {
 		newConformanceNode("wrap", "wrap", nil).AfterStateUpdated(conformanceLog("wrap")).Schema([]filament.Component{
 			forms.NewRepeater("list").DefaultItems(0).AfterStateUpdated(conformanceLog("list")).Schema([]filament.Component{forms.NewTextInput("y")}),
 		}),
-	).AfterStateUpdated(conformanceLog("form"))
+	).AfterStateUpdated(conformanceLog("old-form")).ClearAfterStateUpdatedHooks().AfterStateUpdated(conformanceLog("form"))
 }
 
 // formSettingsConformancePage returns forms with a replaced key and extra

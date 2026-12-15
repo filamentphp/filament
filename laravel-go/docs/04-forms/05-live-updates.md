@@ -66,7 +66,7 @@ You may run a hook after a field changes using the `AfterStateUpdated()` method.
 
 <DynamicSetting language="go" methods="AfterStateUpdated()" expressions="none" />
 
-Calling it again adds another hook, which runs after the earlier ones. Passing `nil` panics.
+Calling it again adds another hook, which runs after the earlier ones. To remove all hooks registered so far on the same component, use `ClearAfterStateUpdatedHooks()`. Passing `nil` to `AfterStateUpdated()` panics.
 
 Hidden and disabled fields don't run their hooks. The browser can replay a change, so keep hooks free of side effects outside the form.
 

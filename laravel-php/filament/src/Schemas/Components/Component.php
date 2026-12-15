@@ -242,6 +242,11 @@ abstract class Component
         return $this->isDisabled;
     }
 
+    public function clearAfterStateUpdatedHooks(): static
+    {
+        return $this->afterStateUpdated(null);
+    }
+
     public function afterStateUpdated(?Closure $callback): static
     {
         if ($callback === null) {

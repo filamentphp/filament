@@ -1571,10 +1571,11 @@ class ConformanceFixture
                 $node('card', 'card')->statePath('card')->schema(static fn (): array => [TextInput::make('title')->default('Untitled')]),
                 $node('cloak', 'cloak')->methods(['ping' => Method::make(static fn (): string => 'pong')])->hidden(static fn (): bool => true),
             ]),
-            Form::make('bubbling')->afterStateUpdated($log('form'))->schema([
-                TextInput::make('log'), Section::make('Outer')->afterStateUpdated($log('outer'))->schema([
+            Form::make('bubbling')->afterStateUpdated($log('old-form'))->clearAfterStateUpdatedHooks()->afterStateUpdated($log('form'))->schema([
+                TextInput::make('log'), Section::make('Outer')->afterStateUpdated($log('old-section'))->clearAfterStateUpdatedHooks()->afterStateUpdated($log('outer'))->schema([
                     Section::make('Inner')->afterStateUpdated($log('inner'))->schema([
-                        TextInput::make('a')->afterStateUpdated($log('a')), TextInput::make('b')->afterStateUpdated($log('b')),
+                        TextInput::make('a')->afterStateUpdated($log('first'))->afterStateUpdated($log('second'))->clearAfterStateUpdatedHooks()->afterStateUpdated($log('a')),
+                        TextInput::make('b')->afterStateUpdated($log('old'))->afterStateUpdated(null)->afterStateUpdated($log('b')),
                     ]),
                     Repeater::make('rows')->defaultItems(0)->partiallyRenderComponentsAfterStateUpdated(['/log'])->afterStateUpdated($log('rows'))->schema([Section::make('Row')->afterStateUpdated($log('row'))->schema([TextInput::make('x')->required()->afterStateUpdated($log('x'))])]),
                 ]),

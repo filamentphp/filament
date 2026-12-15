@@ -1,5 +1,5 @@
 {
-    "description": "A change runs the changed field's `after_state_updated()` hook, then those of the containers around it, innermost first, and each hook runs once per request, even when several changed fields share it: fields in a section, a section inside a repeater's item, the repeater around it, and a custom component around a repeater whose `add` ran, after the repeater's own hook. The form's own hook runs last, once.",
+    "description": "A change runs the field's hooks, then the surrounding sections, repeater and custom component hooks, innermost first. Shared hooks run once per request, with the form last. Clearing hooks on the field, section and form removes earlier hooks but keeps later registrations.",
     "steps": [
         {
             "request": {

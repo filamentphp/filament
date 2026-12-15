@@ -120,6 +120,13 @@ func (f *FormBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
 	return f.self
 }
 
+// ClearAfterStateUpdatedHooks removes all hooks added to this form with AfterStateUpdated.
+func (f *FormBase[Self]) ClearAfterStateUpdatedHooks() Self {
+	f.afterUpdated = nil
+
+	return f.self
+}
+
 // Surface registers a surface owned by the whole form's draft.
 func (f *FormBase[Self]) Surface(name string, modal Surface) Self {
 	f.surfaces.set(name, modal)

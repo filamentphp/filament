@@ -4201,12 +4201,18 @@ fn bubbling() -> Form {
         (
             TextInput::new("log"),
             Section::new("Outer")
+                .after_state_updated(log("old-section"))
+                .clear_after_state_updated_hooks()
                 .after_state_updated(log("outer"))
                 .schema((
                     Section::new("Inner")
                         .after_state_updated(log("inner"))
                         .schema((
-                            TextInput::new("a").after_state_updated(log("a")),
+                            TextInput::new("a")
+                                .after_state_updated(log("first"))
+                                .after_state_updated(log("second"))
+                                .clear_after_state_updated_hooks()
+                                .after_state_updated(log("a")),
                             TextInput::new("b").after_state_updated(log("b")),
                         )),
                     Repeater::new("rows")
@@ -4230,6 +4236,8 @@ fn bubbling() -> Form {
                     .schema([TextInput::new("y")])]),
         ),
     )
+    .after_state_updated(log("old-form"))
+    .clear_after_state_updated_hooks()
     .after_state_updated(log("form"))
 }
 
