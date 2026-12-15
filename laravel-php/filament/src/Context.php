@@ -307,6 +307,50 @@ class Context
         return $this->itemIndex;
     }
 
+    /** The nearest repeater, or other field with items, whose item holds the current component. */
+    public function getParentRepeater(): ?Field
+    {
+        $field = $this->getParentRepeaterEntries()[0] ?? null;
+
+        return $field?->component instanceof Field ? $field->component : null;
+    }
+
+    /** The absolute state path of the parent repeater, such as `members`. */
+    public function getParentRepeaterStatePath(): ?string
+    {
+        return ($this->getParentRepeaterEntries()[0] ?? null)?->path;
+    }
+
+    /** The key of the parent repeater's item that holds the current component. */
+    public function getParentRepeaterItemKey(): ?string
+    {
+        $item = ($this->getParentRepeaterEntries()[1] ?? null)?->component;
+
+        return $item instanceof Item ? (string) $item->getKey() : null;
+    }
+
+    /** The zero-based position of the parent repeater's item that holds the current component. */
+    public function getParentRepeaterItemIndex(): ?int
+    {
+        $item = ($this->getParentRepeaterEntries()[1] ?? null)?->component;
+
+        return $item instanceof Item ? $item->getIndex() : null;
+    }
+
+    /** @return array{ResolvedComponent, ResolvedComponent} | array{} The repeater and its item. */
+    protected function getParentRepeaterEntries(): array
+    {
+        $ancestors = $this->resolvedComponent->ancestors ?? [];
+
+        for ($index = count($ancestors) - 1; $index > 0; $index--) {
+            if ($ancestors[$index]->component instanceof Item && $ancestors[$index - 1]->component instanceof Field) {
+                return [$ancestors[$index - 1], $ancestors[$index]];
+            }
+        }
+
+        return [];
+    }
+
     /** @return class-string | null */
     public function getSubjectType(): ?string
     {

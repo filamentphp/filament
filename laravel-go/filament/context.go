@@ -48,6 +48,16 @@ type Context struct {
 	replacements map[*subjectScope]any
 	itemKey      string
 	itemIndex    int
+	repeater     parentRepeater
+}
+
+// parentRepeater is the nearest field with items around a component, and the
+// item of it that holds the component, or nothing outside one.
+type parentRepeater struct {
+	field     Field
+	path      string
+	itemKey   string
+	itemIndex int
 }
 
 // MountArguments returns a copy of the untrusted opening arguments. In a
@@ -111,6 +121,29 @@ func (c *Context) ItemIndex() int {
 	}
 
 	return c.itemIndex
+}
+
+// ParentRepeater returns the nearest repeater, or other field with items,
+// whose item holds the component, even through layout components and nested
+// items, or nil outside one.
+func (c *Context) ParentRepeater() Field { return c.repeater.field }
+
+// ParentRepeaterStatePath returns the absolute state path of
+// [Context.ParentRepeater], such as `teams.0.members`, or "" outside one.
+func (c *Context) ParentRepeaterStatePath() string { return c.repeater.path }
+
+// ParentRepeaterItemKey returns the key of the [Context.ParentRepeater] item
+// that holds the component, or "" outside one.
+func (c *Context) ParentRepeaterItemKey() string { return c.repeater.itemKey }
+
+// ParentRepeaterItemIndex returns the zero-based position of that item, or
+// -1 outside one.
+func (c *Context) ParentRepeaterItemIndex() int {
+	if c.repeater.field == nil {
+		return -1
+	}
+
+	return c.repeater.itemIndex
 }
 
 // where is where a callback's component is in its form: the state path of
@@ -194,14 +227,16 @@ func at(ctx context.Context, where where, state *FormState) *Context {
 	var mount map[string]any
 	var itemKey string
 	var itemIndex int
+	var repeater parentRepeater
 	if parent, ok := ctx.(*Context); ok {
 		subject = parent.subject
 		mount = parent.mount
 		itemKey, itemIndex = parent.itemKey, parent.itemIndex
+		repeater = parent.repeater
 		ctx = parent.Context
 	}
 
-	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex, mount: mount}
+	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex, repeater: repeater, mount: mount}
 }
 
 // whereOf returns where the component that ctx is for is, or nothing when

@@ -1335,3 +1335,68 @@ async fn a_repeater_keeps_the_order_of_the_item_keys_the_browser_sends() {
         json!([{ "name": "a" }, { "name": "b" }, { "name": "c" }])
     );
 }
+
+#[laravel::test]
+async fn components_inside_items_read_their_nearest_parent_repeater_and_item() {
+    async fn describe(context: Context) -> laravel::Result<String> {
+        Ok([
+            context.parent_repeater().unwrap_or("-").to_owned(),
+            context
+                .parent_repeater_state_path()
+                .unwrap_or("-")
+                .to_owned(),
+            context.parent_repeater_item_key().unwrap_or("-").to_owned(),
+            context
+                .parent_repeater_item_index()
+                .map_or_else(|| "-".to_owned(), |index| index.to_string()),
+        ]
+        .join("|"))
+    }
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(|_| async {
+                Ok(json!({ "teams": [
+                    { "members": [{ "name": "Ada" }] },
+                    { "members": [{ "name": "Grace" }, { "name": "Alan" }] },
+                ] }))
+            })
+            .schema([
+                TextInput::new("title").helper_text(describe).into(),
+                Component::from(Repeater::new("teams").schema([
+                    TextInput::new("title").helper_text(describe).into(),
+                    Component::from(Repeater::new("members").helper_text(describe).schema([
+                        Component::from(
+                            Section::new("Member")
+                                .schema([Component::from(TextInput::new("name").helper_text(describe))]),
+                        ),
+                    ])),
+                ])),
+            ]),
+    );
+
+    let teams = "page.schema.0.schema.1";
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    for (path, expected) in [
+        ("page.schema.0.schema.0", "-|-|-|-"),
+        (&format!("{teams}.schema.0.schema.0"), "teams|teams|0|0"),
+        (&format!("{teams}.schema.0.schema.1"), "teams|teams|0|0"),
+        (
+            &format!("{teams}.schema.0.schema.1.schema.0.schema.0.schema.0"),
+            "members|teams.0.members|0|0",
+        ),
+        (&format!("{teams}.schema.1.schema.0"), "teams|teams|1|1"),
+        (&format!("{teams}.schema.1.schema.1"), "teams|teams|1|1"),
+        (
+            &format!("{teams}.schema.1.schema.1.schema.0.schema.0.schema.0"),
+            "members|teams.1.members|0|0",
+        ),
+        (
+            &format!("{teams}.schema.1.schema.1.schema.1.schema.0.schema.0"),
+            "members|teams.1.members|1|1",
+        ),
+    ] {
+        page.equals(&format!("{path}.props.helperText"), expected);
+    }
+}

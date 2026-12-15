@@ -836,8 +836,24 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 		}
 	}
 	here.itemIndexes = entry.itemIndexes
+	here.repeater = t.parentRepeater(index)
 
 	return here
+}
+
+// parentRepeater returns the nearest field with items whose item holds the
+// entry index, which doesn't include an item itself.
+func (t *tree) parentRepeater(index int) parentRepeater {
+	for item := t.entries[index].parent; item >= 0; item = t.entries[item].parent {
+		parent := t.entries[item].parent
+		if t.entries[item].item == "" || parent < 0 || t.entries[parent].field == nil {
+			continue
+		}
+
+		return parentRepeater{field: t.entries[parent].field.Field, path: t.entries[parent].path, itemKey: t.entries[item].item, itemIndex: t.entries[item].position}
+	}
+
+	return parentRepeater{}
 }
 
 // contextAround returns the context of the entry index for state, as

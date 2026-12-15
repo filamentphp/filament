@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
 
-use crate::context::{BrowserPaths, ItemScope, ItemSelector};
+use crate::context::{BrowserPaths, ItemScope, ItemSelector, ParentRepeater};
 #[cfg(feature = "database")]
 use crate::forms::get_path;
 use crate::forms::{
@@ -54,6 +54,8 @@ pub(crate) struct Entry {
     /// A repeater item's key.
     pub(crate) item: Option<String>,
     item_scope: Option<Arc<(String, usize)>>,
+    /// The nearest field with items whose item holds it, unlike `item_scope` for any descendant.
+    parent_repeater: Option<Arc<ParentRepeater>>,
     /// The item's schema size before adding action slots, which aren't table cells.
     item_component_count: usize,
     /// The absolute key, or `None` for a component without a key.
@@ -102,6 +104,7 @@ impl Entry {
             component: component.cloned(),
             item: None,
             item_scope: None,
+            parent_repeater: None,
             item_component_count: 0,
             key: None,
             keys: keys.to_vec(),
@@ -119,10 +122,11 @@ impl Entry {
     }
 
     fn context(&self, context: &Context) -> Context {
-        let context = context
+        let mut context = context
             .at(&self.container)
             .with_subject(self.subject.clone())
             .with_entry_scope(&self.defaults);
+        context.parent_repeater.clone_from(&self.parent_repeater);
         if let Some((key, index)) = self.item_scope.as_deref()
             && (self.upload_policy().is_some()
                 || matches!(self.component.as_ref().map(|component| &*component.0), Some(Inner::Node(node)) if node.uses_item_context))
@@ -1477,6 +1481,20 @@ fn push(entries: &mut Vec<Entry>, mut entry: Entry) -> usize {
         {
             entry.item_scope.clone_from(&entries[parent].item_scope);
         }
+        let holder = &entries[parent];
+        entry.parent_repeater = match (&holder.item, holder.item_scope.as_deref(), holder.parent) {
+            (Some(item_key), Some((_, item_index)), Some(field)) => {
+                entries[field].field().map(|repeater| {
+                    Arc::new(ParentRepeater {
+                        name: repeater.name().to_owned(),
+                        path: entries[field].path.clone().unwrap_or_default(),
+                        item_key: item_key.clone(),
+                        item_index: *item_index,
+                    })
+                })
+            }
+            _ => holder.parent_repeater.clone(),
+        };
         entries[parent].children.push(index);
     }
 

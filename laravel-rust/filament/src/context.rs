@@ -37,6 +37,15 @@ pub(crate) struct ItemScope {
     pub(crate) defaults: EntryScope,
 }
 
+/// The nearest field with items around a component, and its item that holds the component.
+#[derive(Debug)]
+pub(crate) struct ParentRepeater {
+    pub(crate) name: String,
+    pub(crate) path: String,
+    pub(crate) item_key: String,
+    pub(crate) item_index: usize,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct BrowserPaths {
     pub(crate) fields: BTreeSet<String>,
@@ -109,6 +118,7 @@ pub struct Context {
     state: FormState,
     old: Value,
     item: Option<(String, usize)>,
+    pub(crate) parent_repeater: Option<Arc<ParentRepeater>>,
     /// The levels of the state path of the container around the component, which
     /// [`Context::get`] and [`Context::set`] read relative paths from.
     container: Arc<[String]>,
@@ -148,6 +158,7 @@ impl Context {
             state: FormState::default(),
             old: Value::Null,
             item: None,
+            parent_repeater: None,
             container: Arc::from([]),
             memo: Arc::default(),
             disabled: false,
@@ -350,6 +361,39 @@ impl Context {
     #[must_use]
     pub fn item_index(&self) -> Option<usize> {
         self.item.as_ref().map(|(_, index)| *index)
+    }
+
+    /// The name of the nearest repeater, or other field with items, whose item holds the
+    /// component, through any layout or nested repeater in between.
+    #[must_use]
+    pub fn parent_repeater(&self) -> Option<&str> {
+        self.parent_repeater
+            .as_deref()
+            .map(|repeater| repeater.name.as_str())
+    }
+
+    /// The absolute state path of the parent repeater, such as `teams.0.members`.
+    #[must_use]
+    pub fn parent_repeater_state_path(&self) -> Option<&str> {
+        self.parent_repeater
+            .as_deref()
+            .map(|repeater| repeater.path.as_str())
+    }
+
+    /// The key of the parent repeater's item that holds the component.
+    #[must_use]
+    pub fn parent_repeater_item_key(&self) -> Option<&str> {
+        self.parent_repeater
+            .as_deref()
+            .map(|repeater| repeater.item_key.as_str())
+    }
+
+    /// The zero-based position of the parent repeater's item that holds the component.
+    #[must_use]
+    pub fn parent_repeater_item_index(&self) -> Option<usize> {
+        self.parent_repeater
+            .as_deref()
+            .map(|repeater| repeater.item_index)
     }
 
     /// The same context for a form inside a component that's disabled, when `disabled`.

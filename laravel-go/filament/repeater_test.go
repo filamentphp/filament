@@ -1,12 +1,16 @@
 package filament_test
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	gocmp "github.com/google/go-cmp/cmp"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
@@ -635,5 +639,63 @@ func TestARepeaterMethodThatChangesNothingRunsNoHooks(t *testing.T) {
 
 	if runs != 1 {
 		t.Fatalf("the hook ran %d times for a delete", runs)
+	}
+}
+
+func TestComponentsInsideItemsCanReadTheirNearestParentRepeaterAndItem(t *testing.T) {
+	var teams, members *forms.Repeater
+	describe := func(ctx *filament.Context) (string, error) {
+		name := "-"
+		switch ctx.ParentRepeater() {
+		case filament.Field(teams):
+			name = "teams"
+		case filament.Field(members):
+			name = "members"
+		}
+		index := "-"
+		if ctx.ParentRepeaterItemIndex() >= 0 {
+			index = strconv.Itoa(ctx.ParentRepeaterItemIndex())
+		}
+
+		return strings.Join([]string{name, cmp.Or(ctx.ParentRepeaterStatePath(), "-"), cmp.Or(ctx.ParentRepeaterItemKey(), "-"), index}, "|"), nil
+	}
+	members = forms.NewRepeater("members").HelperText(describe).Schema([]filament.Component{
+		schemas.NewSection("Member").Schema([]filament.Component{forms.NewTextInput("name").HelperText(describe)}),
+	})
+	teams = forms.NewRepeater("teams").Schema([]filament.Component{forms.NewTextInput("title").HelperText(describe), members})
+	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"teams": []any{
+			map[string]any{"members": []any{map[string]any{"name": "Ada"}}},
+			map[string]any{"members": []any{map[string]any{"name": "Grace"}, map[string]any{"name": "Alan"}}},
+		}}, nil
+	}).Schema([]filament.Component{forms.NewTextInput("title").HelperText(describe), teams}))
+
+	var got []string
+	var collect func(nodes []any)
+	collect = func(nodes []any) {
+		for _, node := range nodes {
+			node, _ := node.(map[string]any)
+			props, _ := node["props"].(map[string]any)
+			if helperText, ok := props["helperText"].(string); ok {
+				got = append(got, helperText)
+			}
+			children, _ := node["schema"].([]any)
+			collect(children)
+		}
+	}
+	collect(client.Get(editPage).AssertOK().Prop[[]any]("page.schema"))
+
+	want := []string{
+		"-|-|-|-",
+		"teams|teams|0|0",
+		"teams|teams|0|0",
+		"members|teams.0.members|0|0",
+		"teams|teams|1|1",
+		"teams|teams|1|1",
+		"members|teams.1.members|0|0",
+		"members|teams.1.members|1|1",
+	}
+	if diff := gocmp.Diff(want, got); diff != "" {
+		t.Fatalf("the helper texts differ (-want +got):\n%s", diff)
 	}
 }

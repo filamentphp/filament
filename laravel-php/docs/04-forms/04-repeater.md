@@ -176,6 +176,18 @@ For example, the `name` field in item `abc` of `members` has the full state path
 
 Hidden or disabled parent collections omit their descendants unless the parent opts into submission with `submittedWhenHidden()` or `submittedWhenDisabled()`. These opt-ins also apply to its descendants. `submitted(false)` still validates the descendants but omits the whole collection. Protected collections restore their server-owned subtree before submission; browser-added children cannot replace it. Hidden and disabled settings derived from editable state are still controlled by the user, so use server-owned data for access decisions.
 
+### Finding the parent repeater
+
+Any component inside an item can read the nearest repeater around it from `Context`. `getParentRepeater()` returns the repeater, `getParentRepeaterStatePath()` its absolute state path, and `getParentRepeaterItemKey()` and `getParentRepeaterItemIndex()` the item that holds the component. Each returns `null` outside a repeater:
+
+```php
+use Filament\Context;
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('name')
+    ->helperText(static fn (Context $context): string => 'Member ' . ($context->getParentRepeaterItemIndex() + 1) . ' of ' . count($context->get('/' . $context->getParentRepeaterStatePath()) ?? []));
+```
+
 ## Editing related records
 
 Configure `relationship()` when a repeater edits an owned collection with [persistence](08-persistence.md#saving-owned-relationships):

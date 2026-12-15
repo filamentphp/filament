@@ -883,3 +883,43 @@ it('preserves inherited repeater label expressions when customizing its buttons'
         ->and($add['expressions']['label'])->toBe($repeater['expressions']['addActionLabel'])
         ->and($between['expressions']['label'])->toBe($repeater['expressions']['addBetweenActionLabel']);
 });
+
+it('gives components inside items access to their nearest parent repeater and item', function (): void {
+    $describe = static fn (Context $context): string => implode('|', [
+        $context->getParentRepeater()?->getName() ?? '-',
+        $context->getParentRepeaterStatePath() ?? '-',
+        $context->getParentRepeaterItemKey() ?? '-',
+        $context->getParentRepeaterItemIndex() ?? '-',
+    ]);
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->fillUsing(static fn (): array => ['teams' => [['members' => [['name' => 'Ada']]], ['members' => [['name' => 'Grace'], ['name' => 'Alan']]]]])
+            ->schema([
+                TextInput::make('title')->helperText($describe),
+                Repeater::make('teams')->schema([
+                    TextInput::make('title')->helperText($describe),
+                    Repeater::make('members')->helperText($describe)->schema([
+                        Section::make('Member')->schema([
+                            TextInput::make('name')->helperText($describe),
+                        ]),
+                    ]),
+                ]),
+            ]),
+    ])])->register();
+
+    $helperTexts = collect(data_get($this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json(), 'props.page.schema'))
+        ->flatten()
+        ->filter(static fn (mixed $value): bool => is_string($value) && substr_count($value, '|') === 3)
+        ->values()
+        ->all();
+
+    expect($helperTexts)->toBe([
+        '-|-|-|-',
+        'teams|teams|0|0',
+        'teams|teams|0|0',
+        'members|teams.0.members|0|0',
+        'teams|teams|1|1',
+        'teams|teams|1|1',
+        'members|teams.1.members|0|0',
+        'members|teams.1.members|1|1',
+    ]);
+});

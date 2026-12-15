@@ -320,6 +320,27 @@ TextInput::new("total")
 
 In `context.state()`, a repeater's value is an object keyed by item key, in order. The submit handler receives it as a list.
 
+### Finding the parent repeater
+
+Any component inside an item can read the nearest repeater around it from `Context`. `parent_repeater()` returns the repeater's name, `parent_repeater_state_path()` its absolute state path, and `parent_repeater_item_key()` and `parent_repeater_item_index()` the item that holds the component. Each returns `None` outside a repeater:
+
+```rust
+use filament::Context;
+use filament::forms::TextInput;
+
+TextInput::new("name")
+    .helper_text(|context: Context| async move {
+        let index = context.parent_repeater_item_index().unwrap_or_default();
+        let path = context.parent_repeater_state_path().unwrap_or_default();
+        let count = context
+            .get(&format!("/{path}"))
+            .as_object()
+            .map_or(0, |items| items.len());
+
+        Ok(format!("Member {} of {count}", index + 1))
+    })
+```
+
 ## Editing related records
 
 Use `relationship()` when the repeater edits an [owned collection](persistence#saving-owned-relationships). It enables record identity automatically:

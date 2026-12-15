@@ -299,6 +299,26 @@ forms.NewTextInput("total").
 
 In `ctx.State`, a repeater's value is `filament.Items`, which keeps the items in order, since Go maps have none. The submit handler receives it as a list.
 
+### Finding the parent repeater
+
+Any component inside an item can read the nearest repeater around it from `filament.Context`. `ParentRepeater()` returns the repeater, `ParentRepeaterStatePath()` its absolute state path, and `ParentRepeaterItemKey()` and `ParentRepeaterItemIndex()` the item that holds the component. Outside a repeater, `ParentRepeater()` returns `nil`, `ParentRepeaterStatePath()` and `ParentRepeaterItemKey()` return `""`, and `ParentRepeaterItemIndex()` returns `-1`:
+
+```go
+import (
+	"fmt"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewTextInput("name").
+	HelperText(func(ctx *filament.Context) (string, error) {
+		items, _ := ctx.Get("/" + ctx.ParentRepeaterStatePath()).(filament.Items)
+
+		return fmt.Sprintf("Member %d of %d", ctx.ParentRepeaterItemIndex()+1, len(items)), nil
+	})
+```
+
 ## Editing related records
 
 Use `Relationship()` when the repeater edits an [owned relationship](persistence#saving-owned-relationships) in a form with an explicit persistence policy:
