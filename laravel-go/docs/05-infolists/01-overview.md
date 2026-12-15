@@ -76,7 +76,7 @@ Binding a new subject starts lookups at its root. A schema with its own subject 
 
 Named slots add their name to the path and inherit their owner's settings independently of its body schema. A form starts fresh, even inside a section. Configure the form or its schema to bind a subject there.
 
-Use `InlineLabel(false)` on a child schema or individual entry to override an inherited `true`.
+Use `InlineLabel(false)` on a child schema or individual entry to override an inherited `true`. `WithoutSubject()` clears the subject.
 
 ## Setting defaults and placeholders
 

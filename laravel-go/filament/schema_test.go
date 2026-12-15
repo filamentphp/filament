@@ -593,7 +593,7 @@ func TestSubjectScopesStayLocalToVisibilityAndDisabledCallbacks(t *testing.T) {
 			input("outer", "outer"),
 		}),
 		schemas.NewSection("Sibling").Subject(bind("sibling")).Schema([]filament.Component{input("sibling", "sibling")}),
-		schemas.NewSection("Cleared").Subject(nil).Schema([]filament.Component{input("cleared", "none")}),
+		schemas.NewSection("Cleared").WithoutSubject().Schema([]filament.Component{input("cleared", "none")}),
 		input("root", "root"),
 	}))
 	client.Get(editPage).AssertOK()

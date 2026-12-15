@@ -138,7 +138,7 @@ func subjectConformancePage() *filament.Page {
 			subjectSnapshot(),
 			schemas.NewSection("Inherited").StatePath("meta").Schema([]filament.Component{subjectSnapshot()}),
 			schemas.NewSection("New child").Subject(filament.NewSubject[subjectPost]()).Schema([]filament.Component{subjectSnapshot()}),
-			schemas.NewSection("Data").Subject(nil).Schema([]filament.Component{subjectSnapshot()}),
+			schemas.NewSection("Data").WithoutSubject().Schema([]filament.Component{subjectSnapshot()}),
 			schemas.NewSection("Child").Subject(dependent).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 				label, err := subjectDescription(ctx)
 

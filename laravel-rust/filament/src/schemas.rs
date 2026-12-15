@@ -131,6 +131,13 @@ impl Schema {
         self
     }
 
+    /// Clears the inherited subject for the components in this schema.
+    #[must_use]
+    pub fn without_subject(mut self) -> Self {
+        self.subject = Some(Subject::none());
+        self
+    }
+
     /// Reads entries from the form's browser-visible fields, or from the subject when
     /// `false`. Neither choice changes the subject.
     /// Direct reads with a fixed default send that default to the browser, even when unused.
@@ -334,6 +341,13 @@ macro_rules! component_builders {
             #[must_use]
             pub fn subject(mut self, subject: impl Into<$crate::Subject>) -> Self {
                 self.component = self.component.subject(subject);
+                self
+            }
+
+            /// Clears the inherited subject for this component and its children.
+            #[must_use]
+            pub fn without_subject(mut self) -> Self {
+                self.component = self.component.without_subject();
                 self
             }
 
@@ -739,11 +753,18 @@ impl CustomComponent {
         self
     }
 
-    /// Replaces the inherited subject and starts a fresh lookup root. Use [`Subject::none`]
-    /// to stop inheritance. State paths never select records.
+    /// Replaces the inherited subject and starts a fresh lookup root. State paths never select
+    /// records.
     #[must_use]
     pub fn subject(mut self, subject: impl Into<Subject>) -> Self {
         self.subject = Some(subject.into());
+        self
+    }
+
+    /// Clears the inherited subject for this component and its children.
+    #[must_use]
+    pub fn without_subject(mut self) -> Self {
+        self.subject = Some(Subject::none());
         self
     }
 

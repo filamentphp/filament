@@ -134,7 +134,7 @@ Form::new("contact")
 
 ## Inheriting and overriding context
 
-Components inherit the nearest subject around them, and each form starts with its own. Calling `subject()` on a component replaces the inherited subject for it and the components inside it, and `subject(Subject::none())` clears it. Callbacks may read the subject around that one with `context.parent_subject::<Post>()?`.
+Components inherit the nearest subject around them, and each form starts with its own. Calling `subject()` on a component replaces the inherited subject for it and the components inside it, and `without_subject()` clears it. Callbacks may read the subject around that one with `context.parent_subject::<Post>()?`.
 
 A section's `state_path()` nests its fields' state without changing their subject.
 

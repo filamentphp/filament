@@ -52,6 +52,14 @@ macro_rules! field_builders {
                 self
             }
 
+            /// Clears the inherited subject for this field and its item schema.
+            #[must_use]
+            pub fn without_subject(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).subject =
+                    Some($crate::Subject::none());
+                self
+            }
+
             /// Sets the key that addresses the field on its page, instead of its name. Like a
             /// component's, it follows the keys of the components around it, such as
             /// `settings.billing_city`. Two fields with the same state path, such as one shown

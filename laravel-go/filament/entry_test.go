@@ -398,9 +398,9 @@ func TestEntriesSnapshotMapSubjectsWithoutNormalizingNativeScalarsOrSerializingR
 		infolists.NewTextEntry("contacts.0.status"),
 		infolists.NewTextEntry("contacts.0.record.secret"),
 		infolists.NewTextEntry("contacts.0.record").Hidden(true),
-	}).Subject(nil).Subject(filament.NewMapSubject(data)).InlineLabel(false).InlineLabel(true)
+	}).WithoutSubject().Subject(filament.NewMapSubject(data)).InlineLabel(false).InlineLabel(true)
 	page := filament.NewPage("edit").Content(schema)
-	schema.Subject(nil).InlineLabel(false)
+	schema.WithoutSubject().InlineLabel(false)
 	contact["id"] = 1
 	newClient(t, filament.NewPanel("admin").Pages(page)).Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.state", "9007199254740993").
@@ -516,7 +516,7 @@ func TestEntriesInSlotsBodiesAndFormsKeepIndependentScopes(t *testing.T) {
 				schemas.NewSection("Contact").Schema([]filament.Component{name}),
 				schemas.NewSection("Other").StatePath("other").Subject(filament.NewMapSubject(map[string]any{"name": "Other"})).Schema([]filament.Component{name}),
 				schemas.NewSection("Missing").StatePath("missing.contact").Schema([]filament.Component{name}),
-				schemas.NewSection("Cleared").Schema(filament.NewSchema([]filament.Component{name}).Subject(nil)),
+				schemas.NewSection("Cleared").Schema(filament.NewSchema([]filament.Component{name}).WithoutSubject()),
 				infolists.NewTextEntry("name").State(nil),
 				schemas.NewSection("Subject").StatePath("details").Schema(filament.NewSchema([]filament.Component{name}).FromState(false)),
 			}).Subject(filament.NewMapSubject(map[string]any{

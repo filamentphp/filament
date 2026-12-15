@@ -59,7 +59,15 @@ func NewLeafComponentBase[Self any](self Self, kind string) ComponentBase[Self] 
 // Subject replaces the inherited subject for this component and its children.
 // Entries read from the new root unless previewing form state.
 func (c *ComponentBase[Self]) Subject(subject *Subject) Self {
-	c.subject = subjectSetting{set: true, value: subject}
+	c.subject = subjectSetting{set: true, value: requireSubject(subject)}
+
+	return c.self
+}
+
+// WithoutSubject clears the inherited subject for this component and its
+// children.
+func (c *ComponentBase[Self]) WithoutSubject() Self {
+	c.subject = subjectSetting{set: true}
 
 	return c.self
 }
@@ -236,7 +244,8 @@ func (s *slot) Node() Node {
 // fields inside the component changed, after their own hooks and before
 // those of the components around it. It reads and sets values relative to
 // the component, with ctx.Get and ctx.Set, and its ctx.Old is nil. Calling it
-// again adds another hook, which runs after the earlier ones; nil removes them.
+// again adds another hook, which runs after the earlier ones. It panics for a
+// nil hook.
 func (c *ComponentBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
 	c.afterUpdated = chainHooks(c.afterUpdated, hook)
 

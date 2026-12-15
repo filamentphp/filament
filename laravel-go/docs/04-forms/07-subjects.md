@@ -150,7 +150,7 @@ forms.NewForm("contact").
 
 ## Inheriting and overriding context
 
-Components inherit the nearest subject around them, and each form starts with its own. Calling `Subject()` on a component replaces the inherited subject for it and the components inside it, and `Subject(nil)` clears it. Callbacks may read the subject around that one with `ctx.ParentSubject[T]()`.
+Components inherit the nearest subject around them, and each form starts with its own. Calling `Subject()` on a component replaces the inherited subject for it and the components inside it, and `WithoutSubject()` clears it. Callbacks may read the subject around that one with `ctx.ParentSubject[T]()`.
 
 A section's `StatePath()` nests its fields' state without changing their subject.
 

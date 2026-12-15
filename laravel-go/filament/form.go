@@ -64,7 +64,7 @@ func (f *FormBase[Self]) Surface(name string, modal Surface) Self {
 // Subject binds a trusted subject without filling or persisting values.
 // Every form starts a fresh boundary, even inside another bound component.
 func (f *FormBase[Self]) Subject(subject *Subject) Self {
-	f.subject = subjectSetting{set: true, value: subject}
+	f.subject = subjectSetting{set: true, value: requireSubject(subject)}
 
 	return f.self
 }

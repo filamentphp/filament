@@ -474,7 +474,7 @@ async fn layouts_nest_subject_lookups_until_a_component_or_schema_binds_its_own_
             TextEntry::new("name")
                 .subject(json!({"name": "Bea"}))
                 .into(),
-            TextEntry::new("name").subject(Subject::none()).into(),
+            TextEntry::new("name").without_subject().into(),
         ])]);
     let schema = Schema::new([Section::new("Company").state_path("company").schema(
         Schema::new([Component::from(TextEntry::new("name")), card.into()]).subject(company),

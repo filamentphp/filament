@@ -51,6 +51,16 @@ func (s *Subject) ResolveUsing[T any](resolve func(ctx *Context) (*T, error)) *S
 	return s
 }
 
+// requireSubject returns subject, and panics for nil, which WithoutSubject
+// replaces.
+func requireSubject(subject *Subject) *Subject {
+	if subject == nil {
+		panic("filament: Subject takes a subject, not nil; use WithoutSubject to clear the inherited one")
+	}
+
+	return subject
+}
+
 type subjectSetting struct {
 	set   bool
 	value *Subject

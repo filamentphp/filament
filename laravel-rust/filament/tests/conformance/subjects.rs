@@ -89,7 +89,7 @@ pub(super) fn page() -> Page {
                 .schema([snapshot()])
                 .into(),
             Section::new("Data")
-                .subject(Subject::none())
+                .without_subject()
                 .schema([snapshot()])
                 .into(),
             Section::new("Child")

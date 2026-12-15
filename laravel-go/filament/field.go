@@ -273,7 +273,15 @@ func (f *FieldBase[Self]) Surface(name string, modal Surface) Self {
 
 // Subject replaces the inherited subject for this field and its item schema.
 func (f *FieldBase[Self]) Subject(subject *Subject) Self {
-	f.subject = subjectSetting{set: true, value: subject}
+	f.subject = subjectSetting{set: true, value: requireSubject(subject)}
+
+	return f.self
+}
+
+// WithoutSubject clears the inherited subject for this field and its item
+// schema.
+func (f *FieldBase[Self]) WithoutSubject() Self {
+	f.subject = subjectSetting{set: true}
 
 	return f.self
 }
@@ -562,8 +570,8 @@ func (f *FieldBase[Self]) Validated[V bool | func(ctx *Context) (bool, error) | 
 // browser without validation, so authorize the user with ctx before querying
 // with it.
 //
-// Calling it again adds a hook that runs after the earlier ones, and nil
-// removes them all.
+// Calling it again adds a hook that runs after the earlier ones. It panics for
+// a nil hook.
 func (f *FieldBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
 	f.afterUpdated = chainHooks(f.afterUpdated, hook)
 
@@ -994,7 +1002,11 @@ func (f *formField) validate(ctx context.Context, value any, state *FormState, r
 // chainHooks returns a hook that runs first and then next, or nil when next
 // is nil, which removes the earlier hooks.
 func chainHooks(first, next func(ctx *Context) error) func(ctx *Context) error {
-	if next == nil || first == nil {
+	if next == nil {
+		panic("filament: AfterStateUpdated takes a hook, not nil")
+	}
+
+	if first == nil {
 		return next
 	}
 

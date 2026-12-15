@@ -149,7 +149,7 @@ func TestALayoutSubjectCannotRedirectOwnedRelationshipLookups(t *testing.T) {
 		schemas.NewSection("Outer").Subject(filament.NewSubject[subjectPost]()).Schema([]filament.Component{
 			forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
 				forms.NewTextInput("body"),
-				schemas.NewSection("Inner").Subject(nil).Schema([]filament.Component{
+				schemas.NewSection("Inner").WithoutSubject().Schema([]filament.Component{
 					schemas.NewSection("Annotation").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").Schema([]filament.Component{
 						forms.NewTextInput("content").Label(func(ctx *filament.Context) (string, error) {
 							owner, err := ctx.ParentSubject[persistedNote]()
@@ -238,7 +238,7 @@ func TestPersistenceCallbacksKeepExplicitInheritedAndClearedSubjects(t *testing.
 			forms.NewTextInput("body"),
 			schemas.NewSection("Bound").Subject(bound).Schema([]filament.Component{
 				helper("bound", "bound"),
-				schemas.NewSection("Cleared").Subject(nil).Schema([]filament.Component{helper("cleared", "none")}),
+				schemas.NewSection("Cleared").WithoutSubject().Schema([]filament.Component{helper("cleared", "none")}),
 				helper("afterCleared", "bound"),
 			}),
 			helper("sibling", "note"),
