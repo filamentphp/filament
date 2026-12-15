@@ -169,7 +169,7 @@ func (r ResolvedField) IsDisabled() bool { return r.disabled }
 // unless the second is uppercase too, so an acronym such as "URL" or "VAT
 // number" keeps its case.
 func (r ResolvedField) ValidationLabel() string {
-	return cmp.Or(r.attribute, validationLabel(r.label))
+	return cmp.Or(r.attribute, lcfirstPreservingAcronyms(r.label))
 }
 
 // ValidationMessage returns the message for the built-in constraint named

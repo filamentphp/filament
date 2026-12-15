@@ -828,18 +828,18 @@ impl ResolvedField {
             return attribute.clone();
         }
 
-        Self::label_for_validation(&self.label)
+        Self::lcfirst_preserving_acronyms(&self.label)
     }
 
-    pub(super) fn label_for_validation(label: &str) -> String {
-        let mut characters = label.chars();
+    pub(super) fn lcfirst_preserving_acronyms(value: &str) -> String {
+        let mut characters = value.chars();
 
         match (characters.next(), characters.next()) {
             (Some(first), second) if !second.is_some_and(char::is_uppercase) => first
                 .to_lowercase()
-                .chain(label[first.len_utf8()..].chars())
+                .chain(value[first.len_utf8()..].chars())
                 .collect(),
-            _ => label.to_owned(),
+            _ => value.to_owned(),
         }
     }
 

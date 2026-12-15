@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { expect } from 'playwright/test'
 
+import { repeater } from './fixtures/repeater.mjs'
 import { checkAccessibility, schemaPage } from './schema-page.mjs'
 
 function field(name, label, live = null) {
@@ -23,6 +24,74 @@ function details(columns) {
         schema: [field('first', 'First name'), field('last', 'Last name')],
     }
 }
+
+test('field controls preserve acronyms and internal capitals in their accessible names', async (context) => {
+    for (const [label, sentenceLabel] of [
+        ['API keys', 'API keys'],
+        ['Contract ID', 'contract ID'],
+        ['AⅠ', 'AⅠ'],
+    ]) {
+        const page = await schemaPage(context, [
+            {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: {
+                        count: 2,
+                        choice: 'one',
+                        members: ['ada', 'grace'],
+                    },
+                },
+                schema: [
+                    {
+                        type: 'text-input',
+                        key: 'settings.count',
+                        props: {
+                            name: 'count',
+                            label,
+                            type: 'integer',
+                            copyable: true,
+                        },
+                    },
+                    {
+                        type: 'select',
+                        key: 'settings.choice',
+                        props: {
+                            name: 'choice',
+                            label,
+                            searchable: true,
+                            options: [{ value: 'one', label: 'One' }],
+                        },
+                    },
+                    repeater(['ada', 'grace'], {
+                        label,
+                        addActionLabel: '',
+                        addBetween: true,
+                    }),
+                ],
+            },
+        ])
+
+        for (const name of [
+            `Increase ${sentenceLabel}`,
+            `Decrease ${sentenceLabel}`,
+            `Copy ${sentenceLabel}`,
+            `Clear ${sentenceLabel}`,
+            `Add to ${sentenceLabel}`,
+            `Delete item 1 of ${sentenceLabel}`,
+            `Insert between items 1 and 2 of ${sentenceLabel}`,
+        ]) {
+            await expect(
+                page.getByRole('button', { name, exact: true }),
+            ).toHaveCount(1)
+        }
+        await page.getByRole('combobox', { name: label, exact: true }).click()
+        await expect(
+            page.getByLabel(`Search ${sentenceLabel}`, { exact: true }),
+        ).toBeVisible()
+        await page.close()
+    }
+})
 
 test('schema grids isolate nested defaults, render raw children and reset partial layout without resetting form state', async (context) => {
     const prototypeNames = ['constructor', 'toString', '__proto__']

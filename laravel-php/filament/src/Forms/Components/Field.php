@@ -205,14 +205,14 @@ abstract class Field extends Component
         return $this->evaluate($this->label, $context) ?? static::generateDefaultLabel($this->getName());
     }
 
-    protected static function formatLabelForSentence(string $label): string
+    protected static function lcfirstPreservingAcronyms(string $value): string
     {
-        return preg_match('/^\p{Uppercase}/u', mb_substr($label, 1, 1)) ? $label : Str::lcfirst($label);
+        return preg_match('/^\p{Uppercase}/u', mb_substr($value, 1, 1)) ? $value : Str::lcfirst($value);
     }
 
     public function getValidationAttribute(Context $context): string
     {
-        return $this->evaluate($this->validationAttribute, $context) ?? static::formatLabelForSentence($this->getLabel($context));
+        return $this->evaluate($this->validationAttribute, $context) ?? static::lcfirstPreservingAcronyms($this->getLabel($context));
     }
 
     /** @param bool | Expression<bool> | Closure $condition */

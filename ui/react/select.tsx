@@ -45,6 +45,7 @@ import type {
     SelectOptionGroup,
 } from '../core/contract'
 import { ownValue } from '../core/object'
+import { lcfirstPreservingAcronyms } from '../core/string'
 import { useComponentMethod, useField } from './component-methods'
 import {
     FieldWrapper,
@@ -646,7 +647,7 @@ export function Select({
                             {selectablePlaceholder && (
                                 <SelectClear
                                     className="fi-select-input-value-remove-btn"
-                                    aria-label={`Clear ${label.toLowerCase()}`}
+                                    aria-label={`Clear ${lcfirstPreservingAcronyms(label)}`}
                                 >
                                     <Icon
                                         alias="forms::components.select.actions.clear"
@@ -660,7 +661,7 @@ export function Select({
                         {(searchable || search) && (
                             <SelectInput
                                 className="fi-select-input-search-ctn"
-                                aria-label={`Search ${label.toLowerCase()}`}
+                                aria-label={`Search ${lcfirstPreservingAcronyms(label)}`}
                                 placeholder="Search…"
                             />
                         )}

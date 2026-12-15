@@ -105,7 +105,7 @@ func (b buttonLabel) resolveProp(ctx *Context) (any, *expressionNode, error) {
 		return nil, nil, err
 	}
 
-	return OrIfBlank(b.label, "Add to "+validationLabel(text)).resolveProp(scope)
+	return OrIfBlank(b.label, "Add to "+lcfirstPreservingAcronyms(text)).resolveProp(scope)
 }
 
 func (e *entry) runButton(ctx *Context, operation, item string) (bool, error) {
