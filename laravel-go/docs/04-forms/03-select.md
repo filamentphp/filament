@@ -226,6 +226,31 @@ forms.NewSelect("status").
 
 Groups work the same way in an [expression](#changing-the-options-in-the-browser) and in the results of [`GetSearchResultsUsing()`](#returning-custom-search-results). Groups cannot contain groups.
 
+## Using an enum for the options
+
+Go has no enums, so give each case a typed constant and pass their values and labels to `Options()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+type Status string
+
+const (
+	StatusDraft     Status = "draft"
+	StatusReviewing Status = "reviewing"
+	StatusPublished Status = "published"
+)
+
+forms.NewSelect("status").
+	Options([][2]string{
+		{string(StatusDraft), "Draft"},
+		{string(StatusReviewing), "Reviewing"},
+		{string(StatusPublished), "Published"},
+	})
+```
+
+The form submits the constant's value as a string, and rejects any value that isn't one of the options. To offer only some cases, list just those.
+
 ## Changing the options based on other fields
 
 Use `ctx.String()` in an `Options()` callback to read another field, and make that field [live](live-updates) with `Live(true)`:

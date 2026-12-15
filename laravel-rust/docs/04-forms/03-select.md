@@ -223,6 +223,39 @@ Select::new("status")
     ])])
 ```
 
+## Using an enum for the options
+
+You may pass a list of enum variants to `options()` once the enum converts into a `SelectOption`. Each variant becomes an option with the value and label it converts to:
+
+```rust
+use filament::forms::{Select, SelectOption};
+
+#[derive(Clone, Copy)]
+enum Status {
+    Draft,
+    Reviewing,
+    Published,
+}
+
+impl Status {
+    const ALL: [Self; 3] = [Self::Draft, Self::Reviewing, Self::Published];
+}
+
+impl From<Status> for SelectOption {
+    fn from(status: Status) -> Self {
+        match status {
+            Status::Draft => SelectOption::new("draft", "Draft"),
+            Status::Reviewing => SelectOption::new("reviewing", "Reviewing"),
+            Status::Published => SelectOption::new("published", "Published"),
+        }
+    }
+}
+
+Select::new("status").options(Status::ALL)
+```
+
+The form submits the variant's value as a string, and rejects any value that isn't one of the options. To offer only some variants, pass just those, such as `.options([Status::Draft, Status::Reviewing])`.
+
 ## Changing the options based on other fields
 
 Use `context.get_string()` in an `options()` closure to read another field, and make that field [live](live-updates):
