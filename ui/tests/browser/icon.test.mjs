@@ -172,7 +172,7 @@ test('`Icon` shows its fallback until the pack loads and scopes shared SVG IDs t
     }
 })
 
-test('`Icon` uses the icon its alias names in the panel, and its own name otherwise', async (context) => {
+test('`Icon` draws an alias’s default unless the panel replaces it, including an alias passed as its name', async (context) => {
     const root = mkdtempSync(join(tmpdir(), 'filament-icon-alias-'))
     context.after(() => rmSync(root, { recursive: true, force: true }))
     const bundle = await build({
@@ -182,11 +182,11 @@ test('`Icon` uses the icon its alias names in the panel, and its own name otherw
             contents: `import { createRoot } from 'react-dom/client'
                 import { Icon, IconAliasesContext } from './react/icon'
                 createRoot(document.querySelector('main')).render(<>
-                    <Icon alias="modal.close-button" name="heroicon-m-x-mark" />
+                    <Icon alias="modal.close-button" />
                     <IconAliasesContext.Provider value={{ 'modal.close-button': 'heroicon-m-chevron-down' }}>
-                        <Icon alias="modal.close-button" name="heroicon-m-x-mark" />
-                        <Icon alias="section.collapse-button" name="heroicon-m-x-mark" />
-                        <Icon alias="constructor" name="heroicon-m-x-mark" />
+                        <Icon alias="modal.close-button" />
+                        <Icon alias="section.collapse-button" />
+                        <Icon name="modal.close-button" />
                     </IconAliasesContext.Provider>
                 </>)`,
         },
@@ -231,8 +231,8 @@ test('`Icon` uses the icon its alias names in the panel, and its own name otherw
         [
             artwork('x-mark'),
             artwork('chevron-down'),
-            artwork('x-mark'),
-            artwork('x-mark'),
+            artwork('chevron-down'),
+            artwork('chevron-down'),
         ],
     )
 })

@@ -101,10 +101,10 @@ export function ActionGroup({
             {icon && <Icon name={icon} className="fi-btn-icon" />}
             {label}
             <Icon
-                name={
+                alias={
                     parent
-                        ? 'heroicon-c-chevron-right'
-                        : 'heroicon-c-chevron-down'
+                        ? 'actions::action-group.submenu-indicator'
+                        : 'actions::action-group.dropdown-indicator'
                 }
                 size="sm"
             />

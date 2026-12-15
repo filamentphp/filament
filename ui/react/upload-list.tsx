@@ -147,10 +147,7 @@ function ReorderHandle({
                     }
                 }}
             >
-                <Icon
-                    alias="forms::components.file-upload.actions.reorder"
-                    name="heroicon-o-arrows-up-down"
-                />
+                <Icon alias="forms::components.file-upload.actions.reorder" />
             </MenuTrigger>
             <MenuContent
                 className="fi-dropdown-panel fi-fo-file-upload-item-menu"

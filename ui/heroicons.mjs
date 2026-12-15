@@ -42,7 +42,7 @@ const collectIcons = new Visitor({
         }
     },
 })
-for (const file of globSync('react/**/*.{ts,tsx}', {
+for (const file of globSync(['react/**/*.{ts,tsx}', 'core/icon-aliases.ts'], {
     cwd: import.meta.dirname,
     exclude: ['react/heroicons/**'],
 })) {

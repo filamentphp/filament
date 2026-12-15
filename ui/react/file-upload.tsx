@@ -23,6 +23,7 @@ import {
     UploadError,
     type UploadTarget,
 } from '../core/upload'
+import type { IconAlias } from '../core/icon-aliases'
 import { ImageExportError } from '../core/upload-image'
 import { useField } from './component-methods'
 import { FieldWrapper } from './field-wrapper'
@@ -72,35 +73,14 @@ function pasteFiles(event: ClipboardEvent) {
 }
 
 const icons = {
-    upload: {
-        alias: 'forms::components.file-upload.placeholder',
-        name: 'heroicon-o-arrow-up-tray',
-    },
-    avatar: {
-        alias: 'forms::components.file-upload.placeholder.avatar',
-        name: 'heroicon-o-user',
-    },
-    document: {
-        alias: 'forms::components.file-upload.file',
-        name: 'heroicon-o-document-text',
-    },
-    edit: {
-        alias: 'forms::components.file-upload.actions.edit',
-        name: 'heroicon-o-pencil-square',
-    },
-    open: {
-        alias: 'forms::components.file-upload.actions.open',
-        name: 'heroicon-o-arrow-top-right-on-square',
-    },
-    download: {
-        alias: 'forms::components.file-upload.actions.download',
-        name: 'heroicon-o-arrow-down-tray',
-    },
-    remove: {
-        alias: 'forms::components.file-upload.actions.remove',
-        name: 'heroicon-o-trash',
-    },
-}
+    upload: 'forms::components.file-upload.placeholder',
+    avatar: 'forms::components.file-upload.placeholder.avatar',
+    document: 'forms::components.file-upload.file',
+    edit: 'forms::components.file-upload.actions.edit',
+    open: 'forms::components.file-upload.actions.open',
+    download: 'forms::components.file-upload.actions.download',
+    remove: 'forms::components.file-upload.actions.remove',
+} as const satisfies Record<string, IconAlias>
 
 function TransferStatus({
     transfer,
@@ -418,7 +398,7 @@ function FileDetails({
             )}
             {previewable && !local && !showPreview && !props.avatar && (
                 <span className="fi-fo-file-upload-icon">
-                    <Icon {...icons.document} />
+                    <Icon alias={icons.document} />
                 </span>
             )}
             <div
@@ -508,7 +488,7 @@ function FileDetails({
                             disabled={following}
                             onClick={() => edit(saved.original ?? original)}
                         >
-                            <Icon {...icons.edit} />
+                            <Icon alias={icons.edit} />
                         </button>
                     )}
                 {!editing && props.openable && open && (
@@ -521,7 +501,7 @@ function FileDetails({
                         target="_blank"
                         rel="noopener noreferrer"
                     >
-                        <Icon {...icons.open} />
+                        <Icon alias={icons.open} />
                     </a>
                 )}
                 {!editing && props.downloadable && file?.downloadUrl && (
@@ -535,7 +515,7 @@ function FileDetails({
                         target="_blank"
                         rel="noopener noreferrer"
                     >
-                        <Icon {...icons.download} />
+                        <Icon alias={icons.download} />
                     </a>
                 )}
                 {remove && (
@@ -546,7 +526,7 @@ function FileDetails({
                         title="Remove"
                         onClick={remove}
                     >
-                        <Icon {...icons.remove} />
+                        <Icon alias={icons.remove} />
                     </button>
                 )}
                 {children}
@@ -750,7 +730,7 @@ function FileUploadControl(
                         data-upload-zone=""
                     >
                         <span className="fi-fo-file-upload-icon">
-                            <Icon {...icons[avatar ? 'avatar' : 'upload']} />
+                            <Icon alias={icons[avatar ? 'avatar' : 'upload']} />
                         </span>
                         <div className="fi-fo-file-upload-placeholder">
                             <FileInputTrigger
