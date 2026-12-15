@@ -72,7 +72,10 @@ export function withInputAttributes<Props extends object>(
     for (const [name, value] of Object.entries(attributes)) {
         const lowerName = name.toLowerCase()
 
-        if (lowerName.startsWith('on') || lowerName === 'dangerouslysetinnerhtml') {
+        if (
+            lowerName.startsWith('on') ||
+            lowerName === 'dangerouslysetinnerhtml'
+        ) {
             continue
         }
 
