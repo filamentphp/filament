@@ -103,7 +103,7 @@ impl Form {
         self
     }
 
-    /// Binds a trusted subject. With [`Self::persistence`], it supplies the root record:
+    /// Binds a trusted subject. With `persistence()`, it supplies the root record:
     /// a resolver selects the record to edit, and a type alone creates one.
     /// Every form starts a fresh boundary, even inside a bound component.
     #[must_use]
