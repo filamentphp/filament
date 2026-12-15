@@ -297,7 +297,7 @@ Each request also holds at most as many values as the app's `SERVER_MAX_INPUT_VA
 
 A form filled, or set by a hook, with more items than a limit fails the request, naming the field, since that's a mistake in the app.
 
-These limits bound the work a request may cause. They don't validate how many items the user should add, so check a business requirement, such as a minimum item count, with a [validation rule](overview#adding-validation-rules).
+These limits bound the work a request may cause. They don't validate how many items the user should add, so check a business requirement, such as a minimum item count, with a [validation rule](validation#other-rules).
 
 ## Reading item state
 

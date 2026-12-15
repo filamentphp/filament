@@ -263,6 +263,7 @@ fn fixture() -> Panel {
         expression_basics(),
         Page::new("lock-resolution").content([lock_resolution()]),
         Page::new("validation").content([validation()]),
+        Page::new("validation-shortcuts").content([validation_shortcuts()]),
         expression_reads(),
         regressions_page(),
         select_defaults::page(),
@@ -791,8 +792,8 @@ fn select_counts() -> Page {
                 .max_items(2)
                 .max_items_message("Only :count fit.")
                 .validation_messages([
-                    ("min_items", "Pick at least :min."),
-                    ("max_items", "Pick at most :max."),
+                    ("min", "Pick at least :min."),
+                    ("max", "Pick at most :max."),
                 ])
                 .into(),
             Select::new("following")
@@ -808,7 +809,7 @@ fn select_counts() -> Page {
             Select::new("remote")
                 .multiple(true)
                 .max_items(200)
-                .validation_messages([("max_items", "Remote allows :max.")])
+                .validation_messages([("max", "Remote allows :max.")])
                 .search_options_using(|_, _: String| async { Ok(Vec::new()) })
                 .resolve_options_using(|_, values: Vec<String>| async move {
                     Ok(values
@@ -1899,6 +1900,38 @@ fn validation() -> Form {
                     Rule::same("members.k1.email").message("The lead must match the first member.")
                 ])
                 .into(),
+        ],
+    )
+}
+
+/// Rule shortcuts, with paths relative to the field's container, up a level and from the form,
+/// and a message replaced by rule name.
+fn validation_shortcuts() -> Form {
+    recording(
+        "shortcuts",
+        vec![
+            TextInput::new("type").into(),
+            TextInput::new("email").into(),
+            Section::new("Billing")
+                .state_path("billing")
+                .schema([
+                    TextInput::new("company").required_if("../type", "business"),
+                    TextInput::new("contact_email").different("/email"),
+                    TextInput::new("confirmation").same("/email"),
+                ])
+                .into(),
+            TextInput::new("username")
+                .alpha_dash()
+                .starts_with(["user_"])
+                .validation_messages([("starts_with", "Start with user_.")])
+                .into(),
+            TextInput::new("status")
+                .one_of(["draft", "published"])
+                .into(),
+            TextInput::new("code").regex("^[A-Z]{3}$").into(),
+            TextInput::new("slug").not_one_of(["admin"]).into(),
+            TextInput::new("min_price").numeric().into(),
+            TextInput::new("max_price").numeric().gt("min_price").into(),
         ],
     )
 }

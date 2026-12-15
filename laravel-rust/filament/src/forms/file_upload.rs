@@ -967,7 +967,7 @@ impl Field for FileUpload {
                 return Ok(Some(
                     field
                         .validation_message(
-                            "min_files",
+                            "min",
                             "The :attribute field must have at least :min files.",
                         )
                         .replace(":min", &settings.min_files.to_string()),
@@ -977,7 +977,7 @@ impl Field for FileUpload {
                 return Ok(Some(
                     field
                         .validation_message(
-                            "max_files",
+                            "max",
                             "The :attribute field must not have more than :max files.",
                         )
                         .replace(":max", &settings.maximum().to_string()),
@@ -1005,12 +1005,7 @@ impl Field for FileUpload {
                 .collect();
             // `Dimensions` rules read the checked images after this validation. A rule is opaque,
             // so any rules count, but only images are ever buffered.
-            let checks = !ratios.is_empty()
-                || self
-                    .field
-                    .rules
-                    .iter()
-                    .any(|rules| rules.value().is_none_or(|rules| !rules.is_empty()));
+            let checks = !ratios.is_empty() || self.field.has_rules();
             for reference in references {
                 let checked = if checks {
                     upload

@@ -232,6 +232,8 @@ TextInput::new("site_name")
 
 Each field also validates its own value, such as a text input's `max_length()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
 
+The [validation](validation) page lists every validation rule method, such as `one_of()`, `unique()` and `required_if()`.
+
 ### Adding validation rules
 
 You may add Laravel validation rules to a field using the `rules()` method. Pass a list of `laravel::validation::Rule` values:
@@ -294,7 +296,7 @@ An empty username now shows "The login name field is required." Pass empty text 
 
 ### Changing built-in validation messages
 
-You may replace the messages of a field's validation using the `validation_messages()` method. Key each message by the constraint that fails, such as `required`, `max_length` or `in`. `:attribute` in a message names the field, and `:max` gives the limit:
+You may replace the messages of a field's validation using the `validation_messages()` method. Key each message by the constraint that fails, such as `required`, `max` or `in`. `:attribute` in a message names the field, and `:max` gives the limit:
 
 ```rust
 use filament::forms::TextInput;
@@ -304,13 +306,13 @@ TextInput::new("nickname")
     .max_length(30)
     .validation_messages([
         ("required", "We need your :attribute."),
-        ("max_length", "Keep your :attribute to :max characters."),
+        ("max", "Keep your :attribute to :max characters."),
     ])
 ```
 
 <DynamicSetting language="rust" methods="validation_messages()" expressions="server" />
 
-These messages don't apply to the rules you add with `rules()`; set those with each rule's `.message()`. Calling `validation_messages()` again replaces the previous messages.
+These messages also apply to the validation shortcuts, by rule name, such as `same` or `unique`. They don't apply to the rules you add with `rules()`; set those with each rule's `.message()`. Calling `validation_messages()` again replaces the previous messages.
 
 ### Skipping validation of a field that isn't submitted
 

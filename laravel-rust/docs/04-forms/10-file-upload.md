@@ -592,4 +592,4 @@ FileUpload::new("attachments")
 
 <DynamicSetting language="rust" methods="min_files() max_files()" expressions="none" />
 
-You can customize the error messages with `validation_messages()`, using the `file`, `min_files`, `max_files` and `dimensions` keys.
+You can customize the error messages with `validation_messages()`, using the `file`, `min`, `max` and `dimensions` keys.

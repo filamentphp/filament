@@ -50,7 +50,7 @@ impl ItemCount {
         problems
     }
 
-    /// The `min_items` or `max_items` message when `count` is outside the limits for the form's
+    /// The `min` or `max` message when `count` is outside the limits for the form's
     /// state in `context`.
     pub(super) async fn error(
         &self,
@@ -64,7 +64,7 @@ impl ItemCount {
             return Ok(Some(
                 field
                     .validation_message(
-                        "min_items",
+                        "min",
                         "The :attribute field must have at least :min items.",
                     )
                     .replace(":min", &min.to_string()),
@@ -77,7 +77,7 @@ impl ItemCount {
             return Ok(Some(
                 field
                     .validation_message(
-                        "max_items",
+                        "max",
                         "The :attribute field must not have more than :max items.",
                     )
                     .replace(":max", &max.to_string()),

@@ -9,6 +9,7 @@ use std::iter;
 use std::mem;
 use std::sync::Arc;
 
+use laravel::str::Str;
 use laravel::validation::{InvalidInput, Rule, Rules, ValidationError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -790,7 +791,8 @@ impl Form {
     /// Validates `fields` against their `rules()`, adding the first message of each
     /// that fails to `invalid` by its state path. Each field's rules run against its container,
     /// the object holding it, such as a repeater item or the form's root, keyed by its name
-    /// within it, so a rule naming another field reads it as `Context::get` does. The fields in
+    /// within it, so a rule naming another field reads it as `Context::get` does. A shortcut may
+    /// name a field outside the container with `../` or a leading `/`. The fields in
     /// `converted` without items hold their submitted values there, their `submitted_state()` in
     /// `submitted_states`; others, and fields with items, which hold their items keyed, as the
     /// browser sent them.
@@ -811,18 +813,49 @@ impl Form {
             }
         }
 
-        // One validation for each container, whose fields' rules all run.
-        let mut containers: BTreeMap<String, Rules> = BTreeMap::new();
+        // One validation for each container, whose fields' rules all run, with the values of
+        // the fields that shortcuts name outside it.
+        let mut containers: BTreeMap<String, (Rules, Map<String, Value>)> = BTreeMap::new();
 
         for (index, field, path, resolved) in fields {
             let at = tree.at(&context.with_state(state.snapshot()), index);
-            let rules = field.rules(&at, state).await?;
+            let levels = &tree.entries[index].container;
+            let container = levels.join(".");
+            let (rules, outside) = containers.entry(container.clone()).or_default();
+            let mut named = Vec::new();
 
-            if rules.is_empty() || invalid.contains_key(path) {
+            // A path that leaves the container can't be read from it, so the rule reads the value
+            // under an internal key, which messages name by the path's last segment in snake case, with
+            // spaces for underscores.
+            let rules_of_field = field
+                .rules(&at, state, &resolved, |other| {
+                    if !other.starts_with('/') && !other.starts_with("../") {
+                        return other.to_owned();
+                    }
+
+                    let absolute = relative(levels, &[], other);
+                    let key = format!("__filament_path_{}", outside.len() + named.len());
+                    let label = absolute
+                        .rsplit('.')
+                        .next()
+                        .unwrap_or_default()
+                        .snake()
+                        .replace('_', " ");
+                    let value = get_path(&checked, &absolute).cloned().unwrap_or(Value::Null);
+                    named.push((key.clone(), label, value));
+                    key
+                })
+                .await?;
+
+            for (key, label, value) in named {
+                *rules = mem::take(rules).label(&key, label);
+                outside.insert(key, value);
+            }
+
+            if rules_of_field.is_empty() || invalid.contains_key(path) {
                 continue;
             }
 
-            let container = tree.entries[index].container.join(".");
             let name = if container.is_empty() {
                 path
             } else {
@@ -830,18 +863,19 @@ impl Form {
                     .and_then(|name| name.strip_prefix('.'))
                     .unwrap_or(path)
             };
-            let entry = containers.entry(container).or_default();
-            *entry = mem::take(entry)
+            *rules = mem::take(rules)
                 .field(
                     name,
-                    iter::once(Rule::bail()).chain(rules).collect::<Vec<_>>(),
+                    iter::once(Rule::bail())
+                        .chain(rules_of_field)
+                        .collect::<Vec<_>>(),
                 )
                 .label(name, resolved.validation_label())
                 .nullable(name);
         }
 
-        for (container, rules) in containers {
-            let input = if container.is_empty() {
+        for (container, (rules, outside)) in containers {
+            let mut input = if container.is_empty() {
                 checked.clone()
             } else {
                 match get_path(&checked, &container) {
@@ -849,6 +883,7 @@ impl Form {
                     _ => Map::new(),
                 }
             };
+            input.extend(outside);
 
             // `Dimensions` rules find the files the file upload checked by their full path.
             if laravel::context::Context::current().is_some() {

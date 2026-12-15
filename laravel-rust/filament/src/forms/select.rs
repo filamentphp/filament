@@ -410,7 +410,7 @@ impl Select {
     /// Sets the fewest options a multiple select accepts, such as `1`, `None` for no minimum, a
     /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
     /// An empty selection fails it even when the field isn't [`required()`](Select::required).
-    /// A single select ignores it. Its message is `min_items` in
+    /// A single select ignores it. Its message is `min` in
     /// [`validation_messages()`](Select::validation_messages), in which `:min` is the minimum.
     #[must_use]
     pub fn min_items(mut self, count: impl Into<Prop<Option<u32>>>) -> Self {
@@ -421,7 +421,7 @@ impl Select {
     /// Sets the most options a multiple select accepts, such as `3`, `None` for no maximum, a
     /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
     /// At the maximum, the user can't choose the other options, and the server rejects more
-    /// whatever the browser sends. A single select ignores it. Its message is `max_items` in
+    /// whatever the browser sends. A single select ignores it. Its message is `max` in
     /// [`validation_messages()`](Select::validation_messages), in which `:max` is the maximum.
     /// It doesn't raise the 100 values a select that searches the server accepts.
     #[must_use]

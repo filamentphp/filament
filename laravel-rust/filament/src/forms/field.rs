@@ -7,7 +7,8 @@ use laravel::validation::Rule;
 use serde_json::{Map, Value, json};
 
 use super::{
-    AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, item_keys, skeleton,
+    AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, RuleShortcut,
+    item_keys, skeleton,
 };
 use crate::actions::Modal;
 use crate::props::{Prop, Props, default_label, non_empty};
@@ -374,8 +375,13 @@ pub struct FieldBase {
     /// The most items given to `max_items_for_processing()`, or `None` for [`DEFAULT_MAX_ITEMS_FOR_PROCESSING`].
     #[doc(hidden)]
     pub max_items_for_processing: Option<Limit>,
+    /// The rules in the order they run: `one_of()`'s, then `regex()`'s, then the others in the
+    /// order the field added them.
+    pub(crate) rules: Vec<FieldRules>,
+    /// Whether `unique()` skips the row of the form's subject, as
+    /// `unique_validation_ignores_record_by_default()` sets it.
     #[doc(hidden)]
-    pub rules: Vec<Prop<Vec<Rule>>>,
+    pub unique_validation_ignores_record: bool,
     #[doc(hidden)]
     pub validation_attribute: Prop<String>,
     #[doc(hidden)]
@@ -432,6 +438,7 @@ impl FieldBase {
             extra_input_attributes: Vec::new(),
             max_items_for_processing: None,
             rules: Vec::new(),
+            unique_validation_ignores_record: true,
             validation_attribute: Prop::fixed(String::new()),
             validation_messages: Prop::fixed(BTreeMap::new()),
             validated: Prop::fixed(true),
@@ -478,6 +485,41 @@ impl FieldBase {
         }
     }
 
+    /// Adds rules from `rules()`.
+    #[doc(hidden)]
+    pub fn add_rules(&mut self, rules: Prop<Vec<Rule>>) {
+        self.rules.push(FieldRules::Rules(rules));
+    }
+
+    /// Adds the rules of a shortcut such as `same()`.
+    #[doc(hidden)]
+    pub fn add_rule_shortcut(&mut self, shortcut: RuleShortcut) {
+        self.rules.push(FieldRules::Shortcut(shortcut));
+    }
+
+    /// Replaces the rule `one_of()` sets, which runs first.
+    #[doc(hidden)]
+    pub fn set_one_of(&mut self, shortcut: RuleShortcut) {
+        self.rules.retain(|rules| !rules.is_shortcut("in"));
+        self.rules.insert(0, FieldRules::Shortcut(shortcut));
+    }
+
+    /// Replaces the rule `regex()` sets, which runs after `one_of()`'s.
+    #[doc(hidden)]
+    pub fn set_regex(&mut self, shortcut: RuleShortcut) {
+        self.rules.retain(|rules| !rules.is_shortcut("regex"));
+        let position = usize::from(self.rules.first().is_some_and(|rules| rules.is_shortcut("in")));
+        self.rules.insert(position, FieldRules::Shortcut(shortcut));
+    }
+
+    /// Whether the field may have rules, which only fixed empty lists from `rules()` rule out.
+    pub(crate) fn has_rules(&self) -> bool {
+        self.rules.iter().any(|rules| match rules {
+            FieldRules::Rules(rules) => rules.value().is_none_or(|rules| !rules.is_empty()),
+            FieldRules::Shortcut(_) => true,
+        })
+    }
+
     pub(crate) fn has_order_column(&self) -> bool {
         #[cfg(feature = "database")]
         return self.order_column.is_some();
@@ -497,6 +539,21 @@ impl FieldBase {
         return self.relationship.is_some();
         #[cfg(not(feature = "database"))]
         false
+    }
+}
+
+/// Rules a field adds, in the order it adds them.
+#[derive(Clone, Debug)]
+pub(crate) enum FieldRules {
+    Rules(Prop<Vec<Rule>>),
+    Shortcut(RuleShortcut),
+}
+
+impl FieldRules {
+    /// Whether these are a shortcut's for the Laravel rule `rule`. Only `one_of()` adds `in`,
+    /// and only `regex()` adds `regex`.
+    fn is_shortcut(&self, rule: &str) -> bool {
+        matches!(self, Self::Shortcut(shortcut) if shortcut.rule == Some(rule))
     }
 }
 
@@ -617,7 +674,7 @@ impl ResolvedField {
             .then(|| self.validation_message("required", "The :attribute field is required."))
     }
 
-    /// The message for the failed constraint `rule`, such as `required` or `max_length`: the
+    /// The message for the failed constraint `rule`, such as `required` or `max`: the
     /// field's `validation_messages()` override for it, or `default` without one or when it's
     /// blank. `:attribute` in the message becomes [`ResolvedField::validation_label`].
     #[must_use]
@@ -731,27 +788,41 @@ impl dyn Field {
         self.base().validated.resolve_in(context, state).await
     }
 
-    /// Whether the field may have rules from `rules()`, which a fixed empty list rules out.
+    /// Whether the field may have rules from `rules()` or its shortcuts.
     pub(crate) fn has_rules(&self) -> bool {
-        self.base()
-            .rules
-            .iter()
-            .any(|rules| rules.value().is_none_or(|rules| !rules.is_empty()))
+        self.base().has_rules()
     }
 
-    /// The field's rules from `rules()`, for its place in `context` and `state`.
+    /// The field's rules from `rules()` and its shortcuts, `one_of()`'s and `regex()`'s first,
+    /// then the others in the order it added them, for its
+    /// place in `context` and `state`. `name` gives the name the rules read another field by,
+    /// for its path as a shortcut names it. A shortcut's rules use the message in the field's
+    /// `validation_messages()` for its rule name, in `resolved`.
     pub(crate) async fn rules(
         &self,
         context: &Context,
         state: &FormState,
+        resolved: &ResolvedField,
+        mut name: impl FnMut(&str) -> String,
     ) -> laravel::Result<Vec<Rule>> {
-        let mut resolved = Vec::new();
+        let base = self.base();
+        let mut rules = Vec::new();
 
-        for rules in &self.base().rules {
-            resolved.extend(rules.resolve_in(context, state).await?);
+        for added in &base.rules {
+            match added {
+                FieldRules::Rules(added) => rules.extend(added.resolve_in(context, state).await?),
+                FieldRules::Shortcut(shortcut) => {
+                    let fields = shortcut.fields.iter().map(|path| name(path)).collect();
+                    rules.extend(
+                        shortcut
+                            .resolve(context.with_state(state.snapshot()), fields, base, resolved)
+                            .await?,
+                    );
+                }
+            }
         }
 
-        Ok(resolved)
+        Ok(rules)
     }
 
     pub(crate) async fn is_submitted(

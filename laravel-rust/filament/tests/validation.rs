@@ -13,8 +13,9 @@ use filament::forms::{
     BoxFuture, Field, FieldBase, Form, Repeater, ResolvedField, Select, TextInput,
 };
 use filament::props::Props;
-use filament::schemas::Component;
+use filament::schemas::{Component, Section};
 use laravel::testing::prelude::*;
+use laravel::time::civil::date;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
 use serde_json::Value;
 
@@ -85,7 +86,7 @@ async fn validation_messages_replace_built_in_messages_without_changing_the_labe
                     .validation_attribute("handle")
                     .validation_messages([
                         ("required", "We need your :attribute."),
-                        ("max_length", "Keep your :attribute to :max characters."),
+                        ("max", "Keep your :attribute to :max characters."),
                     ]),
             ),
             Select::new("country")
@@ -100,7 +101,7 @@ async fn validation_messages_replace_built_in_messages_without_changing_the_labe
                 .numeric()
                 .min_value(5)
                 .step(0.5)
-                .validation_messages([("step", "Charge :min plus steps of :step.")])
+                .validation_messages([("multiple_of", "Charge :min plus steps of :step.")])
                 .into(),
         ])
     };
@@ -152,6 +153,252 @@ async fn a_rules_callback_reads_the_forms_state() {
     );
     assert_eq!(
         errors(form(), json!({ "plan": "solo", "seats": "" })).await,
+        Value::Null
+    );
+}
+
+#[laravel::test]
+async fn shortcut_paths_resolve_relative_to_the_container_up_a_level_and_from_the_form() {
+    let form = || {
+        Submitted::default().form().schema([
+            Component::from(TextInput::new("type")),
+            TextInput::new("email").into(),
+            TextInput::new("backupEmail").into(),
+            Section::new("Billing")
+                .key("billing")
+                .state_path("billing")
+                .schema(vec![
+                    TextInput::new("email"),
+                    TextInput::new("company").required_if("../type", "business"),
+                    TextInput::new("contact_email").different("/email"),
+                    TextInput::new("confirmation").same("email"),
+                    TextInput::new("reply_to").same("../backupEmail"),
+                ])
+                .into(),
+        ])
+    };
+
+    // The root's and the section's emails differ, so each rule fails only when it reads the
+    // right one.
+    assert_eq!(
+        errors(
+            form(),
+            json!({
+                "type": "business", "email": "root@example.com",
+                "billing.email": "billing@example.com", "billing.company": "",
+                "billing.contact_email": "root@example.com",
+                "billing.confirmation": "root@example.com",
+                "backupEmail": "backup@example.com", "billing.reply_to": "other@example.com",
+            }),
+        )
+        .await,
+        json!({
+            "billing.company": "The company field is required when type is business.",
+            "billing.contact_email": "The contact email field and email must be different.",
+            "billing.confirmation": "The confirmation field must match email.",
+            "billing.reply_to": "The reply to field must match backup email.",
+        })
+    );
+    assert_eq!(
+        errors(
+            form(),
+            json!({
+                "type": "personal", "email": "root@example.com",
+                "billing.email": "billing@example.com", "billing.company": "",
+                "billing.contact_email": "billing@example.com",
+                "billing.confirmation": "billing@example.com",
+                "backupEmail": "backup@example.com", "billing.reply_to": "backup@example.com",
+            }),
+        )
+        .await,
+        Value::Null
+    );
+}
+
+#[laravel::test]
+async fn validation_messages_replace_a_shortcuts_message_by_its_rule_name() {
+    let form = Submitted::default().form().schema([TextInput::new("username")
+        .alpha_dash()
+        .starts_with(["user_"])
+        .validation_messages([("starts_with", "Start :attribute with user_.")])]);
+
+    assert_eq!(
+        errors(form, json!({ "username": "admin" })).await,
+        json!({ "username": "Start username with user_." })
+    );
+}
+
+#[laravel::test]
+async fn date_shortcuts_compare_with_a_field_or_a_fixed_date() {
+    let form = || {
+        Submitted::default().form().schema([
+            TextInput::new("starts_on").after_or_equal(date(2027, 1, 1)),
+            TextInput::new("ends_on").after("starts_on"),
+            TextInput::new("paid_at").before(date(2027, 1, 1)),
+        ])
+    };
+
+    assert_eq!(
+        errors(
+            form(),
+            json!({ "starts_on": "2026-12-31", "ends_on": "2026-12-30", "paid_at": "2027-01-01T00:00:00Z" }),
+        )
+        .await,
+        json!({
+            "starts_on": "The starts on field must be a date after or equal to 2027-01-01.",
+            "ends_on": "The ends on field must be a date after starts on.",
+            "paid_at": "The paid at field must be a date before 2027-01-01.",
+        })
+    );
+    // A value that isn't a date fails the rule, with its own message.
+    assert_eq!(
+        errors(form(), json!({ "starts_on": "soon", "paid_at": "yesterday" })).await,
+        json!({
+            "starts_on": "The starts on field must be a date after or equal to 2027-01-01.",
+            "paid_at": "The paid at field must be a date before 2027-01-01.",
+        })
+    );
+    assert_eq!(
+        errors(
+            form(),
+            json!({ "starts_on": "2027-01-01", "ends_on": "2027-01-02", "paid_at": "2026-12-31T23:59:59Z" }),
+        )
+        .await,
+        Value::Null
+    );
+}
+
+#[laravel::test]
+async fn one_multiple_of_message_words_the_step_check_and_the_shortcut() {
+    let message = [("multiple_of", "Use steps of :value.")];
+    let form = Submitted::default().form().schema([
+        TextInput::new("price")
+            .numeric()
+            .step(0.5)
+            .validation_messages(message),
+        TextInput::new("seats")
+            .multiple_of(4)
+            .validation_messages(message),
+    ]);
+
+    assert_eq!(
+        errors(form, json!({ "price": 1.2, "seats": "6" })).await,
+        json!({ "price": "Use steps of 0.5.", "seats": "Use steps of 4." })
+    );
+}
+
+#[laravel::test]
+async fn one_of_and_not_one_of_check_each_value_of_a_multiple_select() {
+    let form = || {
+        let options = [("a", "A"), ("b", "B"), ("c", "C")];
+        Submitted::default().form().schema([
+            Select::new("tags")
+                .multiple(true)
+                .options(options)
+                .one_of(["a", "b"]),
+            Select::new("labels")
+                .multiple(true)
+                .options(options)
+                .not_one_of(["c"]),
+        ])
+    };
+
+    assert_eq!(
+        errors(form(), json!({ "tags": ["a", "c"], "labels": ["a", "c"] })).await,
+        json!({
+            "tags": "The selected tags is invalid.",
+            "labels": "The selected labels is invalid.",
+        })
+    );
+    assert_eq!(
+        errors(form(), json!({ "tags": ["a", "b"], "labels": ["a", "b"] })).await,
+        Value::Null
+    );
+    assert_eq!(
+        errors(form(), json!({ "tags": [], "labels": [] })).await,
+        Value::Null
+    );
+}
+
+#[laravel::test]
+async fn one_of_and_regex_replace_earlier_calls_and_run_before_other_rules() {
+    let form = || {
+        Submitted::default().form().schema([
+            TextInput::new("code")
+                .alpha_dash()
+                .regex("^x")
+                .regex("^[a-z]+$"),
+            TextInput::new("status").one_of(["draft"]).one_of(["published"]),
+        ])
+    };
+
+    // The rules bail at the first failure, so the regex runs before `alpha_dash()`.
+    assert_eq!(
+        errors(form(), json!({ "code": "a b!", "status": "draft" })).await,
+        json!({
+            "code": "The code field format is invalid.",
+            "status": "The selected status is invalid.",
+        })
+    );
+    assert_eq!(
+        errors(form(), json!({ "code": "abc", "status": "published" })).await,
+        Value::Null
+    );
+}
+
+#[laravel::test]
+async fn distinct_compares_the_same_field_in_the_repeaters_other_items() {
+    let form = || {
+        Submitted::default().form().schema([
+            Component::from(TextInput::new("email").distinct()),
+            Repeater::new("members")
+                .schema([
+                    Component::from(
+                        Section::new("Contact")
+                            .state_path("contact")
+                            .schema([TextInput::new("email").distinct()]),
+                    ),
+                    Select::new("roles")
+                        .multiple(true)
+                        .options([("admin", "Admin"), ("editor", "Editor"), ("viewer", "Viewer")])
+                        .distinct()
+                        .validation_messages([("distinct", "Each role belongs to one member.")])
+                        .into(),
+                ])
+                .into(),
+        ])
+    };
+
+    assert_eq!(
+        errors(
+            form(),
+            json!({
+                "email": "a@example.com",
+                "members": ["k1", "k2", "k3"],
+                "members.k1.contact.email": "a@example.com", "members.k1.roles": ["admin", "editor"],
+                "members.k2.contact.email": "b@example.com", "members.k2.roles": ["viewer"],
+                "members.k3.contact.email": "a@example.com", "members.k3.roles": ["editor"],
+            }),
+        )
+        .await,
+        json!({
+            "members.k1.contact.email": "The email field has a duplicate value.",
+            "members.k1.roles": "Each role belongs to one member.",
+            "members.k3.contact.email": "The email field has a duplicate value.",
+            "members.k3.roles": "Each role belongs to one member.",
+        })
+    );
+    assert_eq!(
+        errors(
+            form(),
+            json!({
+                "email": "a@example.com",
+                "members": ["k1", "k2"],
+                "members.k1.contact.email": "a@example.com", "members.k1.roles": ["admin"],
+                "members.k2.contact.email": "", "members.k2.roles": [],
+            }),
+        )
+        .await,
         Value::Null
     );
 }

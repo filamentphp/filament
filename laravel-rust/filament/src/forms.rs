@@ -36,6 +36,7 @@ macro_rules! field_builders {
     // For a field with its own typed `default()`, such as a text input's.
     ($field:ty, own_default) => {
         $crate::__persistence_field_builders!($field);
+        $crate::__rule_shortcut_builders!($field);
         impl $field {
             /// Replaces or removes a named modal owned by the field.
             #[must_use]
@@ -173,7 +174,7 @@ macro_rules! field_builders {
                 mut self,
                 rules: impl Into<$crate::props::Prop<Vec<$crate::__private::laravel::validation::Rule>>>,
             ) -> Self {
-                $crate::forms::Field::base_mut(&mut self).rules.push(rules.into());
+                $crate::forms::Field::base_mut(&mut self).add_rules(rules.into());
                 self
             }
 
@@ -219,9 +220,9 @@ macro_rules! field_builders {
                 self
             }
 
-            /// Replaces the messages of the field's built-in validation, keyed by the
-            /// constraint that fails, such as `required`, `max_length` or `in`, as
-            /// [`ResolvedField::validation_message`]($crate::forms::ResolvedField::validation_message)
+            /// Replaces the messages of the field's built-in validation and its rule shortcuts,
+            /// keyed by the Laravel rule that fails, such as `required`, `max`, `in` or `same`,
+            /// as [`ResolvedField::validation_message`]($crate::forms::ResolvedField::validation_message)
             /// looks them up: pairs or a map, or a closure that works them out from the
             /// [`Context`]($crate::Context). `:attribute` in a message names the field. The
             /// messages of [`rules()`](Self::rules) come from each rule's own `message()`.
@@ -435,6 +436,7 @@ mod form;
 mod item_count;
 mod limit;
 mod repeater;
+mod rule_shortcut;
 mod select;
 mod state;
 mod text_input;
@@ -459,6 +461,12 @@ pub use form::{DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
 pub use repeater::{Repeater, RepeaterAction};
+#[cfg(feature = "database")]
+#[doc(hidden)]
+pub use rule_shortcut::ModifyRule;
+pub use rule_shortcut::DateComparison;
+#[doc(hidden)]
+pub use rule_shortcut::RuleShortcut;
 pub use select::{Select, SelectDefault, SelectOption};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};

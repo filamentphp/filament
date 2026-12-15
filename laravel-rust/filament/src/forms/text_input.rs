@@ -3,7 +3,7 @@ use laravel::validation::{Rule, Rules, ValidationError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{Affixes, BoxFuture, Field, FieldBase, ResolvedField, to_text};
+use super::{Affixes, BoxFuture, Field, FieldBase, ResolvedField, RuleShortcut, to_text};
 use crate::Context;
 use crate::props::{Prop, Props, non_empty};
 
@@ -153,6 +153,14 @@ impl TextInput {
     #[must_use]
     pub fn password(self) -> Self {
         self.input_type(InputType::Password)
+    }
+
+    /// Requires the logged-in user's current password, such as on a form that changes it, with
+    /// Laravel's `current_password` rule. Guests fail.
+    #[must_use]
+    pub fn current_password(mut self) -> Self {
+        self.field.add_rule_shortcut(RuleShortcut::current_password());
+        self
     }
 
     /// Shows a button that reveals and hides what the user types while the input is an
@@ -579,7 +587,7 @@ impl Field for TextInput {
                 InputType::Tel => (
                     Rule::regex(tel_pattern(self.tel_regex.resolve(context).await?))
                         .map_err(|error| laravel::Error::msg(error.to_string()))?,
-                    "tel",
+                    "regex",
                     "The :attribute field must be a valid phone number.",
                 ),
                 _ => return Ok(None),
@@ -655,7 +663,7 @@ impl TextInput {
         if let Some(min) = min.filter(|min| number < *min) {
             return Ok(Some(
                 field
-                    .validation_message("min_value", "The :attribute field must be at least :min.")
+                    .validation_message("min", "The :attribute field must be at least :min.")
                     .replace(":min", &min.to_string()),
             ));
         }
@@ -669,7 +677,7 @@ impl TextInput {
             return Ok(Some(
                 field
                     .validation_message(
-                        "max_value",
+                        "max",
                         "The :attribute field must not be greater than :max.",
                     )
                     .replace(":max", &max.to_string()),
@@ -683,14 +691,17 @@ impl TextInput {
             && !on_step(number, base, step)
         {
             let default = if base == 0.0 {
-                "The :attribute field must be a multiple of :step."
+                "The :attribute field must be a multiple of :value."
             } else {
-                "The :attribute field must be :min plus a multiple of :step."
+                "The :attribute field must be :min plus a multiple of :value."
             };
 
+            // `:value` is the step, as in Laravel's `multiple_of` message, so one override words
+            // this check and the `multiple_of()` shortcut. `:step` stays for older messages.
             return Ok(Some(
                 field
-                    .validation_message("step", default)
+                    .validation_message("multiple_of", default)
+                    .replace(":value", &step.to_string())
                     .replace(":step", &step.to_string())
                     .replace(":min", &base.to_string()),
             ));
@@ -747,7 +758,7 @@ impl TextInput {
                 )
             } else {
                 (
-                    "max_length",
+                    "max",
                     "The :attribute field must not be greater than :max characters.",
                 )
             };
@@ -769,7 +780,7 @@ impl TextInput {
                 )
             } else {
                 (
-                    "min_length",
+                    "min",
                     "The :attribute field must be at least :min characters.",
                 )
             };
