@@ -22,7 +22,7 @@ Keys, state paths, page titles and panel brand names stay fixed. A page owns a s
 
 ## Expressions
 
-An expression describes a rule over state. Distinguish server-only evaluation from a rule the browser also follows. Name predicates in words (`isGreaterThan()`), preserve wire operators, join complete expressions left to right with `and`/`or`, and group with `all`/`any`. Keep comparison operands separate from settings. Use literal results for `when`/`switch`, naming branches, cases and fallbacks in PHP.
+An expression describes a rule over state. Distinguish server-only evaluation from a rule the browser also follows. Name predicates in words (`isGreaterThan()`), preserve wire operators, join complete expressions left to right with `and`/`or`, and group with `all`/`any`. Keep comparison operands separate from settings. Use literal results for `when`/`switch`, naming branches, cases and fallbacks in PHP. In PHP, a boolean setting that accepts an expression reads it through `evaluateBoolean()`, never a `(bool)` cast, so an expression whose branches return `'false'` is rejected before it reaches the browser.
 
 ## Callback injection
 
