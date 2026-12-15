@@ -1855,7 +1855,8 @@ fn validation() -> Form {
                 .into(),
             TextInput::new("slug")
                 .rules([
-                    Rule::alpha_dash().message("Use <em>letters</em>, numbers, dashes or underscores."),
+                    Rule::alpha_dash()
+                        .message("Use <em>letters</em>, numbers, dashes or underscores."),
                     Rule::min_length(5).message("Use at least 5 characters."),
                 ])
                 .show_all_validation_messages(true)

@@ -7,6 +7,8 @@ export function ownValue<Value>(
 }
 
 /** A field's validation messages, from one message, a list, or none. */
-export function validationMessages(error: string | string[] | undefined): string[] {
+export function validationMessages(
+    error: string | string[] | undefined,
+): string[] {
     return error === undefined ? [] : [error].flat()
 }
