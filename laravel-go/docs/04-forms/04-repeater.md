@@ -573,6 +573,8 @@ The add and clone buttons disappear once the repeater has `MaxItems()` items.
 
 To change their messages, pass the `min` and `max` keys to `ValidationMessages()`. `:min` and `:max` give the limit.
 
+`MinItems()` and `MaxItems()` validate how many items are submitted. They never authorize deleting a related record, which needs its own [authorization](08-persistence.md#authorizing-related-records).
+
 ### Distinct state validation
 
 You may use the `Distinct()` method to validate that a field's state is unique across the repeater's items:

@@ -1054,3 +1054,9 @@ it('validates only the action\'s item for `getParentRepeaterItemState()` and ski
         ->and($captured[0])->toBe(['name' => 'GRACE', 'email' => 'grace@example.com'])
         ->and($captured[1]['name'])->toBe('ADA');
 });
+
+it('rejects fixed item counts no repeater satisfies at startup', function (): void {
+    $repeater = Repeater::make('members')->minItems(3)->maxItems(2)->schema([TextInput::make('name')]);
+
+    expect(static fn () => Schema::validate([$repeater]))->toThrow(LogicException::class, 'minItems() must not be greater than maxItems()');
+});
