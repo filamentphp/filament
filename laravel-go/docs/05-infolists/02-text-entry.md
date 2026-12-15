@@ -492,6 +492,8 @@ infolists.NewTextEntry("api_key").
 
 ## Adding suffix and prefix actions
 
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
 You may place [actions](../actions/overview) before and after the entry by passing a list to `PrefixActions()` and `SuffixActions()`:
 
 ```go
@@ -504,7 +506,7 @@ import (
 infolists.NewTextEntry("cost").
 	Prefix("€").
 	SuffixActions([]filament.Component{
-		actions.NewAction("copyCostToPrice"),
+		actions.NewAction("copyCostToPrice").Icon(filament.HeroiconDocumentDuplicate),
 	})
 ```
 

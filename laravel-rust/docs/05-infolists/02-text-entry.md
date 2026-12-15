@@ -471,13 +471,16 @@ TextEntry::new("api_key")
 
 ## Adding suffix and prefix actions
 
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
 You may place [actions](../actions/overview) before and after the entry using `prefix_actions()` and `suffix_actions()`. Each takes a list, even for one action:
 
 ```rust
 use filament::actions::Action;
 use filament::infolists::TextEntry;
+use filament::Heroicon;
 
 TextEntry::new("cost")
     .prefix("€")
-    .suffix_actions([Action::new("copyCostToPrice")])
+    .suffix_actions([Action::new("copyCostToPrice").icon(Heroicon::DocumentDuplicate)])
 ```

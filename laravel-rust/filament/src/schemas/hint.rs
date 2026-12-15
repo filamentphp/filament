@@ -142,7 +142,9 @@ impl Hint {
                 }
             })
         };
-        let mut slot = CustomComponent::new("slot", json!({ "slot": "hintActions" })).key(key);
+        let mut slot = CustomComponent::new("slot", json!({ "slot": "hintActions" }))
+            .key(key)
+            .small_action_triggers("hintActions");
         slot.schema = schema;
 
         Some(slot.into())

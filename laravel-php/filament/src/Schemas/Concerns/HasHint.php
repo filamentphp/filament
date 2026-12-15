@@ -96,6 +96,7 @@ trait HasHint
         return app(Slot::class, ['name' => 'hintActions', 'owner' => $this])
             ->key($this->getActionSlotKey('hintActions'))
             ->statePath('')
+            ->smallActionTriggers()
             ->schema(function (Context $context): array {
                 $actions = [];
 

@@ -233,7 +233,7 @@ impl Section {
     /// Sets schema content before the [`Section::label`].
     #[must_use]
     pub fn before_label<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.component = self.component.slot("beforeLabel", components);
+        self.component = self.component.small_slot("beforeLabel", components);
         self
     }
 
@@ -247,7 +247,7 @@ impl Section {
     /// Sets schema content after the [`Section::label`].
     #[must_use]
     pub fn after_label<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.component = self.component.slot("afterLabel", components);
+        self.component = self.component.small_slot("afterLabel", components);
         self
     }
 
@@ -261,7 +261,7 @@ impl Section {
     /// Sets schema content above the section, below its label.
     #[must_use]
     pub fn above_content<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.component = self.component.slot("aboveContent", components);
+        self.component = self.component.small_slot("aboveContent", components);
         self
     }
 
@@ -275,7 +275,7 @@ impl Section {
     /// Sets schema content below the section.
     #[must_use]
     pub fn below_content<Kind>(mut self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.component = self.component.slot("belowContent", components);
+        self.component = self.component.small_slot("belowContent", components);
         self
     }
 

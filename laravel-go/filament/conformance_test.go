@@ -3054,6 +3054,8 @@ func entryWrapperConformancePage() *filament.Page {
 			HintIconTooltip("Shown to customers").
 			HintColor(filament.ColorSuccess).
 			HintAction(actions.NewAction("copy").Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return "Copied", nil }))).
+			AfterLabel([]filament.Component{actions.NewAction("details")}).
+			SuffixActions([]filament.Component{actions.NewAction("inspect").Icon(filament.HeroiconMagnifyingGlass), actions.NewAction("open").Button()}).
 			HelperText(func(ctx *filament.Context) (string, error) {
 				return fmt.Sprintf("Length: %d", len(fmt.Sprint(ctx.EntryState()))), nil
 			}).
@@ -3074,7 +3076,7 @@ func fieldWrapperConformancePage() *filament.Page {
 				HintIcon(filament.HeroiconOutlinedInformationCircle).
 				HintIconTooltip("Shown publicly").
 				HintColor(filament.ColorDanger).
-				HintAction(actions.NewAction("fill")).
+				HintAction(actions.NewAction("fill").Button()).
 				HintActions(func(*filament.Context) ([]filament.ActionGroupItem, error) {
 					return []filament.ActionGroupItem{actions.NewAction("clear")}, nil
 				}).
@@ -3087,7 +3089,7 @@ func fieldWrapperConformancePage() *filament.Page {
 				MergeExtraAttributes(map[string]string{"class": "two", "data-on": ""}).
 				ExtraFieldWrapperAttributes(map[string]string{"data-wrapper": "name"}).
 				AboveLabel("Above").
-				BelowContent([]filament.Component{schemas.NewText("Below"), schemas.NewText("More")}).
+				BelowContent([]filament.Component{schemas.NewText("Below"), schemas.NewText("More"), actions.NewAction("suggest")}).
 				AfterLabel("Removed").
 				WithoutAfterLabel().
 				BelowErrorMessage(func(ctx *filament.Context) (string, error) {
@@ -3095,7 +3097,9 @@ func fieldWrapperConformancePage() *filament.Page {
 				}),
 			forms.NewTextInput("status").Default("draft").InlineLabel(false),
 		).InlineLabel(true)),
-		schemas.NewSection("Details").ExtraAttributes(map[string]string{"data-section": "details"}).Schema([]filament.Component{
+		schemas.NewSection("Details").ExtraAttributes(map[string]string{"data-section": "details"}).
+			AboveContent([]filament.Component{actions.NewAction("expand"), actions.NewActionGroup("tools").Actions([]filament.Component{actions.NewAction("export")})}).
+			Footer([]filament.Component{actions.NewAction("save")}).Schema([]filament.Component{
 			schemas.NewText("Note").ExtraAttributes(map[string]string{"data-text": "note"}),
 			schemas.NewUnorderedList([]string{"Terms"}).ExtraAttributes(map[string]string{"data-list": "terms"}),
 		}),

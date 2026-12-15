@@ -83,6 +83,7 @@ trait HasContentSlots
         $this->slots[$name] = app(Slot::class, ['name' => $name, 'owner' => $this])
             ->key("@{$name}")
             ->statePath('')
+            ->smallActionTriggers()
             ->schema($components instanceof Closure
                 ? fn (Context $context): Schema => static::toContentSchema($this->evaluate($components, $context->forComponent($this)))
                 : static::toContentSchema($components));

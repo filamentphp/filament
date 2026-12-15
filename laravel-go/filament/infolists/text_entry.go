@@ -15,6 +15,7 @@ import (
 	"go.laravel.com/str"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/slots"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -373,12 +374,18 @@ func (e *TextEntry) Suffix[V string | func(ctx *filament.Context) (string, error
 
 // PrefixActions replaces the components before the value, in the slot named prefixActions.
 func (e *TextEntry) PrefixActions[V []filament.Component | func(ctx *filament.Context) ([]filament.Component, error)](actions V) *TextEntry {
-	return e.Slot("prefixActions", actions)
+	e.Slot("prefixActions", actions)
+	slots.SmallTriggers(e, "prefixActions")
+
+	return e
 }
 
 // SuffixActions replaces the components after the value, in the slot named suffixActions.
 func (e *TextEntry) SuffixActions[V []filament.Component | func(ctx *filament.Context) ([]filament.Component, error)](actions V) *TextEntry {
-	return e.Slot("suffixActions", actions)
+	e.Slot("suffixActions", actions)
+	slots.SmallTriggers(e, "suffixActions")
+
+	return e
 }
 
 // HTML renders each value as HTML, which the browser sanitizes.

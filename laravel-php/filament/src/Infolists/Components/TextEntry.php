@@ -315,7 +315,7 @@ class TextEntry extends Entry
     /** @param list<Component> | Closure $actions */
     public function prefixActions(array | Closure $actions): static
     {
-        return $this->slot('prefixActions', $actions);
+        return $this->entrySlot('prefixActions', $actions);
     }
 
     public function suffixAction(Component $action): static
@@ -326,7 +326,7 @@ class TextEntry extends Entry
     /** @param list<Component> | Closure $actions */
     public function suffixActions(array | Closure $actions): static
     {
-        return $this->slot('suffixActions', $actions);
+        return $this->entrySlot('suffixActions', $actions);
     }
 
     public function html(bool | Closure $condition = true): static

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/slots"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -235,44 +236,51 @@ func (e *EntryBase[Self]) AlignJustify() Self { return e.Alignment(AlignmentJust
 // AlignBetween spreads the content across the line, with the space between.
 func (e *EntryBase[Self]) AlignBetween() Self { return e.Alignment(AlignmentBetween) }
 
+func (e *EntryLabelBase[Self]) entrySlot[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](name string, components V) Self {
+	owner := e.Slot(name, components)
+	slots.SmallTriggers(owner, name)
+
+	return owner
+}
+
 // AboveLabel replaces the components above the label, in the slot named aboveLabel.
 func (e *EntryLabelBase[Self]) AboveLabel[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.Slot("aboveLabel", components)
+	return e.entrySlot("aboveLabel", components)
 }
 
 // BelowLabel replaces the components below the label, in the slot named belowLabel.
 func (e *EntryLabelBase[Self]) BelowLabel[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.Slot("belowLabel", components)
+	return e.entrySlot("belowLabel", components)
 }
 
 // BeforeLabel replaces the components before the label, in the slot named beforeLabel.
 func (e *EntryLabelBase[Self]) BeforeLabel[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.Slot("beforeLabel", components)
+	return e.entrySlot("beforeLabel", components)
 }
 
 // AfterLabel replaces the components after the label, in the slot named afterLabel.
 func (e *EntryLabelBase[Self]) AfterLabel[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.Slot("afterLabel", components)
+	return e.entrySlot("afterLabel", components)
 }
 
 // AboveContent replaces the components above the value, in the slot named aboveContent.
 func (e *EntryLabelBase[Self]) AboveContent[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.Slot("aboveContent", components)
+	return e.entrySlot("aboveContent", components)
 }
 
 // BelowContent replaces the components below the value, in the slot named belowContent.
 func (e *EntryLabelBase[Self]) BelowContent[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.Slot("belowContent", components)
+	return e.entrySlot("belowContent", components)
 }
 
 // BeforeContent replaces the components before the value, in the slot named beforeContent.
 func (e *EntryLabelBase[Self]) BeforeContent[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.Slot("beforeContent", components)
+	return e.entrySlot("beforeContent", components)
 }
 
 // AfterContent replaces the components after the value, in the slot named afterContent.
 func (e *EntryLabelBase[Self]) AfterContent[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.Slot("afterContent", components)
+	return e.entrySlot("afterContent", components)
 }
 
 // Tooltip sets supplementary text for the value.

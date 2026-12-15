@@ -36,6 +36,43 @@
                                     },
                                     "schema": [
                                         {
+                                            "$etc": true,
+                                            "props": { "slot": "afterLabel" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "link",
+                                                        "size": "sm"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "slot": "suffixActions"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "iconButton",
+                                                        "size": "sm"
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "button"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
                                             "type": "slot",
                                             "key": "name.@hintActions",
                                             "props": { "slot": "hintActions" },
@@ -45,7 +82,9 @@
                                                     "key": "name.@hintActions.copy",
                                                     "props": {
                                                         "$etc": true,
-                                                        "label": "Copy"
+                                                        "label": "Copy",
+                                                        "trigger": "link",
+                                                        "size": "sm"
                                                     }
                                                 }
                                             ]
@@ -60,7 +99,8 @@
                                                     "key": "name.@action.edit",
                                                     "props": {
                                                         "$etc": true,
-                                                        "label": "Edit"
+                                                        "label": "Edit",
+                                                        "trigger": "button"
                                                     }
                                                 }
                                             ]

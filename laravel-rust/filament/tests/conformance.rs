@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use filament::actions::Action;
+use filament::actions::{Action, ActionGroup};
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
     BoxFuture, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, InputType, Repeater,
@@ -2333,6 +2333,11 @@ fn entry_wrapper() -> Page {
                     .hint_action(Action::new("copy").action(Method::new(
                         |_: Context, _: IgnoredAny| async { Ok("Copied") },
                     )))
+                    .after_label([Action::new("details")])
+                    .suffix_actions([
+                        Action::new("inspect").icon(Heroicon::MagnifyingGlass),
+                        Action::new("open").button(),
+                    ])
                     .helper_text(|context: Context| async move {
                         let length = context.entry_state().as_str().map_or(0, str::len);
                         Ok(format!("Length: {length}"))
@@ -2370,7 +2375,7 @@ fn field_wrapper() -> Page {
                         .hint_icon(Heroicon::OutlinedInformationCircle)
                         .hint_icon_tooltip("Shown publicly")
                         .hint_color(Color::Danger)
-                        .hint_action(Action::new("fill"))
+                        .hint_action(Action::new("fill").button())
                         .hint_action(|_: Context| async { Ok(Action::new("clear")) })
                         .hidden_label(true)
                         .autofocus(true)
@@ -2381,7 +2386,11 @@ fn field_wrapper() -> Page {
                         .merge_extra_attributes(json!({ "class": "two", "data-on": true }))
                         .extra_field_wrapper_attributes([("data-wrapper", "name")])
                         .above_label("Above")
-                        .below_content([Text::new("Below"), Text::new("More")])
+                        .below_content([
+                            Component::from(Text::new("Below")),
+                            Text::new("More").into(),
+                            Action::new("suggest").into(),
+                        ])
                         .after_label("Removed")
                         .without_after_label()
                         .below_error_message(|context: Context| async move {
@@ -2399,6 +2408,13 @@ fn field_wrapper() -> Page {
         ),
         Section::new("Details")
             .extra_attributes([("data-section", "details")])
+            .above_content([
+                Component::from(Action::new("expand")),
+                ActionGroup::new("tools")
+                    .actions([Action::new("export")])
+                    .into(),
+            ])
+            .footer([Action::new("save")])
             .schema([
                 Component::from(Text::new("Note").extra_attributes([("data-text", "note")])),
                 UnorderedList::new(["Terms"])

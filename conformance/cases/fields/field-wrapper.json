@@ -82,6 +82,14 @@
                                                                 "$etc": true,
                                                                 "content": "More"
                                                             }
+                                                        },
+                                                        {
+                                                            "$etc": true,
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "trigger": "link",
+                                                                "size": "sm"
+                                                            }
                                                         }
                                                     ]
                                                 },
@@ -114,7 +122,8 @@
                                                             "key": "wrapper.name.@hintActions.fill",
                                                             "props": {
                                                                 "$etc": true,
-                                                                "label": "Fill"
+                                                                "label": "Fill",
+                                                                "trigger": "button"
                                                             }
                                                         },
                                                         {
@@ -122,7 +131,9 @@
                                                             "key": "wrapper.name.@hintActions.clear",
                                                             "props": {
                                                                 "$etc": true,
-                                                                "label": "Clear"
+                                                                "label": "Clear",
+                                                                "trigger": "link",
+                                                                "size": "sm"
                                                             }
                                                         }
                                                     ]
@@ -146,6 +157,51 @@
                                         }
                                     },
                                     "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": { "slot": "aboveContent" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "link",
+                                                        "size": "sm"
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "action-group",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "iconButton",
+                                                        "size": "sm"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "trigger": "dropdownItem"
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "props": { "slot": "footer" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "button"
+                                                    }
+                                                }
+                                            ]
+                                        },
                                         {
                                             "$etc": true,
                                             "type": "text",

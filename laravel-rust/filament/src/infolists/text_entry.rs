@@ -285,14 +285,16 @@ impl TextEntry {
 
     /// Replaces the `prefixActions` slot, shown before the value.
     #[must_use]
-    pub fn prefix_actions<Kind>(self, actions: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.slot("prefixActions", actions)
+    pub fn prefix_actions<Kind>(mut self, actions: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.component = self.component.small_slot("prefixActions", actions);
+        self
     }
 
     /// Replaces the `suffixActions` slot, shown after the value.
     #[must_use]
-    pub fn suffix_actions<Kind>(self, actions: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.slot("suffixActions", actions)
+    pub fn suffix_actions<Kind>(mut self, actions: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.component = self.component.small_slot("suffixActions", actions);
+        self
     }
 
     /// Sets whether the browser sanitizes the text and renders it as HTML.

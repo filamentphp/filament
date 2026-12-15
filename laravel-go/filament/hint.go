@@ -158,6 +158,9 @@ func newOwnedSlot(name, prefix string, schema Prop[*Schema]) *slot {
 	child.ComponentBase = NewComponentBase(child)
 	child.key = prefix + "@" + name
 	child.schema = schema
+	if name != "action" {
+		child.smallTriggers()
+	}
 
 	return child
 }

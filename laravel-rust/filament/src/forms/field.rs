@@ -503,8 +503,9 @@ impl FieldBase {
     /// others.
     #[doc(hidden)]
     pub fn content_slot<Kind>(&mut self, name: &'static str, content: ContentSlot<Kind>) {
-        let mut slot =
-            CustomComponent::new("slot", json!({ "slot": name })).key(format!("@{name}"));
+        let mut slot = CustomComponent::new("slot", json!({ "slot": name }))
+            .key(format!("@{name}"))
+            .small_action_triggers(name);
         slot.schema = content.0;
         let component = slot.into();
 

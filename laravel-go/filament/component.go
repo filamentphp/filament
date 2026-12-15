@@ -261,6 +261,14 @@ type slotRemover interface{ withoutSlot(name string) }
 
 func init() {
 	slots.Without = func(component any, name string) { component.(slotRemover).withoutSlot(name) }
+	slots.SmallTriggers = func(component any, name string) {
+		for _, child := range component.(baseComponent).componentBase().slots {
+			if child.name == name {
+				child.smallTriggers()
+				return
+			}
+		}
+	}
 }
 
 // ExtraAttributes sets HTML attributes for the component's outer element,
@@ -330,6 +338,14 @@ func slotLetter(character byte) bool {
 type slot struct {
 	ComponentBase[*slot]
 	name string
+}
+
+func (s *slot) smallTriggers() {
+	var action Trigger = (&Link{}).Size(SizeSmall)
+	if s.name == "prefixActions" || s.name == "suffixActions" {
+		action = (&IconButton{}).Size(SizeSmall)
+	}
+	s.defaultTriggers(action, (&IconButton{}).Size(SizeSmall))
 }
 
 func (s *slot) Node() Node {

@@ -65,6 +65,9 @@ trait HasEntrySlots
             return $this;
         }
 
-        return $this->slot($name, $components instanceof Component ? [$components] : $components);
+        $this->slot($name, $components instanceof Component ? [$components] : $components);
+        $this->slots[$name]->smallActionTriggers();
+
+        return $this;
     }
 }

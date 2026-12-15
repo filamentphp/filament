@@ -207,25 +207,37 @@ class Section extends Component
     /** @param list<Component> | Schema | Closure $components */
     public function beforeLabel(array | Schema | Closure $components): static
     {
-        return $this->slot('beforeLabel', $components);
+        $this->slot('beforeLabel', $components);
+        $this->slots['beforeLabel']->smallActionTriggers();
+
+        return $this;
     }
 
     /** @param list<Component> | Schema | Closure $components */
     public function afterLabel(array | Schema | Closure $components): static
     {
-        return $this->slot('afterLabel', $components);
+        $this->slot('afterLabel', $components);
+        $this->slots['afterLabel']->smallActionTriggers();
+
+        return $this;
     }
 
     /** @param list<Component> | Schema | Closure $components */
     public function aboveContent(array | Schema | Closure $components): static
     {
-        return $this->slot('aboveContent', $components);
+        $this->slot('aboveContent', $components);
+        $this->slots['aboveContent']->smallActionTriggers();
+
+        return $this;
     }
 
     /** @param list<Component> | Schema | Closure $components */
     public function belowContent(array | Schema | Closure $components): static
     {
-        return $this->slot('belowContent', $components);
+        $this->slot('belowContent', $components);
+        $this->slots['belowContent']->smallActionTriggers();
+
+        return $this;
     }
 
     public function getType(): string

@@ -20,6 +20,8 @@ Filament uses the name to generate a label, such as “View projects” for `vie
 
 Actions appear as buttons by default. You may use `button()`, `link()`, `iconButton()` or `badge()` to choose a different style.
 
+Actions in field and entry content slots and hints default to small links. The same applies to section slots before and after the label and above and below the content. Action groups in these slots default to small icon buttons.
+
 To customize the trigger, pass a `Button`, `Link`, `IconButton` or `Badge` to `trigger()`. You may also pass a callback to customize the current trigger:
 
 ```php

@@ -844,16 +844,17 @@ impl CustomComponent {
 
     /// Gives the actions directly inside it the trigger `action`, and the action groups
     /// directly inside it `group`, unless they set their own.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "field and section slots will give their actions defaults"
-        )
-    )]
     pub(crate) fn default_triggers(mut self, action: Trigger, group: Trigger) -> Self {
         self.default_triggers = Some(Box::new((action, group)));
         self
+    }
+
+    pub(crate) fn small_action_triggers(self, name: &str) -> Self {
+        let action = match name {
+            "prefixActions" | "suffixActions" => IconButton::new().size(crate::Size::Small).into(),
+            _ => Link::new().size(crate::Size::Small).into(),
+        };
+        self.default_triggers(action, IconButton::new().size(crate::Size::Small).into())
     }
 
     pub(crate) fn with_action_behavior(mut self) -> Self {
@@ -1207,11 +1208,27 @@ impl CustomComponent {
     /// digits, underscores or hyphens.
     #[must_use]
     pub fn slot<Kind>(
-        mut self,
+        self,
         name: impl Into<String>,
         components: impl Into<ComponentSchema<Kind>>,
     ) -> Self {
-        let name = name.into();
+        self.with_slot(&name.into(), components.into(), false)
+    }
+
+    pub(crate) fn small_slot<Kind>(
+        self,
+        name: &str,
+        components: impl Into<ComponentSchema<Kind>>,
+    ) -> Self {
+        self.with_slot(name, components.into(), true)
+    }
+
+    fn with_slot<Kind>(
+        mut self,
+        name: &str,
+        components: ComponentSchema<Kind>,
+        small: bool,
+    ) -> Self {
         assert!(
             name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
                 && name
@@ -1222,14 +1239,17 @@ impl CustomComponent {
             "invalid slot name"
         );
         let mut slot = CustomComponent::new("slot", serde_json::json!({ "slot": name }))
-            .key(&name)
-            .state_path(&name);
-        slot.schema = components.into().0;
+            .key(name)
+            .state_path(name);
+        if small {
+            slot = slot.small_action_triggers(name);
+        }
+        slot.schema = components.0;
         let component = slot.into();
         if let Some(existing) = self
             .slots
             .iter_mut()
-            .find(|component| matches!(&*component.0, Inner::Node(node) if node.key.as_deref() == Some(&name)))
+            .find(|component| matches!(&*component.0, Inner::Node(node) if node.key.as_deref() == Some(name)))
         {
             *existing = component;
         } else {

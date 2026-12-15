@@ -535,6 +535,8 @@ class ConformanceFixture
                 ->hintIcon(Heroicon::OutlinedInformationCircle, 'Shown to customers')
                 ->hintColor('success')
                 ->hintAction(Action::make('copy')->action(static fn (): string => 'Copied'))
+                ->afterLabel(Action::make('details'))
+                ->suffixActions([Action::make('inspect')->icon(Heroicon::MagnifyingGlass), Action::make('open')->button()])
                 ->helperText(static fn (string $state): string => 'Length: ' . strlen($state))
                 ->action(Action::make('edit')->action(static fn (): string => 'Edited'))
                 ->extraAttributes(['data-value' => 'name'])
@@ -553,7 +555,7 @@ class ConformanceFixture
                     ->hint('Max 20')
                     ->hintIcon(Heroicon::OutlinedInformationCircle, 'Shown publicly')
                     ->hintColor('danger')
-                    ->hintAction(Action::make('fill'))
+                    ->hintAction(Action::make('fill')->button())
                     ->hintAction(static fn (): Action => Action::make('clear'))
                     ->hiddenLabel()
                     ->autofocus()
@@ -564,16 +566,18 @@ class ConformanceFixture
                     ->extraAttributes(['class' => 'two', 'data-on' => true], merge: true)
                     ->extraFieldWrapperAttributes(['data-wrapper' => 'name'])
                     ->aboveLabel('Above')
-                    ->belowContent([Text::make('Below'), 'More'])
+                    ->belowContent([Text::make('Below'), 'More', Action::make('suggest')])
                     ->afterLabel('Removed')
                     ->afterLabel(null)
                     ->belowErrorMessage(static fn (Get $get): string => 'Status: ' . $get('status')),
                 TextInput::make('status')->default('draft')->inlineLabel(false),
             ])),
-            Section::make('Details')->extraAttributes(['data-section' => 'details'])->schema([
-                Text::make('Note')->extraAttributes(['data-text' => 'note']),
-                UnorderedList::make()->extraAttributes(['data-list' => 'terms'])->schema([Text::make('Terms')]),
-            ]),
+            Section::make('Details')->extraAttributes(['data-section' => 'details'])
+                ->aboveContent([Action::make('expand'), ActionGroup::make('tools')->actions([Action::make('export')])])
+                ->footer([Action::make('save')])->schema([
+                    Text::make('Note')->extraAttributes(['data-text' => 'note']),
+                    UnorderedList::make()->extraAttributes(['data-list' => 'terms'])->schema([Text::make('Terms')]),
+                ]),
         ]);
     }
 

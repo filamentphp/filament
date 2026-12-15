@@ -221,7 +221,10 @@ func (s *Section) WithoutFooter() *Section {
 
 // BeforeLabel sets schema content before the label, above the section.
 func (s *Section) BeforeLabel[V []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](schema V) *Section {
-	return s.Slot("beforeLabel", schema)
+	s.Slot("beforeLabel", schema)
+	slots.SmallTriggers(s, "beforeLabel")
+
+	return s
 }
 
 // WithoutBeforeLabel removes the content before the label.
@@ -233,7 +236,10 @@ func (s *Section) WithoutBeforeLabel() *Section {
 
 // AfterLabel sets schema content after the label, above the section.
 func (s *Section) AfterLabel[V []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](schema V) *Section {
-	return s.Slot("afterLabel", schema)
+	s.Slot("afterLabel", schema)
+	slots.SmallTriggers(s, "afterLabel")
+
+	return s
 }
 
 // WithoutAfterLabel removes the content after the label.
@@ -245,7 +251,10 @@ func (s *Section) WithoutAfterLabel() *Section {
 
 // AboveContent sets schema content above the section.
 func (s *Section) AboveContent[V []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](schema V) *Section {
-	return s.Slot("aboveContent", schema)
+	s.Slot("aboveContent", schema)
+	slots.SmallTriggers(s, "aboveContent")
+
+	return s
 }
 
 // WithoutAboveContent removes the content above the section.
@@ -257,7 +266,10 @@ func (s *Section) WithoutAboveContent() *Section {
 
 // BelowContent sets schema content below the section.
 func (s *Section) BelowContent[V []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](schema V) *Section {
-	return s.Slot("belowContent", schema)
+	s.Slot("belowContent", schema)
+	slots.SmallTriggers(s, "belowContent")
+
+	return s
 }
 
 // WithoutBelowContent removes the content below the section.

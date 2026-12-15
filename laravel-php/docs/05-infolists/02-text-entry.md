@@ -457,15 +457,18 @@ TextEntry::make('api_key')
 
 ## Adding suffix and prefix actions
 
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
 You may place an [action](../actions/overview) before and after the entry using `prefixAction()` and `suffixAction()`:
 
 ```php
 use Filament\Actions\Action;
+use Filament\Heroicon;
 use Filament\Infolists\Components\TextEntry;
 
 TextEntry::make('cost')
     ->prefix('€')
-    ->suffixAction(Action::make('copyCostToPrice'));
+    ->suffixAction(Action::make('copyCostToPrice')->icon(Heroicon::DocumentDuplicate));
 ```
 
 Use `prefixActions()` and `suffixActions()` to add several.
