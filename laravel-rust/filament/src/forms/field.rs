@@ -333,8 +333,7 @@ pub struct FieldBase {
     pub key: Option<String>,
     #[doc(hidden)]
     pub column_span: Responsive<Span>,
-    #[doc(hidden)]
-    pub item_columns: Option<Responsive<usize>>,
+    pub(crate) item_columns: Option<Responsive<usize>>,
     #[doc(hidden)]
     pub(crate) item_spacing: Spacing,
     #[doc(hidden)]

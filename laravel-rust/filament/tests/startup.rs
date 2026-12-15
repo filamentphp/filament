@@ -70,6 +70,12 @@ fn every_responsive_column_count_must_be_positive() {
 }
 
 #[test]
+#[should_panic(expected = "schema columns must be positive")]
+fn repeater_item_columns_must_be_positive() {
+    let _ = Repeater::new("rows").columns(0);
+}
+
+#[test]
 #[should_panic(expected = "at least one breakpoint")]
 fn responsive_columns_cannot_be_empty() {
     let _ = Schema::default().columns([]);
