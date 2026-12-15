@@ -59,7 +59,7 @@ These closures run when the server renders the field, not as the user types. A z
 
 ## Running a hook when a field changes
 
-You may run a hook after a field changes using the `after_state_updated()` method. A field that isn't live runs its hook on the next live update, [component method](../schemas/custom-components#adding-methods) or submission. Calling it again adds another hook, which runs after the earlier ones. Hooks can't be removed once added.
+You may run a hook after a field changes using the `after_state_updated()` method. A field that isn't live runs its hook on the next live update, [component method](../schemas/custom-components#adding-server-methods) or submission. Calling it again adds another hook, which runs after the earlier ones. Hooks can't be removed once added.
 
 <DynamicSetting language="rust" methods="after_state_updated()" expressions="none" />
 

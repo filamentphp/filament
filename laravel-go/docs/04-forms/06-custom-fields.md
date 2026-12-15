@@ -158,7 +158,7 @@ By default, a custom field needs the server to [create or duplicate a repeater i
 
 ## Adding methods
 
-You may give the field methods its React component calls by implementing `Methods()`, which returns them by name. `NewMethod()` makes one that only reads, and `NewWriteMethod()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-methods) explains.
+You may give the field methods its React component calls by implementing `Methods()`, which returns them by name. `NewMethod()` makes one that only reads, and `NewWriteMethod()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-server-methods) explains.
 
 ## Validating custom configuration
 

@@ -62,7 +62,7 @@ These callbacks run when the server renders the field, not as the user types. Pa
 
 ## Running a hook when a field changes
 
-You may run a hook after a field changes using the `AfterStateUpdated()` method. A field that isn't live runs its hook on the next live update, [component method](../schemas/custom-components#adding-methods) or submission. Calling it again adds another hook, which runs after the earlier ones. Pass `nil` to remove them all.
+You may run a hook after a field changes using the `AfterStateUpdated()` method. A field that isn't live runs its hook on the next live update, [component method](../schemas/custom-components#adding-server-methods) or submission. Calling it again adds another hook, which runs after the earlier ones. Pass `nil` to remove them all.
 
 <DynamicSetting language="go" methods="AfterStateUpdated()" expressions="none" />
 

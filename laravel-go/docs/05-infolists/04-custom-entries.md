@@ -54,6 +54,6 @@ NewScore("rating").
 	Maximum(5)
 ```
 
-Register the matching [React renderer for `score`](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [component methods](../schemas/custom-components#adding-methods) as other schema components. Custom prop callbacks can read `ctx.EntryState()` too.
+Register the matching [React renderer for `score`](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [component methods](../schemas/custom-components#adding-server-methods) as other schema components. Custom prop callbacks can read `ctx.EntryState()` too.
 
 By default, an entry's state must be a scalar. Implement `filament.EntryStateNormalizer` to convert the state on the server before rendering, such as to accept a list or a `time.Time`. If `DisplaysStateInBrowser()` returns `false`, the value only updates on a server render.
