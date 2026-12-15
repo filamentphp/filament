@@ -214,7 +214,7 @@ test('density varies control and layout roles independently without scaling typo
         <section class="fi-section"><div class="fi-section-content"><div class="fi-sc">
         <div class="fi-fo-field"><label class="fi-fo-field-label" for="name">Name</label>
         <div class="fi-input-wrp"><input id="name" class="fi-input" value="Adelaide" />
-        <button class="fi-input-wrp-reveal-btn"><span class="fi-input-wrp-reveal-btn-icon"></span></button></div></div>
+        <button class="fi-input-wrp-reveal-btn"><svg class="fi-icon fi-size-md"></svg></button></div></div>
         <button class="fi-btn">Save</button><button class="fi-select-input-btn">Published</button>
         <div class="fi-input-wrp fi-select-input-value-badges-ctn"><span class="fi-badge">Draft<button class="fi-badge-delete-btn">×</button></span><input class="fi-input" /></div>
         <div class="fi-select-input-ctn" style="width: 160px"><button class="fi-select-input-btn"><span class="fi-select-input-value-ctn">A deliberately long selected country name</span></button><button class="fi-select-input-clear-btn"><span class="fi-select-input-clear-btn-icon"></span></button></div>
@@ -239,7 +239,7 @@ test('density varies control and layout roles independently without scaling typo
                 ),
                 font: style('#name').fontSize,
                 lineHeight: style('#name').lineHeight,
-                icon: style('.fi-input-wrp-reveal-btn-icon').width,
+                icon: style('.fi-input-wrp-reveal-btn .fi-icon').width,
                 remove: style('.fi-badge-delete-btn').minHeight,
                 focusWidth: style('.fi-input-wrp').outlineWidth,
                 radius: style('.fi-input-wrp').borderRadius,

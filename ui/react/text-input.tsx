@@ -22,6 +22,7 @@ import type {
 import { useClipboard } from './clipboard'
 import { useField } from './component-methods'
 import { FieldWrapper } from './field-wrapper'
+import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
 import { InputWrapper, inputClassName } from './input-wrapper'
 
@@ -189,7 +190,13 @@ export function TextInput({
             className="fi-input-wrp-reveal-btn"
             aria-label="Show password"
         >
-            <span className="fi-input-wrp-reveal-btn-icon" aria-hidden="true" />
+            <Icon
+                alias={
+                    revealed
+                        ? 'forms::components.text-input.actions.hide-password'
+                        : 'forms::components.text-input.actions.show-password'
+                }
+            />
         </PasswordInputToggle>
     )
     const suffixActions = (revealToggle || copyButton) && (
