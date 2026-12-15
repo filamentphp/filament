@@ -649,14 +649,8 @@ function FileUploadControl(
                 .filter(Boolean)
                 .join(' ')}
             rootProps={{ 'data-panel-layout': grid ? 'grid' : undefined }}
-            labelSuffix={
-                required && (
-                    <span className="fi-fo-file-upload-required">
-                        {' '}
-                        (required)
-                    </span>
-                )
-            }
+            // The file picker is a button, which can't expose a required state.
+            announceRequired
         >
             <div className="fi-fo-file-upload-input-ctn" ref={picker}>
                 <FileInput

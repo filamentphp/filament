@@ -30,15 +30,14 @@
     font-weight: var(--font-weight-medium, 500);
     vertical-align: baseline;
 
-    /* The control announces its own required state, so the mark stays silent,
-       unless the field can't, such as a group of controls. */
+    /* Screen readers hear the field's required state, not the mark. */
     &::before {
         content: '*' / '';
     }
+}
 
-    &[data-announced]::before {
-        content: '*' / ' required';
-    }
+.fi-fo-field-label-content > .fi-sr-only {
+    @apply sr-only;
 }
 
 .fi-fo-field-wrp-helper-text {

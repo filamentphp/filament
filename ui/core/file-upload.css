@@ -1,7 +1,3 @@
-.fi-fo-file-upload-required {
-    @apply sr-only;
-}
-
 .fi-fo-file-upload-input-ctn {
     @apply relative grid min-w-0 grid-cols-1;
 

@@ -63,10 +63,12 @@ export function FieldWrapper({
             <span className="fi-fo-field-label-content">
                 {label}
                 {required && !disabled && (
-                    <sup
-                        className="fi-fo-field-label-required-mark"
-                        data-announced={announceRequired ? '' : undefined}
-                    />
+                    <>
+                        <sup className="fi-fo-field-label-required-mark" />
+                        {announceRequired && (
+                            <span className="fi-sr-only"> (required)</span>
+                        )}
+                    </>
                 )}
             </span>
             {labelSuffix}
