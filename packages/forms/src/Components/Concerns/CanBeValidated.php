@@ -20,7 +20,7 @@ use Illuminate\Validation\Rules\In;
 use Illuminate\Validation\Rules\Unique;
 use Stringable;
 
-use function Filament\Support\format_label_for_sentence;
+use function Filament\Support\lcfirst_preserving_acronyms;
 
 trait CanBeValidated
 {
@@ -811,7 +811,7 @@ trait CanBeValidated
             $label = $this->getDefaultLabel();
         }
 
-        return format_label_for_sentence((string) $label);
+        return lcfirst_preserving_acronyms((string) $label);
     }
 
     /**

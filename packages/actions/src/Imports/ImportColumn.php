@@ -21,7 +21,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 
-use function Filament\Support\format_label_for_sentence;
+use function Filament\Support\lcfirst_preserving_acronyms;
 
 class ImportColumn extends Component
 {
@@ -826,7 +826,7 @@ class ImportColumn extends Component
 
     public function getValidationAttribute(): ?string
     {
-        return $this->evaluate($this->validationAttribute) ?? (filled($label = $this->getLabel()) ? format_label_for_sentence($label) : null);
+        return $this->evaluate($this->validationAttribute) ?? (filled($label = $this->getLabel()) ? lcfirst_preserving_acronyms($label) : null);
     }
 
     public function getLabel(): ?string

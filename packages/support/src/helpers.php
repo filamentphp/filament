@@ -87,18 +87,18 @@ if (! function_exists('Filament\Support\locale_has_pluralization')) {
     }
 }
 
-if (! function_exists('Filament\Support\format_label_for_sentence')) {
+if (! function_exists('Filament\Support\lcfirst_preserving_acronyms')) {
     /**
      * @internal This function is only to be used internally by Filament and is subject to change at any time. Please do not use this function in your own code.
      */
-    function format_label_for_sentence(string $label): string
+    function lcfirst_preserving_acronyms(string $value): string
     {
-        $secondCharacter = mb_substr($label, 1, 1, 'UTF-8');
+        $secondCharacter = mb_substr($value, 1, 1, 'UTF-8');
 
         // Keep leading acronyms like `URL` and `VAT number` intact.
         return ($secondCharacter !== '') && IntlChar::isUUppercase($secondCharacter)
-            ? $label
-            : Str::lcfirst($label);
+            ? $value
+            : Str::lcfirst($value);
     }
 }
 

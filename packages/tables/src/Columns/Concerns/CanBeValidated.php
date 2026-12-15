@@ -6,7 +6,7 @@ use Closure;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Validator;
 
-use function Filament\Support\format_label_for_sentence;
+use function Filament\Support\lcfirst_preserving_acronyms;
 
 trait CanBeValidated
 {
@@ -91,7 +91,7 @@ trait CanBeValidated
 
         $label = $this->getLabel();
 
-        return format_label_for_sentence($label instanceof Htmlable ? $label->toHtml() : $label);
+        return lcfirst_preserving_acronyms($label instanceof Htmlable ? $label->toHtml() : $label);
     }
 
     /**

@@ -34,7 +34,7 @@ use LogicException;
 
 use function Filament\Forms\array_move_after;
 use function Filament\Forms\array_move_before;
-use function Filament\Support\format_label_for_sentence;
+use function Filament\Support\lcfirst_preserving_acronyms;
 
 class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
 {
@@ -971,7 +971,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     public function getAddActionLabel(): string
     {
         return $this->evaluate($this->addActionLabel) ?? __('filament-forms::components.repeater.actions.add.label', [
-            'label' => format_label_for_sentence((string) $this->getLabel()),
+            'label' => lcfirst_preserving_acronyms((string) $this->getLabel()),
         ]);
     }
 
