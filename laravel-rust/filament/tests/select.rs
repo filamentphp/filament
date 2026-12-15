@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use filament::Context;
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schemas::{Component, CustomComponent};
+use filament::{Color, Context};
 use laravel::testing::prelude::*;
 
 use common::{METHODS, PAGE, Submission, Submitted};
@@ -24,6 +24,9 @@ async fn a_select_sends_its_props_and_options() {
                 .helper_text("")
                 .searchable(true)
                 .required(true)
+                .prefix("Status")
+                .suffix_icon("heroicon-m-flag")
+                .suffix_icon_color(Color::Success)
                 .options([
                     SelectOption::new("draft", "Draft"),
                     SelectOption::new("archived", "Archived").disabled(true),
@@ -64,6 +67,14 @@ async fn a_select_sends_its_props_and_options() {
                 "minItems": null,
                 "maxItems": null,
                 "maxItemsMessage": null,
+                "prefix": "Status",
+                "suffix": null,
+                "prefixIcon": null,
+                "suffixIcon": "heroicon-m-flag",
+                "prefixIconColor": "gray",
+                "suffixIconColor": "success",
+                "inlinePrefix": false,
+                "inlineSuffix": false,
             },
         }),
     );

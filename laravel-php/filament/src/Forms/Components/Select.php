@@ -6,6 +6,7 @@ use Closure;
 use Filament\Context;
 use Filament\Contracts\HasLabel;
 use Filament\Expression;
+use Filament\Forms\Components\Concerns\HasAffixes;
 use Filament\Forms\Concerns\CanLimitItemCount;
 use Filament\Forms\Rules\SelectValue;
 use Filament\Forms\SelectOption;
@@ -24,6 +25,7 @@ use UnitEnum;
 class Select extends Field
 {
     use CanLimitItemCount;
+    use HasAffixes;
 
     public const int MAX_LABELS = 100;
 
@@ -575,6 +577,7 @@ class Select extends Field
         return [
             ...parent::getProps($context),
             'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder'),
+            ...$this->getAffixProps($context),
             'multiple' => $this->evaluateBoolean($this->isMultiple, $context, 'multiple'),
             'searchable' => $this->searchesServer() || $this->evaluateBoolean($this->isSearchable, $context, 'searchable'),
             'searchesServer' => $this->searchesServer(),

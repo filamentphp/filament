@@ -225,7 +225,7 @@ Select::make('status')
 
 ## Changing the options based on other fields
 
-Use `Get` in an `options()` callback to read another field, and make that field [live](05-live-updates.md):
+Use `Get` in an `options()` callback to read another field, and make that field [live](live-updates):
 
 ```php
 use Filament\Forms\Components\Select;
@@ -243,7 +243,7 @@ When the options change, the select drops chosen values that aren't among them.
 
 ### Changing the options in the browser
 
-An [expression](../03-schemas/05-expressions.md) changes the options without a request. Its branches are lists of `SelectOption` instances:
+An [expression](../schemas/expressions) changes the options without a request. Its branches are lists of `SelectOption` instances:
 
 ```php
 use Filament\Expression;
@@ -326,6 +326,63 @@ Select::make('status')
 
 The callback also receives the option's `$label`. A disabled option shows but can't be chosen, and the form rejects it. You may also disable an option with `SelectOption::make('published', 'Published')->disabled()`.
 
+## Adding affix text aside the field
+
+You may place text before and after the select using the `prefix()` and `suffix()` methods:
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('domain')
+    ->options([
+        'example' => 'example',
+        'filamentphp' => 'filamentphp',
+    ])
+    ->prefix('https://')
+    ->suffix('.com');
+```
+
+<DynamicSetting language="php" methods="prefix() suffix()" expressions="browser" />
+
+Pass `true` as the second argument, or use `inlinePrefix()` and `inlineSuffix()`, to show an affix inside the select without a divider.
+
+### Using icons as affixes
+
+You may place an icon before and after the select using the `prefixIcon()` and `suffixIcon()` methods:
+
+```php
+use Filament\Forms\Components\Select;
+use Filament\Heroicon;
+
+Select::make('domain')
+    ->options([
+        'example.com' => 'example.com',
+        'filamentphp.com' => 'filamentphp.com',
+    ])
+    ->suffixIcon(Heroicon::GlobeAlt);
+```
+
+<DynamicSetting language="php" methods="prefixIcon() suffixIcon()" expressions="browser" />
+
+#### Setting the affix icon's color
+
+Affix icons are gray by default, but you may set a different color using the `prefixIconColor()` and `suffixIconColor()` methods:
+
+```php
+use Filament\Forms\Components\Select;
+use Filament\Heroicon;
+
+Select::make('domain')
+    ->options([
+        'example.com' => 'example.com',
+        'filamentphp.com' => 'filamentphp.com',
+    ])
+    ->suffixIcon(Heroicon::CheckCircle)
+    ->suffixIconColor('success');
+```
+
+<DynamicSetting language="php" methods="prefixIconColor() suffixIconColor()" expressions="browser" />
+
 ## Limiting the number of options
 
 You can limit the number of options that are displayed in a searchable select or multi-select using the `optionsLimit()` method. The default is 50:
@@ -344,7 +401,7 @@ The limit only changes what the list shows. The form still accepts every enabled
 
 ## Select validation
 
-As well as all rules listed on the [forms](01-overview.md#validating-fields) page, there are additional rules that are specific to selects.
+As well as all rules listed on the [forms](overview#validating-fields) page, there are additional rules that are specific to selects.
 
 ### Valid options validation
 

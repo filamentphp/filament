@@ -854,7 +854,7 @@ export interface SelectOptionGroup {
 }
 
 /** The `props` of a `select` component. */
-export interface SelectFieldProps extends FieldProps {
+export interface SelectFieldProps extends FieldProps, AffixProps {
     placeholder: string | null
     multiple: boolean
     /** Whether the user can filter the options by typing. */

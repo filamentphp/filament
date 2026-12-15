@@ -11,58 +11,34 @@
 }
 
 .fi-select-input-btn {
-    @apply gap-fi-control-gap rounded-fi px-fi-control-inline py-fi-control-block flex w-full items-center justify-between text-start;
+    @apply gap-fi-control-gap flex w-full items-center justify-between text-start;
 
-    min-height: var(--fi-control-min-height);
-    border: 0;
-    background-color: var(--fi-control-bg);
-    outline: var(--fi-border-width) solid var(--fi-control-ring-color);
-    box-shadow: var(--fi-control-shadow);
-    color: var(--fi-text-color);
-    font: inherit;
-    font-size: var(--fi-font-size-body);
-    font-weight: var(--font-weight-normal, 400);
-    line-height: var(--fi-line-height-body);
     cursor: pointer;
-    transition:
-        outline-color var(--fi-motion-duration) var(--fi-motion-easing),
-        box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
-
-    &:hover {
-        outline-color: var(--fi-control-hover-ring-color);
-    }
-
-    &:focus-visible,
-    &[data-open] {
-        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
-        box-shadow:
-            var(--fi-control-shadow),
-            0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
-    }
-
-    .fi-fo-field[data-invalid] & {
-        outline-color: var(--fi-danger-ring-color);
-
-        &:focus-visible,
-        &[data-open] {
-            outline-color: var(--fi-danger-ring-color);
-            box-shadow:
-                var(--fi-control-shadow),
-                0 0 0 var(--fi-focus-halo-width) var(--fi-danger-halo-color);
-        }
-    }
 
     .fi-fo-field[data-disabled] & {
-        background-color: var(--fi-control-disabled-bg);
-        outline-color: var(--fi-control-ring-color);
         color: var(--fi-muted-color);
         cursor: default;
     }
 }
 
+/* Focus leaves the button for the open panel, so the wrapper keeps its ring. */
+.fi-input-wrp:has(.fi-select-input-btn[data-open]) {
+    outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+    box-shadow:
+        var(--fi-control-shadow),
+        0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+
+    .fi-fo-field[data-invalid] & {
+        outline-color: var(--fi-danger-ring-color);
+        box-shadow:
+            var(--fi-control-shadow),
+            0 0 0 var(--fi-focus-halo-width) var(--fi-danger-halo-color);
+    }
+}
+
 /* A single select's button, with its clear button over the button's end, before the chevron. */
 .fi-select-input-ctn {
-    @apply relative;
+    @apply relative flex min-w-0 flex-1;
 
     &.fi-select-input-ctn-clearable .fi-select-input-value-ctn {
         /* Reserve the embedded target even at the lowest control density. */
@@ -124,10 +100,9 @@
     }
 }
 
-/* A multiple select: chosen options as removable badges, then an input to find more. It is
-   also an `.fi-input-wrp`, which gives it the ring of a focused, invalid or disabled field. */
+/* A multiple select: chosen options as removable badges, then an input to find more. */
 .fi-select-input-value-badges-ctn {
-    @apply px-fi-control-inline py-fi-control-block flex-wrap items-center gap-1.5;
+    @apply px-fi-control-inline py-fi-control-block flex min-w-0 flex-1 flex-wrap items-center gap-1.5;
 
     min-height: var(--fi-control-min-height);
     cursor: text;
@@ -146,6 +121,15 @@
 
     .fi-fo-field[data-disabled] & {
         cursor: default;
+    }
+
+    /* Beside an inline affix, the badges lose their padding, as an input does. */
+    .fi-input-wrp-prefix.fi-inline + .fi-input-wrp-content-ctn > & {
+        @apply ps-0;
+    }
+
+    .fi-input-wrp-content-ctn:has(+ .fi-input-wrp-suffix.fi-inline) > & {
+        @apply pe-0;
     }
 }
 

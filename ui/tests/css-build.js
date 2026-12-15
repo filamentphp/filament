@@ -113,7 +113,7 @@ test('scoped theme colors reach selection, focus and errors without component Ja
         </style>
         <div class="fi-topbar-item fi-active"><a class="fi-topbar-item-btn">Projects</a></div>
         <section class="fi-color-scope">
-            <button class="fi-select-input-btn" data-open>Draft</button>
+            <div class="fi-input-wrp" id="select"><button class="fi-input fi-select-input-btn" data-open>Draft</button></div>
             <span class="fi-select-input-option-indicator" data-selected></span>
             <div class="fi-fo-field" data-invalid>
                 <div class="fi-input-wrp"><input /></div>
@@ -128,9 +128,10 @@ test('scoped theme colors reach selection, focus and errors without component Ja
                 getComputedStyle(document.querySelector(selector), pseudo)
             return [
                 style('.fi-topbar-item-btn', '::after').backgroundColor,
-                style('.fi-select-input-btn').outlineColor,
+                // The open select's frame keeps its ring while focus is in the list.
+                style('#select').outlineColor,
                 style('.fi-select-input-option-indicator').color,
-                style('.fi-input-wrp').outlineColor,
+                style('.fi-fo-field .fi-input-wrp').outlineColor,
                 style('.fi-fo-field-wrp-error-message').color,
             ]
         }, dark)
@@ -156,22 +157,19 @@ test('dark controls keep one edge without a highlight inside their ring', async 
     )
     await page.setContent(`<style>${css}</style>
         <div class="fi-fo-field"><div class="fi-input-wrp"><input class="fi-input" /></div></div>
-        <div class="fi-fo-field"><button class="fi-select-input-btn">Draft</button></div>
+        <div class="fi-fo-field"><div class="fi-input-wrp" id="select"><button class="fi-input fi-select-input-btn">Draft</button></div></div>
         <button class="fi-btn fi-btn-solid" id="solid">Save</button>
         <button class="fi-btn fi-btn-solid fi-btn-secondary" id="secondary">Cancel</button>`)
     const shadows = () =>
         page.evaluate(() =>
             Object.fromEntries(
-                [
-                    '.fi-input-wrp',
-                    '.fi-select-input-btn',
-                    '#solid',
-                    '#secondary',
-                ].map((selector) => [
-                    selector,
-                    getComputedStyle(document.querySelector(selector))
-                        .boxShadow,
-                ]),
+                ['.fi-input-wrp', '#select', '#solid', '#secondary'].map(
+                    (selector) => [
+                        selector,
+                        getComputedStyle(document.querySelector(selector))
+                            .boxShadow,
+                    ],
+                ),
             ),
         )
     const insets = (shadow) => shadow.match(/inset/g)?.length ?? 0
@@ -184,7 +182,7 @@ test('dark controls keep one edge without a highlight inside their ring', async 
     await page.evaluate(() => document.documentElement.classList.add('dark'))
     const dark = await shadows()
     assert.equal(insets(dark['.fi-input-wrp']), 0)
-    assert.equal(insets(dark['.fi-select-input-btn']), 0)
+    assert.equal(insets(dark['#select']), 0)
     assert.equal(insets(dark['#secondary']), 0)
     // The solid button keeps its own edge treatment, with nothing stacked on it.
     const edge = await page.evaluate(() =>
@@ -215,7 +213,7 @@ test('density varies control and layout roles independently without scaling typo
         <div class="fi-fo-field"><label class="fi-fo-field-label" for="name">Name</label>
         <div class="fi-input-wrp"><input id="name" class="fi-input" value="Adelaide" />
         <button class="fi-input-wrp-reveal-btn"><svg class="fi-icon fi-size-md"></svg></button></div></div>
-        <button class="fi-btn">Save</button><button class="fi-select-input-btn">Published</button>
+        <button class="fi-btn">Save</button><div class="fi-input-wrp"><button class="fi-input fi-select-input-btn">Published</button></div>
         <div class="fi-input-wrp fi-select-input-value-badges-ctn"><span class="fi-badge">Draft<button class="fi-badge-delete-btn">×</button></span><input class="fi-input" /></div>
         <div class="fi-select-input fi-select-input-ctn fi-select-input-ctn-clearable" style="width: 160px"><button class="fi-select-input-btn"><span class="fi-select-input-value-ctn">A deliberately long selected country name</span></button><button class="fi-select-input-value-remove-btn"><svg class="fi-icon fi-size-sm"></svg></button></div>
         </div></div></section>

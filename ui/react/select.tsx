@@ -37,6 +37,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import type {
+    AffixProps,
     FieldProps,
     FormValue,
     SelectFieldProps,
@@ -49,11 +50,12 @@ import { FieldWrapper } from './field-wrapper'
 import { Icon } from './icon'
 import { useFormContext } from './form'
 import { withInputAttributes } from './input-attributes'
+import { InputWrapper, inputClassName } from './input-wrapper'
 
 /** An option, or a group of options under a label. */
 export type SelectEntry = SelectOption | SelectOptionGroup
 
-export interface SelectProps {
+export interface SelectProps extends Partial<AffixProps> {
     name: string
     label: string
     /** HTML attributes for the input element, under its own attributes except `class`, which joins them. */
@@ -144,6 +146,7 @@ export function Select({
     searchPrompt,
     searchingMessage,
     extraInputAttributes,
+    ...affixes
 }: SelectProps) {
     const results = useAsyncOptions<SelectEntry>(
         (query, { signal }) =>
@@ -316,49 +319,53 @@ export function Select({
                     value={toList(value)}
                     defaultValue={toList(defaultValue)}
                 >
-                    <ComboboxChips
-                        className={`fi-input-wrp fi-select-input-value-badges-ctn ${containerClass('fi-select-input-ctn-multiple')}`}
-                    >
-                        <ComboboxValue>
-                            {(state) =>
-                                (state.value as string[]).map(
-                                    (chosen, index) => {
-                                        const chosenLabel = selectedLabel(
-                                            chosen,
-                                            state.labels[index],
-                                        )
-                                        return (
-                                            <ComboboxChip
-                                                key={chosen}
-                                                value={chosen}
-                                                aria-label={chosenLabel}
-                                                className="fi-badge"
-                                            >
-                                                {chosenLabel}
-                                                <ComboboxChipRemove
-                                                    className="fi-badge-delete-btn"
-                                                    aria-label={`Remove ${chosenLabel}`}
+                    <InputWrapper {...affixes}>
+                        <ComboboxChips
+                            className={`fi-select-input-value-badges-ctn ${containerClass('fi-select-input-ctn-multiple')}`}
+                        >
+                            <ComboboxValue>
+                                {(state) =>
+                                    (state.value as string[]).map(
+                                        (chosen, index) => {
+                                            const chosenLabel = selectedLabel(
+                                                chosen,
+                                                state.labels[index],
+                                            )
+                                            return (
+                                                <ComboboxChip
+                                                    key={chosen}
+                                                    value={chosen}
+                                                    aria-label={chosenLabel}
+                                                    className="fi-badge"
                                                 >
-                                                    <Icon
-                                                        alias="badge.delete-button"
-                                                        size="sm"
-                                                    />
-                                                </ComboboxChipRemove>
-                                            </ComboboxChip>
-                                        )
-                                    },
-                                )
-                            }
-                        </ComboboxValue>
-                        <ComboboxInput
-                            {...withInputAttributes(extraInputAttributes, {
-                                id,
-                                className: 'fi-input',
-                                placeholder:
-                                    choiceCount > 0 ? undefined : placeholder,
-                            })}
-                        />
-                    </ComboboxChips>
+                                                    {chosenLabel}
+                                                    <ComboboxChipRemove
+                                                        className="fi-badge-delete-btn"
+                                                        aria-label={`Remove ${chosenLabel}`}
+                                                    >
+                                                        <Icon
+                                                            alias="badge.delete-button"
+                                                            size="sm"
+                                                        />
+                                                    </ComboboxChipRemove>
+                                                </ComboboxChip>
+                                            )
+                                        },
+                                    )
+                                }
+                            </ComboboxValue>
+                            <ComboboxInput
+                                {...withInputAttributes(extraInputAttributes, {
+                                    id,
+                                    className: 'fi-input',
+                                    placeholder:
+                                        choiceCount > 0
+                                            ? undefined
+                                            : placeholder,
+                                })}
+                            />
+                        </ComboboxChips>
+                    </InputWrapper>
                     <ComboboxContent className={panelClass}>
                         <ComboboxList className="fi-select-input-options-ctn">
                             {(state) =>
@@ -423,48 +430,50 @@ export function Select({
                     defaultValue={toSingle(defaultValue)}
                     placeholder={placeholder}
                 >
-                    <div
-                        className={containerClass(
-                            selectablePlaceholder
-                                ? 'fi-select-input-ctn-clearable'
-                                : undefined,
-                        )}
-                    >
-                        <SelectTrigger
-                            {...withInputAttributes(extraInputAttributes, {
-                                id,
-                                className: 'fi-select-input-btn',
-                            })}
+                    <InputWrapper {...affixes}>
+                        <div
+                            className={containerClass(
+                                selectablePlaceholder
+                                    ? 'fi-select-input-ctn-clearable'
+                                    : undefined,
+                            )}
                         >
-                            <SelectValue className="fi-select-input-value-ctn">
-                                {(state) =>
-                                    state.placeholder ? (
-                                        <span className="fi-select-input-placeholder">
-                                            {placeholder}
-                                        </span>
-                                    ) : (
-                                        <span className="fi-select-input-value-label">
-                                            {selectedLabel(
-                                                state.value as string,
-                                                state.label,
-                                            )}
-                                        </span>
-                                    )
-                                }
-                            </SelectValue>
-                        </SelectTrigger>
-                        {selectablePlaceholder && (
-                            <SelectClear
-                                className="fi-select-input-value-remove-btn"
-                                aria-label={`Clear ${label.toLowerCase()}`}
+                            <SelectTrigger
+                                {...withInputAttributes(extraInputAttributes, {
+                                    id,
+                                    className: `${inputClassName(affixes)} fi-select-input-btn`,
+                                })}
                             >
-                                <Icon
-                                    alias="forms::components.select.actions.clear"
-                                    size="sm"
-                                />
-                            </SelectClear>
-                        )}
-                    </div>
+                                <SelectValue className="fi-select-input-value-ctn">
+                                    {(state) =>
+                                        state.placeholder ? (
+                                            <span className="fi-select-input-placeholder">
+                                                {placeholder}
+                                            </span>
+                                        ) : (
+                                            <span className="fi-select-input-value-label">
+                                                {selectedLabel(
+                                                    state.value as string,
+                                                    state.label,
+                                                )}
+                                            </span>
+                                        )
+                                    }
+                                </SelectValue>
+                            </SelectTrigger>
+                            {selectablePlaceholder && (
+                                <SelectClear
+                                    className="fi-select-input-value-remove-btn"
+                                    aria-label={`Clear ${label.toLowerCase()}`}
+                                >
+                                    <Icon
+                                        alias="forms::components.select.actions.clear"
+                                        size="sm"
+                                    />
+                                </SelectClear>
+                            )}
+                        </div>
+                    </InputWrapper>
                     <SelectContent className={panelClass}>
                         {(searchable || search) && (
                             <SelectInput

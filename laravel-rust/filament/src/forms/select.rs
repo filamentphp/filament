@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::item_count::ItemCount;
-use super::{BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, to_text};
+use super::{Affixes, BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, to_text};
 use crate::Context;
 use crate::expression::Expression;
 use crate::props::{Prop, Props, non_empty};
@@ -185,6 +185,7 @@ pub struct Select {
     pub(super) field: FieldBase,
     pub(super) default: Option<Prop<Value>>,
     pub(super) placeholder: Prop<String>,
+    pub(super) affixes: Affixes,
     pub(super) multiple: Prop<bool>,
     pub(super) searchable: Prop<bool>,
     pub(super) options: Prop<Vec<SelectOption>>,
@@ -226,6 +227,7 @@ impl Default for Messages {
 }
 
 field_builders!(Select, own_default);
+crate::affix_builders!(Select, affixes);
 
 impl Select {
     /// Creates a select for the form value `name`. Until [`Select::label`] sets one, its label
@@ -236,6 +238,7 @@ impl Select {
             field: FieldBase::new("select", name),
             default: None,
             placeholder: Prop::fixed(String::new()),
+            affixes: Affixes::default(),
             multiple: Prop::fixed(false),
             searchable: Prop::fixed(false),
             options: Prop::fixed(Vec::new()),
@@ -264,9 +267,9 @@ impl Select {
         self
     }
 
-    /// Sets the message shown when the select has no options. Like every message and label of
-    /// the select, it takes text, a closure, such as one that translates it for the user's
-    /// locale, or an [`Expression`](crate::expression::Expression), and an empty text keeps the English one.
+    /// Sets the message shown when the select has no options. Like every message of the select,
+    /// it takes text, a closure or an [`Expression`](crate::expression::Expression), and an empty
+    /// text keeps the English one.
     #[must_use]
     pub fn no_options_message(mut self, message: impl Into<Prop<String>>) -> Self {
         self.messages.no_options = message.into();
@@ -673,6 +676,7 @@ impl Field for Select {
             && self.get_option_labels.is_none()
             && self.disable_option.is_none()
             && self.options.is_local()
+            && self.affixes.is_local()
             && self.multiple.is_local()
             && self.placeholder.is_local()
             && self.searchable.is_local()
@@ -705,7 +709,10 @@ impl Field for Select {
             let options = self.loaded_options(context).await?;
             let option_labels = self.option_labels(context, field, &options).await?;
             let messages = &self.messages;
-            let props = Props::new()
+            let props = self
+                .affixes
+                .props(Props::new(), context)
+                .await?
                 .prop_map("placeholder", &self.placeholder, context, non_empty)
                 .await?
                 .prop(

@@ -23,7 +23,10 @@ func TestASelectSendsItsProps(t *testing.T) {
 			Options([]forms.SelectOption{forms.NewSelectOption("draft", "Draft"), {Value: "archived", Label: "Archived", Disabled: true}}).
 			Searchable(true).
 			Required(true).
-			Disabled(true),
+			Disabled(true).
+			Prefix("Status").
+			SuffixIcon("heroicon-m-flag").
+			SuffixIconColor(filament.ColorSuccess),
 		forms.NewSelect("tags").Multiple(true),
 	}))
 
@@ -36,6 +39,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 			"selectablePlaceholder": true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
 			"searchingMessage": nil,
 			"searchDebounce":   1000, "optionsLimit": 50, "searchLabels": true, "searchValues": false, "wrapOptionLabels": true, "minItems": nil, "maxItems": nil, "maxItemsMessage": nil,
+			"prefix": nil, "suffix": nil, "prefixIcon": nil, "suffixIcon": nil, "prefixIconColor": "gray", "suffixIconColor": "gray", "inlinePrefix": false, "inlineSuffix": false,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "status", "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
@@ -48,6 +52,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 			"selectablePlaceholder": true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
 			"searchingMessage": nil,
 			"searchDebounce":   1000, "optionsLimit": 50, "searchLabels": true, "searchValues": false, "wrapOptionLabels": true, "minItems": nil, "maxItems": nil, "maxItemsMessage": nil,
+			"prefix": "Status", "suffix": nil, "prefixIcon": nil, "suffixIcon": "heroicon-m-flag", "prefixIconColor": "gray", "suffixIconColor": "success", "inlinePrefix": false, "inlineSuffix": false,
 		}).
 		AssertProp("page.schema.0.schema.2.props.multiple", true)
 }

@@ -3295,6 +3295,50 @@
         "SelectFieldProps": {
             "type": "object",
             "properties": {
+                "prefix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text before the input, which isn't part of the value."
+                },
+                "suffix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text after the input, which isn't part of the value."
+                },
+                "prefixIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "An icon name before the input."
+                },
+                "suffixIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "An icon name after the input."
+                },
+                "prefixIconColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The prefix icon's color, `gray` by default."
+                },
+                "suffixIconColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The suffix icon's color, `gray` by default."
+                },
+                "inlinePrefix": {
+                    "type": "boolean",
+                    "description": "Shows the prefix inside the input, without a divider."
+                },
+                "inlineSuffix": {
+                    "type": "boolean",
+                    "description": "Shows the suffix inside the input, without a divider."
+                },
                 "name": {
                     "type": "string"
                 },
@@ -3522,6 +3566,8 @@
             "required": [
                 "disabled",
                 "helperText",
+                "inlinePrefix",
+                "inlineSuffix",
                 "label",
                 "live",
                 "maxItems",
@@ -3535,6 +3581,9 @@
                 "options",
                 "optionsLimit",
                 "placeholder",
+                "prefix",
+                "prefixIcon",
+                "prefixIconColor",
                 "required",
                 "searchDebounce",
                 "searchLabels",
@@ -3544,6 +3593,9 @@
                 "searchesServer",
                 "searchingMessage",
                 "selectablePlaceholder",
+                "suffix",
+                "suffixIcon",
+                "suffixIconColor",
                 "wrapOptionLabels"
             ],
             "additionalProperties": false,

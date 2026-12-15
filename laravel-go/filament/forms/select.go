@@ -65,6 +65,7 @@ func (o SelectOption) isGroup() bool { return o.Options != nil }
 // field follow it when that field is [Select.Live].
 type Select struct {
 	filament.FieldBase[*Select]
+	Affixes[*Select]
 
 	value          func(*filament.Context) (any, error)
 	dynamicDefault bool
@@ -109,6 +110,7 @@ func NewSelect(name string) *Select {
 		selectable:     filament.NewProp[bool](true),
 	}
 	field.FieldBase = filament.NewFieldBase(field, "select", name)
+	field.Affixes = NewAffixes(field)
 
 	return field
 }
@@ -314,9 +316,8 @@ func (s *Select) SelectablePlaceholder[V bool | func(ctx *filament.Context) (boo
 }
 
 // NoOptionsMessage sets the message shown when the select has no options.
-// Like every message and label of the select, it takes a string, a callback,
-// such as one that translates it for the user's locale, or an [filament.Expression], and an
-// empty text keeps the English one.
+// Like every message of the select, it takes a string, a callback or an
+// [filament.Expression], and an empty text keeps the English one.
 func (s *Select) NoOptionsMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *Select {
 	s.messages.noOptions = filament.NewProp[string](message)
 
@@ -453,7 +454,7 @@ func (s *Select) LocalItemSupport() filament.LocalItemSupport {
 		filament.HasCallbacks(s.options, s.placeholder, s.multiple, s.searchable, s.searchDebounce,
 			s.optionsLimit, s.searchLabels, s.searchValues, s.wrapLabels, s.selectable, s.itemCount.min, s.itemCount.max,
 			messages.noOptions, messages.noSearchResults, messages.searchPrompt, messages.searching,
-			messages.maxItems) {
+			messages.maxItems) || s.HasAffixCallbacks() {
 		return filament.LocalItemSupport{}
 	}
 	_, fixedMode := s.multiple.Value()
@@ -677,6 +678,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 		"maxItemsMessage":        filament.MapProp(s.messages.maxItems, wire.TextOrNull),
 	}
 	maps.Copy(props, s.itemCount.props())
+	maps.Copy(props, s.AffixProps())
 
 	if s.search != nil {
 		props["searchable"] = true

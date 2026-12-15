@@ -465,9 +465,51 @@ if (location.pathname === '/translated') {
     document.documentElement.lang = 'ru'
 }
 
+function AffixesExample() {
+    return (
+        <main>
+            <Select
+                name="labelled"
+                label="Labelled"
+                options={options}
+                defaultValue="draft"
+                prefix="Status"
+                suffixIcon="heroicon-m-flag"
+                suffixIconColor="success"
+            />
+            <Select
+                name="inlineStatus"
+                label="Inline status"
+                options={options}
+                prefixIcon="heroicon-m-magnifying-glass"
+                inlinePrefix
+            />
+            <Select
+                name="tags"
+                label="Tags"
+                options={options}
+                defaultValue={['draft', 'published']}
+                multiple
+                prefix="Tags"
+                suffix="max 3"
+                inlineSuffix
+            />
+            <Select
+                name="invalid"
+                label="Invalid"
+                options={options}
+                prefix="Status"
+                error="Choose a status."
+            />
+        </main>
+    )
+}
+
 createRoot(document.getElementById('root')!).render(
     location.pathname === '/bound' ? (
         <BoundExample />
+    ) : location.pathname === '/affixes' ? (
+        <AffixesExample />
     ) : location.pathname === '/local' ? (
         <LocalExample />
     ) : location.pathname === '/messages' ? (
