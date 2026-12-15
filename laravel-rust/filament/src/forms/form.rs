@@ -799,9 +799,9 @@ impl Form {
                 }) = &mut submit
                 && let Some(store) = &field.base().store_uploads
             {
-                value = store
-                    .store_references(at.with_state(state.snapshot()), value, moves)
-                    .await?;
+                value =
+                    Box::pin(store.store_references(at.with_state(state.snapshot()), value, moves))
+                        .await?;
             }
             let value = field.apply_submit(&at, state, value).await?;
             set_path(&mut values, path, value);
