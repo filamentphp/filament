@@ -124,6 +124,7 @@ pub struct Context {
     pub(crate) action_replacement: Option<Arc<Mutex<Option<Value>>>>,
     pub(crate) entry_scope: EntryScope,
     pub(crate) entry_state: Option<Arc<Value>>,
+    upload_scope: Option<Arc<str>>,
     request: Arc<Request>,
     arguments: Arc<Map<String, Value>>,
     submit_result: Option<Arc<Value>>,
@@ -165,6 +166,7 @@ impl Context {
             action_replacement: None,
             entry_scope: EntryScope::default(),
             entry_state: None,
+            upload_scope: None,
             request: request.into(),
             arguments: Arc::default(),
             submit_result: None,
@@ -611,6 +613,19 @@ impl Context {
     #[must_use]
     pub fn get_string(&self, path: &str) -> Option<String> {
         self.state.get_string(&relative(&self.container, &[], path))
+    }
+
+    /// The upload [scope](crate::Upload::scope_using) in an
+    /// [`Upload::resolve_existing_using`](crate::Upload::resolve_existing_using) callback.
+    /// Elsewhere this is `None`.
+    #[must_use]
+    pub fn upload_scope(&self) -> Option<&str> {
+        self.upload_scope.as_deref()
+    }
+
+    pub(crate) fn with_upload_scope(mut self, scope: String) -> Self {
+        self.upload_scope = Some(Arc::from(scope));
+        self
     }
 
     /// The resolved state, including any default, in an [`Entry`](crate::infolists::Entry)'s

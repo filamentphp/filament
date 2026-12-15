@@ -98,7 +98,7 @@ pub fn page(upload_documents_to_s3: bool) -> Page {
                 .openable(true)
                 .image_editor(true)
                 .editable_svgs(true)
-                .image_editor_aspect_ratio_options([Some("1:1"), Some("4:3"), Some("16:9")])
+                .image_editor_aspect_ratio_options(["1:1", "4:3", "16:9"])
                 .automatically_resize_images_to_width(480),
         ])
         // The form fills these stored paths back, which shows them again in this session only.

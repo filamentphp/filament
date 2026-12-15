@@ -37,8 +37,7 @@ pub(crate) const FORM_OVERHEAD: usize = 64 * 1024;
 
 type Scope = Arc<dyn Fn(Context) -> CallbackFuture<Option<String>> + Send + Sync>;
 type Accept = Arc<dyn Fn(Context, Bytes, String) -> CallbackFuture<bool> + Send + Sync>;
-type Resolver =
-    Arc<dyn Fn(Context, String, String) -> CallbackFuture<Option<String>> + Send + Sync>;
+type Resolver = Arc<dyn Fn(Context, String) -> CallbackFuture<Option<String>> + Send + Sync>;
 pub(crate) type FileName = Arc<dyn Fn(Context, UploadFile) -> CallbackFuture<String> + Send + Sync>;
 pub(crate) type Url =
     Arc<dyn Fn(Context, UploadFile) -> CallbackFuture<Option<String>> + Send + Sync>;
@@ -234,16 +233,16 @@ impl Upload {
     }
 
     /// Denies existing files by default. Return a trusted disk-relative path only if the current
-    /// user may use this file, or `None`. Never return the input as a path. The callback also
-    /// receives the upload [scope](Self::scope_using).
+    /// user may use this file, or `None`. Never return the input as a path. The callback can
+    /// read the upload [scope](Self::scope_using) with [`Context::upload_scope`].
     #[must_use]
     pub fn resolve_existing_using<F, Fut>(mut self, resolve: F) -> Self
     where
-        F: Fn(Context, String, String) -> Fut + Send + Sync + 'static,
+        F: Fn(Context, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
     {
-        self.resolve_existing = Some(Arc::new(move |context, reference, scope| {
-            Box::pin(resolve(context, reference, scope))
+        self.resolve_existing = Some(Arc::new(move |context, reference| {
+            Box::pin(resolve(context, reference))
         }));
         self
     }
@@ -961,8 +960,8 @@ impl<'a> UploadRequest<'a> {
                 Some(filled) if !self.saves_file_ids() => (filled, Some(reference.to_owned())),
                 _ => {
                     let resolve = self.upload.resolve_existing.as_ref().or_abort(404)?;
-                    let context = self.context.for_upload();
-                    let path = resolve(context.clone(), reference.to_owned(), scope).await?;
+                    let context = self.context.for_upload().with_upload_scope(scope);
+                    let path = resolve(context.clone(), reference.to_owned()).await?;
                     (context, path)
                 }
             };

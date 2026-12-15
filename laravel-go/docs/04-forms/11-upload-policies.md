@@ -122,7 +122,7 @@ import (
 )
 
 filament.NewUpload("receipts").
-	ResolveExistingUsing(func(ctx *filament.Context, reference, scope string) (string, error) {
+	ResolveExistingUsing(func(ctx *filament.Context, reference string) (string, error) {
 		path, err := db.Table("receipts").
 			Where("path", "=", reference).
 			Where("user_id", "=", auth.ID(ctx)).
@@ -135,7 +135,7 @@ filament.NewUpload("receipts").
 	})
 ```
 
-Existing values are submitted unchanged. The callback also receives the `scope`. Reserve references starting with `tmp:` and `stage:` for Filament.
+Existing values are submitted unchanged. The callback can read the scope with `ctx.UploadScope()`. Reserve references starting with `tmp:` and `stage:` for Filament.
 
 ## Providing preview and thumbnail URLs
 

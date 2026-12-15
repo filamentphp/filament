@@ -211,7 +211,7 @@ impl Field for Editor {
 async fn custom_fields_use_their_keys_and_respect_visibility_and_disabling_throughout_the_page() {
     let editor = Editor {
         field: FieldBase::new("editor", "body"),
-        attachments: upload("documents").resolve_existing_using(|_, reference, _| async move {
+        attachments: upload("documents").resolve_existing_using(|_, reference| async move {
             Ok((reference == "saved").then(|| "saved.png".to_owned()))
         }),
     }
@@ -482,7 +482,7 @@ async fn the_minimum_applies_to_intake_and_every_read_of_temporary_and_existing_
     let app = saved.app(
         upload("documents")
             .min_size(1)
-            .resolve_existing_using(|_, _, _| async { Ok(Some("existing.png".to_owned())) }),
+            .resolve_existing_using(|_, _| async { Ok(Some("existing.png".to_owned())) }),
     );
     app.scope(async || {
         let disk = storage::fake("local").expect("disk");
@@ -712,12 +712,12 @@ async fn a_ticket_is_bound_to_the_authorized_scope_panel_upload_and_five_minute_
         panel(
             "admin",
             [
-                direct("documents").disk("s3").resolve_existing_using(
-                    |_, reference, _| async move {
+                direct("documents")
+                    .disk("s3")
+                    .resolve_existing_using(|_, reference| async move {
                         assert!(reference.starts_with("filament-uploads/staging/"));
                         Ok(Some(reference))
-                    },
-                ),
+                    }),
                 direct("photos"),
             ],
         ),
@@ -1208,7 +1208,7 @@ async fn permanent_names_use_only_known_extensions_from_the_detected_type() {
 async fn a_custom_stem_only_names_new_permanent_copies_and_cannot_overwrite_files() {
     let saved = Saved::default();
     let documents = upload("documents")
-        .resolve_existing_using(|_, reference, _| async move {
+        .resolve_existing_using(|_, reference| async move {
             Ok((reference == "saved").then(|| "old.png".to_owned()))
         })
         .get_uploaded_file_name_for_storage_using(|_, _| async { panic!("replaced callback") })
@@ -1276,7 +1276,7 @@ async fn custom_checks_run_before_intake_and_on_every_read_of_temporary_and_exis
             assert_eq!(mime_type, "image/png");
             Ok(bytes.as_ref() == PNG)
         })
-        .resolve_existing_using(|_, reference, _| async move {
+        .resolve_existing_using(|_, reference| async move {
             Ok((reference == "receipt").then(|| "existing.png".to_owned()))
         });
     let app = saved.app(documents);
@@ -1413,7 +1413,7 @@ async fn storage_settings_use_isolated_context_and_existing_files_follow_the_cur
             Ok("receipt-7".to_owned())
         });
     let files = saved.clone();
-    let app = saved.app(documents.resolve_existing_using(move |_, reference, _| {
+    let app = saved.app(documents.resolve_existing_using(move |_, reference| {
         let path = files.paths().into_iter().next();
         async move { Ok(path.filter(|_| reference == "receipt")) }
     }));
@@ -1458,7 +1458,7 @@ async fn existing_files_need_permission_and_valid_bytes_before_links_or_submissi
     let calls = Arc::clone(&previews);
     let documents =
         upload("documents")
-            .resolve_existing_using(|context, reference, _| async move {
+            .resolve_existing_using(|context, reference| async move {
                 assert!(!reference.starts_with("tmp:"));
                 assert_eq!(
                     context.get("reference") == "",
@@ -1559,7 +1559,7 @@ async fn unsafe_existing_paths_are_unavailable_before_disk_access_or_link_genera
         async move { Ok(file.is_temporary().then(|| " \t\u{feff}".to_owned())) }
     };
     let documents = upload("documents")
-        .resolve_existing_using(|_, reference, _| async move {
+        .resolve_existing_using(|_, reference| async move {
             let path = match reference.as_str() {
                 "parent" => "../x",
                 "absolute" => "/x",
@@ -1626,7 +1626,7 @@ async fn unsafe_existing_paths_are_unavailable_before_disk_access_or_link_genera
 
 #[laravel::test]
 async fn metadata_preserves_opaque_ids_despite_input_middleware_and_limits_the_json_body() {
-    let documents = upload("documents").resolve_existing_using(|_, reference, _| async move {
+    let documents = upload("documents").resolve_existing_using(|_, reference| async move {
         Ok((reference == " receipt-42 ").then(|| "receipt".to_owned()))
     });
     let app = common::app([panel("admin", [documents])
@@ -1839,8 +1839,8 @@ async fn dynamic_storage_rejects_invalid_destinations_before_writing_or_promotin
         ),
     ] {
         let saved = Saved::default();
-        let documents = documents
-            .resolve_existing_using(|_, _, _| async { Ok(Some("existing.png".to_owned())) });
+        let documents =
+            documents.resolve_existing_using(|_, _| async { Ok(Some("existing.png".to_owned())) });
         let app = common::configure([Panel::new("admin").pages([saved.page(documents)])])
             .with_config(|config, _| {
                 config
@@ -1893,7 +1893,7 @@ async fn resolving_existing_files_requires_side_effect_free_reads_even_on_nested
     for disk in ["promoting", "nested", "safe"] {
         let documents = upload("documents")
             .disk(disk)
-            .resolve_existing_using(|_, _, _| async { Ok(None) });
+            .resolve_existing_using(|_, _| async { Ok(None) });
         let app = common::configure([panel("admin", [documents])])
             .with_config(|config, _| {
                 config

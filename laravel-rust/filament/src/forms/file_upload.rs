@@ -45,6 +45,7 @@ macro_rules! settings {
                 crop: $read!($upload.automatically_crop_images_to_aspect_ratio),
                 open_editor: $read!($upload.automatically_open_image_editor_for_aspect_ratio),
                 editor_aspect_ratios: $read!($upload.image_editor_aspect_ratio_options),
+                free_aspect_ratio: $read!($upload.image_editor_free_aspect_ratio),
                 resize_mode: $read!($upload.automatically_resize_images_mode),
                 resize_width: $read!($upload.automatically_resize_images_to_width),
                 resize_height: $read!($upload.automatically_resize_images_to_height),
@@ -273,7 +274,8 @@ pub struct FileUpload {
     image_aspect_ratio: Prop<Vec<String>>,
     automatically_crop_images_to_aspect_ratio: Prop<bool>,
     automatically_open_image_editor_for_aspect_ratio: Prop<bool>,
-    image_editor_aspect_ratio_options: Prop<Vec<Option<String>>>,
+    image_editor_aspect_ratio_options: Prop<Vec<String>>,
+    image_editor_free_aspect_ratio: Prop<bool>,
     automatically_resize_images_mode: Prop<FileUploadResizeMode>,
     automatically_resize_images_to_width: Prop<Option<u32>>,
     automatically_resize_images_to_height: Prop<Option<u32>>,
@@ -327,6 +329,7 @@ impl FileUpload {
             automatically_crop_images_to_aspect_ratio: false.into(),
             automatically_open_image_editor_for_aspect_ratio: false.into(),
             image_editor_aspect_ratio_options: Prop::fixed(Vec::new()),
+            image_editor_free_aspect_ratio: false.into(),
             automatically_resize_images_mode: FileUploadResizeMode::Cover.into(),
             automatically_resize_images_to_width: Prop::fixed(None),
             automatically_resize_images_to_height: Prop::fixed(None),
@@ -660,13 +663,21 @@ impl FileUpload {
         self
     }
 
-    /// Replaces the `"W:H"` ratios the editor offers. `None` offers a free crop.
+    /// Replaces the `"W:H"` ratios the editor offers, such as `["16:9", "4:3"]`.
     #[must_use]
     pub fn image_editor_aspect_ratio_options(
         mut self,
-        ratios: impl Into<Prop<Vec<Option<String>>>>,
+        ratios: impl Into<Prop<Vec<String>>>,
     ) -> Self {
         self.image_editor_aspect_ratio_options = ratios.into();
+        self
+    }
+
+    /// Offers a free crop in the editor, before its [aspect ratio
+    /// options](Self::image_editor_aspect_ratio_options).
+    #[must_use]
+    pub fn image_editor_free_aspect_ratio(mut self, free: impl Into<Prop<bool>>) -> Self {
+        self.image_editor_free_aspect_ratio = free.into();
         self
     }
 
@@ -814,6 +825,7 @@ impl FileUpload {
                 .automatically_open_image_editor_for_aspect_ratio
                 .is_expression()
             || self.image_editor_aspect_ratio_options.is_expression()
+            || self.image_editor_free_aspect_ratio.is_expression()
             || self.automatically_resize_images_mode.is_expression()
             || self.automatically_resize_images_to_width.is_expression()
             || self.automatically_resize_images_to_height.is_expression()
@@ -1105,7 +1117,7 @@ impl Settings {
         if image
             .aspect_ratios
             .iter()
-            .chain(image.editor_aspect_ratios.iter().flatten())
+            .chain(&image.editor_aspect_ratios)
             .any(|ratio| parse_ratio(ratio).is_none())
         {
             problems.push(
@@ -1153,7 +1165,8 @@ struct ImageSettings {
     aspect_ratios: Vec<String>,
     crop: bool,
     open_editor: bool,
-    editor_aspect_ratios: Vec<Option<String>>,
+    editor_aspect_ratios: Vec<String>,
+    free_aspect_ratio: bool,
     resize_mode: FileUploadResizeMode,
     resize_width: Option<u32>,
     resize_height: Option<u32>,
@@ -1183,10 +1196,12 @@ impl ImageSettings {
                 "imageAspectRatio": self.aspect_ratios.first().and_then(|ratio| parse_ratio(ratio)),
                 "automaticallyCropImagesToAspectRatio": self.crop,
                 "automaticallyOpenImageEditorForAspectRatio": self.open_editor,
+                // `null` offers a free crop, listed first.
                 "imageEditorAspectRatioOptions": self
-                    .editor_aspect_ratios
-                    .iter()
-                    .map(|ratio| ratio.as_deref().and_then(parse_ratio))
+                    .free_aspect_ratio
+                    .then_some(None)
+                    .into_iter()
+                    .chain(self.editor_aspect_ratios.iter().map(|ratio| parse_ratio(ratio)))
                     .collect::<Vec<_>>(),
                 "automaticallyResizeImagesMode": self.resize_mode,
                 "automaticallyResizeImagesToWidth": self.resize_width,

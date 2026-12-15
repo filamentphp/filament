@@ -62,7 +62,7 @@ type Upload struct {
 	disk              Prop[string]
 	directory         Prop[string]
 	fileName          func(*Context, UploadFile) (string, error)
-	resolveExisting   func(*Context, string, string) (string, error)
+	resolveExisting   func(*Context, string) (string, error)
 	previewURL        func(*Context, UploadFile) (string, error)
 	openURL           func(*Context, UploadFile) (string, error)
 	thumbnailURL      func(*Context, UploadFile) (string, error)
@@ -226,8 +226,9 @@ func (u *Upload) GetUploadedFileNameForStorageUsing(name func(ctx *Context, file
 }
 
 // ResolveExistingUsing authorizes an application ID in the current scope and
-// returns its trusted path on the permanent disk, or "" to deny access.
-func (u *Upload) ResolveExistingUsing(resolve func(ctx *Context, reference, scope string) (string, error)) *Upload {
+// returns its trusted path on the permanent disk, or "" to deny access. The
+// callback can read the scope with [Context.UploadScope].
+func (u *Upload) ResolveExistingUsing(resolve func(ctx *Context, reference string) (string, error)) *Upload {
 	u.resolveExisting = resolve
 
 	return u
@@ -1222,7 +1223,9 @@ func (b BoundUpload) locate(reference string, temporaryOnly bool) (UploadFile, e
 		if u.resolveExisting == nil {
 			return UploadFile{}, unavailable
 		}
-		if name, err = u.resolveExisting(ctx.Clone(), reference, scope); err != nil {
+		called := ctx.Clone()
+		called.uploadScope = scope
+		if name, err = u.resolveExisting(called, reference); err != nil {
 			return UploadFile{}, err
 		}
 	}

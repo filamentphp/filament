@@ -5,6 +5,7 @@ use axum::Router;
 use axum::http::{Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use filament::forms::{FileUpload, Form};
+use filament::schemas::Component;
 use filament::{Page, Panel, Upload};
 use laravel::config::filesystems::S3Disk;
 use laravel::storage;
@@ -148,16 +149,20 @@ impl Bucket {
 
         let form = Form::new("settings")
             .schema([
-                FileUpload::new("reference")
-                    .key("attachment")
-                    .upload(documents.clone())
-                    .store_files(false),
+                Component::from(
+                    FileUpload::new("reference")
+                        .key("attachment")
+                        .upload(documents.clone())
+                        .store_files(false),
+                ),
                 FileUpload::new("sibling")
                     .upload(documents)
-                    .store_files(false),
+                    .store_files(false)
+                    .into(),
                 FileUpload::new("photos")
                     .upload(direct("photos"))
-                    .store_files(false),
+                    .store_files(false)
+                    .into(),
             ])
             .submit_using(|context, input: Selection| async move {
                 let upload = context.upload(TARGET)?;

@@ -50,6 +50,7 @@ type Context struct {
 	itemKey      string
 	itemIndex    int
 	repeater     parentRepeater
+	uploadScope  string
 }
 
 // parentRepeater is the nearest field with items around a component, and the
@@ -109,6 +110,11 @@ func (c *Context) Clone() *Context { return newContext(c, c.State) }
 // or inside a display item. Check ItemIndex to distinguish an empty map key
 // from no item.
 func (c *Context) ItemKey() string { return c.itemKey }
+
+// UploadScope returns the upload's scope, from [Upload.ScopeUsing] or the
+// signed-in user, in an [Upload.ResolveExistingUsing] callback. Elsewhere
+// it's "".
+func (c *Context) UploadScope() string { return c.uploadScope }
 
 // ItemIndex returns that item's zero-based position, or -1 outside an item.
 func (c *Context) ItemIndex() int {

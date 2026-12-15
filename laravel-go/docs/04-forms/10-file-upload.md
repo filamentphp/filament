@@ -137,7 +137,7 @@ You can open the editor once you upload an image by clicking the pencil icon. Im
 
 ### Allowing users to crop images to aspect ratios
 
-You can allow users to crop images to a set of specific aspect ratios using the `ImageEditorAspectRatioOptions()` method. Pass an empty string as an option to allow free cropping:
+You can allow users to crop images to a set of specific aspect ratios using the `ImageEditorAspectRatioOptions()` method. Use `ImageEditorFreeAspectRatio()` to also allow free cropping, which is listed first:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -145,15 +145,11 @@ import "github.com/filamentphp/filament-laravel-go/forms"
 forms.NewFileUpload("image").
 	Image().
 	ImageEditor(true).
-	ImageEditorAspectRatioOptions([]string{
-		"",
-		"16:9",
-		"4:3",
-		"1:1",
-	})
+	ImageEditorAspectRatioOptions([]string{"16:9", "4:3", "1:1"}).
+	ImageEditorFreeAspectRatio(true)
 ```
 
-<DynamicSetting language="go" methods="ImageEditorAspectRatioOptions()" expressions="none" />
+<DynamicSetting language="go" methods="ImageEditorAspectRatioOptions() ImageEditorFreeAspectRatio()" expressions="none" />
 
 ### Customizing the image editor's empty fill color
 

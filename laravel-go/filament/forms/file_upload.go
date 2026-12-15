@@ -62,6 +62,7 @@ type FileUpload struct {
 	cropToAspectRatio        filament.Prop[bool]
 	openEditorForAspectRatio filament.Prop[bool]
 	editorAspectRatioOptions filament.Prop[[]string]
+	editorFreeAspectRatio    filament.Prop[bool]
 	resizeMode               filament.Prop[string]
 	resizeWidth              filament.Prop[int]
 	resizeHeight             filament.Prop[int]
@@ -439,13 +440,21 @@ func (f *FileUpload) AutomaticallyOpenImageEditorForAspectRatio[V bool | func(ct
 	return f
 }
 
-// ImageEditorAspectRatioOptions lists the "W:H" ratios the editor offers. An
-// empty ratio offers a free crop.
+// ImageEditorAspectRatioOptions lists the "W:H" ratios the editor offers.
+// Use [FileUpload.ImageEditorFreeAspectRatio] to also offer a free crop.
 func (f *FileUpload) ImageEditorAspectRatioOptions[V []string | func(ctx *filament.Context) ([]string, error)](ratios V) *FileUpload {
 	f.editorAspectRatioOptions = filament.NewProp[[]string](ratios)
 	if fixedRatios, ok := any(ratios).([]string); ok {
 		f.editorAspectRatioOptions = filament.NewProp[[]string](slices.Clone(fixedRatios))
 	}
+
+	return f
+}
+
+// ImageEditorFreeAspectRatio also lets the editor crop freely, listed before
+// the [FileUpload.ImageEditorAspectRatioOptions].
+func (f *FileUpload) ImageEditorFreeAspectRatio[V bool | func(ctx *filament.Context) (bool, error)](enabled V) *FileUpload {
+	f.editorFreeAspectRatio = filament.NewProp[bool](enabled)
 
 	return f
 }
@@ -712,6 +721,7 @@ type fileUploadSettings struct {
 	cropToAspectRatio        bool
 	openEditorForAspectRatio bool
 	editorAspectRatioOptions []string
+	editorFreeAspectRatio    bool
 	resizeMode               string
 	resizeWidth              int
 	resizeHeight             int
@@ -782,6 +792,7 @@ func (f *FileUpload) settings(ctx *filament.Context) (fileUploadSettings, func(n
 		cropToAspectRatio:        read(reader, "AutomaticallyCropImagesToAspectRatio", f.cropToAspectRatio),
 		openEditorForAspectRatio: read(reader, "AutomaticallyOpenImageEditorForAspectRatio", f.openEditorForAspectRatio),
 		editorAspectRatioOptions: read(reader, "ImageEditorAspectRatioOptions", f.editorAspectRatioOptions),
+		editorFreeAspectRatio:    read(reader, "ImageEditorFreeAspectRatio", f.editorFreeAspectRatio),
 		resizeMode:               read(reader, "AutomaticallyResizeImagesMode", f.resizeMode),
 		resizeWidth:              read(reader, "AutomaticallyResizeImagesToWidth", f.resizeWidth),
 		resizeHeight:             read(reader, "AutomaticallyResizeImagesToHeight", f.resizeHeight),
@@ -839,9 +850,8 @@ func (f *FileUpload) problems(settings fileUploadSettings, accepted []string, kn
 		return !ok
 	}
 	add(known("ImageAspectRatio") && slices.ContainsFunc(settings.imageAspectRatios, invalidRatio), `ImageAspectRatio must be "W:H" with positive decimal numbers`)
-	add(known("ImageEditorAspectRatioOptions") && slices.ContainsFunc(settings.editorAspectRatioOptions, func(ratio string) bool {
-		return ratio != "" && invalidRatio(ratio)
-	}), `ImageEditorAspectRatioOptions must be "W:H" with positive decimal numbers, or empty for a free crop`)
+	add(known("ImageEditorAspectRatioOptions") && slices.ContainsFunc(settings.editorAspectRatioOptions, invalidRatio),
+		`ImageEditorAspectRatioOptions must be "W:H" with positive decimal numbers`)
 	add(known("AutomaticallyCropImagesToAspectRatio", "ImageAspectRatio") && settings.cropToAspectRatio && len(settings.imageAspectRatios) != 1,
 		"AutomaticallyCropImagesToAspectRatio requires exactly one ImageAspectRatio")
 	add(known("AutomaticallyOpenImageEditorForAspectRatio", "ImageAspectRatio") && settings.openEditorForAspectRatio && len(settings.imageAspectRatios) != 1,
@@ -871,13 +881,12 @@ func (f *FileUpload) imageProps(settings fileUploadSettings) any {
 	if len(settings.imageAspectRatios) > 0 {
 		ratio, _ = parseRatio(settings.imageAspectRatios[0])
 	}
-	options := make([]any, 0, len(settings.editorAspectRatioOptions))
+	options := make([]any, 0, len(settings.editorAspectRatioOptions)+1)
+	// The browser lists a free crop as `null`, first.
+	if settings.editorFreeAspectRatio {
+		options = append(options, nil)
+	}
 	for _, option := range settings.editorAspectRatioOptions {
-		if option == "" {
-			options = append(options, nil)
-
-			continue
-		}
 		value, _ := parseRatio(option)
 		options = append(options, value)
 	}

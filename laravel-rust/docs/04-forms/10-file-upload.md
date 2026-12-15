@@ -133,7 +133,7 @@ You can open the editor once you upload an image by clicking the pencil icon. Im
 
 ### Allowing users to crop images to aspect ratios
 
-You can allow users to crop images to a set of specific aspect ratios using the `image_editor_aspect_ratio_options()` method. Pass `None` as an option to allow free cropping:
+You can allow users to crop images to a set of specific aspect ratios using the `image_editor_aspect_ratio_options()` method. Use `image_editor_free_aspect_ratio()` to also allow free cropping, which is listed first:
 
 ```rust
 use filament::forms::FileUpload;
@@ -141,15 +141,11 @@ use filament::forms::FileUpload;
 FileUpload::new("image")
     .image()
     .image_editor(true)
-    .image_editor_aspect_ratio_options([
-        None,
-        Some("16:9"),
-        Some("4:3"),
-        Some("1:1"),
-    ])
+    .image_editor_aspect_ratio_options(["16:9", "4:3", "1:1"])
+    .image_editor_free_aspect_ratio(true)
 ```
 
-<DynamicSetting language="rust" methods="image_editor_aspect_ratio_options()" expressions="none" />
+<DynamicSetting language="rust" methods="image_editor_aspect_ratio_options() image_editor_free_aspect_ratio()" expressions="none" />
 
 ### Customizing the image editor's empty fill color
 

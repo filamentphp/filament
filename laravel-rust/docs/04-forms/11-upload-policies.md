@@ -131,7 +131,7 @@ use laravel::db::{self, col};
 use crate::models::User;
 
 Upload::new("receipts")
-    .resolve_existing_using(|context, reference, _| async move {
+    .resolve_existing_using(|context, reference| async move {
         let Some(user) = context.request().user::<User>().await? else {
             return Ok(None);
         };
@@ -144,7 +144,7 @@ Upload::new("receipts")
     })
 ```
 
-Existing values are submitted unchanged. The callback also receives the `scope`. Reserve references starting with `tmp:` and `stage:` for Filament.
+Existing values are submitted unchanged. The callback can read the scope with `context.upload_scope()`. Reserve references starting with `tmp:` and `stage:` for Filament.
 
 ## Providing preview and thumbnail URLs
 

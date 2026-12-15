@@ -29,13 +29,13 @@ func fileUploadPanel(form *forms.Form) *filament.Panel {
 
 func TestFileUploadsUseThePageURLAndReplaceSettingsIndependently(t *testing.T) {
 	upload := documents().AcceptedFileTypes("image/png", "image/jpeg")
-	options := []string{"4:3", ""}
+	options := []string{"4:3"}
 	form := forms.NewForm("form").Schema([]filament.Component{
 		forms.NewFileUpload("avatar").Upload(filament.NewUpload("old")).Upload(upload).
 			PanelLayout("grid").PanelLayout("").ImageEditor(true).ImageEditor(false),
 		forms.NewFileUpload("photos").Upload(upload).Multiple(true).
 			ImageEditor(true).CircleCropper(true).ImageAspectRatio("2:1").ImageAspectRatio("1:1").
-			ImageEditorAspectRatioOptions(options).OrientImagesFromExif(false).
+			ImageEditorAspectRatioOptions(options).ImageEditorFreeAspectRatio(true).OrientImagesFromExif(false).
 			AutomaticallyResizeImagesToWidth(64).AutomaticallyResizeImagesToHeight(64).
 			AutomaticallyResizeImagesMode("invalid").AutomaticallyResizeImagesMode("contain").
 			AutomaticallyUpscaleImagesWhenResizing(false).ImageEditorViewportWidth(300).ImageEditorViewportHeight(200).
@@ -64,7 +64,7 @@ func TestFileUploadsUseThePageURLAndReplaceSettingsIndependently(t *testing.T) {
 			"image": map[string]any{
 				"imageEditor": true, "circleCropper": true, "editableSvgs": false, "orientImagesFromExif": false,
 				"imageAspectRatio": 1, "automaticallyCropImagesToAspectRatio": false,
-				"automaticallyOpenImageEditorForAspectRatio": false, "imageEditorAspectRatioOptions": []any{4.0 / 3, nil},
+				"automaticallyOpenImageEditorForAspectRatio": false, "imageEditorAspectRatioOptions": []any{nil, 4.0 / 3},
 				"automaticallyResizeImagesMode": "contain", "automaticallyResizeImagesToWidth": 64,
 				"automaticallyResizeImagesToHeight": 64, "automaticallyUpscaleImagesWhenResizing": false,
 				"imageEditorViewportWidth": 300, "imageEditorViewportHeight": 200, "imageEditorEmptyFillColor": "#fff",
@@ -168,6 +168,7 @@ func TestFileUploadsRejectInvalidSettingsBeforeHandlingRequests(t *testing.T) {
 		{field().Rules([]validation.Rule{forms.NewDimensions().MinWidth(10).MaxWidth(5)}), "Dimensions"},
 		{field().Rules([]validation.Rule{forms.NewDimensions().MinHeight(-1)}), "Dimensions"},
 		{field().ImageEditor(true).ImageEditorAspectRatioOptions([]string{"1:1", "0:1"}), "ImageEditorAspectRatioOptions"},
+		{field().ImageEditor(true).ImageEditorAspectRatioOptions([]string{"1:1", ""}), "ImageEditorAspectRatioOptions"},
 		{field().AutomaticallyCropImagesToAspectRatio(true), "AutomaticallyCropImagesToAspectRatio"},
 		{field().ImageAspectRatio([]string{"1:1", "4:3"}).AutomaticallyCropImagesToAspectRatio(true), "AutomaticallyCropImagesToAspectRatio"},
 		{field().AutomaticallyOpenImageEditorForAspectRatio(true), "AutomaticallyOpenImageEditorForAspectRatio"},
@@ -372,8 +373,8 @@ func TestFileUploadsStorePathsOrIDsInOrderOnlyWhenSavingTheForm(t *testing.T) {
 		}
 		forged := []any{file(existing, "Saved")}
 		assertErrors(t, submit(client, holding(state, map[string]any{"gallery": forged, "photos": forged})), "gallery", "photos")
-		policy.ResolveExistingUsing(func(_ *filament.Context, reference, scope string) (string, error) {
-			if reference == "saved" && scope == "member" {
+		policy.ResolveExistingUsing(func(ctx *filament.Context, reference string) (string, error) {
+			if reference == "saved" && ctx.UploadScope() == "member" {
 				return existing, nil
 			}
 
@@ -600,7 +601,7 @@ func TestFileUploadsStoreTheCurrentRepeaterItemAfterValidationBeforeTheFormHandl
 
 func TestFileUploadsStillEnforceMinimumSizesWithoutBrowserMetadata(t *testing.T) {
 	upload := documents().AcceptedFileTypes("text/plain").MaxSize(2).MinSize(2).MinSize(1).
-		ResolveExistingUsing(func(*filament.Context, string, string) (string, error) { return "document.txt", nil })
+		ResolveExistingUsing(func(*filament.Context, string) (string, error) { return "document.txt", nil })
 	form := forms.NewForm("form").Schema([]filament.Component{
 		forms.NewFileUpload("document").Upload(upload).FetchFileInformation(false),
 	})
@@ -621,7 +622,7 @@ func TestFileUploadsStillEnforceMinimumSizesWithoutBrowserMetadata(t *testing.T)
 
 func TestFileUploadsValidateFileNamesAndCountsBeforeReadingFilesAndKeepTheirOrder(t *testing.T) {
 	reads := 0
-	upload := documents().ResolveExistingUsing(func(_ *filament.Context, reference, scope string) (string, error) {
+	upload := documents().ResolveExistingUsing(func(_ *filament.Context, reference string) (string, error) {
 		reads++
 		if reference == "first" || reference == "second" {
 			return "photos/" + reference + ".png", nil
@@ -727,7 +728,7 @@ func TestFileUploadsCheckWebPHeadersAndRatiosOnlyWhenTheUploadAcceptsWebP(t *tes
 }
 
 func TestFileUploadsCheckInclusiveDimensionsOnNewAndExistingImagesWithOrWithoutProcessing(t *testing.T) {
-	upload := documents().ResolveExistingUsing(func(*filament.Context, string, string) (string, error) { return "photo.png", nil })
+	upload := documents().ResolveExistingUsing(func(*filament.Context, string) (string, error) { return "photo.png", nil })
 	bounds := []validation.Rule{forms.NewDimensions().MinWidth(8).MaxWidth(16).MinHeight(4).MaxHeight(10)}
 	form := forms.NewForm("form").Schema([]filament.Component{
 		forms.NewFileUpload("processed").Upload(upload).ImageEditor(true).Rules(bounds),
@@ -762,17 +763,17 @@ func TestFileUploadsCheckInclusiveDimensionsOnNewAndExistingImagesWithOrWithoutP
 
 func TestFileUploadsAcceptAnyConfiguredRatioWithoutEditorOptionsRestrictingImages(t *testing.T) {
 	upload := documents()
-	options := []string{"4:3", "16:9", ""}
+	options := []string{"4:3", "16:9"}
 	form := forms.NewForm("form").Schema([]filament.Component{
 		forms.NewFileUpload("cover").Upload(upload).ImageEditor(true).ImageAspectRatio([]string{"1:1", "4:3", "16:9"}),
-		forms.NewFileUpload("free").Upload(upload).ImageEditor(true).ImageEditorAspectRatioOptions(options),
+		forms.NewFileUpload("free").Upload(upload).ImageEditor(true).ImageEditorAspectRatioOptions(options).ImageEditorFreeAspectRatio(true),
 	})
 	options[1] = "2:1"
 	client := newClient(t, fileUploadPanel(form))
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.schema.0.props.image.imageAspectRatio", 1).
 		AssertProp("page.schema.0.schema.1.props.image.imageAspectRatio", nil).
-		AssertProp("page.schema.0.schema.1.props.image.imageEditorAspectRatioOptions", []any{4.0 / 3, 16.0 / 9, nil})
+		AssertProp("page.schema.0.schema.1.props.image.imageEditorAspectRatioOptions", []any{nil, 4.0 / 3, 16.0 / 9})
 	for _, height := range []int{16, 12, 9} {
 		file := uploadFile(client, methodsURL, "form.cover", webtest.FakeImage("file", "photo.png", 16, height)).AssertCreated().JSON[filament.UploadFile]()
 		assertSubmitted(t, submit(client, map[string]any{"cover": file.Reference}))
@@ -807,7 +808,7 @@ func TestFileUploadsKeepMIMEAndRatioChecksWithEditableSVGsAndTheCropPrompt(t *te
 
 func TestFileUploadsMoveOnlyTemporaryFilesAfterASuccessfulCopy(t *testing.T) {
 	var stored string
-	upload := documents().Disk("public").Directory("uploads").ResolveExistingUsing(func(_ *filament.Context, reference, scope string) (string, error) {
+	upload := documents().Disk("public").Directory("uploads").ResolveExistingUsing(func(_ *filament.Context, reference string) (string, error) {
 		if reference == "existing" {
 			return stored, nil
 		}
@@ -971,7 +972,7 @@ func TestFileUploadsOnlyDecodeImagesForARatioOrDimensionsRule(t *testing.T) {
 func TestFileUploadsSubmitExistingReferencesUnchangedWhileStoringNewFiles(t *testing.T) {
 	var submitted map[string]any
 	saves := 0
-	policy := documents().Disk("public").ResolveExistingUsing(func(_ *filament.Context, reference, _ string) (string, error) {
+	policy := documents().Disk("public").ResolveExistingUsing(func(_ *filament.Context, reference string) (string, error) {
 		if reference == "saved" {
 			return "photos/saved.png", nil
 		}
