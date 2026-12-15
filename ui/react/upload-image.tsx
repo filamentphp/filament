@@ -50,6 +50,7 @@ import {
 } from '../core/upload-image'
 import { Button } from './button'
 import { FieldWrapper } from './field-wrapper'
+import { Icon, type IconProps } from './icon'
 
 const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const
 const maxZoom = 10
@@ -57,12 +58,18 @@ const dragModes = [
     {
         value: 'frame',
         label: 'Pan image',
-        path: 'M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4',
+        icon: {
+            alias: 'forms::components.file-upload.editor.actions.drag-move',
+            name: 'heroicon-o-arrows-pointing-out',
+        },
     },
     {
         value: 'box',
         label: 'Crop box',
-        path: 'M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14',
+        icon: {
+            alias: 'forms::components.file-upload.editor.actions.drag-crop',
+            name: 'heroicon-o-scissors',
+        },
     },
 ] as const
 
@@ -78,24 +85,6 @@ function ratioLabel(ratio: number | null) {
     return `${Number(ratio.toPrecision(4))}:1`
 }
 
-function Icon({ path }: { path: string }) {
-    return (
-        <svg
-            aria-hidden="true"
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-        >
-            <path d={path} />
-        </svg>
-    )
-}
-
 function CropOptions<Value extends string | number | null>({
     label,
     options,
@@ -104,7 +93,7 @@ function CropOptions<Value extends string | number | null>({
     onSelect,
 }: {
     label: string
-    options: readonly { value: Value; label: string; path?: string }[]
+    options: readonly { value: Value; label: string; icon?: IconProps }[]
     value: Value
     disabled: boolean
     onSelect: (value: Value) => void
@@ -128,11 +117,11 @@ function CropOptions<Value extends string | number | null>({
                         key={String(option.value)}
                         className="fi-fo-file-upload-editor-tool"
                         value={String(option.value)}
-                        title={option.path ? option.label : undefined}
+                        title={option.icon ? option.label : undefined}
                         aria-label={option.label}
                     >
-                        {option.path ? (
-                            <Icon path={option.path} />
+                        {option.icon ? (
+                            <Icon {...option.icon} />
                         ) : (
                             <bdi dir="ltr">{option.label}</bdi>
                         )}
@@ -220,22 +209,34 @@ function ImageActions({
             actions: [
                 {
                     label: 'Move left',
-                    path: 'M20 12H4m7-7-7 7 7 7',
+                    icon: {
+                        alias: 'forms::components.file-upload.editor.actions.move-left',
+                        name: 'heroicon-o-arrow-left-circle',
+                    },
                     run: () => move(-1, 0),
                 },
                 {
                     label: 'Move right',
-                    path: 'M4 12h16m-7-7 7 7-7 7',
+                    icon: {
+                        alias: 'forms::components.file-upload.editor.actions.move-right',
+                        name: 'heroicon-o-arrow-right-circle',
+                    },
                     run: () => move(1, 0),
                 },
                 {
                     label: 'Move up',
-                    path: 'M12 20V4m-7 7 7-7 7 7',
+                    icon: {
+                        alias: 'forms::components.file-upload.editor.actions.move-up',
+                        name: 'heroicon-o-arrow-up-circle',
+                    },
                     run: () => move(0, -1),
                 },
                 {
                     label: 'Move down',
-                    path: 'M12 4v16m-7-7 7 7 7-7',
+                    icon: {
+                        alias: 'forms::components.file-upload.editor.actions.move-down',
+                        name: 'heroicon-o-arrow-down-circle',
+                    },
                     run: () => move(0, 1),
                 },
             ],
@@ -245,22 +246,34 @@ function ImageActions({
             actions: [
                 {
                     label: 'Rotate left',
-                    path: 'M3 4v6h6M3 10a9 9 0 1 1 2 8',
+                    icon: {
+                        alias: 'forms::components.file-upload.editor.actions.rotate-left',
+                        name: 'heroicon-o-arrow-uturn-left',
+                    },
                     run: () => controller.rotate(-1),
                 },
                 {
                     label: 'Rotate right',
-                    path: 'M21 4v6h-6m6 0a9 9 0 1 0-2 8',
+                    icon: {
+                        alias: 'forms::components.file-upload.editor.actions.rotate-right',
+                        name: 'heroicon-o-arrow-uturn-right',
+                    },
                     run: () => controller.rotate(1),
                 },
                 {
                     label: 'Flip horizontally',
-                    path: 'M12 2v3m0 5v4m0 5v3M9 5 2 18h7zM15 5l7 13h-7z',
+                    icon: {
+                        alias: 'forms::components.file-upload.editor.actions.flip-horizontal',
+                        name: 'heroicon-o-arrows-right-left',
+                    },
                     run: () => controller.flip('horizontal'),
                 },
                 {
                     label: 'Flip vertically',
-                    path: 'M2 12h3m5 0h4m5 0h3M5 9l13-7v7zM5 15l13 7v-7z',
+                    icon: {
+                        alias: 'forms::components.file-upload.editor.actions.flip-vertical',
+                        name: 'heroicon-o-arrows-up-down',
+                    },
                     run: () => controller.flip('vertical'),
                 },
             ],
@@ -284,7 +297,7 @@ function ImageActions({
                             title={action.label}
                             onClick={action.run}
                         >
-                            <Icon path={action.path} />
+                            <Icon {...action.icon} />
                         </ToolbarButton>
                     ))}
                 </ToolbarGroup>
@@ -627,7 +640,10 @@ export function UploadImageEditor({
                                                 controller.setZoom(zoom - 0.1)
                                             }
                                         >
-                                            <Icon path="M5 12h14" />
+                                            <Icon
+                                                alias="forms::components.file-upload.editor.actions.zoom-out"
+                                                name="heroicon-o-magnifying-glass-minus"
+                                            />
                                         </ToolButton>
                                         <ImageCropperZoom aria-label="Zoom" />
                                         <ToolButton
@@ -641,7 +657,10 @@ export function UploadImageEditor({
                                                 controller.setZoom(zoom + 0.1)
                                             }
                                         >
-                                            <Icon path="M5 12h14m-7-7v14" />
+                                            <Icon
+                                                alias="forms::components.file-upload.editor.actions.zoom-in"
+                                                name="heroicon-o-magnifying-glass-plus"
+                                            />
                                         </ToolButton>
                                         <ToolButton
                                             className="fi-fo-file-upload-editor-tool"
@@ -670,7 +689,10 @@ export function UploadImageEditor({
                             />
                             <CollapsibleTrigger className="fi-fo-file-upload-editor-tool">
                                 Precision
-                                <Icon path="m6 9 6 6 6-6" />
+                                <Icon
+                                    alias="forms::components.file-upload.editor.actions.precision"
+                                    name="heroicon-o-chevron-down"
+                                />
                             </CollapsibleTrigger>
                         </div>
                         <CollapsiblePanel>
@@ -738,7 +760,10 @@ export function UploadImageEditor({
                         disabled={disabled}
                         onClick={reset}
                     >
-                        <Icon path="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2" />
+                        <Icon
+                            alias="forms::components.file-upload.editor.actions.reset"
+                            name="heroicon-o-arrow-path"
+                        />
                         Reset
                     </ToolButton>
                     <DialogClose render={<Button color="gray" />}>

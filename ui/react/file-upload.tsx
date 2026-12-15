@@ -26,6 +26,7 @@ import {
 import { ImageExportError } from '../core/upload-image'
 import { useField } from './component-methods'
 import { FieldWrapper } from './field-wrapper'
+import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
 import { useUploadTarget } from './upload'
 import { UploadImageEditor } from './upload-image'
@@ -71,32 +72,34 @@ function pasteFiles(event: ClipboardEvent) {
 }
 
 const icons = {
-    upload: 'M12 16V3m-5 5 5-5 5 5M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3',
-    avatar: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 6 0 0 1 16 0',
-    document:
-        'M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM13 2v6h6M8 13h7m-7 4h5',
-    edit: 'm4 16 13-13a2 2 0 0 1 3 3L7 19l-4 1 1-4ZM14 6l3 3',
-    open: 'M14 4h6v6m0-6L10 14M9 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
-    download: 'M12 3v13m-5-5 5 5 5-5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
-    remove: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
-}
-
-function FileIcon({ name }: { name: keyof typeof icons }) {
-    return (
-        <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-        >
-            <path d={icons[name]} />
-        </svg>
-    )
+    upload: {
+        alias: 'forms::components.file-upload.placeholder',
+        name: 'heroicon-o-arrow-up-tray',
+    },
+    avatar: {
+        alias: 'forms::components.file-upload.placeholder.avatar',
+        name: 'heroicon-o-user',
+    },
+    document: {
+        alias: 'forms::components.file-upload.file',
+        name: 'heroicon-o-document-text',
+    },
+    edit: {
+        alias: 'forms::components.file-upload.actions.edit',
+        name: 'heroicon-o-pencil-square',
+    },
+    open: {
+        alias: 'forms::components.file-upload.actions.open',
+        name: 'heroicon-o-arrow-top-right-on-square',
+    },
+    download: {
+        alias: 'forms::components.file-upload.actions.download',
+        name: 'heroicon-o-arrow-down-tray',
+    },
+    remove: {
+        alias: 'forms::components.file-upload.actions.remove',
+        name: 'heroicon-o-trash',
+    },
 }
 
 function TransferStatus({
@@ -415,7 +418,7 @@ function FileDetails({
             )}
             {previewable && !local && !showPreview && !props.avatar && (
                 <span className="fi-fo-file-upload-icon">
-                    <FileIcon name="document" />
+                    <Icon {...icons.document} />
                 </span>
             )}
             <div
@@ -505,7 +508,7 @@ function FileDetails({
                             disabled={following}
                             onClick={() => edit(saved.original ?? original)}
                         >
-                            <FileIcon name="edit" />
+                            <Icon {...icons.edit} />
                         </button>
                     )}
                 {!editing && props.openable && open && (
@@ -518,7 +521,7 @@ function FileDetails({
                         target="_blank"
                         rel="noopener noreferrer"
                     >
-                        <FileIcon name="open" />
+                        <Icon {...icons.open} />
                     </a>
                 )}
                 {!editing && props.downloadable && file?.downloadUrl && (
@@ -532,7 +535,7 @@ function FileDetails({
                         target="_blank"
                         rel="noopener noreferrer"
                     >
-                        <FileIcon name="download" />
+                        <Icon {...icons.download} />
                     </a>
                 )}
                 {remove && (
@@ -543,7 +546,7 @@ function FileDetails({
                         title="Remove"
                         onClick={remove}
                     >
-                        <FileIcon name="remove" />
+                        <Icon {...icons.remove} />
                     </button>
                 )}
                 {children}
@@ -747,7 +750,7 @@ function FileUploadControl(
                         data-upload-zone=""
                     >
                         <span className="fi-fo-file-upload-icon">
-                            <FileIcon name={avatar ? 'avatar' : 'upload'} />
+                            <Icon {...icons[avatar ? 'avatar' : 'upload']} />
                         </span>
                         <div className="fi-fo-file-upload-placeholder">
                             <FileInputTrigger

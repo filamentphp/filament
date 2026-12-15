@@ -17,6 +17,7 @@ import {
 } from 'react'
 
 import { uploadList } from '../core/upload-list'
+import { Icon } from './icon'
 import type { Entry } from './upload-queue'
 
 const { Item } = createParts(uploadList, { root: 'ul', item: 'li' })
@@ -146,20 +147,10 @@ function ReorderHandle({
                     }
                 }}
             >
-                <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 18 18"
-                    fill="currentColor"
-                    aria-hidden="true"
-                >
-                    {[4, 9, 14].map((y) => (
-                        <g key={y}>
-                            <circle cx="6" cy={y} r="1.5" />
-                            <circle cx="12" cy={y} r="1.5" />
-                        </g>
-                    ))}
-                </svg>
+                <Icon
+                    alias="forms::components.file-upload.actions.reorder"
+                    name="heroicon-o-arrows-up-down"
+                />
             </MenuTrigger>
             <MenuContent
                 className="fi-dropdown-panel fi-fo-file-upload-item-menu"
