@@ -606,4 +606,4 @@ forms.NewFileUpload("attachments").
 
 <DynamicSetting language="go" methods="MinFiles() MaxFiles()" expressions="none" />
 
-You can customize the error messages with `ValidationMessages()`, using the `file`, `min_files`, `max_files` and `dimensions` keys.
+You can customize the error messages with `ValidationMessages()`, using the `file`, `min`, `max` and `dimensions` keys.

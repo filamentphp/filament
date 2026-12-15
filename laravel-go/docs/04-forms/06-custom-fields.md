@@ -128,9 +128,19 @@ func wholeNumber(value any) (int, bool) {
 
 The value comes from the browser, so check its type as well as its contents. Numbers may arrive as `json.Number`, so large IDs keep their digits.
 
-Return each message through `field.ValidationMessage()`, with the name of the check and its default message, so apps can replace it with [`ValidationMessages()`](overview#changing-built-in-validation-messages). An empty replacement keeps the default message, so the check can't be turned off by accident. It replaces each `:attribute` with `field.ValidationLabel()`, which is the field's [`ValidationAttribute()`](overview#changing-how-messages-name-a-field) when it has one, or its lowercased label. Name a check after the Laravel rule it mirrors, such as `between`. `field.RequiredError()` uses the `required` message.
+Return each message through `field.ValidationMessage()`, with the name of the check and its default message, so apps can replace it with [`ValidationMessages()`](validation#validation-messages). An empty replacement keeps the default message, so the check can't be turned off by accident. It replaces each `:attribute` with `field.ValidationLabel()`, which is the field's [`ValidationAttribute()`](validation#customizing-validation-attributes) when it has one, or its lowercased label. Name a check after the Laravel rule it mirrors, such as `between`. `field.RequiredError()` uses the `required` message.
 
-Your custom field also takes [`Rules()`](overview#adding-validation-rules), which run after `ValidateState()` passes, against the value `SubmittedState()` returns.
+Your custom field also takes [`Rules()`](validation#other-rules), which run after `ValidateState()` passes, against the value `SubmittedState()` returns.
+
+If your field holds a number, return `true` from `IsNumeric()`, so [`GT()`](validation#greater-than), [`LT()`](validation#less-than) and the other size comparisons compare the value as a number instead of measuring its length:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+func (r *Rating) IsNumeric(*filament.Context) (bool, error) {
+	return true, nil
+}
+```
 
 By default, Filament skips validation of protected server values. Return `true` from `ValidatesProtectedState() bool` to check those values too when submitted, for example when a [file reference](file-upload) can expire.
 

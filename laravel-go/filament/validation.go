@@ -1,15 +1,408 @@
 package filament
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"math/big"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
 
+	"go.laravel.com/date"
+	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 )
+
+// The shortcuts below add Laravel Go's rules, or Filament's own where Laravel
+// Go compares with a Go struct field, to [FieldBase.Rules], with Laravel's
+// messages, which [FieldBase.ValidationMessages] replaces by rule name, such
+// as "starts_with". A path to another field resolves as [Context.Get] does:
+// relative to the field's container, each leading `../` leaves one level and
+// a leading `/` starts from the form. Messages name the other field by the
+// last level of its path, with `_` as a space, so "/billing_email" reads
+// "billing email". Add a shortcut's rule conditionally in a Rules callback,
+// such as with rule.When.
+
+// Alpha accepts only letters, as rule.Alpha does.
+func (f *FieldBase[Self]) Alpha() Self { return f.Rule(rule.Alpha) }
+
+// AlphaDash accepts only letters, numbers, dashes and underscores, as
+// rule.AlphaDash does.
+func (f *FieldBase[Self]) AlphaDash() Self { return f.Rule(rule.AlphaDash) }
+
+// AlphaNum accepts only letters and numbers, as rule.AlphaNum does.
+func (f *FieldBase[Self]) AlphaNum() Self { return f.Rule(rule.AlphaNum) }
+
+// ASCII accepts only single-byte characters, as rule.ASCII does.
+func (f *FieldBase[Self]) ASCII() Self { return f.Rule(rule.ASCII) }
+
+// Confirmed requires the value to match the sibling named after the field
+// with a `_confirmation` suffix, such as `password_confirmation`.
+func (f *FieldBase[Self]) Confirmed() Self { return f.Rule(rule.Confirmed) }
+
+// Filled requires a value that isn't blank when the browser sends the field.
+func (f *FieldBase[Self]) Filled() Self { return f.Rule(rule.Filled) }
+
+// HexColor accepts only hexadecimal colors, such as #ff8800.
+func (f *FieldBase[Self]) HexColor() Self { return f.Rule(rule.HexColor) }
+
+// IP accepts only IP addresses.
+func (f *FieldBase[Self]) IP() Self { return f.Rule(rule.IP) }
+
+// IPv4 accepts only IPv4 addresses.
+func (f *FieldBase[Self]) IPv4() Self { return f.Rule(rule.IPv4) }
+
+// IPv6 accepts only IPv6 addresses.
+func (f *FieldBase[Self]) IPv6() Self { return f.Rule(rule.IPv6) }
+
+// JSON accepts only valid JSON text.
+func (f *FieldBase[Self]) JSON() Self { return f.Rule(rule.JSON) }
+
+// MACAddress accepts only MAC addresses.
+func (f *FieldBase[Self]) MACAddress() Self { return f.Rule(rule.MACAddress) }
+
+// Prohibited requires the field to be blank.
+func (f *FieldBase[Self]) Prohibited() Self { return f.Rule(rule.Prohibited) }
+
+// String accepts only text.
+func (f *FieldBase[Self]) String() Self { return f.Rule(rule.String) }
+
+// ULID accepts only ULIDs.
+func (f *FieldBase[Self]) ULID() Self { return f.Rule(rule.ULID) }
+
+// UUID accepts only UUIDs.
+func (f *FieldBase[Self]) UUID() Self { return f.Rule(rule.UUID) }
+
+// Nullable lets the field be blank, the opposite of Required(true).
+func (f *FieldBase[Self]) Nullable() Self { return f.Required(false) }
+
+// StartsWith requires text that starts with one of prefixes.
+func (f *FieldBase[Self]) StartsWith(prefixes ...string) Self {
+	return f.Rule(rule.StartsWith(prefixes...))
+}
+
+// EndsWith requires text that ends with one of suffixes.
+func (f *FieldBase[Self]) EndsWith(suffixes ...string) Self {
+	return f.Rule(rule.EndsWith(suffixes...))
+}
+
+// DoesntStartWith requires text that starts with none of prefixes.
+func (f *FieldBase[Self]) DoesntStartWith(prefixes ...string) Self {
+	return f.Rule(rule.DoesntStartWith(prefixes...))
+}
+
+// DoesntEndWith requires text that ends with none of suffixes.
+func (f *FieldBase[Self]) DoesntEndWith(suffixes ...string) Self {
+	return f.Rule(rule.DoesntEndWith(suffixes...))
+}
+
+// In requires the value, or each of a list's values, to be one of values: a
+// list, or a callback that works it out from ctx each time the form submits.
+// No values add no rule. Calling it again replaces the values.
+func (f *FieldBase[Self]) In[V []string | func(ctx *Context) ([]string, error)](values V) Self {
+	f.in = NewProp[[]string](values)
+	if fixedValues, ok := any(values).([]string); ok {
+		f.in = fixed(slices.Clone(fixedValues))
+	}
+
+	return f.self
+}
+
+// NotIn requires the value, or each of a list's values, to be none of
+// values, as In takes them.
+func (f *FieldBase[Self]) NotIn[V []string | func(ctx *Context) ([]string, error)](values V) Self {
+	setting := NewProp[[]string](values)
+	if fixedValues, ok := any(values).([]string); ok {
+		setting = fixed(slices.Clone(fixedValues))
+	}
+
+	return f.Rules(func(ctx *Context) ([]validation.Rule, error) {
+		values, err := setting.Resolve(ctx)
+		if err != nil || len(values) == 0 {
+			return nil, err
+		}
+
+		return []validation.Rule{emptyListPasses{rule.NotIn(values...)}}, nil
+	})
+}
+
+// MultipleOf requires a number that is a multiple of value.
+func (f *FieldBase[Self]) MultipleOf(value float64) Self {
+	return f.Rule(rule.MultipleOf(value))
+}
+
+// Regex requires text that matches pattern, in Go's regexp syntax without
+// delimiters, such as `^[A-Z]{3}$`. It panics if pattern isn't valid. Calling
+// it again replaces the pattern, and "" removes it.
+func (f *FieldBase[Self]) Regex(pattern string) Self {
+	f.regex = nil
+	if pattern != "" {
+		f.regex = rule.Regex(pattern)
+	}
+
+	return f.self
+}
+
+// NotRegex requires text that doesn't match pattern, as Regex takes it.
+func (f *FieldBase[Self]) NotRegex(pattern string) Self {
+	return f.Rule(rule.NotRegex(pattern))
+}
+
+// After requires a date after the one in the field at the path other, or a
+// fixed [time.Time] or [date.Date].
+func (f *FieldBase[Self]) After[V string | time.Time | date.Date](other V) Self {
+	return f.Rule(dateRule(any(other), rule.After, func(order int) bool { return order > 0 }))
+}
+
+// AfterOrEqual requires a date on or after other, as After takes it.
+func (f *FieldBase[Self]) AfterOrEqual[V string | time.Time | date.Date](other V) Self {
+	return f.Rule(dateRule(any(other), rule.AfterOrEqual, func(order int) bool { return order >= 0 }))
+}
+
+// Before requires a date before other, as After takes it.
+func (f *FieldBase[Self]) Before[V string | time.Time | date.Date](other V) Self {
+	return f.Rule(dateRule(any(other), rule.Before, func(order int) bool { return order < 0 }))
+}
+
+// BeforeOrEqual requires a date on or before other, as After takes it.
+func (f *FieldBase[Self]) BeforeOrEqual[V string | time.Time | date.Date](other V) Self {
+	return f.Rule(dateRule(any(other), rule.BeforeOrEqual, func(order int) bool { return order <= 0 }))
+}
+
+// Different requires a value that differs from the field at the path other.
+func (f *FieldBase[Self]) Different(other string) Self {
+	return f.Rule(comparison(other, rule.Different[any]))
+}
+
+// Same requires a value that matches the field at the path other.
+func (f *FieldBase[Self]) Same(other string) Self {
+	return f.Rule(comparison(other, rule.Same[any]))
+}
+
+// GT requires a size greater than the field at the path other's: a number's
+// value, text's length or a list's count. A field whose [Field.IsNumeric]
+// is true compares values that read as numbers as numbers.
+func (f *FieldBase[Self]) GT(other string) Self {
+	return f.Rule(sizeComparison("gt", other, rule.GT[any], func(order int) bool { return order > 0 }))
+}
+
+// GTE requires a size greater than or equal to the field at the path other's.
+func (f *FieldBase[Self]) GTE(other string) Self {
+	return f.Rule(sizeComparison("gte", other, rule.GTE[any], func(order int) bool { return order >= 0 }))
+}
+
+// LT requires a size less than the field at the path other's.
+func (f *FieldBase[Self]) LT(other string) Self {
+	return f.Rule(sizeComparison("lt", other, rule.LT[any], func(order int) bool { return order < 0 }))
+}
+
+// LTE requires a size less than or equal to the field at the path other's.
+func (f *FieldBase[Self]) LTE(other string) Self {
+	return f.Rule(sizeComparison("lte", other, rule.LTE[any], func(order int) bool { return order <= 0 }))
+}
+
+// RequiredIf requires a value while the field at the path other holds value,
+// or one of its values when it's a slice, compared as text.
+func (f *FieldBase[Self]) RequiredIf(other string, value any) Self {
+	return f.Rule(valueComparison("required_if", other, value, true))
+}
+
+// RequiredUnless requires a value unless the field at the path other holds
+// value, as RequiredIf takes it.
+func (f *FieldBase[Self]) RequiredUnless(other string, value any) Self {
+	return f.Rule(valueComparison("required_unless", other, value, false))
+}
+
+// ProhibitedIf requires the field to be blank while the field at the path
+// other holds value, as RequiredIf takes it.
+func (f *FieldBase[Self]) ProhibitedIf(other string, value any) Self {
+	return f.Rule(valueComparison("prohibited_if", other, value, true))
+}
+
+// ProhibitedUnless requires the field to be blank unless the field at the
+// path other holds value, as RequiredIf takes it.
+func (f *FieldBase[Self]) ProhibitedUnless(other string, value any) Self {
+	return f.Rule(valueComparison("prohibited_unless", other, value, false))
+}
+
+// RequiredIfAccepted requires a value while the field at the path other is
+// accepted: "yes", "on", "1", 1, true or "true".
+func (f *FieldBase[Self]) RequiredIfAccepted(other string) Self {
+	return f.Rule(presenceComparison("required_if_accepted", []string{other}, func(others []validation.Field) bool {
+		return slices.Contains([]string{"yes", "on", "1", "true"}, ruleText(others[0].Value))
+	}))
+}
+
+// RequiredIfDeclined requires a value while the field at the path other is
+// declined: "no", "off", "0", 0, false or "false".
+func (f *FieldBase[Self]) RequiredIfDeclined(other string) Self {
+	return f.Rule(presenceComparison("required_if_declined", []string{other}, func(others []validation.Field) bool {
+		return slices.Contains([]string{"no", "off", "0", "false"}, ruleText(others[0].Value))
+	}))
+}
+
+// RequiredWith requires a value while any of the fields at the paths others
+// has one.
+func (f *FieldBase[Self]) RequiredWith(others ...string) Self {
+	return f.Rule(presenceComparison("required_with", others, func(others []validation.Field) bool {
+		return slices.ContainsFunc(others, isFilled)
+	}))
+}
+
+// RequiredWithAll requires a value while all of the fields at the paths
+// others have one.
+func (f *FieldBase[Self]) RequiredWithAll(others ...string) Self {
+	return f.Rule(presenceComparison("required_with_all", others, func(others []validation.Field) bool {
+		return !slices.ContainsFunc(others, validation.Field.Empty)
+	}))
+}
+
+// RequiredWithout requires a value while any of the fields at the paths
+// others is blank.
+func (f *FieldBase[Self]) RequiredWithout(others ...string) Self {
+	return f.Rule(presenceComparison("required_without", others, func(others []validation.Field) bool {
+		return slices.ContainsFunc(others, validation.Field.Empty)
+	}))
+}
+
+// RequiredWithoutAll requires a value while all of the fields at the paths
+// others are blank.
+func (f *FieldBase[Self]) RequiredWithoutAll(others ...string) Self {
+	return f.Rule(presenceComparison("required_without_all", others, func(others []validation.Field) bool {
+		return !slices.ContainsFunc(others, isFilled)
+	}))
+}
+
+// Prohibits requires the fields at the paths others to be blank while this
+// field has a value.
+func (f *FieldBase[Self]) Prohibits(others ...string) Self {
+	return f.Rule(otherFieldsRule{paths: others, bind: func(keys []string, _ []*any, _ bool) validation.Rule {
+		return othersRule{name: "prohibits", keys: keys, check: func(field validation.Field, others []validation.Field) (bool, map[string]string) {
+			return field.Empty() || !slices.ContainsFunc(others, isFilled), map[string]string{"other": joinLabels(others)}
+		}}
+	}})
+}
+
+// Distinct requires a value that differs from the same field's in the other
+// items of the repeater around it, even through layout components. A bool
+// allows one item to be true, failing "distinct.only_one_must_be_selected"
+// otherwise, and when the field is required, needs one, failing
+// "distinct.must_be_selected". A list fails "distinct" when it shares a
+// value with another item's. A blank value, or a field outside a repeater,
+// passes.
+func (f *FieldBase[Self]) Distinct() Self {
+	settings := &f.fieldSettings
+
+	return f.Rules(func(ctx *Context) ([]validation.Rule, error) {
+		if ctx.ParentRepeater() == nil {
+			return nil, nil
+		}
+
+		repeater, itemKey := ctx.ParentRepeaterStatePath(), ctx.ParentRepeaterItemKey()
+		path := strings.TrimPrefix(cmp.Or(ctx.where.path, settings.name), repeater+"."+itemKey+".")
+
+		var siblings []any
+		items, _ := ctx.State.Get(repeater).(Items)
+		for _, item := range items {
+			if item.Key != itemKey {
+				sibling, _ := getPath(item.Values, path)
+				siblings = append(siblings, sibling)
+			}
+		}
+
+		required, err := settings.required.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		return []validation.Rule{rule.Func(func(_ context.Context, field validation.Field) error {
+			return distinctFailure(field.Value, siblings, required)
+		})}, nil
+	})
+}
+
+// Unique requires a value that no row of T's table holds in column, or in
+// the column of the field's [FieldBase.Attribute], or one named after the
+// field, as model.Unique[T] does. While the form's subject is a T, its row
+// is ignored, so a record keeps its own value, unless
+// UniqueValidationIgnoresRecordByDefault(false) turns that off.
+func (f *FieldBase[Self]) Unique[T any](column ...string) Self {
+	return f.UniqueUsing[T](nil, column...)
+}
+
+// UniqueUsing adds the rule Unique adds, after modifyRuleUsing changes it,
+// such as to scope it with Where.
+func (f *FieldBase[Self]) UniqueUsing[T any](modifyRuleUsing func(ctx *Context, rule model.UniqueRule[T]) (model.UniqueRule[T], error), column ...string) Self {
+	settings := &f.fieldSettings
+
+	return f.Rules(func(ctx *Context) ([]validation.Rule, error) {
+		columns := column
+		if len(columns) == 0 && settings.attribute != "" {
+			columns = []string{settings.attribute}
+		}
+
+		uniqueRule := model.Unique[T](columns...)
+
+		ignores, err := settings.uniqueIgnores.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		if ignores && ctx.SubjectType() == reflect.TypeFor[T]() {
+			record, err := ctx.Subject[T]()
+			if err != nil {
+				return nil, err
+			}
+
+			uniqueRule = uniqueRule.Ignore(record)
+		}
+
+		if modifyRuleUsing != nil {
+			if uniqueRule, err = modifyRuleUsing(ctx, uniqueRule); err != nil {
+				return nil, err
+			}
+		}
+
+		return []validation.Rule{uniqueRule}, nil
+	})
+}
+
+// UniqueValidationIgnoresRecordByDefault sets whether Unique ignores the row
+// of the form's subject, which it does by default: a bool, or a callback
+// that works it out from ctx each time the form submits.
+func (f *FieldBase[Self]) UniqueValidationIgnoresRecordByDefault[V bool | func(ctx *Context) (bool, error)](ignores V) Self {
+	f.uniqueIgnores = NewProp[bool](ignores)
+
+	return f.self
+}
+
+// Exists requires a value that a row of T's table holds in column, or in its
+// ID column, as model.Exists[T] does.
+func (f *FieldBase[Self]) Exists[T any](column ...string) Self {
+	return f.ExistsUsing[T](nil, column...)
+}
+
+// ExistsUsing adds the rule Exists adds, after modifyRuleUsing changes it,
+// such as to scope it with Where.
+func (f *FieldBase[Self]) ExistsUsing[T any](modifyRuleUsing func(ctx *Context, rule model.ExistsRule[T]) (model.ExistsRule[T], error), column ...string) Self {
+	return f.Rules(func(ctx *Context) ([]validation.Rule, error) {
+		existsRule := model.Exists[T](column...)
+		if modifyRuleUsing != nil {
+			var err error
+			if existsRule, err = modifyRuleUsing(ctx, existsRule); err != nil {
+				return nil, err
+			}
+		}
+
+		return []validation.Rule{existsRule}, nil
+	})
+}
 
 // resolveValidation works out the field's ValidationAttribute,
 // ValidationMessages and Rules into resolved, which only validation reads.
@@ -23,7 +416,20 @@ func (f *fieldSettings) resolveValidation(ctx context.Context, state *FormState,
 		return err
 	}
 
+	in, err := f.in.resolve(ctx, state)
+	if err != nil {
+		return err
+	}
+
 	resolved.rules = nil
+	if len(in) > 0 {
+		resolved.rules = append(resolved.rules, emptyListPasses{rule.In(in...)})
+	}
+
+	if f.regex != nil {
+		resolved.rules = append(resolved.rules, f.regex)
+	}
+
 	for _, rules := range f.rules {
 		resolvedRules, err := rules.resolve(ctx, state)
 		if err != nil {
@@ -57,10 +463,56 @@ func (f *formField) checkRules(ctx *Context, state, values *FormState, container
 		data = map[string]any{}
 	}
 
-	target, pointer, err := ruleTarget(f.name)
+	var paths []string
+	for _, fieldRule := range rules {
+		if comparing, ok := fieldRule.(otherFieldsRule); ok {
+			paths = append(paths, comparing.paths...)
+		}
+	}
+
+	target, pointer, others, err := ruleTarget(f.name, len(paths))
 	if err != nil {
 		return "", err
 	}
+
+	numeric := false
+	if len(paths) > 0 {
+		if numeric, err = f.IsNumeric(newContext(ctx, state)); err != nil {
+			return "", err
+		}
+	}
+
+	// Each other field's value joins the values under its own key, since the
+	// rules only read within the field's container.
+	fields := make([]validation.FieldRules, 0, len(others)+1)
+	bound := make([]validation.Rule, 0, len(rules)+1)
+	bound = append(bound, rule.Bail)
+	next := 0
+
+	for _, fieldRule := range rules {
+		if comparing, ok := fieldRule.(otherFieldsRule); ok {
+			keys := make([]string, len(comparing.paths))
+			for index, path := range comparing.paths {
+				keys[index] = otherKey(next + index)
+				path = relative(container, nil, path)
+
+				if value, found := getPath(values, path); found {
+					data[keys[index]] = ruleValue(value)
+				}
+
+				fields = append(fields, rule.Field(others[next+index]).Label(pathLabel(path)))
+			}
+
+			fieldRule = comparing.bind(keys, others[next:next+len(keys)], numeric)
+			next += len(keys)
+		}
+
+		fieldRule = withMessages(fieldRule, resolved.messages)
+
+		bound = append(bound, fieldRule)
+	}
+
+	fields = append(fields, rule.Field(pointer, bound...).Label(resolved.ValidationLabel()))
 
 	// The host panics for rules it can't build, such as rule.Same pointing
 	// at a Go field the target doesn't have, so the request fails naming
@@ -76,7 +528,7 @@ func (f *formField) checkRules(ctx *Context, state, values *FormState, container
 	failed, err := validator.Validate(ctx, validation.Input{
 		Target: target,
 		Data:   data,
-		Fields: []validation.FieldRules{rule.Field(pointer, append([]validation.Rule{rule.Bail}, rules...)...).Label(resolved.ValidationLabel())},
+		Fields: fields,
 	})
 	if err != nil {
 		return "", err
@@ -92,34 +544,479 @@ func (f *formField) checkRules(ctx *Context, state, values *FormState, container
 }
 
 // ruleTarget returns a pointer to a struct, built for the field name, whose
-// only value, which pointer points at, is at the name within the struct.
+// value, which pointer points at, is at the name within the struct, with
+// another count values at the top, keyed by otherKey, which others point at.
 // The host takes a `.` in a JSON name as path syntax, so each level of a
 // name such as `address.city` is a nested struct.
-func ruleTarget(name string) (target any, pointer *any, err error) {
+func ruleTarget(name string, count int) (target any, pointer *any, others []*any, err error) {
 	segments := strings.Split(name, ".")
 	valueType := reflect.TypeFor[any]()
 
 	for index := len(segments) - 1; index >= 0; index-- {
 		segment := segments[index]
 		if segment == "" || segment == "*" || segment == "-" || strings.ContainsAny(segment, `,"`) {
-			return nil, nil, fmt.Errorf("filament: the field %q has Rules, which can't check a name with an empty level, `*`, `-`, `,` or `\"`", name)
+			return nil, nil, nil, fmt.Errorf("filament: the field %q has Rules, which can't check a name with an empty level, `*`, `-`, `,` or `\"`", name)
 		}
 
-		valueType = reflect.StructOf([]reflect.StructField{{
+		structFields := []reflect.StructField{{
 			Name: "Value",
 			Type: valueType,
 			Tag:  reflect.StructTag("json:" + strconv.Quote(segment)),
-		}})
+		}}
+
+		if index == 0 {
+			for other := range count {
+				structFields = append(structFields, reflect.StructField{
+					Name: "Other" + strconv.Itoa(other),
+					Type: reflect.TypeFor[any](),
+					Tag:  reflect.StructTag("json:" + strconv.Quote(otherKey(other))),
+				})
+			}
+		}
+
+		valueType = reflect.StructOf(structFields)
 	}
 
 	created := reflect.New(valueType)
+
+	for other := range count {
+		others = append(others, created.Elem().Field(other+1).Addr().Interface().(*any))
+	}
 
 	leaf := created.Elem()
 	for leaf.Kind() == reflect.Struct {
 		leaf = leaf.Field(0)
 	}
 
-	return created.Interface(), leaf.Addr().Interface().(*any), nil
+	return created.Interface(), leaf.Addr().Interface().(*any), others, nil
+}
+
+// otherKey returns the key, which Filament reserves, of the index-th other
+// field's value that a rule reads.
+func otherKey(index int) string { return "__filament_other_" + strconv.Itoa(index) }
+
+// pathLabel returns how messages name the field at the state path path: its
+// last level in lowercase words, so `billing.contact_email` reads
+// "contact email".
+func pathLabel(path string) string {
+	name := path[strings.LastIndex(path, ".")+1:]
+
+	var label strings.Builder
+	previous := ' '
+	for _, character := range name {
+		switch {
+		case character == '_':
+			character = ' '
+		case unicode.IsUpper(character) && (unicode.IsLower(previous) || unicode.IsDigit(previous)):
+			label.WriteRune(' ')
+		}
+
+		label.WriteRune(unicode.ToLower(character))
+		previous = character
+	}
+
+	return label.String()
+}
+
+// otherFieldsRule is a shortcut's rule that reads the fields at paths,
+// relative to the field's container, which checkRules binds to the keys
+// and pointers of their values in the struct it checks, and whether the
+// field is numeric, as [Field.IsNumeric] says.
+type otherFieldsRule struct {
+	paths []string
+	bind  func(keys []string, pointers []*any, numeric bool) validation.Rule
+}
+
+func (otherFieldsRule) Validate(context.Context, validation.Field) error {
+	return errors.New("filament: a rule that reads another field by its path only runs in a form")
+}
+
+// othersRule is a rule that reads other fields by their keys, for the
+// shortcuts Laravel Go has no rule for. An implicit one runs on a blank
+// value too.
+type othersRule struct {
+	name     string
+	implicit bool
+	keys     []string
+	check    func(field validation.Field, others []validation.Field) (passes bool, replace map[string]string)
+}
+
+func (r othersRule) Validate(_ context.Context, field validation.Field) error {
+	others := make([]validation.Field, len(r.keys))
+	for index, key := range r.keys {
+		others[index] = field.Other(key)
+	}
+
+	passes, replace := r.check(field, others)
+	if passes {
+		return nil
+	}
+
+	return &validation.Failure{Rule: r.name, Replace: replace}
+}
+
+func (r othersRule) Implicit() bool { return r.implicit }
+
+// comparison returns the rule build makes, pointing at the field at path.
+func comparison(path string, build func(other *any) rule.Check) validation.Rule {
+	return otherFieldsRule{paths: []string{path}, bind: func(_ []string, pointers []*any, _ bool) validation.Rule {
+		return build(pointers[0])
+	}}
+}
+
+// sizeComparison returns the rule build makes, pointing at the field at
+// path, which a numeric field checks by comparing the two values as numbers
+// when both are, as Laravel does for a field with its `numeric` rule.
+func sizeComparison(name, path string, build func(other *any) rule.Check, passes func(order int) bool) validation.Rule {
+	return otherFieldsRule{paths: []string{path}, bind: func(keys []string, pointers []*any, numeric bool) validation.Rule {
+		if !numeric {
+			return build(pointers[0])
+		}
+
+		return numberComparison{name: name, key: keys[0], passes: passes, sized: build(pointers[0])}
+	}}
+}
+
+// numberComparison compares a field's number with the one at key, or their
+// sizes with sized when either isn't a number.
+type numberComparison struct {
+	name   string
+	key    string
+	passes func(order int) bool
+	sized  validation.Rule
+}
+
+func (r numberComparison) Validate(ctx context.Context, field validation.Field) error {
+	other := field.Other(r.key)
+
+	value, ok := ruleNumber(field)
+	limit, otherOK := ruleNumber(other)
+	if !ok || !otherOK {
+		return r.sized.Validate(ctx, field)
+	}
+
+	if r.passes(value.Cmp(limit)) {
+		return nil
+	}
+
+	return &validation.Failure{Rule: r.name + ".numeric", Replace: map[string]string{"value": strings.TrimSpace(other.NumberText())}}
+}
+
+// ResolveField lets the host point the size comparison at the other field.
+func (r numberComparison) ResolveField(resolve func(pointer any) string) validation.Rule {
+	if resolver, ok := r.sized.(interface {
+		ResolveField(resolve func(pointer any) string) validation.Rule
+	}); ok {
+		r.sized = resolver.ResolveField(resolve)
+	}
+
+	return r
+}
+
+// ruleNumber returns the field's value as a number, when it's a number or
+// text that reads as one.
+func ruleNumber(field validation.Field) (*big.Rat, bool) {
+	if field.Value == nil {
+		return nil, false
+	}
+
+	text := strings.TrimSpace(field.NumberText())
+	if _, err := strconv.ParseFloat(text, 64); err != nil {
+		return nil, false
+	}
+
+	return new(big.Rat).SetString(text)
+}
+
+// emptyListPasses passes an empty list, such as a multiple select with
+// nothing chosen, which Laravel's `in` and `not_in` rules skip, and checks
+// other values with inner.
+type emptyListPasses struct{ inner validation.Rule }
+
+func (r emptyListPasses) Validate(ctx context.Context, field validation.Field) error {
+	if field.Empty() {
+		return nil
+	}
+
+	return r.inner.Validate(ctx, field)
+}
+
+// dateRule returns the rule build makes, comparing with the field at the
+// path other, or a fixed [time.Time], or a rule that compares the value's
+// calendar date with a fixed [date.Date], as passes says of their order.
+func dateRule(other any, build func(other any) rule.Check, passes func(order int) bool) validation.Rule {
+	switch other := other.(type) {
+	case string:
+		return comparison(other, func(pointer *any) rule.Check { return build(pointer) })
+	case date.Date:
+		if _, err := date.Parse(other.String()); err != nil {
+			panic("filament: a date rule needs a valid date.Date, such as date.Date{Year: 2027, Month: time.January, Day: 1}")
+		}
+
+		return fixedDate{check: build(other), limit: other, passes: passes}
+	}
+
+	return build(other)
+}
+
+// fixedDate compares a value's calendar date with limit: a date as it is,
+// and a timestamp by its date in UTC. A value that's neither fails check,
+// which reports the rule's own message.
+type fixedDate struct {
+	check  rule.Check
+	limit  date.Date
+	passes func(order int) bool
+}
+
+func (r fixedDate) Validate(ctx context.Context, field validation.Field) error {
+	text, _ := field.Value.(string)
+
+	value, err := date.Parse(text)
+	if err != nil {
+		moment, err := time.Parse(time.RFC3339, text)
+		if err != nil {
+			return r.check.Validate(ctx, validation.Field{})
+		}
+
+		value = date.Of(moment.UTC())
+	}
+
+	if r.passes(value.In(time.UTC).Compare(r.limit.In(time.UTC))) {
+		return nil
+	}
+
+	return r.check.Validate(ctx, validation.Field{})
+}
+
+// valueComparison returns the rule named name, which requires a value, or
+// prohibits one for a `prohibited_` rule, while the field at path holds
+// value, or one of a slice's values, or doesn't, unless matching, compared as
+// text.
+func valueComparison(name, path string, value any, matching bool) validation.Rule {
+	var expected []string
+	if list := reflect.ValueOf(value); (list.Kind() == reflect.Slice || list.Kind() == reflect.Array) && list.Type().Elem().Kind() != reflect.Uint8 {
+		for index := range list.Len() {
+			expected = append(expected, ruleText(list.Index(index).Interface()))
+		}
+	} else {
+		expected = []string{ruleText(value)}
+	}
+
+	required := strings.HasPrefix(name, "required")
+
+	return otherFieldsRule{paths: []string{path}, bind: func(keys []string, _ []*any, _ bool) validation.Rule {
+		return othersRule{name: name, implicit: required, keys: keys, check: func(field validation.Field, others []validation.Field) (bool, map[string]string) {
+			actual := ruleText(others[0].Value)
+			if slices.Contains(expected, actual) != matching {
+				return true, nil
+			}
+
+			if others[0].Value == nil {
+				actual = "empty"
+			}
+
+			replace := map[string]string{"other": others[0].Label(), "value": actual, "values": strings.Join(expected, ", ")}
+			if required {
+				return !field.Empty(), replace
+			}
+
+			return field.Empty(), replace
+		}}
+	}}
+}
+
+// presenceComparison returns the implicit rule named name, which requires a
+// value while applies reports true for the fields at paths.
+func presenceComparison(name string, paths []string, applies func(others []validation.Field) bool) validation.Rule {
+	return otherFieldsRule{paths: paths, bind: func(keys []string, _ []*any, _ bool) validation.Rule {
+		return othersRule{name: name, implicit: true, keys: keys, check: func(field validation.Field, others []validation.Field) (bool, map[string]string) {
+			if !applies(others) {
+				return true, nil
+			}
+
+			return !field.Empty(), map[string]string{"other": others[0].Label(), "values": joinLabels(others)}
+		}}
+	}}
+}
+
+func isFilled(field validation.Field) bool { return !field.Empty() }
+
+// distinctFailure returns the failure of value, which [FieldBase.Distinct]
+// checks against the same field's values in the repeater's other items.
+func distinctFailure(value any, siblings []any, required bool) error {
+	switch value := value.(type) {
+	case bool:
+		selected := slices.Contains(siblings, any(true))
+
+		switch {
+		case value && selected:
+			return &validation.Failure{Rule: "distinct.only_one_must_be_selected"}
+		case !value && !selected && len(siblings) > 0 && required:
+			return &validation.Failure{Rule: "distinct.must_be_selected"}
+		}
+
+		return nil
+	case []any:
+		chosen := make([]string, len(value))
+		for index, item := range value {
+			chosen[index] = ruleText(item)
+		}
+
+		for _, sibling := range siblings {
+			if list, ok := sibling.([]any); ok && slices.ContainsFunc(list, func(item any) bool { return slices.Contains(chosen, ruleText(item)) }) {
+				return &validation.Failure{Rule: "distinct"}
+			}
+		}
+
+		return nil
+	}
+
+	for _, sibling := range siblings {
+		switch sibling.(type) {
+		case []any, map[string]any:
+			continue
+		}
+
+		if !blank(sibling) && sameScalar(sibling, value) {
+			return &validation.Failure{Rule: "distinct"}
+		}
+	}
+
+	return nil
+}
+
+// sameScalar reports whether a and b are equal as text, or as numbers when
+// both read as numbers, so "1.0" equals 1.
+func sameScalar(a, b any) bool {
+	first, second := ruleText(a), ruleText(b)
+	if first == second {
+		return true
+	}
+
+	firstNumber, firstOK := ruleNumber(validation.Field{Value: first})
+	secondNumber, secondOK := ruleNumber(validation.Field{Value: second})
+
+	return firstOK && secondOK && firstNumber.Cmp(secondNumber) == 0
+}
+
+// joinLabels returns the labels of fields joined with ` / `, as Laravel
+// lists the fields of `required_with`.
+func joinLabels(fields []validation.Field) string {
+	labels := make([]string, len(fields))
+	for index, field := range fields {
+		labels[index] = field.Label()
+	}
+
+	return strings.Join(labels, " / ")
+}
+
+// ruleText returns value as `required_if` compares it: text as it is, true
+// and false as words, nil as "null", and numbers in full.
+func ruleText(value any) string {
+	if value == nil {
+		return "null"
+	}
+
+	if text := (validation.Field{Value: value}).String(); text != "" {
+		return text
+	}
+
+	return fmt.Sprint(value)
+}
+
+// withMessages returns fieldRule with the messages that
+// [FieldBase.ValidationMessages] sets, by rule name, replacing its default
+// ones, and the ones of the rules inside a rule.Each or rule.When.
+func withMessages(fieldRule validation.Rule, messages map[string]string) validation.Rule {
+	switch fieldRule := fieldRule.(type) {
+	case nil:
+		return nil
+	case interface {
+		EachSpec() (rules []validation.Rule, label, invalid string)
+	}:
+		rules, label, invalid := fieldRule.EachSpec()
+
+		return rule.Each(messageRules(rules, messages)...).Label(label).Invalid(invalid)
+	case interface{ UnwrapRules() []validation.Rule }:
+		return rule.When(true, messageRules(fieldRule.UnwrapRules(), messages)...)
+	}
+
+	return messageRule{inner: fieldRule, messages: messages}
+}
+
+func messageRules(rules []validation.Rule, messages map[string]string) []validation.Rule {
+	wrapped := make([]validation.Rule, 0, len(rules))
+	for _, fieldRule := range rules {
+		wrapped = append(wrapped, withMessages(fieldRule, messages))
+	}
+
+	return wrapped
+}
+
+// ruleMessages are the messages of Filament's rules that Laravel Go has
+// none for.
+var ruleMessages = map[string]string{
+	"distinct.must_be_selected":          "At least one :attribute field must be selected.",
+	"distinct.only_one_must_be_selected": "Only one :attribute field must be selected.",
+}
+
+// messageRule reports a failure of inner with the message for its rule's
+// name, or for a size rule such as `gt.numeric`, its name without the kind,
+// unless inner has a message of its own or the message is blank. A rule
+// Laravel Go has no message for gets Filament's.
+type messageRule struct {
+	inner    validation.Rule
+	messages map[string]string
+}
+
+func (r messageRule) Validate(ctx context.Context, field validation.Field) error {
+	err := r.inner.Validate(ctx, field)
+
+	failure, ok := errors.AsType[*validation.Failure](err)
+	if !ok || failure.Message != "" {
+		return err
+	}
+
+	message := r.messages[failure.Rule]
+	if name, kind, sized := strings.Cut(failure.Rule, "."); sized && strings.TrimSpace(message) == "" && slices.Contains([]string{"array", "file", "numeric", "string"}, kind) {
+		message = r.messages[name]
+	}
+
+	if strings.TrimSpace(message) == "" {
+		message = ruleMessages[failure.Rule]
+	}
+
+	if message == "" {
+		return err
+	}
+
+	replaced := *failure
+	replaced.Message = message
+
+	return &replaced
+}
+
+func (r messageRule) Implicit() bool {
+	implicit, ok := r.inner.(interface{ Implicit() bool })
+
+	return ok && implicit.Implicit()
+}
+
+func (r messageRule) Bail() bool {
+	bail, ok := r.inner.(interface{ Bail() bool })
+
+	return ok && bail.Bail()
+}
+
+// ResolveField lets the host point inner at the field it compares with.
+func (r messageRule) ResolveField(resolve func(pointer any) string) validation.Rule {
+	if resolver, ok := r.inner.(interface {
+		ResolveField(resolve func(pointer any) string) validation.Rule
+	}); ok {
+		r.inner = resolver.ResolveField(resolve)
+	}
+
+	return r
 }
 
 // ruleValue returns value as rules read it: each repeater's [Items] as an

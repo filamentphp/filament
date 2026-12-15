@@ -44,7 +44,7 @@ func (c itemCount) problems() []string {
 	return problems
 }
 
-// error returns the "min_items" or "max_items" message when count is outside
+// error returns the "min" or "max" message when count is outside
 // the limits for the form's state, or "".
 func (c itemCount) error(ctx *filament.Context, field filament.ResolvedField, count int) (string, error) {
 	minimum, err := c.min.Resolve(ctx)
@@ -53,7 +53,7 @@ func (c itemCount) error(ctx *filament.Context, field filament.ResolvedField, co
 	}
 
 	if minimum > 0 && count < minimum {
-		message := field.ValidationMessage("min_items", "The :attribute field must have at least :min items.")
+		message := field.ValidationMessage("min", "The :attribute field must have at least :min items.")
 
 		return strings.ReplaceAll(message, ":min", strconv.Itoa(minimum)), nil
 	}
@@ -64,7 +64,7 @@ func (c itemCount) error(ctx *filament.Context, field filament.ResolvedField, co
 	}
 
 	if maximum > 0 && count > maximum {
-		message := field.ValidationMessage("max_items", "The :attribute field must not have more than :max items.")
+		message := field.ValidationMessage("max", "The :attribute field must not have more than :max items.")
 
 		return strings.ReplaceAll(message, ":max", strconv.Itoa(maximum)), nil
 	}

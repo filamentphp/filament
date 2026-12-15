@@ -885,6 +885,7 @@ func conformanceFixture() *filament.Panel {
 		})}),
 		conformanceRegressionsPage(),
 		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
+		filament.NewPage("validation-shortcuts").Content([]filament.Component{conformanceValidationShortcuts()}),
 		filament.NewPage("numbers").Title("Numbers").Content([]filament.Component{conformanceNumbers()}),
 		filament.NewPage("text-colors").Content([]filament.Component{conformanceTextColors()}),
 		filament.NewPage("custom-colors").Content([]filament.Component{conformanceCustomColors()}),
@@ -1135,6 +1136,27 @@ type conformanceAddresses struct {
 			Role *string `json:"role"`
 		} `json:"meta"`
 	} `json:"members"`
+}
+
+// conformanceValidationShortcuts returns the form keyed shortcuts, on its own
+// page, /admin/validation-shortcuts, whose fields use rule shortcuts with
+// paths relative to their container, from a parent and from the form.
+func conformanceValidationShortcuts() *forms.Form {
+	return recordingConformanceForm("shortcuts",
+		forms.NewTextInput("type"),
+		forms.NewTextInput("email"),
+		schemas.NewSection("Billing").StatePath("billing").Schema([]filament.Component{
+			forms.NewTextInput("company").RequiredIf("../type", "business"),
+			forms.NewTextInput("contact_email").Different("/email"),
+			forms.NewTextInput("confirmation").Same("/email"),
+		}),
+		forms.NewTextInput("username").AlphaDash().StartsWith("user_").ValidationMessages(map[string]string{"starts_with": "Start with user_."}),
+		forms.NewTextInput("status").In([]string{"draft", "published"}),
+		forms.NewTextInput("code").Regex(`^[A-Z]{3}$`),
+		forms.NewTextInput("slug").NotIn([]string{"admin"}),
+		forms.NewTextInput("min_price").Numeric(),
+		forms.NewTextInput("max_price").Numeric().GT("min_price"),
+	)
 }
 
 // conformanceValidation returns the form keyed validation, on its own page,
@@ -1578,7 +1600,7 @@ func conformanceSelectCounts() *filament.Page {
 			MinItems(2).
 			MaxItems(2).
 			MaxItemsMessage("Only :count fit.").
-			ValidationMessages(map[string]string{"min_items": "Pick at least :min.", "max_items": "Pick at most :max."}),
+			ValidationMessages(map[string]string{"min": "Pick at least :min.", "max": "Pick at most :max."}),
 		forms.NewSelect("following").
 			Multiple(true).
 			Options(options).
@@ -1595,7 +1617,7 @@ func conformanceSelectCounts() *filament.Page {
 		forms.NewSelect("remote").
 			Multiple(true).
 			MaxItems(200).
-			ValidationMessages(map[string]string{"max_items": "Remote allows :max."}).
+			ValidationMessages(map[string]string{"max": "Remote allows :max."}).
 			SearchOptionsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return nil, nil }).
 			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 				resolved := make([]forms.SelectOption, 0, len(values))

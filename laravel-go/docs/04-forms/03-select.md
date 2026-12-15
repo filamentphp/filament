@@ -276,7 +276,7 @@ Once the user chooses `MaxItems()` options, the others can't be chosen until the
 
 <DynamicSetting language="go" methods="MaxItemsMessage()" expressions="browser" />
 
-The failures use the `min_items` and `max_items` messages, which you may replace using [`ValidationMessages()`](overview#changing-built-in-validation-messages), with `:min` and `:max` for the limits.
+The failures use the `min` and `max` messages, which you may replace using [`ValidationMessages()`](validation#validation-messages), with `:min` and `:max` for the limits.
 
 These limits validate the user's choice. They aren't the [`MaxItemsForProcessing()`](repeater#limiting-processed-items) a field with items has, which bounds the work a request may cause, and they don't raise the 100 values a [select that searches the server](#searching-the-server) accepts.
 

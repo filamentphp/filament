@@ -205,7 +205,7 @@ func (s *Select) Multiple[V bool | func(ctx *filament.Context) (bool, error) | f
 // MinItems sets the fewest options a multiple select accepts, none until it's
 // set: an int, a callback, or an [filament.Expression] the browser follows. An empty
 // selection fails it even when the field isn't [filament.FieldBase.Required]. A
-// single select ignores it. Its message is "min_items" in
+// single select ignores it. Its message is "min" in
 // [filament.FieldBase.ValidationMessages], in which `:min` is the minimum.
 func (s *Select) MinItems[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](count V) *Select {
 	s.itemCount.min = filament.NewProp[int](count)
@@ -217,7 +217,7 @@ func (s *Select) MinItems[V int | func(ctx *filament.Context) (int, error) | fil
 // set: an int, a callback, or an [filament.Expression] the browser follows. At the
 // maximum, the user can't choose the other options, and the server rejects
 // more whatever the browser sends. A single select ignores it. Its message
-// is "max_items" in [filament.FieldBase.ValidationMessages], in which `:max` is the
+// is "max" in [filament.FieldBase.ValidationMessages], in which `:max` is the
 // maximum. It doesn't raise the 100 values a select that searches the server
 // accepts.
 func (s *Select) MaxItems[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](count V) *Select {

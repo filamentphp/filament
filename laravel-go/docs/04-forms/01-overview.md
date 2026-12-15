@@ -253,6 +253,8 @@ forms.NewTextInput("site_name").
 
 Each field also validates its own value, such as a text input's `MaxLength()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
 
+The [validation](validation) page lists every validation rule method, such as `In()`, `Unique()` and `RequiredIf()`.
+
 ### Adding validation rules
 
 You may add Laravel Go validation rules, from `go.laravel.com/validation/rule`, to a field using the `Rules()` method. Pass a slice of rules:
@@ -319,7 +321,7 @@ An empty username now shows "The login name field is required." Pass an empty st
 
 ### Changing built-in validation messages
 
-You may replace the messages of a field's validation using the `ValidationMessages()` method. Key each message by the check that fails, named after the Laravel rule it mirrors, such as `required` or `max_length`. `:attribute` in a message names the field, and `:max` gives the limit:
+You may replace the messages of a field's validation using the `ValidationMessages()` method. Key each message by the check that fails, named after the Laravel rule it mirrors, such as `required` or `max`. `:attribute` in a message names the field, and `:max` gives the limit:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -328,14 +330,14 @@ forms.NewTextInput("nickname").
 	Required(true).
 	MaxLength(30).
 	ValidationMessages(map[string]string{
-		"required":   "We need your :attribute.",
-		"max_length": "Keep your :attribute to :max characters.",
+		"required": "We need your :attribute.",
+		"max":      "Keep your :attribute to :max characters.",
 	})
 ```
 
 <DynamicSetting language="go" methods="ValidationMessages()" expressions="server" />
 
-Rules you add with `Rules()` carry their own messages, such as `rule.Message(rule.AlphaDash, "...")`, so these don't apply to them. Calling `ValidationMessages()` again replaces the previous messages.
+These messages also apply to the rules you add with `Rules()`, by rule name, unless a rule carries its own message, such as `rule.Message(rule.AlphaDash, "...")`. Calling `ValidationMessages()` again replaces the previous messages.
 
 ### Skipping validation of a field that isn't submitted
 

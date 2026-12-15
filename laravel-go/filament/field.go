@@ -70,6 +70,11 @@ type Field interface {
 	// from the browser, or "" when it's valid. By default, a required field
 	// needs a value that isn't blank, as [ResolvedField.RequiredError] says.
 	ValidateState(ctx *Context, value any, field ResolvedField) (string, error)
+	// IsNumeric reports whether the field holds a number, so rules that
+	// compare its size with another field's, such as [FieldBase.GT],
+	// compare values that read as numbers as numbers, as Laravel does for a
+	// field with its `numeric` rule. False by default.
+	IsNumeric(ctx *Context) (bool, error)
 	// ValidatesProtectedState opts into checking even a submitted value
 	// restored from the server, for example a reference whose access can expire.
 	ValidatesProtectedState() bool
@@ -178,7 +183,7 @@ func (r ResolvedField) ValidationLabel() string {
 }
 
 // ValidationMessage returns the message for the built-in constraint named
-// constraint, such as "required" or "max_length": the one
+// constraint, such as "required" or "max": the one
 // [FieldBase.ValidationMessages] sets for it, or fallback, with each
 // `:attribute` replaced by [ResolvedField.ValidationLabel]. An empty message,
 // or one of only whitespace, keeps fallback, since "" means the value is
@@ -229,6 +234,9 @@ type fieldSettings struct {
 	submittedHidden          Prop[bool]
 	submittedDisabled        Prop[bool]
 	rules                    []Prop[[]validation.Rule]
+	in                       Prop[[]string]
+	regex                    validation.Rule
+	uniqueIgnores            Prop[bool]
 	extraInput               []Prop[map[string]string]
 	attributeName            Prop[string]
 	messages                 Prop[map[string]string]
@@ -263,7 +271,7 @@ type FieldBase[Self any] struct {
 // type is kind, such as "rating", for the form value name. Until Label
 // sets one, its label comes from the name: `owner_id` is labelled "Owner id".
 func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
-	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), maxItemsForProcessing: fixed(DefaultMaxItemsForProcessing)}}
+	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), uniqueIgnores: fixed(true), maxItemsForProcessing: fixed(DefaultMaxItemsForProcessing)}}
 }
 
 // Surface registers separately mounted content, or removes it with nil.
@@ -458,7 +466,8 @@ func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (boo
 //
 // The container holds only the values of the form, not Go fields, so rules
 // that point at another field of a struct, such as rule.Same(&form.Email),
-// can't be used; compare with Other in a rule.Func instead.
+// can't be used; use a shortcut such as [FieldBase.Same], or compare with
+// Other in a rule.Func instead.
 func (f *FieldBase[Self]) Rules[V []validation.Rule | func(ctx *Context) ([]validation.Rule, error)](rules V) Self {
 	setting := NewProp[[]validation.Rule](rules)
 	if fixedRules, ok := any(rules).([]validation.Rule); ok {
@@ -511,18 +520,19 @@ func (f *FieldBase[Self]) ValidationAttribute[V string | func(ctx *Context) (str
 	return f.self
 }
 
-// ValidationMessages replaces the messages of the field's built-in checks, by
-// the name of the constraint, after the Laravel rule it mirrors: "required",
-// a text input's "string", "max_length", "email", "url" and "tel", a
-// select's "in", "min_items" and "max_items", and "list" for a field with items, such as
-// a repeater, whose value isn't a list. A custom field names its own with
+// ValidationMessages replaces the messages of the field's built-in checks and
+// rules, by the name of the Laravel rule each mirrors: "required", a text
+// input's "string", "max", "email", "url" and "regex", a select's "in", "min"
+// and "max", "list" for a field with items, such as a repeater, whose value
+// isn't a list, and the name of each rule, such as "starts_with", "same" or
+// "unique". A custom field names its own with
 // [ResolvedField.ValidationMessage]. Each `:attribute` becomes the field's
 // name, as [ResolvedField.ValidationLabel] gives it. An empty message, or one
 // of only whitespace, keeps the built-in one. It takes the messages, a
 // callback that works them out from ctx, or an [Expression], which the server
 // works out from the submitted state. Calling it again replaces them.
 //
-// Rules added with [FieldBase.Rules] carry their own messages, such as
+// A rule given its own message keeps it, such as
 // rule.Message(rule.AlphaDash, "Use letters, numbers, dashes or underscores.").
 func (f *FieldBase[Self]) ValidationMessages[V map[string]string | func(ctx *Context) (map[string]string, error) | Expression[map[string]string]](messages V) Self {
 	f.messages = NewProp[map[string]string](messages)
@@ -688,6 +698,9 @@ func (f *FieldBase[Self]) SubmittedState(_ *Context, value any) (any, error) { r
 func (f *FieldBase[Self]) ValidateState(_ *Context, value any, field ResolvedField) (string, error) {
 	return field.RequiredError(value), nil
 }
+
+// IsNumeric returns false: by default a field's rules compare its size.
+func (f *FieldBase[Self]) IsNumeric(*Context) (bool, error) { return false, nil }
 
 // ValidatesProtectedState skips validation of restored server values by default.
 func (f *FieldBase[Self]) ValidatesProtectedState() bool { return false }

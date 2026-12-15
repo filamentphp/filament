@@ -609,12 +609,12 @@ func (f *FileUpload) ValidateState(ctx *filament.Context, value any, field filam
 		return field.RequiredError(nil), nil
 	}
 	if len(items) < settings.minFiles {
-		message := field.ValidationMessage("min_files", "The :attribute field must have at least :min files.")
+		message := field.ValidationMessage("min", "The :attribute field must have at least :min files.")
 
 		return strings.ReplaceAll(message, ":min", strconv.Itoa(settings.minFiles)), nil
 	}
 	if maximum := settings.maximum(); len(items) > maximum {
-		message := field.ValidationMessage("max_files", "The :attribute field must not have more than :max files.")
+		message := field.ValidationMessage("max", "The :attribute field must not have more than :max files.")
 
 		return strings.ReplaceAll(message, ":max", strconv.Itoa(maximum)), nil
 	}

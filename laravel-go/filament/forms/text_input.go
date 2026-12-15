@@ -2,6 +2,7 @@ package forms
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
+	"go.laravel.com/auth"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 )
@@ -148,6 +150,28 @@ func (t *TextInput) Email() *TextInput { return t.Type(InputTypeEmail) }
 // passwords out of [Form.FillUsing], and hash them with
 // SubmitUsing or in the submit handler.
 func (t *TextInput) Password() *TextInput { return t.Type(InputTypePassword) }
+
+// CurrentPassword requires the authenticated user's password, as
+// auth.CurrentPassword does, such as to confirm a change to their email
+// address. Without a signed-in user, it fails.
+func (t *TextInput) CurrentPassword() *TextInput {
+	return t.Rule(rule.Func(func(ctx context.Context, field validation.Field) error {
+		// Without a signed-in user, or authentication on the route, no
+		// password is correct.
+		if auth.ID(ctx) == "" {
+			return &validation.Failure{Rule: "current_password"}
+		}
+
+		return auth.CurrentPassword.Validate(ctx, field)
+	}))
+}
+
+// IsNumeric reports whether the input is a numeric or integer input.
+func (t *TextInput) IsNumeric(ctx *filament.Context) (bool, error) {
+	inputType, err := t.inputType.Resolve(ctx)
+
+	return inputType.isNumber(), err
+}
 
 // Revealable shows a button that reveals and hides what the user types while
 // the input is an [InputTypePassword], which a disabled field disables: a
@@ -494,21 +518,22 @@ func (t *TextInput) ValidateState(ctx *filament.Context, value any, field filame
 
 	// Laravel's own rules, so Filament accepts the values an app's rules do.
 	var (
-		check   rule.Check
-		message string
+		check      rule.Check
+		constraint string
+		message    string
 	)
 
 	switch inputType {
 	case InputTypeEmail:
-		check, message = rule.Email, "must be a valid email address"
+		check, constraint, message = rule.Email, "email", "must be a valid email address"
 	case InputTypeURL:
-		check, message = rule.URLSchemes("http", "https"), "must be a valid URL"
+		check, constraint, message = rule.URLSchemes("http", "https"), "url", "must be a valid URL"
 	default:
 		return "", nil
 	}
 
 	if check.Validate(ctx, validation.Field{Value: text}) != nil {
-		return field.ValidationMessage(string(inputType), "The :attribute field "+message+"."), nil
+		return field.ValidationMessage(constraint, "The :attribute field "+message+"."), nil
 	}
 
 	return "", nil
@@ -585,7 +610,7 @@ func (t *TextInput) validateNumber(ctx *filament.Context, value any, field filam
 	}
 
 	if min != nil && float < *min {
-		return strings.ReplaceAll(field.ValidationMessage("min_value", "The :attribute field must be at least :min."), ":min", formatNumber(*min)), nil
+		return strings.ReplaceAll(field.ValidationMessage("min", "The :attribute field must be at least :min."), ":min", formatNumber(*min)), nil
 	}
 
 	max, err := t.maxValue.Resolve(ctx)
@@ -594,7 +619,7 @@ func (t *TextInput) validateNumber(ctx *filament.Context, value any, field filam
 	}
 
 	if max != nil && float > *max {
-		return strings.ReplaceAll(field.ValidationMessage("max_value", "The :attribute field must not be greater than :max."), ":max", formatNumber(*max)), nil
+		return strings.ReplaceAll(field.ValidationMessage("max", "The :attribute field must not be greater than :max."), ":max", formatNumber(*max)), nil
 	}
 
 	step, err := t.step.Resolve(ctx)
@@ -608,13 +633,15 @@ func (t *TextInput) validateNumber(ctx *filament.Context, value any, field filam
 	}
 
 	if positiveStepOrNull(step) != nil && !onStep(float, base, step) {
-		fallback := "The :attribute field must be a multiple of :step."
+		fallback := "The :attribute field must be a multiple of :value."
 		if base != 0 {
-			fallback = "The :attribute field must be :min plus a multiple of :step."
+			fallback = "The :attribute field must be :min plus a multiple of :value."
 		}
 
-		return strings.NewReplacer(":step", formatNumber(step), ":min", formatNumber(base)).
-			Replace(field.ValidationMessage("step", fallback)), nil
+		// `:value` is the step, as in Laravel's `multiple_of` message, so one
+		// message suits MultipleOf too.
+		return strings.NewReplacer(":value", formatNumber(step), ":step", formatNumber(step), ":min", formatNumber(base)).
+			Replace(field.ValidationMessage("multiple_of", fallback)), nil
 	}
 
 	// Laravel's digits rules accept only a number written with digits alone.
@@ -654,7 +681,7 @@ func (t *TextInput) validateLength(ctx *filament.Context, field filament.Resolve
 	}
 
 	if maxLength > 0 && (!counted || count > maxLength) {
-		message := field.ValidationMessage("max_length", "The :attribute field must not be greater than :max characters.")
+		message := field.ValidationMessage("max", "The :attribute field must not be greater than :max characters.")
 		if isNumber {
 			message = field.ValidationMessage("max_digits", "The :attribute field must not have more than :max digits.")
 		}
@@ -668,7 +695,7 @@ func (t *TextInput) validateLength(ctx *filament.Context, field filament.Resolve
 	}
 
 	if minLength > 0 && (!counted || count < minLength) {
-		message := field.ValidationMessage("min_length", "The :attribute field must be at least :min characters.")
+		message := field.ValidationMessage("min", "The :attribute field must be at least :min characters.")
 		if isNumber {
 			message = field.ValidationMessage("min_digits", "The :attribute field must have at least :min digits.")
 		}
@@ -695,7 +722,7 @@ func (t *TextInput) validateTel(ctx *filament.Context, text string, field filame
 	}
 
 	if !pattern.MatchString(text) {
-		return field.ValidationMessage(string(InputTypeTel), "The :attribute field must be a valid phone number."), nil
+		return field.ValidationMessage("regex", "The :attribute field must be a valid phone number."), nil
 	}
 
 	return "", nil
