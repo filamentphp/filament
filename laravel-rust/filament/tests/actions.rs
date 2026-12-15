@@ -2,12 +2,12 @@
 
 mod common;
 
-use filament::IconPosition;
-use filament::actions::{Action, ActionGroup, ActionGroupItem, ActionSize, Modal, ModalWidth};
+use filament::actions::{Action, ActionGroup, ActionGroupItem, Modal, ModalWidth};
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, RepeaterAction, Select, TextInput};
-use filament::schemas::{Component, CustomComponent, Method, Section, Text};
-use filament::{Color, Context, Heroicon, Page, Panel, Schema, Subject};
+use filament::schemas::{Breakpoint, Component, CustomComponent, Method, Section, Text};
+use filament::{Color, Context, Heroicon, Page, Panel, Schema, Size, Subject};
+use filament::{IconPosition, IconSize};
 #[cfg(feature = "database")]
 use laravel::db;
 use laravel::rate_limit::Limit;
@@ -62,6 +62,23 @@ async fn action_colors_resolve_on_the_opening_action_and_can_be_cleared() {
 }
 
 #[laravel::test]
+async fn actions_reject_sizes_and_breakpoints_the_ui_cannot_draw() {
+    for action in [
+        Action::new("filter")
+            .icon("heroicon-funnel")
+            .icon_size(IconSize::ExtraLarge),
+        Action::new("filter").labeled_from(when(
+            state("compact").is(true),
+            Breakpoint::Default,
+            Breakpoint::Md,
+        )),
+    ] {
+        let app = common::form_app(Form::new("form").schema([action]));
+        app.get(PAGE).await.assert_status(500);
+    }
+}
+
+#[laravel::test]
 async fn actions_groups_and_dialogs_accept_heroicons_and_icon_expressions() {
     let icon = when(
         state("title").is("Draft"),
@@ -105,7 +122,7 @@ async fn nested_groups_render_optional_settings_and_address_their_actions() {
         .open_from_url(true)
         .icon("heroicon-plus")
         .icon_position(IconPosition::After)
-        .size(ActionSize::Sm)
+        .size(Size::Small)
         .outlined(true)
         .outlined(false)
         .success_notification_title("Prepared")

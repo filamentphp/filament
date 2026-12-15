@@ -20,13 +20,13 @@ Choose `Button()` (the default), `Link()` or `IconButton()` independently of the
 
 Use `Color()` on a button, link or icon button to choose a semantic color such as `filament.ColorDanger`, a Tailwind palette such as `filament.ColorIndigo`, or a [custom stylesheet color](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces) such as `filament.Color("navy")`. Call `WithoutColor()` to restore the default for that action. Keep the label meaningful without relying on color alone.
 
-Use `Size("sm")`, `Size("md")` or `Size("lg")` and `Outlined(true)` to style a button. Place the icon `"before"` or `"after"` the label with `IconPosition()`. `LabeledFrom("md")` hides the visible label below the breakpoint (`"sm"`, `"md"` or `"lg"`). Keep an informative label and recognizable icon. `Tooltip()` adds a hint and `Badge()` adds short status text.
+Use `Size()` with a `filament.Size` from `SizeExtraSmall` to `SizeExtraLarge`, and `Outlined(true)`, to style a button. `IconSize()` takes `filament.IconSizeSmall`, `IconSizeMedium` or `IconSizeLarge`, and `IconPosition(filament.IconPositionAfter)` places the icon after the label. `LabeledFrom("md")` hides the visible label below a breakpoint, `"sm"` to `"2xl"`, and `HiddenLabel(true)` hides it at every width. Either way the label stays the button's accessible name, so keep it meaningful. `Tooltip()` adds a hint, `Badge()` adds short status text and `BadgeColor()` colors it.
 
 `KeyBindings("alt+h")` assigns a keyboard shortcut. Avoid conflicts with browser and assistive technology shortcuts. Use `ExtraAttributes(map[string]string{"data-topic": "help"})` for additional attributes such as a test selector. The UI filters attributes; don't rely on inline event handlers.
 
 Use `OpenURLInNewTab(true)` with `URL()` to open a new tab. `PostToURL(true)` submits a form to a trusted same-origin destination. Protect and authorize the destination independently, including CSRF validation. The UI includes `_token` when the root view provides a `csrf-token` meta tag.
 
-<DynamicSetting language="go" methods="Label() Icon() Color() URL() Hidden() Disabled() Size() Outlined() IconPosition() LabeledFrom() Tooltip() Badge() OpenURLInNewTab() PostToURL()" expressions="browser" />
+<DynamicSetting language="go" methods="Label() Icon() Color() URL() Hidden() Disabled() Size() Outlined() HiddenLabel() IconSize() IconPosition() LabeledFrom() Tooltip() Badge() BadgeColor() OpenURLInNewTab() PostToURL()" expressions="browser" />
 
 ## Running a server action
 
@@ -52,9 +52,9 @@ Outside a form there is no owner draft or automatic rerender. Use `NewMethod()` 
 
 `Arguments(map[string]any{"mode": "preview"})` supplies browser defaults, not trusted server values. A direct action receives the actual request arguments. A form action receives validated form data instead. In both cases, `ctx.MountArguments()` returns a copy of the untrusted arguments. Check permissions independently of these values.
 
-To show notifications, set `SuccessNotificationTitle()` or `FailureNotificationTitle()`. To redirect after success, pass a trusted URL to `SuccessRedirectURL()`. These settings don't turn a handler result of `false` into an error.
+To show notifications, set `SuccessNotificationTitle()` or `FailureNotificationTitle()`. To redirect after success, pass a trusted URL to `SuccessRedirectURL()`. `FailureRedirectURL()` redirects after a failure, but not after invalid input, so the user can correct it. These settings don't turn a handler result of `false` into an error.
 
-<DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle() SuccessRedirectURL()" expressions="browser" />
+<DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle() SuccessRedirectURL() FailureRedirectURL()" expressions="browser" />
 
 ### Authorizing and controlling execution
 

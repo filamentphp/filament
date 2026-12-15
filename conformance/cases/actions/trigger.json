@@ -1,0 +1,50 @@
+{
+    "description": "Trigger settings resolve enums and breakpoints to their wire values, and `url()` can open a new tab.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/actions",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                {
+                                    "$etc": true,
+                                    "type": "button",
+                                    "key": "filter",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "Filter",
+                                        "icon": "heroicon-funnel",
+                                        "hiddenLabel": true,
+                                        "size": "lg",
+                                        "iconSize": "sm",
+                                        "iconPosition": "after",
+                                        "labeledFrom": "xl",
+                                        "badge": "5",
+                                        "badgeColor": "success",
+                                        "openUrlInNewTab": true,
+                                        "failureRedirectUrl": "/admin/failed",
+                                        "url": "/admin/filters"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

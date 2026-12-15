@@ -195,6 +195,36 @@ test('standalone schema buttons preserve link semantics, accessible icon names, 
     )
 })
 
+test('a hidden label stays the accessible name beside a zero badge, and a failure redirects', async (context) => {
+    const page = await renderRepeater(
+        context,
+        (route) => route.fulfill({ status: 500, json: {} }),
+        {
+            inForm: false,
+            component: {
+                type: 'button',
+                key: 'filter',
+                props: {
+                    label: 'Filter',
+                    icon: 'heroicon-funnel',
+                    hiddenLabel: true,
+                    iconSize: 'sm',
+                    badge: 0,
+                    badgeColor: 'success',
+                    failureRedirectUrl: '#failed',
+                    action: { method: 'action', writing: false },
+                },
+            },
+        },
+    )
+    const trigger = page.getByRole('button', { name: 'Filter', exact: true })
+    await expect(trigger).toHaveText('0')
+    await expect(trigger).toHaveClass(/fi-btn-icon-only/)
+    await expect(trigger.locator('.fi-icon')).toHaveClass(/fi-size-sm/)
+    await trigger.click()
+    await expect(page).toHaveURL(/#failed$/)
+})
+
 test('a shortcut opens a confirmation and only success redirects', async (context) => {
     const calls = []
     const page = await renderRepeater(

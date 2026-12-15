@@ -52,9 +52,9 @@ Authorize each operation on the server. Visibility and confirmation are not perm
 
 Use `arguments([("format", "csv")])` for public defaults. The browser sends them when opening a modal or calling the method. Read the actual arguments with `context.arguments()`. The caller can change or omit any of them. Never use them as proof of access.
 
-To show notifications, set `success_notification_title()` or `failure_notification_title()`. To redirect after success, pass a trusted URL to `success_redirect_url()`.
+To show notifications, set `success_notification_title()` or `failure_notification_title()`. To redirect after success, pass a trusted URL to `success_redirect_url()`. `failure_redirect_url()` redirects after a failure, but not after invalid input, so the user can correct it.
 
-<DynamicSetting language="rust" methods="success_notification_title() failure_notification_title() success_redirect_url()" expressions="browser" />
+<DynamicSetting language="rust" methods="success_notification_title() failure_notification_title() success_redirect_url() failure_redirect_url()" expressions="browser" />
 
 ### Authorizing and controlling execution
 

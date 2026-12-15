@@ -144,7 +144,7 @@ Each callback receives a fresh action. Modify it and return it, return `nil` to 
 
 An explicit `Label()` overrides the corresponding modal label; otherwise the label follows the opening action's state. The submit callback only runs if the modal has an operation or a primary form. Keep these callbacks free of side effects: they run when Filament checks or builds the schema, not on click.
 
-To keep an editor open for another submission, call `ResetFormAfterSubmit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, `[]string{}` to reset every field or `nil` to disable the reset. The submitter's arguments override matching opening arguments on apply, separately from validated form data:
+To keep an editor open for another submission, call `ResetFormAfterSubmit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, or none to reset every field. The submitter's arguments override matching opening arguments on apply, separately from validated form data:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/actions"
@@ -153,7 +153,7 @@ actions.NewAction("another").
 	Label("Invite and add another").
 	Submit().
 	Arguments(map[string]any{"another": true}).
-	ResetFormAfterSubmit([]string{"role"})
+	ResetFormAfterSubmit("role")
 ```
 
 `FooterActions()` replaces the entire footer with a component slice or `*Schema` whose actions own their labels. It takes precedence over the extra actions and skips both customization callbacks:

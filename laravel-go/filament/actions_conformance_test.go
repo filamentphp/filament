@@ -177,5 +177,8 @@ func actionsConformancePage() *filament.Page {
 	return filament.NewPage("actions").Content([]filament.Component{
 		actions.NewAction("viewProjects").Link().Color(func(*filament.Context) (filament.Color, error) { return "navy", nil }).URL("/admin/projects"), settings, history,
 		actions.NewAction("settings.preview").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Preview", nil })),
+		actions.NewAction("filter").Icon("heroicon-funnel").HiddenLabel(true).Size(filament.SizeLarge).IconSize(filament.IconSizeSmall).
+			IconPosition(filament.IconPositionAfter).LabeledFrom("xl").Badge("5").BadgeColor(filament.ColorSuccess).
+			URL("/admin/filters").OpenURLInNewTab(true).FailureRedirectURL("/admin/failed"),
 	})
 }

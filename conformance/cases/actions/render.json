@@ -372,7 +372,8 @@
                                         "$etc": true,
                                         "label": "Preview"
                                     }
-                                }
+                                },
+                                "$any"
                             ]
                         }
                     }

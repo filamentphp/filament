@@ -97,7 +97,7 @@ func (m *ModalBase[Self, Button]) ExtraFooterActions(actions ...ActionGroupItem)
 
 // SubmitAction customizes a fresh default submit action. The callback returns
 // the action or a replacement; nil keeps the action it modified. Pass false to
-// remove the action, or nil or true to restore the default.
+// remove the action, or true to restore the default.
 func (m *ModalBase[Self, Button]) SubmitAction[V func(Button) Button | bool](action V) Self {
 	m.submitButton = footerButton(m.newFooter, "submit", action)
 

@@ -116,12 +116,30 @@ type actionChoice[T ~string] struct {
 }
 
 func (c actionChoice[T]) resolveProp(ctx *Context) (any, *expressionNode, error) {
-	value, err := c.Resolve(ctx)
-	if err == nil && !slices.Contains(c.choices, value) {
-		return nil, nil, fmt.Errorf("filament: unsupported action setting %q, expected one of %v", value, c.choices)
+	unsupported := func(value any) error {
+		return fmt.Errorf("filament: unsupported action setting %q, expected one of %v", value, c.choices)
 	}
 
-	return value, c.exprAt(ctx.where.container), err
+	// Check every result an expression could send to the browser.
+	expression := c.exprAt(ctx.where.container)
+	if expression != nil {
+		if _, err := expression.mapResults(func(value any) (any, error) {
+			if text, ok := value.(string); value == nil || ok && slices.Contains(c.choices, T(text)) {
+				return value, nil
+			}
+
+			return nil, unsupported(value)
+		}); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	value, err := c.Resolve(ctx)
+	if err == nil && !slices.Contains(c.choices, value) {
+		return nil, nil, unsupported(value)
+	}
+
+	return value, expression, err
 }
 
 // Arguments supplies untrusted defaults to the browser, not server-side overrides.
@@ -134,9 +152,9 @@ func (a *ActionBase[Self]) Arguments(arguments map[string]any) Self {
 	return a.self
 }
 
-// Size selects sm, md or lg.
-func (a *ActionBase[Self]) Size[V textSetting](size V) Self {
-	a.options.set("size", actionChoice[string]{NewProp[string](size), []string{"sm", "md", "lg"}})
+// Size sets the button size.
+func (a *ActionBase[Self]) Size[V Size | func(ctx *Context) (Size, error) | Expression[Size]](size V) Self {
+	a.options.set("size", actionChoice[Size]{NewProp[Size](size), []Size{SizeExtraSmall, SizeSmall, SizeMedium, SizeLarge, SizeExtraLarge}})
 	return a.self
 }
 
@@ -146,15 +164,27 @@ func (a *ActionBase[Self]) Outlined[V flagSetting](outlined V) Self {
 	return a.self
 }
 
-// IconPosition places the icon before or after the label.
-func (a *ActionBase[Self]) IconPosition[V textSetting](position V) Self {
-	a.options.set("iconPosition", actionChoice[string]{NewProp[string](position), []string{"before", "after"}})
+// HiddenLabel hides the visible label, which stays the accessible name.
+func (a *ActionBase[Self]) HiddenLabel[V flagSetting](hidden V) Self {
+	a.options.set("hiddenLabel", NewProp[bool](hidden))
 	return a.self
 }
 
-// LabeledFrom shows the label from the specified breakpoint upwards.
+// IconPosition places the icon before or after the label.
+func (a *ActionBase[Self]) IconPosition[V IconPosition | func(ctx *Context) (IconPosition, error) | Expression[IconPosition]](position V) Self {
+	a.options.set("iconPosition", actionChoice[IconPosition]{NewProp[IconPosition](position), []IconPosition{IconPositionBefore, IconPositionAfter}})
+	return a.self
+}
+
+// IconSize sets the icon size: small, medium or large.
+func (a *ActionBase[Self]) IconSize[V IconSize | func(ctx *Context) (IconSize, error) | Expression[IconSize]](size V) Self {
+	a.options.set("iconSize", actionChoice[IconSize]{NewProp[IconSize](size), []IconSize{IconSizeSmall, IconSizeMedium, IconSizeLarge}})
+	return a.self
+}
+
+// LabeledFrom shows the label from the breakpoint upwards: sm, md, lg, xl or 2xl.
 func (a *ActionBase[Self]) LabeledFrom[V textSetting](breakpoint V) Self {
-	a.options.set("labeledFrom", actionChoice[string]{NewProp[string](breakpoint), []string{"sm", "md", "lg"}})
+	a.options.set("labeledFrom", actionChoice[string]{NewProp[string](breakpoint), []string{"sm", "md", "lg", "xl", "2xl"}})
 	return a.self
 }
 
@@ -167,6 +197,12 @@ func (a *ActionBase[Self]) Tooltip[V textSetting](tooltip V) Self {
 // Badge displays short status text alongside the label.
 func (a *ActionBase[Self]) Badge[V textSetting](badge V) Self {
 	a.options.set("badge", MapProp(NewProp[string](badge), wire.TextOrNull))
+	return a.self
+}
+
+// BadgeColor sets the badge color.
+func (a *ActionBase[Self]) BadgeColor[V Color | func(ctx *Context) (Color, error) | Expression[Color]](color V) Self {
+	a.options.set("badgeColor", NewProp[Color](color))
 	return a.self
 }
 
@@ -203,13 +239,9 @@ func (a *ActionBase[Self]) PostToURL[V flagSetting](post V) Self {
 }
 
 // ResetFormAfterSubmit restores the opening state after success, retaining the
-// listed field paths. Pass an empty slice to reset every field or nil to disable.
-func (a *ActionBase[Self]) ResetFormAfterSubmit(retain []string) Self {
-	if retain == nil {
-		delete(a.options, "resetFormAfterSubmit")
-	} else {
-		a.options.set("resetFormAfterSubmit", slices.Clone(retain))
-	}
+// listed field paths.
+func (a *ActionBase[Self]) ResetFormAfterSubmit(retain ...string) Self {
+	a.options.set("resetFormAfterSubmit", append([]string{}, retain...))
 
 	return a.self
 }
@@ -241,6 +273,12 @@ func (a *ActionBase[Self]) FailureNotificationTitle[V textSetting](title V) Self
 // SuccessRedirectURL navigates to a trusted URL after success.
 func (a *ActionBase[Self]) SuccessRedirectURL[V textSetting](url V) Self {
 	a.options.set("successRedirectUrl", MapProp(NewProp[string](url), wire.TextOrNull))
+	return a.self
+}
+
+// FailureRedirectURL navigates to a trusted URL after a failure other than invalid input.
+func (a *ActionBase[Self]) FailureRedirectURL[V textSetting](url V) Self {
+	a.options.set("failureRedirectUrl", MapProp(NewProp[string](url), wire.TextOrNull))
 	return a.self
 }
 
@@ -331,10 +369,7 @@ func (a *ActionBase[Self]) CancelParentActionsOnClose[V bool | string](target V)
 // Schema sets read-only modal content or a required form for a writing action.
 // A typed nil removes the schema without changing FillForm.
 func (a *ActionBase[Self]) Schema[V []Component | *Schema](schema V) Self {
-	a.actionSchema = nil
-	if schema != nil {
-		a.actionSchema = fixedSchema(schema)
-	}
+	a.actionSchema = fixedSchema(schema)
 
 	return a.self
 }

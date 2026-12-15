@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::props::Prop;
 
 /// The viewport width from which a column count or span applies.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum Breakpoint {
@@ -23,6 +23,12 @@ pub enum Breakpoint {
     /// At least 96rem.
     #[serde(rename = "2xl")]
     TwoXl,
+}
+
+impl From<Breakpoint> for Prop<Breakpoint> {
+    fn from(breakpoint: Breakpoint) -> Self {
+        Self::fixed(breakpoint)
+    }
 }
 
 /// The space between a schema's immediate children, from `gap()` and `dense()`. Each is

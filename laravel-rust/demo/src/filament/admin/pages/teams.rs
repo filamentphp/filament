@@ -1,10 +1,10 @@
 use filament::IconPosition;
-use filament::actions::{Action, ActionGroup, ActionGroupItem, ActionSize, Modal, ModalWidth};
+use filament::actions::{Action, ActionGroup, ActionGroupItem, Modal, ModalWidth};
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::schemas::{Component, Method, Section, TableColumn, Text};
-use filament::{Color, Context, Heroicon, Page, Schema};
+use filament::{Color, Context, Heroicon, Page, Schema, Size};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
@@ -202,7 +202,7 @@ fn shortcuts() -> ActionGroup {
             Action::new("help")
                 .label("Help")
                 .outlined(true)
-                .size(ActionSize::Sm)
+                .size(Size::Small)
                 .badge("New")
                 .icon(Heroicon::ArrowRight)
                 .icon_position(IconPosition::After)

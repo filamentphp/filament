@@ -86,7 +86,7 @@ func teamShortcuts() *actions.ActionGroup {
 					Description("Preview an invitation without sending an email.").
 					Eyebrow("Team access").SubmitActionLabel("Invite").ExtraFooterActions(
 					actions.NewAction("another").Label("Invite and add another").Submit().
-						Arguments(map[string]any{"repeat": true}).ResetFormAfterSubmit([]string{}),
+						Arguments(map[string]any{"repeat": true}).ResetFormAfterSubmit(),
 				)).
 				SuccessNotificationTitle("Invitation prepared").
 				Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
@@ -109,8 +109,8 @@ func teamShortcuts() *actions.ActionGroup {
 				actions.NewAction("guide").Label("Team guide").Link().URL("/admin/teams?action=team-drafts-help").OpenURLInNewTab(true),
 			}),
 		}),
-		actions.NewAction("help").Label("Help").Outlined(true).Size("sm").Badge("New").
-			Icon(filament.HeroiconArrowRight).IconPosition("after").Tooltip("View team help").
+		actions.NewAction("help").Label("Help").Outlined(true).Size(filament.SizeSmall).Badge("New").
+			Icon(filament.HeroiconArrowRight).IconPosition(filament.IconPositionAfter).Tooltip("View team help").
 			Modal(actions.NewModal().Heading("View help?")).URL("/admin/teams?action=team-drafts-help").OpenURLInNewTab(true),
 		actions.NewAction("home").Label("Home").Link().URL("/admin/dashboard"),
 	})

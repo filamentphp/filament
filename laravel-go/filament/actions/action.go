@@ -25,9 +25,6 @@ func (a *Action) WithoutModal() *Action { return a.ActionBase.Modal(nil) }
 // Modal replaces the dialog, or immediately customizes a copy of the current
 // or default dialog. Returning nil keeps that copy.
 func (a *Action) Modal[V *Modal | func(*Modal) *Modal | func(*Modal)](modal V) *Action {
-	if modal == nil {
-		return a.ActionBase.Modal(nil)
-	}
 	if replacement, ok := any(modal).(*Modal); ok {
 		return a.ActionBase.Modal(replacement)
 	}

@@ -2,13 +2,18 @@
 
 namespace Filament\Actions;
 
+use BackedEnum;
 use Closure;
 use Filament\Actions\Concerns\RunsActions;
+use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
+use Filament\IconPosition;
+use Filament\IconSize;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Method;
+use Filament\Size;
 use LogicException;
 
 class Action extends ActionTrigger
@@ -28,6 +33,24 @@ class Action extends ActionTrigger
 
     /** @var array<string, mixed> */
     protected array $options = [];
+
+    /** @var array<string, bool | Expression<bool> | Closure> */
+    protected array $flags = [];
+
+    /** @var Size | string | Expression<Size | string | null> | Closure(mixed ...): (Size | string | null) | null */
+    protected Size | string | Expression | Closure | null $size = null;
+
+    /** @var IconSize | string | Expression<IconSize | string | null> | Closure(mixed ...): (IconSize | string | null) | null */
+    protected IconSize | string | Expression | Closure | null $iconSize = null;
+
+    /** @var IconPosition | string | Expression<IconPosition | string | null> | Closure(mixed ...): (IconPosition | string | null) | null */
+    protected IconPosition | string | Expression | Closure | null $iconPosition = null;
+
+    /** @var string | Expression<string | null> | Closure(mixed ...): ?string | null */
+    protected string | Expression | Closure | null $labeledFrom = null;
+
+    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
+    protected string | BackedEnum | Expression | Closure | null $badgeColor = null;
 
     protected ?string $modalLabel = null;
 
@@ -60,34 +83,62 @@ class Action extends ActionTrigger
         return $this;
     }
 
+    /** @param bool | Expression<bool> | Closure $condition */
+    protected function flag(string $name, bool | Expression | Closure $condition): static
+    {
+        $this->flags[$name] = $condition;
+
+        return $this;
+    }
+
     /** @param array<string, mixed> | Closure | null $arguments */
     public function arguments(array | Closure | null $arguments): static
     {
         return $this->option('arguments', $arguments);
     }
 
-    /** @param 'sm' | 'md' | 'lg' | null $size */
-    public function size(?string $size): static
+    /** @param Size | string | Expression<Size | string | null> | Closure | null $size */
+    public function size(Size | string | Expression | Closure | null $size): static
     {
-        return $this->option('size', $size);
+        $this->size = $size;
+
+        return $this;
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
     public function outlined(bool | Expression | Closure $condition = true): static
     {
-        return $this->option('outlined', $condition);
+        return $this->flag('outlined', $condition);
     }
 
-    /** @param 'before' | 'after' | null $position */
-    public function iconPosition(?string $position): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function hiddenLabel(bool | Expression | Closure $condition = true): static
     {
-        return $this->option('iconPosition', $position);
+        return $this->flag('hiddenLabel', $condition);
     }
 
-    /** @param 'sm' | 'md' | 'lg' | null $breakpoint */
-    public function labeledFrom(?string $breakpoint): static
+    /** @param IconPosition | string | Expression<IconPosition | string | null> | Closure | null $position */
+    public function iconPosition(IconPosition | string | Expression | Closure | null $position): static
     {
-        return $this->option('labeledFrom', $breakpoint);
+        $this->iconPosition = $position;
+
+        return $this;
+    }
+
+    /** @param IconSize | string | Expression<IconSize | string | null> | Closure | null $size */
+    public function iconSize(IconSize | string | Expression | Closure | null $size): static
+    {
+        $this->iconSize = $size;
+
+        return $this;
+    }
+
+    /** @param 'sm' | 'md' | 'lg' | 'xl' | '2xl' | Expression<string | null> | Closure | null $breakpoint */
+    public function labeledFrom(string | Expression | Closure | null $breakpoint): static
+    {
+        $this->labeledFrom = $breakpoint;
+
+        return $this;
     }
 
     public function tooltip(string | Expression | Closure | null $tooltip): static
@@ -95,9 +146,17 @@ class Action extends ActionTrigger
         return $this->option('tooltip', $tooltip);
     }
 
-    public function badge(string | Expression | Closure | null $badge): static
+    public function badge(string | int | float | Expression | Closure | null $badge): static
     {
         return $this->option('badge', $badge);
+    }
+
+    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null $color */
+    public function badgeColor(string | BackedEnum | Expression | Closure | null $color): static
+    {
+        $this->badgeColor = $color;
+
+        return $this;
     }
 
     /** @param list<string> | null $bindings */
@@ -106,14 +165,16 @@ class Action extends ActionTrigger
         return $this->option('keyBindings', $bindings);
     }
 
-    public function openUrlInNewTab(bool $condition = true): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function openUrlInNewTab(bool | Expression | Closure $condition = true): static
     {
-        return $this->option('openUrlInNewTab', $condition);
+        return $this->flag('openUrlInNewTab', $condition);
     }
 
-    public function postToUrl(bool $condition = true): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function postToUrl(bool | Expression | Closure $condition = true): static
     {
-        return $this->option('postToUrl', $condition);
+        return $this->flag('postToUrl', $condition);
     }
 
     /** @param list<string> | null $retain */
@@ -122,9 +183,10 @@ class Action extends ActionTrigger
         return $this->option('resetFormAfterSubmit', $retain);
     }
 
-    public function openFromUrl(bool $condition = true): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function openFromUrl(bool | Expression | Closure $condition = true): static
     {
-        return $this->option('openFromUrl', $condition);
+        return $this->flag('openFromUrl', $condition);
     }
 
     public function hiddenTrigger(bool $condition = true): static
@@ -147,6 +209,11 @@ class Action extends ActionTrigger
     public function successRedirectUrl(string | Expression | Closure | null $url): static
     {
         return $this->option('successRedirectUrl', $url);
+    }
+
+    public function failureRedirectUrl(string | Expression | Closure | null $url): static
+    {
+        return $this->option('failureRedirectUrl', $url);
     }
 
     /** @param string | Expression<string> | Closure $label */
@@ -283,10 +350,10 @@ class Action extends ActionTrigger
         return $this;
     }
 
-    public function close(): static
+    public function close(bool $condition = true): static
     {
         $this->action(null);
-        $this->closesSurface = true;
+        $this->closesSurface = $condition;
 
         return $this;
     }
@@ -325,11 +392,18 @@ class Action extends ActionTrigger
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $url */
-    public function url(string | Expression | Closure | null $url): static
+    /**
+     * @param  string | Expression<string> | Closure | null  $url
+     * @param  bool | Expression<bool> | Closure | null  $shouldOpenInNewTab
+     */
+    public function url(string | Expression | Closure | null $url, bool | Expression | Closure | null $shouldOpenInNewTab = null): static
     {
         $this->action(null);
         $this->url = $url;
+
+        if ($shouldOpenInNewTab !== null) {
+            $this->openUrlInNewTab($shouldOpenInNewTab);
+        }
 
         return $this;
     }
@@ -398,6 +472,30 @@ class Action extends ActionTrigger
         ];
     }
 
+    /**
+     * @param  BackedEnum | string | Expression<BackedEnum | string | null> | Closure(mixed ...): (BackedEnum | string | null)  $setting
+     * @param  list<string>  $choices
+     */
+    protected function resolveChoice(BackedEnum | string | Expression | Closure $setting, Context $context, string $prop, array $choices, string $name): ?string
+    {
+        $normalize = static function (mixed $value) use ($choices, $name): ?string {
+            $value = $value instanceof BackedEnum ? $value->value : $value;
+
+            if (($value !== null) && (! in_array($value, $choices, true))) {
+                throw new LogicException(sprintf('Unsupported %s [%s].', $name, var_export($value, true)));
+            }
+
+            return $value;
+        };
+
+        // Check every result an expression could send to the browser.
+        if ($setting instanceof Expression) {
+            $setting = $setting->mapResults($normalize);
+        }
+
+        return $normalize($context->prop($prop, $setting, $this));
+    }
+
     public function getProps(Context $context): array
     {
         $props = parent::getProps($context);
@@ -407,15 +505,33 @@ class Action extends ActionTrigger
         }
 
         foreach ($this->options as $name => $option) {
-            if ($name === 'outlined') {
-                /** @var bool | Expression<bool> | Closure $option */
-                $props[$name] = $this->evaluateBoolean($option, $context, $name);
-
-                continue;
-            }
-
             $value = $context->prop($name, $option, $this);
             $props[$name] = $name === 'arguments' ? (object) $value : $value;
+        }
+
+        foreach ($this->flags as $name => $condition) {
+            $props[$name] = $this->evaluateBoolean($condition, $context, $name);
+        }
+
+        if ($this->size !== null) {
+            $props['size'] = Size::resolve($this->size, $context, 'size', $this);
+        }
+
+        if ($this->iconSize !== null) {
+            $props['iconSize'] = $this->resolveChoice($this->iconSize, $context, 'iconSize', ['sm', 'md', 'lg'], 'action icon size');
+        }
+
+        if ($this->iconPosition !== null) {
+            $props['iconPosition'] = IconPosition::resolve($this->iconPosition, $context, 'iconPosition', $this);
+        }
+
+        if ($this->labeledFrom !== null) {
+            $props['labeledFrom'] = $this->resolveChoice($this->labeledFrom, $context, 'labeledFrom', ['sm', 'md', 'lg', 'xl', '2xl'], 'breakpoint');
+        }
+
+        if ($this->badgeColor !== null) {
+            $badgeColor = $context->prop('badgeColor', $this->badgeColor, $this);
+            $props['badgeColor'] = ($badgeColor === null) ? null : Color::resolveName($badgeColor, 'badge');
         }
 
         $hasModal = $this->hasModal();

@@ -104,9 +104,12 @@ export function Action({
     arguments: defaults,
     size,
     outlined,
+    hiddenLabel,
     iconPosition,
+    iconSize,
     labeledFrom,
     badge,
+    badgeColor,
     tooltip,
     keyBindings,
     extraAttributes,
@@ -117,6 +120,7 @@ export function Action({
     successNotificationTitle,
     failureNotificationTitle,
     successRedirectUrl,
+    failureRedirectUrl,
     label,
     actionName,
     modalLabel,
@@ -220,8 +224,11 @@ export function Action({
         const redirect = navigationUrl(successRedirectUrl)
         if (redirect && !skipRedirect) window.location.assign(redirect)
     }
-    const failed = () => {
+    const failed = (invalid: boolean) => {
         if (failureNotificationTitle) notify?.error(failureNotificationTitle)
+        const redirect = navigationUrl(failureRedirectUrl)
+        // Leave the page alone, so the user can correct invalid input.
+        if (redirect && !invalid) window.location.assign(redirect)
     }
 
     const identity = JSON.stringify([
@@ -311,6 +318,7 @@ export function Action({
         setError(null)
         let reportedByForm = false
         let detached = false
+        let invalid = false
 
         try {
             const invoke = async (): Promise<MethodResponse> => {
@@ -401,6 +409,7 @@ export function Action({
             if (!detached) executionSignal.throwIfAborted()
             if (hasValidationErrors(response)) {
                 if (!signal || detached) return
+                invalid = true
                 throw new Error(
                     'Correct the errors in the surrounding form before continuing.',
                 )
@@ -416,7 +425,7 @@ export function Action({
                 transition(response.replacement)
         } catch (failure) {
             if (!detached) executionSignal.throwIfAborted()
-            failed()
+            failed(invalid)
             const message =
                 failure instanceof Error
                     ? failure.message
@@ -525,7 +534,7 @@ export function Action({
                     dialogs?.get(address)?.canApply() ??
                     !latest.current.blocked,
                 succeeded,
-                failed,
+                failed: () => failed(false),
                 action:
                     action || safeUrl || submit || close
                         ? (signal, confirmation, submitArguments) =>
@@ -590,20 +599,21 @@ export function Action({
 
     if (hiddenTrigger) return null
 
+    const iconOnly = presentation === 'icon' || hiddenLabel
     const graphic = hasIcon(icon) ? (
         <Icon
             name={icon}
-            size={size}
-            className="fi-btn-icon"
-            fallback={
-                !group && (presentation === 'icon' || labeledFrom) ? text : null
+            size={
+                iconSize ?? (size === 'xs' ? 'sm' : size === 'xl' ? 'lg' : size)
             }
+            className="fi-btn-icon"
+            fallback={!group && (iconOnly || labeledFrom) ? text : null}
         />
     ) : null
     const content = (
         <>
             {iconPosition !== 'after' && graphic}
-            {(presentation !== 'icon' || !graphic || group) &&
+            {(!iconOnly || !graphic || group) &&
                 (labeledFrom && graphic && !group ? (
                     <span className="fi-btn-label" data-from={labeledFrom}>
                         {text}
@@ -612,7 +622,9 @@ export function Action({
                     text
                 ))}
             {iconPosition === 'after' && graphic}
-            {badge && <Badge color={buttonColor}>{badge}</Badge>}
+            {badge != null && badge !== '' && (
+                <Badge color={badgeColor ?? buttonColor}>{badge}</Badge>
+            )}
         </>
     )
     const scoped =
@@ -643,7 +655,7 @@ export function Action({
                 : ('solid' as const),
         className: [
             presentation === 'link' && 'fi-btn-link',
-            presentation === 'icon' && graphic && !group && 'fi-btn-icon-only',
+            iconOnly && graphic && !group && 'fi-btn-icon-only',
             extraAttributes?.class,
             scope.className,
         ]

@@ -22,6 +22,7 @@ use Filament\Forms\Set;
 use Filament\Heroicon;
 use Filament\IconPosition;
 use Filament\IconSize;
+use Filament\Size;
 use Filament\Infolists\Components\Entry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -1979,6 +1980,9 @@ class ConformanceFixture
                         Action::make('archive')->action(static fn (): string => 'Archived'),
                     ]))),
             Action::make('settings.preview')->action(Method::make(static fn (): string => 'Preview')),
+            Action::make('filter')->icon('heroicon-funnel')->hiddenLabel()->size(Size::Large)->iconSize(IconSize::Small)
+                ->iconPosition(IconPosition::After)->labeledFrom('xl')->badge('5')->badgeColor('success')
+                ->url('/admin/filters', shouldOpenInNewTab: true)->failureRedirectUrl('/admin/failed'),
         ]);
     }
 

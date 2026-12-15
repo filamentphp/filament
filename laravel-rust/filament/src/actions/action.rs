@@ -6,36 +6,18 @@ use std::mem;
 use std::sync::Arc;
 
 use laravel::rate_limit::{self, Limit};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::{Modal, ModalConfiguration};
-use crate::expression::Operand;
+use crate::expression::{Node, Operand};
 use crate::forms::Form;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
-    Component, CustomComponent, Method, MethodMode, NodeProps, Responsive, Schema, Span,
+    Breakpoint, Component, CustomComponent, Method, MethodMode, NodeProps, Responsive, Schema, Span,
 };
 use crate::tree::lock;
-use crate::{Color, Context, IconPosition};
-
-/// Button size or breakpoint at which a label appears.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ActionSize {
-    /// Small.
-    Sm,
-    /// Medium.
-    Md,
-    /// Large.
-    Lg,
-}
-
-impl From<ActionSize> for Prop<ActionSize> {
-    fn from(size: ActionSize) -> Self {
-        Self::fixed(size)
-    }
-}
+use crate::{Color, Context, IconPosition, IconSize, Size};
 
 #[derive(Clone, Debug, Default)]
 struct Lifecycle {
@@ -238,17 +220,23 @@ pub struct Action {
 
 crate::schemas::optional_settings!(Action, ActionSettings,
     /// Sets the button size.
-    size: ActionSize => "size",
+    size: Size => "size",
     /// Uses an outlined button.
     outlined: bool => "outlined",
+    /// Hides the visible label, which stays the accessible name.
+    hidden_label: bool => "hiddenLabel",
     /// Positions the icon relative to the label.
     icon_position: IconPosition => "iconPosition",
+    /// Sets the icon size: small, medium or large.
+    icon_size: IconSize => "iconSize",
     /// Shows the label from this breakpoint upwards.
-    labeled_from: ActionSize => "labeledFrom",
+    labeled_from: Breakpoint => "labeledFrom",
     /// Sets the tooltip.
-    tooltip: Option<String> => "tooltip",
+    tooltip: String => "tooltip",
     /// Sets the badge text.
-    badge: Option<String> => "badge",
+    badge: String => "badge",
+    /// Sets the badge color.
+    badge_color: Color => "badgeColor",
     /// Replaces keyboard shortcuts.
     key_bindings: Vec<String> => "keyBindings",
     /// Replaces additional HTML attributes.
@@ -260,11 +248,13 @@ crate::schemas::optional_settings!(Action, ActionSettings,
     /// Allows opening the dialog from the action query parameter.
     open_from_url: bool => "openFromUrl",
     /// Sets the successful action notification title.
-    success_notification_title: Option<String> => "successNotificationTitle",
+    success_notification_title: String => "successNotificationTitle",
     /// Sets the failed action notification title.
-    failure_notification_title: Option<String> => "failureNotificationTitle",
+    failure_notification_title: String => "failureNotificationTitle",
     /// Navigates after success.
-    success_redirect_url: Option<String> => "successRedirectUrl",
+    success_redirect_url: String => "successRedirectUrl",
+    /// Navigates after a failure other than invalid input.
+    failure_redirect_url: String => "failureRedirectUrl",
 );
 
 impl Action {
@@ -836,6 +826,7 @@ impl From<Action> for Component {
                             .await?;
                     }
                     props = optional.render(props, &context).await?;
+                    optional.check_choices(&props)?;
                     Ok(match operation {
                         Some(Operation::Call(method, repeater)) => {
                             let mut action =
@@ -854,5 +845,64 @@ impl From<Action> for Component {
                 }
             })
             .into()
+    }
+}
+
+impl ActionSettings {
+    /// Fails for an icon size or breakpoint the UI can't draw, including any result an
+    /// expression could send the browser.
+    fn check_choices(&self, props: &Props) -> laravel::Result<()> {
+        const ICON_SIZES: &[&str] = &["sm", "md", "lg"];
+        const BREAKPOINTS: &[&str] = &["sm", "md", "lg", "xl", "2xl"];
+
+        for (name, expression, choices) in [
+            (
+                "iconSize",
+                self.icon_size
+                    .as_ref()
+                    .and_then(|size| size.expression_node_at(&[])),
+                ICON_SIZES,
+            ),
+            (
+                "labeledFrom",
+                self.labeled_from
+                    .as_ref()
+                    .and_then(|from| from.expression_node_at(&[])),
+                BREAKPOINTS,
+            ),
+        ] {
+            if let Some(expression) = expression {
+                supported(&expression, choices, name)?;
+            }
+            if let Some(value) = props.values.get(name) {
+                supported(&Node::Value(value.clone()), choices, name)?;
+            }
+        }
+
+        Ok(())
+    }
+}
+
+fn supported(node: &Node, choices: &[&str], name: &str) -> laravel::Result<()> {
+    match node {
+        Node::Value(value)
+            if value.is_null() || value.as_str().is_some_and(|value| choices.contains(&value)) =>
+        {
+            Ok(())
+        }
+        Node::Value(value) => Err(laravel::Error::msg(format!("unsupported {name} {value}"))),
+        Node::If(_, then, otherwise) => {
+            supported(then, choices, name)?;
+            supported(otherwise, choices, name)
+        }
+        Node::Switch {
+            cases, otherwise, ..
+        } => {
+            for (_, then) in cases {
+                supported(then, choices, name)?;
+            }
+            supported(otherwise, choices, name)
+        }
+        _ => Ok(()),
     }
 }

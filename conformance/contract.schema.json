@@ -1932,12 +1932,17 @@
                 "size": {
                     "type": "string",
                     "enum": [
+                        "xs",
                         "sm",
                         "md",
-                        "lg"
+                        "lg",
+                        "xl"
                     ]
                 },
                 "outlined": {
+                    "type": "boolean"
+                },
+                "hiddenLabel": {
                     "type": "boolean"
                 },
                 "iconPosition": {
@@ -1947,12 +1952,22 @@
                         "after"
                     ]
                 },
-                "labeledFrom": {
+                "iconSize": {
                     "type": "string",
                     "enum": [
                         "sm",
                         "md",
                         "lg"
+                    ]
+                },
+                "labeledFrom": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
                     ]
                 },
                 "tooltip": {
@@ -1964,7 +1979,18 @@
                 "badge": {
                     "type": [
                         "string",
+                        "number",
                         "null"
+                    ]
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
                     ]
                 },
                 "keyBindings": {
@@ -2006,6 +2032,12 @@
                     ]
                 },
                 "successRedirectUrl": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "failureRedirectUrl": {
                     "type": [
                         "string",
                         "null"

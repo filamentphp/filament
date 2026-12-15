@@ -418,12 +418,15 @@ export interface ActionProps {
     /** Register the dialog without rendering a control. */
     hiddenTrigger?: true
     arguments?: Record<string, unknown>
-    size?: 'sm' | 'md' | 'lg'
+    size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
     outlined?: boolean
+    hiddenLabel?: boolean
     iconPosition?: 'before' | 'after'
-    labeledFrom?: 'sm' | 'md' | 'lg'
+    iconSize?: 'sm' | 'md' | 'lg'
+    labeledFrom?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
     tooltip?: string | null
-    badge?: string | null
+    badge?: string | number | null
+    badgeColor?: Color | null
     keyBindings?: string[]
     extraAttributes?: ExtraAttributes
     openUrlInNewTab?: boolean
@@ -435,6 +438,7 @@ export interface ActionProps {
     successNotificationTitle?: string | null
     failureNotificationTitle?: string | null
     successRedirectUrl?: string | null
+    failureRedirectUrl?: string | null
     /** Local key for dialogs and actions whose own key contains a dot. */
     actionName?: string
     modalLabel?: 'submit' | 'cancel'

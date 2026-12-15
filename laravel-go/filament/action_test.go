@@ -32,7 +32,7 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{actions.NewAction(""), "needs a key"},
 		{actions.NewActionGroup(""), "needs a key"},
 		{actions.NewActionGroup("tools").Actions([]filament.Component{schemas.NewText("Other")}), "only actions"},
-		{actions.NewAction("edit").ResetFormAfterSubmit([]string{}), "requires a submit"},
+		{actions.NewAction("edit").ResetFormAfterSubmit(), "requires a submit"},
 		{actions.NewAction("edit").Before(hook).Modal(actions.NewModal().Schema(dynamic)), "require an action handler"},
 		{actions.NewAction("edit").Action(handler).After(hook).URL("/admin"), "require an action handler"},
 		{actions.NewAction("edit").Submit().Before(hook), "require an action handler"},
@@ -77,10 +77,10 @@ func TestActionGroupsNestKeysAndPreserveOptionalSettings(t *testing.T) {
 	modal := actions.NewModal().Width("lg").StickyHeader(false).StickyFooter(true).CloseButton(true).
 		Alignment(filament.AlignmentCenter).SlideOverPosition("start").CloseByClickingAway(false).
 		CloseByEscaping(false).Autofocus(false).Icon("heroicon-plus").Eyebrow("Team access").
-		ExtraFooterActions(actions.NewAction("another").Submit().ResetFormAfterSubmit([]string{}).Arguments(map[string]any{"another": true}))
+		ExtraFooterActions(actions.NewAction("another").Submit().ResetFormAfterSubmit().Arguments(map[string]any{"another": true}))
 	client := newPage(t, actions.NewActionGroup("tools").Color(filament.ColorIndigo).Icon("heroicon-plus").Actions([]filament.Component{
 		actions.NewActionGroup("more").ButtonGroup(true).Actions([]filament.Component{
-			actions.NewAction("help").Size("sm").Outlined(true).IconPosition("after").LabeledFrom("md").
+			actions.NewAction("help").Size(filament.SizeSmall).Outlined(true).IconPosition(filament.IconPositionAfter).LabeledFrom("md").
 				Badge(func(*filament.Context) (string, error) { return "New", nil }).Tooltip("View help").KeyBindings("alt+h").
 				ExtraAttributes(map[string]string{"data-topic": "teams"}).OpenURLInNewTab(true).PostToURL(false).
 				URL("/").Modal(modal).Modal(func(modal *actions.Modal) { modal.SlideOver(true) }).OpenFromURL(true),
@@ -137,6 +137,17 @@ func TestActionsRejectInvalidColorNames(t *testing.T) {
 	_, err := actions.NewAction("view").Color(filament.Color("bad name")).Render(ctx)
 	if err == nil || !strings.Contains(err.Error(), "unsupported action color") {
 		t.Errorf("got %v, want unsupported action color", err)
+	}
+}
+
+func TestActionsRejectSizesAndBreakpointsTheUICannotDraw(t *testing.T) {
+	for name, action := range map[string]*actions.Action{
+		"icon size":             actions.NewAction("filter").Icon("heroicon-funnel").IconSize(filament.IconSizeExtraLarge),
+		"expression breakpoint": actions.NewAction("filter").LabeledFrom(filament.When(filament.State("compact").Is(true), "tablet", "md")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			newPage(t, action).Get(editPage).AssertServerError()
+		})
 	}
 }
 

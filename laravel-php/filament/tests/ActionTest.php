@@ -13,6 +13,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Heroicon;
+use Filament\IconSize;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
@@ -94,6 +95,26 @@ it('resolves string-backed icons on actions, groups and dialogs', function (): v
 
     expect(fn () => Action::make('invite')->icon(NumericIcon::Invite)->getProps(app(Context::class)))
         ->toThrow(LogicException::class, 'string-backed enum');
+});
+
+it('rejects trigger sizes and breakpoints the UI cannot draw, including expression results', function (): void {
+    $context = app(Context::class);
+
+    expect(fn () => Action::make('filter')->icon('heroicon-funnel')->iconSize(IconSize::ExtraLarge)->getProps($context))
+        ->toThrow(LogicException::class, 'Unsupported action icon size')
+        ->and(fn () => Action::make('filter')->labeledFrom(Expression::when(Expression::state('compact')->is(true), then: 'tablet', otherwise: 'md'))->getProps($context))
+        ->toThrow(LogicException::class, "Unsupported breakpoint ['tablet']")
+        ->and(fn () => Action::make('filter')->size('huge')->getProps($context))
+        ->toThrow(LogicException::class, 'Unsupported size');
+});
+
+it('leaves `url()` and `close()` settings replaceable by later calls', function (): void {
+    $context = app(Context::class);
+    $props = Action::make('docs')->url('/docs', shouldOpenInNewTab: true)->url('/help')->getProps($context);
+    $closed = Action::make('dismiss')->close()->close(false)->getProps($context);
+
+    expect($props)->toMatchArray(['url' => '/help', 'openUrlInNewTab' => true])
+        ->and($closed)->not->toHaveKey('close');
 });
 
 it('omits only the dialog trigger without hiding its content from preparation', function (): void {

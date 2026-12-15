@@ -1,10 +1,10 @@
-use filament::SlideOverPosition;
 use filament::actions::{Action, ActionGroup, Modal, ModalWidth};
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::TextEntry;
-use filament::schemas::{Component, Method, Section, Text};
+use filament::schemas::{Breakpoint, Component, Method, Section, Text};
 use filament::{Alignment, Color, Context, Page, Schema};
+use filament::{IconPosition, IconSize, Size, SlideOverPosition};
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -262,6 +262,19 @@ pub(super) fn page() -> Page {
             .action(Method::new(|_: Context, _: IgnoredAny| async {
                 Ok("Preview")
             }))
+            .into(),
+        Action::new("filter")
+            .icon("heroicon-funnel")
+            .hidden_label(true)
+            .size(Size::Large)
+            .icon_size(IconSize::Small)
+            .icon_position(IconPosition::After)
+            .labeled_from(Breakpoint::Xl)
+            .badge("5")
+            .badge_color(Color::Success)
+            .url("/admin/filters")
+            .open_url_in_new_tab(true)
+            .failure_redirect_url("/admin/failed")
             .into(),
     ])
 }
