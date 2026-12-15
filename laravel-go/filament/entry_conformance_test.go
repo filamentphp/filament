@@ -16,13 +16,13 @@ func textEntriesConformancePage() *filament.Page {
 
 	return filament.NewPage("text-entries").Content(filament.NewSchema([]filament.Component{
 		infolists.NewTextEntry("published_at").Key("date").Date(),
-		infolists.NewTextEntry("published_at").Key("dateTime").DateTime("2006-01-02 15:04").Timezone("America/New_York"),
-		infolists.NewTextEntry("total").Numeric(infolists.DecimalPlaces(2)).Color(filament.ColorSuccess).URL("/totals"),
+		infolists.NewTextEntry("published_at").Key("dateTime").DateTime().DateTimeFormat("2006-01-02 15:04").Timezone("America/New_York"),
+		infolists.NewTextEntry("total").Numeric().NumericDecimalPlaces(2).Color(filament.ColorSuccess).URL("/totals"),
 		infolists.NewTextEntry("total").Key("separators").
-			Numeric(infolists.DecimalPlaces(2), infolists.DecimalSeparator(","), infolists.ThousandsSeparator(".")),
-		infolists.NewTextEntry("price").Money("eur", infolists.DivideBy(100)),
-		infolists.NewTextEntry("bio").Limit(10, "...").Prefix("By ").Suffix("!"),
-		infolists.NewTextEntry("bio").Key("words").Words(3, " (more)"),
+			Numeric().NumericDecimalPlaces(2).NumericDecimalSeparator(",").NumericThousandsSeparator("."),
+		infolists.NewTextEntry("price").Money("eur").MoneyDivideBy(100),
+		infolists.NewTextEntry("bio").Limit(10).Prefix("By ").Suffix("!"),
+		infolists.NewTextEntry("bio").Key("words").Words(3).WordsEnd(" (more)"),
 		infolists.NewTextEntry("status").
 			FormatStateUsing(func(_ *filament.Context, state any) (string, error) {
 				text := fmt.Sprint(state)

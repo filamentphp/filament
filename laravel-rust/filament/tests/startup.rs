@@ -583,24 +583,28 @@ async fn text_entry_settings_the_server_resolves_reject_expressions() {
             "prefix() takes text or a closure",
         ),
         (
-            TextEntry::new("bio").limit(10, when(wide(), "…", "...")),
-            "limit() takes values or closures",
+            TextEntry::new("bio")
+                .limit(10)
+                .limit_end(when(wide(), "…", "...")),
+            "limit_end() take values or closures",
         ),
         (
-            TextEntry::new("at").date(when(wide(), "%Y".to_owned(), "%y".to_owned()), None),
-            "date format and timezone take text or a closure",
+            TextEntry::new("at")
+                .date()
+                .date_format(when(wide(), "%Y".to_owned(), "%y".to_owned())),
+            "date formats take text or a closure",
         ),
         (
-            TextEntry::new("at").since_tooltip(when(
+            TextEntry::new("at").since_tooltip().timezone(when(
                 wide(),
                 "UTC".to_owned(),
                 "Asia/Tokyo".to_owned(),
             )),
-            "date format and timezone take text or a closure",
+            "timezone() takes text or a closure",
         ),
         (
-            TextEntry::new("price").money(when(wide(), "eur", "usd"), 0, None),
-            "money() takes values or closures",
+            TextEntry::new("price").money(when(wide(), "eur", "usd")),
+            "money() takes text or a closure",
         ),
     ] {
         let page = Page::new("settings").content(Schema::new([entry]));

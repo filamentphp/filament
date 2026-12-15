@@ -3,7 +3,6 @@ package infolists
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -27,10 +26,15 @@ type TextEntry struct {
 
 	formatState           func(ctx *filament.Context, state any) (any, error)
 	timezone              filament.Prop[string]
-	characterLimit        int
-	characterLimitEnd     string
-	wordLimit             int
-	wordLimitEnd          string
+	dateFormats           dateFormats
+	tooltipDateFormats    dateFormats
+	numeric               numberFormat
+	moneyDivideBy         filament.Prop[int]
+	moneyDecimalPlaces    *filament.Prop[int]
+	characterLimit        filament.Prop[int]
+	characterLimitEnd     filament.Prop[string]
+	wordLimit             filament.Prop[int]
+	wordLimitEnd          filament.Prop[string]
 	prefix                filament.Prop[string]
 	suffix                filament.Prop[string]
 	html                  filament.Prop[bool]
@@ -59,72 +63,43 @@ type TextEntry struct {
 
 var _ filament.EntryStateNormalizer = (*TextEntry)(nil)
 
-// NumberOption configures [TextEntry.Numeric].
-type NumberOption interface {
-	applyNumber(format *numberFormat)
-}
-
-// MoneyOption configures [TextEntry.Money].
-type MoneyOption interface {
-	applyMoney(format *moneyFormat)
-}
-
+// numberFormat holds the settings [TextEntry.Numeric] reads. Nil leaves one unset.
 type numberFormat struct {
-	decimalPlaces      *int
-	maxDecimalPlaces   *int
-	decimalSeparator   *string
-	thousandsSeparator *string
+	decimalPlaces      *filament.Prop[int]
+	maxDecimalPlaces   *filament.Prop[int]
+	decimalSeparator   *filament.Prop[string]
+	thousandsSeparator *filament.Prop[string]
 }
 
-type moneyFormat struct {
-	decimalPlaces *int
-	divideBy      int
+// dateKind selects a date format, or Since for a time relative to now.
+type dateKind int
+
+const (
+	dateKindDate dateKind = iota
+	dateKindDateTime
+	dateKindTime
+	dateKindSince
+)
+
+// dateFormats holds the layouts set for each date format. Empty uses the default.
+type dateFormats struct {
+	date, dateTime, time filament.Prop[string]
 }
 
-type numberOption func(format *numberFormat)
+// layout returns the layout for kind, or false for a time relative to now.
+func (f dateFormats) layout(ctx *filament.Context, kind dateKind) (string, bool, error) {
+	setting, fallback := f.date, "Jan 2, 2006"
+	switch kind {
+	case dateKindDateTime:
+		setting, fallback = f.dateTime, "Jan 2, 2006 15:04:05"
+	case dateKindTime:
+		setting, fallback = f.time, "15:04:05"
+	case dateKindSince:
+		return "", false, nil
+	}
+	layout, err := setting.Resolve(ctx)
 
-func (o numberOption) applyNumber(format *numberFormat) { o(format) }
-
-type moneyOption func(format *moneyFormat)
-
-func (o moneyOption) applyMoney(format *moneyFormat) { o(format) }
-
-// DecimalPlacesOption is both a [NumberOption] and a [MoneyOption].
-type DecimalPlacesOption int
-
-func (o DecimalPlacesOption) applyNumber(format *numberFormat) {
-	places := int(o)
-	format.decimalPlaces = &places
-}
-
-func (o DecimalPlacesOption) applyMoney(format *moneyFormat) {
-	places := int(o)
-	format.decimalPlaces = &places
-}
-
-// DecimalPlaces shows exactly this many decimal places, in [TextEntry.Numeric] or [TextEntry.Money].
-func DecimalPlaces(places int) DecimalPlacesOption { return DecimalPlacesOption(places) }
-
-// MaxDecimalPlaces shows up to this many decimal places, without trailing
-// zeros. It takes precedence over [DecimalPlaces].
-func MaxDecimalPlaces(places int) NumberOption {
-	return numberOption(func(format *numberFormat) { format.maxDecimalPlaces = &places })
-}
-
-// DecimalSeparator replaces the decimal point.
-func DecimalSeparator(separator string) NumberOption {
-	return numberOption(func(format *numberFormat) { format.decimalSeparator = &separator })
-}
-
-// ThousandsSeparator replaces the comma between thousands, or removes it when empty.
-func ThousandsSeparator(separator string) NumberOption {
-	return numberOption(func(format *numberFormat) { format.thousandsSeparator = &separator })
-}
-
-// DivideBy divides an amount before [TextEntry.Money] formats it, such as by
-// 100 for cents. Zero leaves it unchanged.
-func DivideBy(divisor int) MoneyOption {
-	return moneyOption(func(format *moneyFormat) { format.divideBy = divisor })
+	return cmp.Or(layout, fallback), true, err
 }
 
 // numericText matches the strings PHP's `is_numeric()` accepts in decimal notation.
@@ -136,8 +111,10 @@ var dateLayouts = []string{time.DateTime, time.DateOnly, time.RFC3339Nano}
 // NewTextEntry returns a text entry whose name supplies the default label and lookup path.
 func NewTextEntry(name string) *TextEntry {
 	entry := &TextEntry{
-		iconPosition: filament.NewProp[filament.IconPosition](filament.IconPositionBefore),
-		wrap:         filament.NewProp[bool](true),
+		iconPosition:      filament.NewProp[filament.IconPosition](filament.IconPositionBefore),
+		wrap:              filament.NewProp[bool](true),
+		characterLimitEnd: filament.NewProp[string]("..."),
+		wordLimitEnd:      filament.NewProp[string]("..."),
 	}
 	entry.EntryBase = filament.NewEntryBase(entry, name)
 
@@ -158,56 +135,98 @@ func (e *TextEntry) FormatStateUsing(format func(ctx *filament.Context, state an
 }
 
 // Date formats a time, a `2006-01-02 15:04:05`, date-only or RFC 3339 text,
-// or a Unix timestamp in the entry's [TextEntry.Timezone], with an optional
-// Go layout that defaults to `Jan 2, 2006`. Other values stay unchanged.
-func (e *TextEntry) Date(layout ...string) *TextEntry {
-	e.formatState = e.dateFormatter(layoutFormatter(layout, "Jan 2, 2006"))
+// or a Unix timestamp in the entry's [TextEntry.Timezone], by default with
+// the layout `Jan 2, 2006`. Other values stay unchanged.
+func (e *TextEntry) Date() *TextEntry {
+	e.formatState = e.dateFormatter(&e.dateFormats, dateKindDate)
 
 	return e
 }
 
-// DateTime formats a date like [TextEntry.Date], with a layout that defaults to `Jan 2, 2006 15:04:05`.
-func (e *TextEntry) DateTime(layout ...string) *TextEntry {
-	e.formatState = e.dateFormatter(layoutFormatter(layout, "Jan 2, 2006 15:04:05"))
+// DateFormat sets the Go layout for [TextEntry.Date].
+func (e *TextEntry) DateFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
+	e.dateFormats.date = filament.NewProp[string](layout)
 
 	return e
 }
 
-// Time formats a date like [TextEntry.Date], with a layout that defaults to `15:04:05`.
-func (e *TextEntry) Time(layout ...string) *TextEntry {
-	e.formatState = e.dateFormatter(layoutFormatter(layout, "15:04:05"))
+// DateTime formats a date like [TextEntry.Date], by default with the layout `Jan 2, 2006 15:04:05`.
+func (e *TextEntry) DateTime() *TextEntry {
+	e.formatState = e.dateFormatter(&e.dateFormats, dateKindDateTime)
+
+	return e
+}
+
+// DateTimeFormat sets the Go layout for [TextEntry.DateTime].
+func (e *TextEntry) DateTimeFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
+	e.dateFormats.dateTime = filament.NewProp[string](layout)
+
+	return e
+}
+
+// Time formats a date like [TextEntry.Date], by default with the layout `15:04:05`.
+func (e *TextEntry) Time() *TextEntry {
+	e.formatState = e.dateFormatter(&e.dateFormats, dateKindTime)
+
+	return e
+}
+
+// TimeFormat sets the Go layout for [TextEntry.Time].
+func (e *TextEntry) TimeFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
+	e.dateFormats.time = filament.NewProp[string](layout)
 
 	return e
 }
 
 // Since describes a date relative to now, such as `2 days ago`.
 func (e *TextEntry) Since() *TextEntry {
-	e.formatState = e.dateFormatter(formatSince)
+	e.formatState = e.dateFormatter(&e.dateFormats, dateKindSince)
 
 	return e
 }
 
 // DateTooltip sets the tooltip to the date, formatted like [TextEntry.Date].
-func (e *TextEntry) DateTooltip(layout ...string) *TextEntry {
-	return e.dateTooltip(layoutFormatter(layout, "Jan 2, 2006"))
+func (e *TextEntry) DateTooltip() *TextEntry {
+	return e.dateTooltip(dateKindDate)
+}
+
+// DateTooltipFormat sets the Go layout for [TextEntry.DateTooltip].
+func (e *TextEntry) DateTooltipFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
+	e.tooltipDateFormats.date = filament.NewProp[string](layout)
+
+	return e
 }
 
 // DateTimeTooltip sets the tooltip to the date, formatted like [TextEntry.DateTime].
-func (e *TextEntry) DateTimeTooltip(layout ...string) *TextEntry {
-	return e.dateTooltip(layoutFormatter(layout, "Jan 2, 2006 15:04:05"))
+func (e *TextEntry) DateTimeTooltip() *TextEntry {
+	return e.dateTooltip(dateKindDateTime)
+}
+
+// DateTimeTooltipFormat sets the Go layout for [TextEntry.DateTimeTooltip].
+func (e *TextEntry) DateTimeTooltipFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
+	e.tooltipDateFormats.dateTime = filament.NewProp[string](layout)
+
+	return e
 }
 
 // TimeTooltip sets the tooltip to the date, formatted like [TextEntry.Time].
-func (e *TextEntry) TimeTooltip(layout ...string) *TextEntry {
-	return e.dateTooltip(layoutFormatter(layout, "15:04:05"))
+func (e *TextEntry) TimeTooltip() *TextEntry {
+	return e.dateTooltip(dateKindTime)
+}
+
+// TimeTooltipFormat sets the Go layout for [TextEntry.TimeTooltip].
+func (e *TextEntry) TimeTooltipFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
+	e.tooltipDateFormats.time = filament.NewProp[string](layout)
+
+	return e
 }
 
 // SinceTooltip sets the tooltip to the date relative to now, like [TextEntry.Since].
 func (e *TextEntry) SinceTooltip() *TextEntry {
-	return e.dateTooltip(formatSince)
+	return e.dateTooltip(dateKindSince)
 }
 
-// Timezone sets the IANA time zone that dates display in, UTC by default.
+// Timezone sets the IANA time zone that dates and date tooltips display in, UTC by default.
 func (e *TextEntry) Timezone[V string | func(ctx *filament.Context) (string, error)](timezone V) *TextEntry {
 	e.timezone = filament.NewProp[string](timezone)
 
@@ -215,61 +234,125 @@ func (e *TextEntry) Timezone[V string | func(ctx *filament.Context) (string, err
 }
 
 // Numeric formats a number, or numeric text, in English with commas between
-// thousands. Without options, it shows up to three decimal places. Other
-// values stay unchanged.
-func (e *TextEntry) Numeric(options ...NumberOption) *TextEntry {
-	var format numberFormat
-	for _, option := range options {
-		option.applyNumber(&format)
-	}
-	e.formatState = func(_ *filament.Context, state any) (any, error) {
+// thousands and up to three decimal places. Other values stay unchanged.
+func (e *TextEntry) Numeric() *TextEntry {
+	e.formatState = func(ctx *filament.Context, state any) (any, error) {
 		value, ok := numericValue(state)
 		if !ok {
 			return state, nil
 		}
 
-		return format.number(value), nil
+		return e.numeric.number(ctx, value)
 	}
+
+	return e
+}
+
+// NumericDecimalPlaces shows exactly this many decimal places in [TextEntry.Numeric].
+func (e *TextEntry) NumericDecimalPlaces[V int | func(ctx *filament.Context) (int, error)](places V) *TextEntry {
+	e.numeric.decimalPlaces = new(filament.NewProp[int](places))
+
+	return e
+}
+
+// NumericDecimalSeparator replaces the decimal point in [TextEntry.Numeric].
+func (e *TextEntry) NumericDecimalSeparator[V string | func(ctx *filament.Context) (string, error)](separator V) *TextEntry {
+	e.numeric.decimalSeparator = new(filament.NewProp[string](separator))
+
+	return e
+}
+
+// NumericThousandsSeparator replaces the comma between thousands in
+// [TextEntry.Numeric]. Empty text removes it.
+func (e *TextEntry) NumericThousandsSeparator[V string | func(ctx *filament.Context) (string, error)](separator V) *TextEntry {
+	e.numeric.thousandsSeparator = new(filament.NewProp[string](separator))
+
+	return e
+}
+
+// NumericMaxDecimalPlaces shows up to this many decimal places in
+// [TextEntry.Numeric], without trailing zeros. It takes precedence over
+// [TextEntry.NumericDecimalPlaces].
+func (e *TextEntry) NumericMaxDecimalPlaces[V int | func(ctx *filament.Context) (int, error)](places V) *TextEntry {
+	e.numeric.maxDecimalPlaces = new(filament.NewProp[int](places))
 
 	return e
 }
 
 // Money formats a number as an amount of the ISO 4217 currency, USD when
-// empty, in English, with the [DivideBy] and [DecimalPlaces] options. Other
-// values stay unchanged.
-func (e *TextEntry) Money(currency string, options ...MoneyOption) *TextEntry {
-	var format moneyFormat
-	for _, option := range options {
-		option.applyMoney(&format)
-	}
-	currency = strings.ToUpper(cmp.Or(currency, "usd"))
-	e.formatState = func(_ *filament.Context, state any) (any, error) {
+// empty, in English with the currency's decimal places. Other values stay
+// unchanged.
+func (e *TextEntry) Money[V string | func(ctx *filament.Context) (string, error)](currency V) *TextEntry {
+	setting := filament.NewProp[string](currency)
+	e.formatState = func(ctx *filament.Context, state any) (any, error) {
 		value, ok := numericValue(state)
 		if !ok {
 			return state, nil
 		}
-		if format.divideBy != 0 {
-			value /= float64(format.divideBy)
+		currency, err := setting.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		divideBy, err := e.moneyDivideBy.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if divideBy != 0 {
+			value /= float64(divideBy)
+		}
+		decimalPlaces, err := resolveSet(ctx, e.moneyDecimalPlaces)
+		if err != nil {
+			return nil, err
 		}
 
-		return formatMoney(value, currency, format.decimalPlaces), nil
+		return formatMoney(value, strings.ToUpper(cmp.Or(currency, "usd")), decimalPlaces), nil
 	}
 
 	return e
 }
 
-// Limit shortens each value to length characters, adding end when it
-// removes any. Zero removes the limit. HTML and Markdown are never shortened.
-func (e *TextEntry) Limit(length int, end string) *TextEntry {
-	e.characterLimit, e.characterLimitEnd = length, end
+// MoneyDivideBy divides an amount before [TextEntry.Money] formats it, such
+// as by 100 for cents. Zero leaves it unchanged.
+func (e *TextEntry) MoneyDivideBy[V int | func(ctx *filament.Context) (int, error)](divisor V) *TextEntry {
+	e.moneyDivideBy = filament.NewProp[int](divisor)
 
 	return e
 }
 
-// Words shortens each value to count words, adding end when it removes
-// any. Zero removes the limit. HTML and Markdown are never shortened.
-func (e *TextEntry) Words(count int, end string) *TextEntry {
-	e.wordLimit, e.wordLimitEnd = count, end
+// MoneyDecimalPlaces shows this many decimal places in [TextEntry.Money]
+// instead of the currency's.
+func (e *TextEntry) MoneyDecimalPlaces[V int | func(ctx *filament.Context) (int, error)](places V) *TextEntry {
+	e.moneyDecimalPlaces = new(filament.NewProp[int](places))
+
+	return e
+}
+
+// Limit shortens each value to length characters, adding [TextEntry.LimitEnd]
+// when it removes any. Zero removes the limit. HTML and Markdown are never shortened.
+func (e *TextEntry) Limit[V int | func(ctx *filament.Context) (int, error)](length V) *TextEntry {
+	e.characterLimit = filament.NewProp[int](length)
+
+	return e
+}
+
+// LimitEnd sets the text [TextEntry.Limit] adds, `...` by default.
+func (e *TextEntry) LimitEnd[V string | func(ctx *filament.Context) (string, error)](end V) *TextEntry {
+	e.characterLimitEnd = filament.NewProp[string](end)
+
+	return e
+}
+
+// Words shortens each value to count words, adding [TextEntry.WordsEnd] when
+// it removes any. Zero removes the limit. HTML and Markdown are never shortened.
+func (e *TextEntry) Words[V int | func(ctx *filament.Context) (int, error)](count V) *TextEntry {
+	e.wordLimit = filament.NewProp[int](count)
+
+	return e
+}
+
+// WordsEnd sets the text [TextEntry.Words] adds, `...` by default.
+func (e *TextEntry) WordsEnd[V string | func(ctx *filament.Context) (string, error)](end V) *TextEntry {
+	e.wordLimitEnd = filament.NewProp[string](end)
 
 	return e
 }
@@ -474,7 +557,7 @@ func (e *TextEntry) LocalItemSupport() filament.LocalItemSupport {
 // DisplaysStateInBrowser reports whether the entry sends its state without
 // formatting it on the server.
 func (e *TextEntry) DisplaysStateInBrowser() bool {
-	return e.formatState == nil && !isSet(e.separator) && e.characterLimit == 0 && e.wordLimit == 0 &&
+	return e.formatState == nil && !isSet(e.separator) && !isPositive(e.characterLimit) && !isPositive(e.wordLimit) &&
 		!isSet(e.prefix) && !isSet(e.suffix) && !isSet(e.copyableState)
 }
 
@@ -740,11 +823,24 @@ func (e *TextEntry) formatItem(ctx *filament.Context, value any, formatted bool)
 	}
 
 	if !formatted {
-		if e.characterLimit > 0 {
-			text = str.LimitWith(text, e.characterLimit, e.characterLimitEnd)
-		}
-		if e.wordLimit > 0 {
-			text = str.WordsWith(text, e.wordLimit, e.wordLimitEnd)
+		for _, limit := range []struct {
+			count   filament.Prop[int]
+			end     filament.Prop[string]
+			shorten func(text string, count int, end string) string
+		}{{e.characterLimit, e.characterLimitEnd, str.LimitWith}, {e.wordLimit, e.wordLimitEnd, str.WordsWith}} {
+			count, err := limit.count.Resolve(ctx)
+			if err != nil || count <= 0 {
+				if err != nil {
+					return item, err
+				}
+
+				continue
+			}
+			end, err := limit.end.Resolve(ctx)
+			if err != nil {
+				return item, err
+			}
+			text = limit.shorten(text, count, end)
 		}
 	}
 	item.Text = text
@@ -798,7 +894,7 @@ func (e *TextEntry) normalizeItem(state any) (any, error) {
 	return nil, fmt.Errorf("filament: text entry %q requires text, a finite number, a bool, a time, a list of them or nil, got %T", e.EntryName(), state)
 }
 
-func (e *TextEntry) dateFormatter(format func(ctx context.Context, moment time.Time) string) func(ctx *filament.Context, state any) (any, error) {
+func (e *TextEntry) dateFormatter(formats *dateFormats, kind dateKind) func(ctx *filament.Context, state any) (any, error) {
 	return func(ctx *filament.Context, state any) (any, error) {
 		moment, ok := parseTime(state)
 		if !ok {
@@ -812,13 +908,20 @@ func (e *TextEntry) dateFormatter(format func(ctx context.Context, moment time.T
 		if err != nil {
 			return nil, fmt.Errorf("filament: text entry %q timezone: %w", e.EntryName(), err)
 		}
+		layout, hasLayout, err := formats.layout(ctx, kind)
+		if err != nil {
+			return nil, err
+		}
+		if !hasLayout {
+			return formatSince(ctx, moment.In(location)), nil
+		}
 
-		return format(ctx, moment.In(location)), nil
+		return moment.In(location).Format(layout), nil
 	}
 }
 
-func (e *TextEntry) dateTooltip(format func(ctx context.Context, moment time.Time) string) *TextEntry {
-	formatter := e.dateFormatter(format)
+func (e *TextEntry) dateTooltip(kind dateKind) *TextEntry {
+	formatter := e.dateFormatter(&e.tooltipDateFormats, kind)
 
 	return e.Tooltip(func(ctx *filament.Context) (string, error) {
 		tooltip, err := formatter(ctx, ctx.EntryState())
@@ -828,17 +931,6 @@ func (e *TextEntry) dateTooltip(format func(ctx context.Context, moment time.Tim
 
 		return stringify(tooltip)
 	})
-}
-
-func layoutFormatter(layout []string, fallback string) func(ctx context.Context, moment time.Time) string {
-	if len(layout) > 1 {
-		panic("filament: date formats take at most one layout")
-	}
-	if len(layout) == 1 {
-		fallback = layout[0]
-	}
-
-	return func(_ context.Context, moment time.Time) string { return moment.Format(fallback) }
 }
 
 // parseTime reads a time, a Unix timestamp, or text in one of the date
@@ -905,22 +997,49 @@ func numericValue(state any) (float64, bool) {
 
 // number formats value like PHP's `Number::format()` in English, which shows
 // up to three decimal places unless told otherwise, rounding half to even.
-func (f numberFormat) number(value float64) string {
+func (f numberFormat) number(ctx *filament.Context, value float64) (string, error) {
+	maxDecimalPlaces, err := resolveSet(ctx, f.maxDecimalPlaces)
+	if err != nil {
+		return "", err
+	}
+	decimalPlaces, err := resolveSet(ctx, f.decimalPlaces)
+	if err != nil {
+		return "", err
+	}
+	decimalSeparator, err := resolveSet(ctx, f.decimalSeparator)
+	if err != nil {
+		return "", err
+	}
+	thousandsSeparator, err := resolveSet(ctx, f.thousandsSeparator)
+	if err != nil {
+		return "", err
+	}
+
 	var text string
 	switch {
-	case f.maxDecimalPlaces != nil:
-		text = formatNumber(value, 0, *f.maxDecimalPlaces)
-	case f.decimalPlaces != nil:
-		text = formatNumber(value, *f.decimalPlaces, *f.decimalPlaces)
+	case maxDecimalPlaces != nil:
+		text = formatNumber(value, 0, *maxDecimalPlaces)
+	case decimalPlaces != nil:
+		text = formatNumber(value, *decimalPlaces, *decimalPlaces)
 	default:
 		text = formatNumber(value, 0, 3)
 	}
 
-	if f.decimalSeparator == nil && f.thousandsSeparator == nil {
-		return text
+	if decimalSeparator == nil && thousandsSeparator == nil {
+		return text, nil
 	}
 
-	return strings.NewReplacer(",", valueOr(f.thousandsSeparator, ","), ".", valueOr(f.decimalSeparator, ".")).Replace(text)
+	return strings.NewReplacer(",", valueOr(thousandsSeparator, ","), ".", valueOr(decimalSeparator, ".")).Replace(text), nil
+}
+
+// resolveSet resolves a setting that may be unset, returning nil when it is.
+func resolveSet[T any](ctx *filament.Context, setting *filament.Prop[T]) (*T, error) {
+	if setting == nil {
+		return nil, nil
+	}
+	value, err := setting.Resolve(ctx)
+
+	return &value, err
 }
 
 func valueOr(value *string, fallback string) string {
@@ -1013,6 +1132,12 @@ func positive(ctx *filament.Context, setting filament.Prop[int], description str
 	}
 
 	return value, err
+}
+
+func isPositive(setting filament.Prop[int]) bool {
+	value, fixed := setting.Value()
+
+	return !fixed || value > 0
 }
 
 func isSet(setting filament.Prop[string]) bool {

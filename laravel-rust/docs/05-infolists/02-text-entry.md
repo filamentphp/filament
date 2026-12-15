@@ -113,22 +113,23 @@ Formatting runs on the server. Other callbacks, such as `color()` and `tooltip()
 
 ### Date formatting
 
-You may use the `date()`, `date_time()` and `time()` methods to format the entry's state using [strftime formatting tokens](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html). They format `YYYY-MM-DD HH:MM:SS` strings (read as UTC), RFC 3339 strings and Unix timestamps. Other values display unchanged. Pass `None` for the default format, `%b %-d, %Y`, `%b %-d, %Y %H:%M:%S` or `%H:%M:%S`:
+You may use the `date()`, `date_time()` and `time()` methods to format the entry's state. They read `YYYY-MM-DD HH:MM:SS` strings (read as UTC), RFC 3339 strings and Unix timestamps. Other values display unchanged:
 
 ```rust
 use filament::infolists::TextEntry;
 
 TextEntry::new("created_at")
-    .date_time(None, None)
+    .date_time()
 ```
 
-You may pass a custom format to any of them:
+They default to the `%b %-d, %Y`, `%b %-d, %Y %H:%M:%S` and `%H:%M:%S` formats. You may set a custom [strftime format](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html) with `date_format()`, `date_time_format()` or `time_format()`:
 
 ```rust
 use filament::infolists::TextEntry;
 
 TextEntry::new("created_at")
-    .date_time("%b %-d, %Y %H:%M", None)
+    .date_time()
+    .date_time_format("%b %-d, %Y %H:%M")
 ```
 
 Dates display in English. There are no locale-dependent formats.
@@ -141,7 +142,7 @@ You may use `since()` to format the state relative to now in English, such as â€
 use filament::infolists::TextEntry;
 
 TextEntry::new("created_at")
-    .since(None)
+    .since()
 ```
 
 #### Displaying a formatted date in a tooltip
@@ -152,80 +153,87 @@ You may use `date_tooltip()`, `date_time_tooltip()`, `time_tooltip()` or `since_
 use filament::infolists::TextEntry;
 
 TextEntry::new("created_at")
-    .since(None)
-    .date_time_tooltip(None, None)
+    .since()
+    .date_time_tooltip()
 ```
 
-They take the same arguments as the matching format methods and replace any [`tooltip()`](overview#presenting-the-value).
+Use `date_tooltip_format()`, `date_time_tooltip_format()` or `time_tooltip_format()` to set the tooltip's format. These methods replace any [`tooltip()`](overview#presenting-the-value).
 
 #### Setting the timezone for date formatting
 
-The last argument of each date method is a timezone. Use `timezone()` to set one for every date method on the entry:
+Use `timezone()` to set an IANA time zone for the entry's dates and date tooltips:
 
 ```rust
 use filament::infolists::TextEntry;
 
 TextEntry::new("created_at")
-    .date_time(None, None)
+    .date_time()
     .timezone("America/New_York")
 ```
 
 Without one, dates display in UTC.
 
-<DynamicSetting language="rust" methods="timezone()" expressions="none" />
+<DynamicSetting language="rust" methods="timezone() date_format() date_time_format() time_format() date_tooltip_format() date_time_tooltip_format() time_tooltip_format()" expressions="none" />
 
 ### Number formatting
 
-The `numeric()` method formats an entry as a number. Its arguments are the number of decimal places, the decimal separator, the thousands separator and the maximum number of decimal places. With `None` for all of them, it shows at most 3 decimal places:
+The `numeric()` method formats an entry as a number:
 
 ```rust
 use filament::infolists::TextEntry;
 
 TextEntry::new("stock")
-    .numeric(None, None, None, None)
+    .numeric()
 ```
 
-You may customize the number of decimal places:
+It reads numbers and numeric text, formats them in English with commas between thousands and shows up to three decimal places. Other values display unchanged. You may customize the number of decimal places with `numeric_decimal_places()`, or use `numeric_max_decimal_places()` to round to at most that many without trailing zeros:
 
 ```rust
 use filament::infolists::TextEntry;
 
 TextEntry::new("stock")
-    .numeric(0, None, None, None)
+    .numeric()
+    .numeric_decimal_places(0)
 ```
 
-Numbers use English formatting, such as `1,234.5`. You may set the `decimal_separator` and `thousands_separator` yourself:
+Number formatting is always English. You may set `numeric_decimal_separator()` and `numeric_thousands_separator()` yourself, and an empty thousands separator removes it:
 
 ```rust
 use filament::infolists::TextEntry;
 
 TextEntry::new("stock")
-    .numeric(2, ",", ".", None)
+    .numeric()
+    .numeric_decimal_places(2)
+    .numeric_decimal_separator(",")
+    .numeric_thousands_separator(".")
 ```
 
-Set the last argument instead of the first to round to at most that many decimal places without adding trailing zeros.
+<DynamicSetting language="rust" methods="numeric_decimal_places() numeric_max_decimal_places() numeric_decimal_separator() numeric_thousands_separator()" expressions="none" />
 
 ### Money formatting
 
-The `money()` method formats a number as an amount of an ISO 4217 currency, in English. Its arguments are the currency, a divisor and the number of decimal places:
+The `money()` method formats a number as an amount of an ISO 4217 currency:
 
 ```rust
 use filament::infolists::TextEntry;
 
 TextEntry::new("price")
-    .money("EUR", 0, None)
+    .money("EUR")
 ```
 
-Use the divisor to convert stored minor units, such as cents. A divisor of `0` leaves the amount unchanged:
+Use `money_divide_by()` to convert stored minor units, such as cents:
 
 ```rust
 use filament::infolists::TextEntry;
 
 TextEntry::new("price")
-    .money("EUR", 100, None)
+    .money("EUR")
+    .money_divide_by(100)
 ```
 
-Without `decimal_places`, the currency's own decimal places apply. Values that aren't numeric display unchanged.
+An empty currency uses USD. Amounts are formatted in English, with each currency's own number of decimal places unless you set `money_decimal_places()`. Values that aren't numeric display unchanged.
+
+<DynamicSetting language="rust" methods="money() money_divide_by() money_decimal_places()" expressions="none" />
 
 ### Rendering Markdown
 
@@ -367,22 +375,23 @@ TextEntry::new("api_key")
 
 ### Limiting text length
 
-You may `limit()` the length of the entry's value. The second argument is appended to truncated text:
+You may `limit()` the length of the entry's value. Truncated text ends with `...`:
 
 ```rust
 use filament::infolists::TextEntry;
 
 TextEntry::new("description")
-    .limit(50, "...")
+    .limit(50)
 ```
 
-You may append any other string:
+You may use `limit_end()` to append any other string, or an empty one to append nothing:
 
 ```rust
 use filament::infolists::TextEntry;
 
 TextEntry::new("description")
-    .limit(50, " (more)")
+    .limit(50)
+    .limit_end(" (more)")
 ```
 
 ### Limiting word count
@@ -393,12 +402,12 @@ You may limit the number of `words()` displayed in the entry:
 use filament::infolists::TextEntry;
 
 TextEntry::new("description")
-    .words(10, "...")
+    .words(10)
 ```
 
-Pass `None` as the first argument of either method to remove the limit. Neither limit applies to Markdown or HTML.
+`words_end()` sets its end text in the same way. `None` removes either limit, and neither applies to Markdown or HTML.
 
-<DynamicSetting language="rust" methods="limit() words()" expressions="none" />
+<DynamicSetting language="rust" methods="limit() limit_end() words() words_end()" expressions="none" />
 
 ### Limiting text to a specific number of lines
 

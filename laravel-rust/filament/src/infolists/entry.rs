@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde_json::{Number, Value, json};
 
-use super::text_entry::{DateFormatter, TextSettings};
+use super::text_entry::{DateFormat, TextSettings};
 use super::{Presentation, subject_value};
 use crate::expression::Node;
 use crate::props::{Prop, Props, non_empty};
@@ -222,7 +222,7 @@ impl Entry {
         self
     }
 
-    pub(super) fn date_tooltip(mut self, date: DateFormatter) -> Self {
+    pub(super) fn date_tooltip(mut self, date: DateFormat) -> Self {
         self.settings.tooltip = Prop::fixed(String::new());
         self.settings.tooltip_date = Some(date);
         self
@@ -249,15 +249,7 @@ impl Entry {
     pub(super) fn into_text_component(mut self) -> Component {
         let text = self.settings.text.get_or_insert_default();
         // A fixed schema checks the problem at startup, a dynamic one when it renders.
-        if let Some(problem) = text.expression_problem().or_else(|| {
-            self.settings
-                .tooltip_date
-                .as_ref()
-                .is_some_and(DateFormatter::has_expression)
-                .then_some(
-                    "a text entry's date format and timezone take text or a closure, not an expression",
-                )
-        }) {
+        if let Some(problem) = text.expression_problem() {
             self.component.props = NodeProps::Invalid(problem);
             return self.component.into();
         }
@@ -492,7 +484,7 @@ pub(super) struct Settings {
     alignment: Prop<Alignment>,
     pub(super) tooltip: Prop<String>,
     /// Replaces `tooltip` with the state formatted as a date.
-    pub(super) tooltip_date: Option<DateFormatter>,
+    pub(super) tooltip_date: Option<DateFormat>,
     pub(super) url: Prop<String>,
     pub(super) open_url_in_new_tab: Prop<bool>,
     text: Option<Arc<TextSettings>>,

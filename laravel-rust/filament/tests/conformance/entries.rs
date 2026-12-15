@@ -114,30 +114,37 @@ pub(super) fn text() -> Page {
         Component::from(
             TextEntry::new("published_at")
                 .key("date")
-                .date(None, None),
+                .date(),
         ),
         TextEntry::new("published_at")
             .key("dateTime")
-            .date_time("%Y-%m-%d %H:%M", "America/New_York")
+            .date_time()
+            .date_time_format("%Y-%m-%d %H:%M")
+            .timezone("America/New_York")
             .into(),
         TextEntry::new("total")
-            .numeric(2, None, None, None)
+            .numeric()
+            .numeric_decimal_places(2)
             .color(Color::Success)
             .url("/totals")
             .into(),
         TextEntry::new("total")
             .key("separators")
-            .numeric(2, ",", ".", None)
+            .numeric()
+            .numeric_decimal_places(2)
+            .numeric_decimal_separator(",")
+            .numeric_thousands_separator(".")
             .into(),
-        TextEntry::new("price").money("eur", 100, None).into(),
+        TextEntry::new("price").money("eur").money_divide_by(100).into(),
         TextEntry::new("bio")
-            .limit(10, "...")
+            .limit(10)
             .prefix("By ")
             .suffix("!")
             .into(),
         TextEntry::new("bio")
             .key("words")
-            .words(3, " (more)")
+            .words(3)
+            .words_end(" (more)")
             .into(),
         TextEntry::new("status")
             .format_state_using(|_, state: Value| async move {

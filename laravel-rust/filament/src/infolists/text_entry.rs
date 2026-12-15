@@ -72,167 +72,202 @@ impl TextEntry {
     }
 
     /// Formats `YYYY-MM-DD HH:MM:SS` (read as UTC) and RFC 3339 strings and Unix timestamps
-    /// with a strftime format, by default `%b %-d, %Y` ("Mar 4, 2026"), in `timezone`
-    /// (otherwise the entry's [`Self::timezone`] or UTC). Other values display unchanged.
+    /// in the entry's [`Self::timezone`], by default as "Mar 4, 2026". Other values display unchanged.
     #[must_use]
-    pub fn date(
-        self,
-        format: impl Into<Prop<Option<String>>>,
-        timezone: impl Into<Prop<Option<String>>>,
-    ) -> Self {
-        self.date_format(Some((format.into(), DATE)), timezone.into())
+    pub fn date(mut self) -> Self {
+        self.text().format = Some(Format::Date(DateFormat::Date));
+        self
     }
 
-    /// Formats dates as [`Self::date`] does, by default with `%b %-d, %Y %H:%M:%S`.
+    /// Sets the strftime format for [`Self::date`], by default `%b %-d, %Y`.
     #[must_use]
-    pub fn date_time(
-        self,
-        format: impl Into<Prop<Option<String>>>,
-        timezone: impl Into<Prop<Option<String>>>,
-    ) -> Self {
-        self.date_format(Some((format.into(), DATE_TIME)), timezone.into())
+    pub fn date_format(mut self, format: impl Into<Prop<String>>) -> Self {
+        self.text().date_formats.date = Some(format.into());
+        self
     }
 
-    /// Formats dates as [`Self::date`] does, by default with `%H:%M:%S`.
+    /// Formats dates as [`Self::date`] does, by default as "Mar 4, 2026 14:30:00".
     #[must_use]
-    pub fn time(
-        self,
-        format: impl Into<Prop<Option<String>>>,
-        timezone: impl Into<Prop<Option<String>>>,
-    ) -> Self {
-        self.date_format(Some((format.into(), TIME)), timezone.into())
+    pub fn date_time(mut self) -> Self {
+        self.text().format = Some(Format::Date(DateFormat::DateTime));
+        self
+    }
+
+    /// Sets the strftime format for [`Self::date_time`], by default `%b %-d, %Y %H:%M:%S`.
+    #[must_use]
+    pub fn date_time_format(mut self, format: impl Into<Prop<String>>) -> Self {
+        self.text().date_formats.date_time = Some(format.into());
+        self
+    }
+
+    /// Formats dates as [`Self::date`] does, by default as "14:30:00".
+    #[must_use]
+    pub fn time(mut self) -> Self {
+        self.text().format = Some(Format::Date(DateFormat::Time));
+        self
+    }
+
+    /// Sets the strftime format for [`Self::time`], by default `%H:%M:%S`.
+    #[must_use]
+    pub fn time_format(mut self, format: impl Into<Prop<String>>) -> Self {
+        self.text().date_formats.time = Some(format.into());
+        self
     }
 
     /// Describes dates relative to now in English, such as "2 days ago".
     #[must_use]
-    pub fn since(self, timezone: impl Into<Prop<Option<String>>>) -> Self {
-        self.date_format(None, timezone.into())
-    }
-
-    fn date_format(
-        mut self,
-        pattern: Option<(Prop<Option<String>>, &'static str)>,
-        timezone: Prop<Option<String>>,
-    ) -> Self {
-        self.text().format = Some(Format::Date(DateFormatter { pattern, timezone }));
+    pub fn since(mut self) -> Self {
+        self.text().format = Some(Format::Date(DateFormat::Since));
         self
     }
 
     /// Replaces the tooltip with the date formatted as [`Self::date`] does.
     #[must_use]
-    pub fn date_tooltip(
-        self,
-        format: impl Into<Prop<Option<String>>>,
-        timezone: impl Into<Prop<Option<String>>>,
-    ) -> Self {
-        self.tooltip_format(Some((format.into(), DATE)), timezone.into())
+    pub fn date_tooltip(mut self) -> Self {
+        self.component = self.component.date_tooltip(DateFormat::Date);
+        self
+    }
+
+    /// Sets the strftime format for [`Self::date_tooltip`], by default `%b %-d, %Y`.
+    #[must_use]
+    pub fn date_tooltip_format(mut self, format: impl Into<Prop<String>>) -> Self {
+        self.text().tooltip_date_formats.date = Some(format.into());
+        self
     }
 
     /// Replaces the tooltip with the date formatted as [`Self::date_time`] does.
     #[must_use]
-    pub fn date_time_tooltip(
-        self,
-        format: impl Into<Prop<Option<String>>>,
-        timezone: impl Into<Prop<Option<String>>>,
-    ) -> Self {
-        self.tooltip_format(Some((format.into(), DATE_TIME)), timezone.into())
+    pub fn date_time_tooltip(mut self) -> Self {
+        self.component = self.component.date_tooltip(DateFormat::DateTime);
+        self
+    }
+
+    /// Sets the strftime format for [`Self::date_time_tooltip`], by default `%b %-d, %Y %H:%M:%S`.
+    #[must_use]
+    pub fn date_time_tooltip_format(mut self, format: impl Into<Prop<String>>) -> Self {
+        self.text().tooltip_date_formats.date_time = Some(format.into());
+        self
     }
 
     /// Replaces the tooltip with the time formatted as [`Self::time`] does.
     #[must_use]
-    pub fn time_tooltip(
-        self,
-        format: impl Into<Prop<Option<String>>>,
-        timezone: impl Into<Prop<Option<String>>>,
-    ) -> Self {
-        self.tooltip_format(Some((format.into(), TIME)), timezone.into())
+    pub fn time_tooltip(mut self) -> Self {
+        self.component = self.component.date_tooltip(DateFormat::Time);
+        self
+    }
+
+    /// Sets the strftime format for [`Self::time_tooltip`], by default `%H:%M:%S`.
+    #[must_use]
+    pub fn time_tooltip_format(mut self, format: impl Into<Prop<String>>) -> Self {
+        self.text().tooltip_date_formats.time = Some(format.into());
+        self
     }
 
     /// Replaces the tooltip with the date described relative to now, as [`Self::since`] does.
     #[must_use]
-    pub fn since_tooltip(self, timezone: impl Into<Prop<Option<String>>>) -> Self {
-        self.tooltip_format(None, timezone.into())
-    }
-
-    fn tooltip_format(
-        mut self,
-        pattern: Option<(Prop<Option<String>>, &'static str)>,
-        timezone: Prop<Option<String>>,
-    ) -> Self {
-        self.component = self
-            .component
-            .date_tooltip(DateFormatter { pattern, timezone });
+    pub fn since_tooltip(mut self) -> Self {
+        self.component = self.component.date_tooltip(DateFormat::Since);
         self
     }
 
-    /// Sets the timezone that dates display in when their format doesn't name one. Defaults to UTC.
+    /// Sets the timezone that dates and date tooltips display in when their format doesn't
+    /// name one. Defaults to UTC.
     #[must_use]
     pub fn timezone(mut self, timezone: impl Into<Prop<Option<String>>>) -> Self {
         self.text().timezone = timezone.into();
         self
     }
 
-    /// Formats numbers and numeric strings in English, with exactly `decimal_places` or at
-    /// most `max_decimal_places` (by default at most 3), rounding half to even. Either
-    /// separator replaces `.` or `,`. Other values display unchanged.
+    /// Formats numbers and numeric strings in English with at most 3 decimal places, rounding
+    /// half to even. Other values display unchanged.
     #[must_use]
-    pub fn numeric(
-        mut self,
-        decimal_places: impl Into<Prop<Option<usize>>>,
-        decimal_separator: impl Into<Prop<Option<String>>>,
-        thousands_separator: impl Into<Prop<Option<String>>>,
-        max_decimal_places: impl Into<Prop<Option<usize>>>,
-    ) -> Self {
-        self.text().format = Some(Format::Numeric {
-            decimal_places: decimal_places.into(),
-            decimal_separator: decimal_separator.into(),
-            thousands_separator: thousands_separator.into(),
-            max_decimal_places: max_decimal_places.into(),
-        });
+    pub fn numeric(mut self) -> Self {
+        self.text().format = Some(Format::Numeric);
+        self
+    }
+
+    /// Shows exactly this many decimal places in [`Self::numeric`].
+    #[must_use]
+    pub fn numeric_decimal_places(mut self, places: impl Into<Prop<usize>>) -> Self {
+        self.text().numeric.decimal_places = Some(places.into());
+        self
+    }
+
+    /// Replaces `.` in [`Self::numeric`].
+    #[must_use]
+    pub fn numeric_decimal_separator(mut self, separator: impl Into<Prop<String>>) -> Self {
+        self.text().numeric.decimal_separator = Some(separator.into());
+        self
+    }
+
+    /// Replaces `,` between thousands in [`Self::numeric`]. Empty text removes it.
+    #[must_use]
+    pub fn numeric_thousands_separator(mut self, separator: impl Into<Prop<String>>) -> Self {
+        self.text().numeric.thousands_separator = Some(separator.into());
+        self
+    }
+
+    /// Shows at most this many decimal places in [`Self::numeric`], without trailing zeros.
+    /// Takes precedence over [`Self::numeric_decimal_places`].
+    #[must_use]
+    pub fn numeric_max_decimal_places(mut self, places: impl Into<Prop<usize>>) -> Self {
+        self.text().numeric.max_decimal_places = Some(places.into());
         self
     }
 
     /// Formats numbers and numeric strings as an amount of an ISO 4217 `currency` in
-    /// English, such as `€1,234.56`, after dividing by `divide_by` unless it's 0. Uses the
-    /// currency's decimal places unless `decimal_places` is set. Other values display unchanged.
+    /// English, such as `€1,234.56`, with the currency's decimal places. Other values
+    /// display unchanged.
     #[must_use]
-    pub fn money(
-        mut self,
-        currency: impl Into<Prop<String>>,
-        divide_by: impl Into<Prop<u32>>,
-        decimal_places: impl Into<Prop<Option<usize>>>,
-    ) -> Self {
-        self.text().format = Some(Format::Money {
-            currency: currency.into(),
-            divide_by: divide_by.into(),
-            decimal_places: decimal_places.into(),
-        });
+    pub fn money(mut self, currency: impl Into<Prop<String>>) -> Self {
+        self.text().format = Some(Format::Money(currency.into()));
         self
     }
 
-    /// Shortens text longer than `length` characters and appends `end`. `None` removes the
-    /// limit. HTML and Markdown aren't shortened.
+    /// Divides amounts before [`Self::money`] formats them, such as by 100 for cents.
+    /// 0 leaves them unchanged.
     #[must_use]
-    pub fn limit(
-        mut self,
-        length: impl Into<Prop<Option<usize>>>,
-        end: impl Into<Prop<String>>,
-    ) -> Self {
+    pub fn money_divide_by(mut self, divisor: impl Into<Prop<u32>>) -> Self {
+        self.text().money.divide_by = divisor.into();
+        self
+    }
+
+    /// Shows this many decimal places in [`Self::money`] instead of the currency's.
+    #[must_use]
+    pub fn money_decimal_places(mut self, places: impl Into<Prop<usize>>) -> Self {
+        self.text().money.decimal_places = Some(places.into());
+        self
+    }
+
+    /// Shortens text longer than `length` characters and appends [`Self::limit_end`].
+    /// `None` removes the limit. HTML and Markdown aren't shortened.
+    #[must_use]
+    pub fn limit(mut self, length: impl Into<Prop<Option<usize>>>) -> Self {
         let length = length.into();
-        self.text().limit = (length.value() != Some(&None)).then(|| (length, end.into()));
+        self.text().limit = (length.value() != Some(&None)).then_some(length);
         self
     }
 
-    /// Keeps the first `words` words of longer text and appends `end`. `None` removes the
-    /// limit. HTML and Markdown aren't shortened.
+    /// Sets the text that [`Self::limit`] appends, by default `...`.
     #[must_use]
-    pub fn words(
-        mut self,
-        words: impl Into<Prop<Option<usize>>>,
-        end: impl Into<Prop<String>>,
-    ) -> Self {
+    pub fn limit_end(mut self, end: impl Into<Prop<String>>) -> Self {
+        self.text().limit_end = end.into();
+        self
+    }
+
+    /// Keeps the first `words` words of longer text and appends [`Self::words_end`].
+    /// `None` removes the limit. HTML and Markdown aren't shortened.
+    #[must_use]
+    pub fn words(mut self, words: impl Into<Prop<Option<usize>>>) -> Self {
         let words = words.into();
-        self.text().words = (words.value() != Some(&None)).then(|| (words, end.into()));
+        self.text().words = (words.value() != Some(&None)).then_some(words);
+        self
+    }
+
+    /// Sets the text that [`Self::words`] appends, by default `...`.
+    #[must_use]
+    pub fn words_end(mut self, end: impl Into<Prop<String>>) -> Self {
+        self.text().words_end = end.into();
         self
     }
 
@@ -424,171 +459,80 @@ impl From<TextEntry> for Component {
     }
 }
 
-/// Formats an entry's dates for its text or tooltip.
-#[derive(Clone, Debug)]
-pub(super) struct DateFormatter {
-    /// A strftime pattern with its default, or `None` to describe the time relative to now.
-    pattern: Option<(Prop<Option<String>>, &'static str)>,
-    timezone: Prop<Option<String>>,
+/// Which date format an entry's text or tooltip uses.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum DateFormat {
+    Date,
+    DateTime,
+    Time,
+    /// Describes the time relative to now.
+    Since,
 }
 
-impl DateFormatter {
-    pub(super) fn has_expression(&self) -> bool {
-        self.timezone.is_expression()
-            || self
-                .pattern
-                .as_ref()
-                .is_some_and(|(pattern, _)| pattern.is_expression())
+/// The strftime formats set for [`DateFormat`]s, falling back to their defaults.
+#[derive(Clone, Debug, Default)]
+struct DateFormats {
+    date: Option<Prop<String>>,
+    date_time: Option<Prop<String>>,
+    time: Option<Prop<String>>,
+}
+
+impl DateFormats {
+    fn has_expression(&self) -> bool {
+        [&self.date, &self.date_time, &self.time]
+            .into_iter()
+            .flatten()
+            .any(Prop::is_expression)
     }
 
-    /// The formatted date, or `None` when the value isn't a date.
-    async fn format(
+    fn is_local(&self) -> bool {
+        [&self.date, &self.date_time, &self.time]
+            .into_iter()
+            .flatten()
+            .all(Prop::is_local)
+    }
+
+    /// The pattern for `format`, or `None` to describe the time relative to now.
+    async fn pattern(
         &self,
+        format: DateFormat,
         context: &Context,
-        state: &Value,
-        entry_timezone: &Prop<Option<String>>,
     ) -> laravel::Result<Option<String>> {
-        let Some(moment) = format::moment(state) else {
-            return Ok(None);
+        let (setting, default) = match format {
+            DateFormat::Date => (&self.date, DATE),
+            DateFormat::DateTime => (&self.date_time, DATE_TIME),
+            DateFormat::Time => (&self.time, TIME),
+            DateFormat::Since => return Ok(None),
         };
-        let timezone = match self.timezone.resolve(context).await? {
-            Some(timezone) => timezone,
-            None => entry_timezone
-                .resolve(context)
-                .await?
-                .unwrap_or_else(|| "UTC".to_owned()),
-        };
-        let pattern = match &self.pattern {
-            Some((pattern, default)) => Some(
-                pattern
-                    .resolve(context)
-                    .await?
-                    .unwrap_or_else(|| (*default).to_owned()),
-            ),
-            None => None,
-        };
-
-        format::date(moment, &timezone, pattern.as_deref()).map(Some)
+        Ok(Some(match setting {
+            Some(pattern) => pattern.resolve(context).await?,
+            None => default.to_owned(),
+        }))
     }
+}
+
+/// The settings `numeric()` reads.
+#[derive(Clone, Debug, Default)]
+struct NumericSettings {
+    decimal_places: Option<Prop<usize>>,
+    decimal_separator: Option<Prop<String>>,
+    thousands_separator: Option<Prop<String>>,
+    max_decimal_places: Option<Prop<usize>>,
+}
+
+/// The settings `money()` reads besides its currency.
+#[derive(Clone, Debug)]
+struct MoneySettings {
+    divide_by: Prop<u32>,
+    decimal_places: Option<Prop<usize>>,
 }
 
 #[derive(Clone)]
 enum Format {
     Using(FormatFn),
-    Date(DateFormatter),
-    Numeric {
-        decimal_places: Prop<Option<usize>>,
-        decimal_separator: Prop<Option<String>>,
-        thousands_separator: Prop<Option<String>>,
-        max_decimal_places: Prop<Option<usize>>,
-    },
-    Money {
-        currency: Prop<String>,
-        divide_by: Prop<u32>,
-        decimal_places: Prop<Option<usize>>,
-    },
-}
-
-impl Format {
-    /// What's wrong with an expression among the arguments, which only the server resolves.
-    fn expression_problem(&self) -> Option<&'static str> {
-        match self {
-            Self::Using(_) => None,
-            Self::Date(date) => date.has_expression().then_some(
-                "a text entry's date format and timezone take text or a closure, not an expression",
-            ),
-            Self::Numeric {
-                decimal_places,
-                decimal_separator,
-                thousands_separator,
-                max_decimal_places,
-            } => (decimal_places.is_expression()
-                || decimal_separator.is_expression()
-                || thousands_separator.is_expression()
-                || max_decimal_places.is_expression())
-            .then_some("a text entry's numeric() takes values or closures, not expressions"),
-            Self::Money {
-                currency,
-                divide_by,
-                decimal_places,
-            } => (currency.is_expression()
-                || divide_by.is_expression()
-                || decimal_places.is_expression())
-            .then_some("a text entry's money() takes values or closures, not expressions"),
-        }
-    }
-
-    async fn apply(
-        &self,
-        context: &Context,
-        item: &Value,
-        timezone: &Prop<Option<String>>,
-    ) -> laravel::Result<Value> {
-        match self {
-            Self::Using(callback) => callback(context.clone(), item.clone()).await,
-            Self::Date(date) => Ok(date
-                .format(context, item, timezone)
-                .await?
-                .map_or_else(|| item.clone(), Value::String)),
-            Self::Numeric {
-                decimal_places,
-                decimal_separator,
-                thousands_separator,
-                max_decimal_places,
-            } => {
-                let Some(number) = format::numeric(item) else {
-                    return Ok(item.clone());
-                };
-                let (minimum, maximum) = match (
-                    max_decimal_places.resolve(context).await?,
-                    decimal_places.resolve(context).await?,
-                ) {
-                    (Some(maximum), _) => (0, maximum),
-                    (None, Some(places)) => (places, places),
-                    (None, None) => (0, 3),
-                };
-                let decimal_separator = decimal_separator.resolve(context).await?;
-                let thousands_separator = thousands_separator.resolve(context).await?;
-                let text = format::number(number, minimum, maximum);
-                if decimal_separator.is_none() && thousands_separator.is_none() {
-                    return Ok(Value::String(text));
-                }
-
-                let mut separated = String::with_capacity(text.len());
-                for character in text.chars() {
-                    match character {
-                        ',' => separated.push_str(thousands_separator.as_deref().unwrap_or(",")),
-                        '.' => separated.push_str(decimal_separator.as_deref().unwrap_or(".")),
-                        character => separated.push(character),
-                    }
-                }
-                Ok(Value::String(separated))
-            }
-            Self::Money {
-                currency,
-                divide_by,
-                decimal_places,
-            } => {
-                let Some(mut amount) = format::numeric(item) else {
-                    return Ok(item.clone());
-                };
-                let mut currency = currency.resolve(context).await?.to_uppercase();
-                if currency.is_empty() {
-                    "USD".clone_into(&mut currency);
-                }
-                let divide_by = divide_by.resolve(context).await?;
-                if divide_by != 0 {
-                    amount /= f64::from(divide_by);
-                }
-
-                Ok(Value::String(format::money(
-                    amount,
-                    &currency,
-                    decimal_places.resolve(context).await?,
-                )))
-            }
-        }
-    }
+    Date(DateFormat),
+    Numeric,
+    Money(Prop<String>),
 }
 
 impl fmt::Debug for Format {
@@ -596,9 +540,19 @@ impl fmt::Debug for Format {
         match self {
             Self::Using(_) => formatter.write_str("<callback>"),
             Self::Date(date) => date.fmt(formatter),
-            Self::Numeric { .. } => formatter.write_str("Numeric"),
-            Self::Money { currency, .. } => write!(formatter, "Money({currency:?})"),
+            Self::Numeric => formatter.write_str("Numeric"),
+            Self::Money(currency) => write!(formatter, "Money({currency:?})"),
         }
+    }
+}
+
+async fn optional<T: Clone + Send + Sync + 'static>(
+    setting: Option<&Prop<T>>,
+    context: &Context,
+) -> laravel::Result<Option<T>> {
+    match setting {
+        Some(setting) => Ok(Some(setting.resolve(context).await?)),
+        None => Ok(None),
     }
 }
 
@@ -607,8 +561,14 @@ impl fmt::Debug for Format {
 pub(super) struct TextSettings {
     format: Option<Format>,
     timezone: Prop<Option<String>>,
-    limit: Option<(Prop<Option<usize>>, Prop<String>)>,
-    words: Option<(Prop<Option<usize>>, Prop<String>)>,
+    date_formats: DateFormats,
+    tooltip_date_formats: DateFormats,
+    numeric: NumericSettings,
+    money: MoneySettings,
+    limit: Option<Prop<Option<usize>>>,
+    limit_end: Prop<String>,
+    words: Option<Prop<Option<usize>>>,
+    words_end: Prop<String>,
     prefix: Option<Prop<String>>,
     suffix: Option<Prop<String>>,
     html: Prop<bool>,
@@ -652,27 +612,45 @@ impl TextSettings {
     pub(super) fn expression_problem(&self) -> Option<&'static str> {
         let text =
             |setting: &Option<Prop<String>>| setting.as_ref().is_some_and(Prop::is_expression);
-        let limit = |setting: &Option<(Prop<Option<usize>>, Prop<String>)>| {
-            setting
-                .as_ref()
-                .is_some_and(|(count, end)| count.is_expression() || end.is_expression())
+        let set = |setting: Option<&Prop<_>>| setting.is_some_and(Prop::is_expression);
+        let count = |setting: Option<&Prop<usize>>| setting.is_some_and(Prop::is_expression);
+        let limit = |setting: &Option<Prop<Option<usize>>>| {
+            setting.as_ref().is_some_and(Prop::is_expression)
         };
+        let numeric = &self.numeric;
 
-        if let Some(problem) = self.format.as_ref().and_then(Format::expression_problem) {
-            return Some(problem);
-        }
         [
+            (
+                matches!(&self.format, Some(Format::Money(currency)) if currency.is_expression()),
+                "a text entry's money() takes text or a closure, not an expression",
+            ),
+            (
+                self.date_formats.has_expression() || self.tooltip_date_formats.has_expression(),
+                "a text entry's date formats take text or a closure, not an expression",
+            ),
+            (
+                count(numeric.decimal_places.as_ref())
+                    || set(numeric.decimal_separator.as_ref())
+                    || set(numeric.thousands_separator.as_ref())
+                    || count(numeric.max_decimal_places.as_ref()),
+                "a text entry's numeric settings take values or closures, not expressions",
+            ),
+            (
+                self.money.divide_by.is_expression()
+                    || count(self.money.decimal_places.as_ref()),
+                "a text entry's money settings take values or closures, not expressions",
+            ),
             (
                 self.timezone.is_expression(),
                 "a text entry's timezone() takes text or a closure, not an expression",
             ),
             (
-                limit(&self.limit),
-                "a text entry's limit() takes values or closures, not expressions",
+                limit(&self.limit) || self.limit_end.is_expression(),
+                "a text entry's limit() and limit_end() take values or closures, not expressions",
             ),
             (
-                limit(&self.words),
-                "a text entry's words() takes values or closures, not expressions",
+                limit(&self.words) || self.words_end.is_expression(),
+                "a text entry's words() and words_end() take values or closures, not expressions",
             ),
             (
                 text(&self.prefix),
@@ -722,6 +700,7 @@ impl TextSettings {
     pub(super) fn supports_local_items(&self) -> bool {
         self.can_display_state_in_browser()
             && self.timezone.is_local()
+            && self.date_formats.is_local()
             && self.html.is_local()
             && self.markdown.is_local()
             && self.prose.is_local()
@@ -815,7 +794,7 @@ impl TextSettings {
                 .insert("url", Value::Null)
         } else {
             let props = match &entry.tooltip_date {
-                Some(date) => props.insert("tooltip", self.date_text(date, context, state).await?),
+                Some(date) => props.insert("tooltip", self.date_text(*date, context, state).await?),
                 None => {
                     props
                         .prop_map("tooltip", &entry.tooltip, context, non_empty)
@@ -952,7 +931,7 @@ impl TextSettings {
         let mut context = context.clone();
         context.entry_state = Some(Arc::new(value.clone()));
         let tooltip = match &entry.tooltip_date {
-            Some(date) => self.date_text(date, &context, value).await?,
+            Some(date) => self.date_text(*date, &context, value).await?,
             None => non_empty(entry.tooltip.resolve(&context).await?),
         };
 
@@ -973,23 +952,23 @@ impl TextSettings {
         html: bool,
     ) -> laravel::Result<TextItem> {
         let formatted = match &self.format {
-            Some(format) => format.apply(context, item, &self.timezone).await?,
+            Some(format) => self.apply(format, context, item).await?,
             None => item.clone(),
         };
         let mut text = format::text(&formatted)?;
 
         if !html {
-            if let Some((length, end)) = &self.limit
+            if let Some(length) = &self.limit
                 && let Some(length) = length.resolve(context).await?
                 && length > 0
             {
-                text = format::limit(&text, length, &end.resolve(context).await?);
+                text = format::limit(&text, length, &self.limit_end.resolve(context).await?);
             }
-            if let Some((words, end)) = &self.words
+            if let Some(words) = &self.words
                 && let Some(words) = words.resolve(context).await?
                 && words > 0
             {
-                text = format::words(&text, words, &end.resolve(context).await?);
+                text = format::words(&text, words, &self.words_end.resolve(context).await?);
             }
         }
 
@@ -1006,17 +985,107 @@ impl TextSettings {
         })
     }
 
-    /// The value as a date, or as text when it isn't one.
+    /// The value as a date in the tooltip's format, or as text when it isn't one.
     async fn date_text(
         &self,
-        date: &DateFormatter,
+        date: DateFormat,
         context: &Context,
         state: &Value,
     ) -> laravel::Result<Option<String>> {
-        Ok(match date.format(context, state, &self.timezone).await? {
+        let formatted = self
+            .format_date(&self.tooltip_date_formats, date, context, state)
+            .await?;
+        Ok(match formatted {
             Some(text) => Some(text),
             None => non_empty(format::text(state)?),
         })
+    }
+
+    /// The formatted date, or `None` when the value isn't a date.
+    async fn format_date(
+        &self,
+        formats: &DateFormats,
+        date: DateFormat,
+        context: &Context,
+        state: &Value,
+    ) -> laravel::Result<Option<String>> {
+        let Some(moment) = format::moment(state) else {
+            return Ok(None);
+        };
+        let timezone = self
+            .timezone
+            .resolve(context)
+            .await?
+            .unwrap_or_else(|| "UTC".to_owned());
+        let pattern = formats.pattern(date, context).await?;
+
+        format::date(moment, &timezone, pattern.as_deref()).map(Some)
+    }
+
+    async fn apply(
+        &self,
+        format: &Format,
+        context: &Context,
+        item: &Value,
+    ) -> laravel::Result<Value> {
+        match format {
+            Format::Using(callback) => callback(context.clone(), item.clone()).await,
+            Format::Date(date) => Ok(self
+                .format_date(&self.date_formats, *date, context, item)
+                .await?
+                .map_or_else(|| item.clone(), Value::String)),
+            Format::Numeric => {
+                let Some(number) = format::numeric(item) else {
+                    return Ok(item.clone());
+                };
+                let numeric = &self.numeric;
+                let (minimum, maximum) = match (
+                    optional(numeric.max_decimal_places.as_ref(), context).await?,
+                    optional(numeric.decimal_places.as_ref(), context).await?,
+                ) {
+                    (Some(maximum), _) => (0, maximum),
+                    (None, Some(places)) => (places, places),
+                    (None, None) => (0, 3),
+                };
+                let decimal_separator =
+                    optional(numeric.decimal_separator.as_ref(), context).await?;
+                let thousands_separator =
+                    optional(numeric.thousands_separator.as_ref(), context).await?;
+                let text = format::number(number, minimum, maximum);
+                if decimal_separator.is_none() && thousands_separator.is_none() {
+                    return Ok(Value::String(text));
+                }
+
+                let mut separated = String::with_capacity(text.len());
+                for character in text.chars() {
+                    match character {
+                        ',' => separated.push_str(thousands_separator.as_deref().unwrap_or(",")),
+                        '.' => separated.push_str(decimal_separator.as_deref().unwrap_or(".")),
+                        character => separated.push(character),
+                    }
+                }
+                Ok(Value::String(separated))
+            }
+            Format::Money(currency) => {
+                let Some(mut amount) = format::numeric(item) else {
+                    return Ok(item.clone());
+                };
+                let mut currency = currency.resolve(context).await?.to_uppercase();
+                if currency.is_empty() {
+                    "USD".clone_into(&mut currency);
+                }
+                let divide_by = self.money.divide_by.resolve(context).await?;
+                if divide_by != 0 {
+                    amount /= f64::from(divide_by);
+                }
+
+                Ok(Value::String(format::money(
+                    amount,
+                    &currency,
+                    optional(self.money.decimal_places.as_ref(), context).await?,
+                )))
+            }
+        }
     }
 }
 
@@ -1025,8 +1094,17 @@ impl Default for TextSettings {
         Self {
             format: None,
             timezone: Prop::fixed(None),
+            date_formats: DateFormats::default(),
+            tooltip_date_formats: DateFormats::default(),
+            numeric: NumericSettings::default(),
+            money: MoneySettings {
+                divide_by: 0.into(),
+                decimal_places: None,
+            },
             limit: None,
+            limit_end: "...".into(),
             words: None,
+            words_end: "...".into(),
             prefix: None,
             suffix: None,
             html: false.into(),

@@ -40,21 +40,24 @@ async fn numbers_and_money_round_half_to_even_in_english_like_laravel() {
 
     assert_eq!(
         texts(vec![
-            number(json!(2.5)).numeric(0, None, None, None),
-            number(json!(3.5)).numeric(0, None, None, None),
-            number(json!(-0.0001)).numeric(2, None, None, None),
-            number(json!(1234.5678)).numeric(None, None, None, None),
-            number(json!(1234.5)).numeric(4, None, None, 1),
-            number(json!(" 1e3")).numeric(None, None, None, None),
-            number(json!(12_345_678_901_234_567_890_u64)).numeric(None, None, None, None),
-            number(json!("n/a")).numeric(None, None, None, None),
-            number(json!(-1234.5)).money("usd", 0, None),
-            number(json!(1234.5)).money("jpy", 0, None),
-            number(json!(1234.5)).money("chf", 0, None),
-            number(json!(1234.5)).money("kwd", 0, None),
-            number(json!(1234.5)).money("xof", 0, None),
-            number(json!(1234.5)).money("usd", 0, 0),
-            number(json!(true)).money("usd", 0, None),
+            number(json!(2.5)).numeric().numeric_decimal_places(0),
+            number(json!(3.5)).numeric_decimal_places(0).numeric(),
+            number(json!(-0.0001)).numeric().numeric_decimal_places(2),
+            number(json!(1234.5678)).numeric(),
+            number(json!(1234.5))
+                .numeric()
+                .numeric_decimal_places(4)
+                .numeric_max_decimal_places(1),
+            number(json!(" 1e3")).numeric(),
+            number(json!(12_345_678_901_234_567_890_u64)).numeric(),
+            number(json!("n/a")).numeric(),
+            number(json!(-1234.5)).money("usd"),
+            number(json!(1234.5)).money("jpy"),
+            number(json!(1234.5)).money("chf"),
+            number(json!(1234.5)).money("kwd"),
+            number(json!(1234.5)).money("xof"),
+            number(json!(1234.5)).money("usd").money_decimal_places(0),
+            number(json!(true)).money("usd"),
         ])
         .await,
         [
@@ -119,15 +122,18 @@ async fn dates_parse_rfc_3339_strings_and_timestamps_in_the_entry_timezone() {
 
     assert_eq!(
         texts(vec![
-            date(json!("2026-03-04T05:06:07+02:00")).date_time(None, None),
-            date(json!(1_709_528_767)).date(None, None),
+            date(json!("2026-03-04T05:06:07+02:00")).date_time(),
+            date(json!(1_709_528_767)).date(),
             date(json!("2026-03-04 05:06:07"))
-                .time(None, None)
+                .time()
                 .timezone("Asia/Tokyo"),
-            date(json!("2026-03-04 05:06:07")).time("%H:%M", "America/New_York"),
-            date(json!("yesterday")).date(None, None),
-            date(json!(now - 2 * 86_400 - 3_600)).since(None),
-            date(json!(now + 8 * 86_400 + 3_600)).since(None),
+            date(json!("2026-03-04 05:06:07"))
+                .time()
+                .time_format("%H:%M")
+                .timezone("America/New_York"),
+            date(json!("yesterday")).date(),
+            date(json!(now - 2 * 86_400 - 3_600)).since(),
+            date(json!(now + 8 * 86_400 + 3_600)).since(),
         ])
         .await,
         [
@@ -148,14 +154,11 @@ async fn character_and_word_limits_trim_whitespace_and_skip_html() {
 
     assert_eq!(
         texts(vec![
-            text("Héllo wörld").limit(4, "..."),
-            text("abc  def").limit(4, "~"),
-            text("  The quick").words(1, "..."),
-            text("a b").words(2, "..."),
-            text("**Bold** text")
-                .markdown(true)
-                .limit(2, "...")
-                .prefix("> "),
+            text("Héllo wörld").limit(4),
+            text("abc  def").limit(4).limit_end("~"),
+            text("  The quick").words(1),
+            text("a b").words(2),
+            text("**Bold** text").markdown(true).limit(2).prefix("> "),
         ])
         .await,
         ["Héll...", "abc~", "  The...", "a b", "**Bold** text"]
@@ -168,14 +171,18 @@ async fn the_last_format_or_tooltip_replaces_earlier_ones() {
     let schema = render(vec![
         entry()
             .format_state_using(|_, _| async { Ok("Custom") })
-            .date(None, None)
+            .date()
             .into(),
         entry()
-            .date(None, None)
+            .date()
             .format_state_using(|_, _| async { Ok("Custom") })
             .into(),
-        entry().date_tooltip(None, None).tooltip("Fixed").into(),
-        entry().tooltip("Fixed").date_tooltip("%Y", None).into(),
+        entry().date_tooltip().tooltip("Fixed").into(),
+        entry()
+            .tooltip("Fixed")
+            .date_tooltip()
+            .date_tooltip_format("%Y")
+            .into(),
     ])
     .await;
 

@@ -135,20 +135,21 @@ infolists.NewTextEntry("created_at").
 	DateTime()
 ```
 
-They default to the `Jan 2, 2006`, `Jan 2, 2006 15:04:05` and `15:04:05` layouts. You may pass a custom [Go layout](https://pkg.go.dev/time#pkg-constants) to any of them:
+They default to the `Jan 2, 2006`, `Jan 2, 2006 15:04:05` and `15:04:05` formats. You may set a custom [Go layout](https://pkg.go.dev/time#pkg-constants) with `DateFormat()`, `DateTimeFormat()` or `TimeFormat()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"
 
 infolists.NewTextEntry("created_at").
-	DateTime("Jan 2, 2006 15:04")
+	DateTime().
+	DateTimeFormat("Jan 2, 2006 15:04")
 ```
 
 Dates display in English. There are no locale-dependent formats.
 
 #### Relative date formatting
 
-You may use `Since()` to format the state relative to now, such as “2 days ago”:
+You may use `Since()` to format the state relative to now in English, such as “2 days ago”:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"
@@ -159,7 +160,7 @@ infolists.NewTextEntry("created_at").
 
 #### Displaying a formatted date in a tooltip
 
-You may use `DateTooltip()`, `DateTimeTooltip()`, `TimeTooltip()` or `SinceTooltip()` to show a formatted date in a tooltip, often to give more detail. The first three take the same optional layout as the matching format method:
+You may use `DateTooltip()`, `DateTimeTooltip()`, `TimeTooltip()` or `SinceTooltip()` to show a formatted date in a tooltip, often to give more detail:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"
@@ -169,11 +170,11 @@ infolists.NewTextEntry("created_at").
 	DateTimeTooltip()
 ```
 
-These methods set the entry's `Tooltip()`, replacing any earlier one.
+Use `DateTooltipFormat()`, `DateTimeTooltipFormat()` or `TimeTooltipFormat()` to set the tooltip's format. These methods replace any [`Tooltip()`](overview#presenting-the-value).
 
 #### Setting the timezone for date formatting
 
-Use `Timezone()` to set an IANA time zone for every date method on the entry:
+Use `Timezone()` to set an IANA time zone for the entry's dates and date tooltips:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"
@@ -183,9 +184,9 @@ infolists.NewTextEntry("created_at").
 	Timezone("America/New_York")
 ```
 
-Without one, dates display in UTC. Text without an offset is read as UTC. The date methods don't take a time zone of their own.
+Without one, dates display in UTC. Text without an offset is read as UTC.
 
-<DynamicSetting language="go" methods="Timezone()" expressions="none" />
+<DynamicSetting language="go" methods="Timezone() DateFormat() DateTimeFormat() TimeFormat() DateTooltipFormat() DateTimeTooltipFormat() TimeTooltipFormat()" expressions="none" />
 
 ### Number formatting
 
@@ -198,27 +199,29 @@ infolists.NewTextEntry("stock").
 	Numeric()
 ```
 
-It reads numbers and numeric text, formats them in English with commas between thousands and shows up to three decimal places. Other values display unchanged. You may customize the number of decimal places with `DecimalPlaces()`, or use `MaxDecimalPlaces()` to drop trailing zeros:
+It reads numbers and numeric text, formats them in English with commas between thousands and shows up to three decimal places. Other values display unchanged. You may customize the number of decimal places with `NumericDecimalPlaces()`, or use `NumericMaxDecimalPlaces()` to round to at most that many without trailing zeros:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"
 
 infolists.NewTextEntry("stock").
-	Numeric(infolists.DecimalPlaces(0))
+	Numeric().
+	NumericDecimalPlaces(0)
 ```
 
-Number formatting is always English. You may set `DecimalSeparator()` and `ThousandsSeparator()` yourself, and an empty thousands separator removes it:
+Number formatting is always English. You may set `NumericDecimalSeparator()` and `NumericThousandsSeparator()` yourself, and an empty thousands separator removes it:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"
 
 infolists.NewTextEntry("stock").
-	Numeric(
-		infolists.DecimalPlaces(2),
-		infolists.DecimalSeparator(","),
-		infolists.ThousandsSeparator("."),
-	)
+	Numeric().
+	NumericDecimalPlaces(2).
+	NumericDecimalSeparator(",").
+	NumericThousandsSeparator(".")
 ```
+
+<DynamicSetting language="go" methods="NumericDecimalPlaces() NumericMaxDecimalPlaces() NumericDecimalSeparator() NumericThousandsSeparator()" expressions="none" />
 
 ### Money formatting
 
@@ -231,16 +234,19 @@ infolists.NewTextEntry("price").
 	Money("EUR")
 ```
 
-Pass `infolists.DivideBy(100)` to convert stored minor units, such as cents:
+Use `MoneyDivideBy()` to convert stored minor units, such as cents:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"
 
 infolists.NewTextEntry("price").
-	Money("EUR", infolists.DivideBy(100))
+	Money("EUR").
+	MoneyDivideBy(100)
 ```
 
-An empty currency uses USD. Amounts are formatted in English, with each currency's own number of decimal places unless you pass `infolists.DecimalPlaces()`. Values that aren't numeric display unchanged.
+An empty currency uses USD. Amounts are formatted in English, with each currency's own number of decimal places unless you set `MoneyDecimalPlaces()`. Values that aren't numeric display unchanged.
+
+<DynamicSetting language="go" methods="Money() MoneyDivideBy() MoneyDecimalPlaces()" expressions="none" />
 
 ### Rendering Markdown
 
@@ -390,22 +396,23 @@ infolists.NewTextEntry("api_key").
 
 ### Limiting text length
 
-You may `Limit()` the length of the entry's value. Pass the text to append to truncated text, such as an ellipsis:
+You may `Limit()` the length of the entry's value. Truncated text ends with `...`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"
 
 infolists.NewTextEntry("description").
-	Limit(50, "...")
+	Limit(50)
 ```
 
-You may pass any other string, or an empty one to append nothing:
+You may use `LimitEnd()` to append any other string, or an empty one to append nothing:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"
 
 infolists.NewTextEntry("description").
-	Limit(50, " (more)")
+	Limit(50).
+	LimitEnd(" (more)")
 ```
 
 ### Limiting word count
@@ -416,10 +423,12 @@ You may limit the number of `Words()` displayed in the entry:
 import "github.com/filamentphp/filament-laravel-go/infolists"
 
 infolists.NewTextEntry("description").
-	Words(10, "...")
+	Words(10)
 ```
 
-`Words()` takes the same end text. A zero count removes either limit, and neither applies to Markdown or HTML. Both take fixed values only.
+`WordsEnd()` sets its end text in the same way. Zero removes either limit, and neither applies to Markdown or HTML.
+
+<DynamicSetting language="go" methods="Limit() LimitEnd() Words() WordsEnd()" expressions="none" />
 
 ### Limiting text to a specific number of lines
 
