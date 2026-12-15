@@ -40,7 +40,10 @@
                                 {
                                     "type": "form",
                                     "key": "layout",
-                                    "columnSpan": { "default": "full", "lg": 2 },
+                                    "columnSpan": {
+                                        "default": "full",
+                                        "lg": 2
+                                    },
                                     "schemaLayout": {
                                         "columns": { "md": 2 },
                                         "gap": "none"
@@ -82,7 +85,10 @@
                                                     "$etc": true,
                                                     "type": "text-input",
                                                     "key": "layout.details.first",
-                                                    "columnSpan": { "default": 1, "lg": 2 },
+                                                    "columnSpan": {
+                                                        "default": 1,
+                                                        "lg": 2
+                                                    },
                                                     "props": {
                                                         "$etc": true,
                                                         "name": "first"

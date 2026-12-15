@@ -91,7 +91,10 @@
                                 {
                                     "$etc": true,
                                     "key": "items.rows.b",
-                                    "schemaLayout": { "columns": { "lg": 1 }, "gap": "compact" },
+                                    "schemaLayout": {
+                                        "columns": { "lg": 1 },
+                                        "gap": "compact"
+                                    },
                                     "schema": [
                                         "$any",
                                         {
@@ -197,7 +200,10 @@
                                 {
                                     "$etc": true,
                                     "key": "items.rows.b",
-                                    "schemaLayout": { "columns": { "lg": 1 }, "gap": "compact" },
+                                    "schemaLayout": {
+                                        "columns": { "lg": 1 },
+                                        "gap": "compact"
+                                    },
                                     "schema": [
                                         "$any",
                                         {
@@ -282,7 +288,10 @@
                                 {
                                     "$etc": true,
                                     "type": "repeater-item",
-                                    "schemaLayout": { "columns": { "lg": 1 }, "gap": "compact" },
+                                    "schemaLayout": {
+                                        "columns": { "lg": 1 },
+                                        "gap": "compact"
+                                    },
                                     "schema": [
                                         { "$etc": true, "type": "text-input" },
                                         { "$etc": true, "type": "text" },
