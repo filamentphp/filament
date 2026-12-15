@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"reflect"
 	"slices"
@@ -304,17 +305,7 @@ func (f *FieldBase[Self]) Distinct() Self {
 			return nil, nil
 		}
 
-		repeater, itemKey := ctx.ParentRepeaterStatePath(), ctx.ParentRepeaterItemKey()
-		path := strings.TrimPrefix(cmp.Or(ctx.where.path, settings.name), repeater+"."+itemKey+".")
-
-		var siblings []any
-		items, _ := ctx.State.Get(repeater).(Items)
-		for _, item := range items {
-			if item.Key != itemKey {
-				sibling, _ := getPath(item.Values, path)
-				siblings = append(siblings, sibling)
-			}
-		}
+		siblings := slices.Collect(maps.Values(f.SiblingRepeaterItemStates(ctx)))
 
 		required, err := settings.required.Resolve(ctx)
 		if err != nil {
@@ -325,6 +316,29 @@ func (f *FieldBase[Self]) Distinct() Self {
 			return distinctFailure(field.Value, siblings, required)
 		})}, nil
 	})
+}
+
+// SiblingRepeaterItemStates returns the field's value in each other item of
+// the repeater around it, even through layout components, keyed by the
+// field's state path in that item, which [Context.Set] takes with a leading
+// "/". Outside a repeater it's empty.
+func (f *FieldBase[Self]) SiblingRepeaterItemStates(ctx *Context) map[string]any {
+	if ctx.ParentRepeater() == nil {
+		return nil
+	}
+
+	repeater, itemKey := ctx.ParentRepeaterStatePath(), ctx.ParentRepeaterItemKey()
+	path := strings.TrimPrefix(cmp.Or(ctx.where.path, f.name), repeater+"."+itemKey+".")
+	states := map[string]any{}
+
+	items, _ := ctx.State.Get(repeater).(Items)
+	for _, item := range items {
+		if item.Key != itemKey {
+			states[repeater+"."+item.Key+"."+path], _ = getPath(item.Values, path)
+		}
+	}
+
+	return states
 }
 
 // databaseRules holds what the setters prefixed Unique and Exists set, which

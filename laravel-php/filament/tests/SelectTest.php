@@ -4,6 +4,7 @@ use Filament\Context;
 use Filament\Contracts\HasLabel;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
@@ -441,4 +442,66 @@ it('labels enum options and accepts only enum cases', function (): void {
 
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['status' => 'published', 'subset' => 'draft']])
         ->assertOk()->assertJsonMissingPath('errors');
+});
+
+it('removes an option chosen in one repeater item from the same select in the others with `fixIndistinctState()`', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            Repeater::make('members')->schema([
+                Select::make('role')->options(['1' => 'Owner', '2' => 'Editor'])->fixIndistinctState(),
+                Select::make('topics')->multiple()->options(['news' => 'News', 'guides' => 'Guides', 'tips' => 'Tips'])->fixIndistinctState(),
+                Select::make('team')->options(['a' => 'A'])->fixIndistinctState(static fn (): bool => false),
+            ]),
+        ]),
+    ])])->register();
+
+    $update = fn (string $updated, array $state) => $this->postJson('/admin/settings', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => [$updated],
+        'state' => ['members' => ['a', 'b', 'c'], ...$state],
+    ])->assertOk()->json('state');
+
+    // The response holds only the values that changed. Item `c` holds the integer 1, which matches the chosen '1'.
+    expect($update('members.a.role', ['members.a.role' => '1', 'members.b.role' => '1', 'members.c.role' => 1]))
+        ->toMatchArray(['members.b.role' => null, 'members.c.role' => null])->not->toHaveKey('members.a.role');
+    expect($update('members.a.role', ['members.a.role' => '2', 'members.b.role' => '1']))->not->toHaveKey('members.b.role');
+    expect($update('members.a.topics', ['members.a.topics' => ['news', 'tips'], 'members.b.topics' => ['guides', 'news'], 'members.c.topics' => ['tips']]))
+        ->toMatchArray(['members.b.topics' => ['guides'], 'members.c.topics' => []])->not->toHaveKey('members.a.topics');
+    expect($update('members.a.team', ['members.a.team' => 'a', 'members.b.team' => 'a']))->not->toHaveKey('members.b.team');
+});
+
+it('disables options chosen in the repeater\'s other items alongside `disableOptionWhen()`', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->fillUsing(static fn (): array => ['members' => [
+            'a' => ['roles' => ['1', '2']],
+            'b' => ['roles' => ['2']],
+            'c' => ['roles' => []],
+        ]])->schema([
+            Repeater::make('members')->schema([
+                Select::make('roles')->multiple()
+                    ->options(['1' => 'Owner', '2' => 'Editor', '3' => 'Viewer', '4' => 'Guest'])
+                    ->disableOptionWhen(static fn (string $value): bool => $value === '4')
+                    ->disableOptionsWhenSelectedInSiblingRepeaterItems(),
+            ]),
+            Repeater::make('teams')->schema([Select::make('lead')->options(['1' => 'Owner'])->disableOptionsWhenSelectedInSiblingRepeaterItems()]),
+        ]),
+    ])])->register();
+
+    $page = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk();
+    // Adding or duplicating an item asks the server, which disables options in every item again.
+    expect($page->json('props.page.schema.0.props.localItems.fields.teams.mode'))->toBe('existing');
+    $items = $page->json('props.page.schema.0.schema.0.schema');
+    $disabled = array_map(static fn (array $item): array => array_values(array_map(
+        static fn (array $option): string => $option['value'],
+        array_filter($item['schema'][0]['props']['options'], static fn (array $option): bool => $option['disabled'] ?? false),
+    )), $items);
+
+    // An item's own choices stay enabled, even when a sibling shares them.
+    expect($disabled)->toBe([['4'], ['1', '4'], ['1', '2', '4']]);
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'members' => ['a', 'b'], 'members.a.roles' => ['1'], 'members.b.roles' => ['1'],
+    ]])->assertOk()->assertJsonPath('errors', [
+        'members.a.roles' => 'The roles field has a duplicate value.',
+        'members.b.roles' => 'The roles field has a duplicate value.',
+    ]);
 });

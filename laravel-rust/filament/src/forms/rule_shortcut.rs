@@ -548,34 +548,15 @@ impl ValidationRule for Distinct {
 impl Distinct {
     fn check(&self, field: &RuleField<'_>) -> Result<(), RuleError> {
         let value = field.value.map_or(Value::Null, json);
-        let (Some(repeater), Some(key)) = (
-            self.context.parent_repeater_state_path(),
-            self.context.parent_repeater_item_key(),
-        ) else {
-            return Ok(());
-        };
 
         if crate::expression::blank(&value) {
             return Ok(());
         }
 
-        let absolute = relative(self.context.container_levels(), &[], &self.target.name);
-        let Some(path) = absolute.strip_prefix(&format!("{repeater}.{key}.")) else {
-            return Ok(());
-        };
-        let siblings: Vec<Value> = match self.context.state().get(repeater) {
-            Value::Object(items) => items
-                .iter()
-                .filter(|(item, _)| *item != key)
-                .filter_map(|(_, item)| match item {
-                    Value::Object(item) => {
-                        Some(get_path(item, path).cloned().unwrap_or(Value::Null))
-                    }
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
+        let siblings: Vec<Value> = sibling_repeater_item_states(&self.context, &self.target.name)
+            .into_iter()
+            .map(|(_, sibling)| sibling)
+            .collect();
 
         let failure = match &value {
             Value::Bool(selected) => {
@@ -626,6 +607,37 @@ impl Distinct {
     }
 }
 
+/// The field `name`, relative to the context's container, in each other item of its parent
+/// repeater: the absolute state path of the field in that item, and its value there.
+pub(crate) fn sibling_repeater_item_states(context: &Context, name: &str) -> Vec<(String, Value)> {
+    let (Some(repeater), Some(key)) = (
+        context.parent_repeater_state_path(),
+        context.parent_repeater_item_key(),
+    ) else {
+        return Vec::new();
+    };
+    let absolute = relative(context.container_levels(), &[], name);
+    let Some(path) = absolute.strip_prefix(&format!("{repeater}.{key}.")) else {
+        return Vec::new();
+    };
+
+    match context.state().get(repeater) {
+        Value::Object(items) => items
+            .iter()
+            .filter(|(item, _)| *item != key)
+            .filter_map(|(item, values)| {
+                let values = values.as_object()?;
+
+                Some((
+                    format!("{repeater}.{item}.{path}"),
+                    get_path(values, path).cloned().unwrap_or(Value::Null),
+                ))
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// A submitted scalar or list as JSON. Objects and files never match another item's value, so
 /// they become `null`.
 fn json(value: &InputValue) -> Value {
@@ -639,7 +651,7 @@ fn json(value: &InputValue) -> Value {
 }
 
 /// A string or number as text, or `None` for anything else.
-fn scalar_text(value: &Value) -> Option<String> {
+pub(crate) fn scalar_text(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
         Value::Number(number) => Some(number.to_string()),

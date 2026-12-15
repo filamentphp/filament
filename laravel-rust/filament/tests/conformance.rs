@@ -212,6 +212,7 @@ fn fixture() -> Panel {
         Page::new("custom-colors").content([custom_colors()]),
         selects(),
         select_groups(),
+        select_siblings(),
         select_counts(),
         option_predicates(),
         text_inputs(),
@@ -826,6 +827,35 @@ fn select_counts() -> Page {
 }
 
 /// Selects whose options sit in groups, from fixed options, a search and a label callback.
+fn select_siblings() -> Page {
+    let options = || [("1", "One"), ("2", "Two"), ("3", "Three")];
+
+    Page::new("select-siblings").content([Form::new("siblings").schema([
+        Component::from(
+            Repeater::new("members").schema([
+                Component::from(
+                    Select::new("role")
+                        .options(options())
+                        .fix_indistinct_state(),
+                ),
+                Select::new("topics")
+                    .multiple(true)
+                    .options(options())
+                    .fix_indistinct_state()
+                    .into(),
+            ]),
+        ),
+        Repeater::new("teams")
+            .schema([Component::from(
+                Select::new("lead")
+                    .multiple(true)
+                    .options(options())
+                    .disable_options_when_selected_in_sibling_repeater_items(),
+            )])
+            .into(),
+    ])])
+}
+
 fn select_groups() -> Page {
     Page::new("select-groups").content([accepting(
         "groups",

@@ -84,6 +84,8 @@ class Select extends Field
 
     protected ?Closure $disableOptionWhen = null;
 
+    protected bool $shouldDisableOptionsWhenSelectedInSiblingRepeaterItems = false;
+
     protected bool $hasDefault = false;
 
     public function getType(): string
@@ -93,7 +95,8 @@ class Select extends Field
 
     public function supportsLocalItems(bool $fromState): bool
     {
-        return static::class === self::class && $this->hasFixedItemSettings() && ($this->options instanceof Expression || is_string($this->options) || $this->options === null
+        // Sibling items' choices disable options, so new items need the server to render every item.
+        return static::class === self::class && (! $this->shouldDisableOptionsWhenSelectedInSiblingRepeaterItems) && $this->hasFixedItemSettings() && ($this->options instanceof Expression || is_string($this->options) || $this->options === null
             || (is_array($this->options) && array_all($this->options, static fn (mixed $option): bool => ! $option instanceof SelectOption || $option::class === SelectOption::class)));
     }
 
@@ -301,6 +304,56 @@ class Select extends Field
         return $this;
     }
 
+    /**
+     * Inside a repeater item, choosing an option removes it from the same select in the repeater's other items.
+     * Also makes the select `distinct()` and `live()`.
+     */
+    public function fixIndistinctState(bool | Closure $condition = true): static
+    {
+        $this->distinct($condition);
+        $this->live($condition);
+
+        $this->afterStateUpdated(static function (Select $component, Context $context, mixed $state) use ($condition): void {
+            if (! $context->evaluateBoolean($condition, $component)) {
+                return;
+            }
+
+            $values = static::toRuleValues(is_array($state) ? $state : [$state]);
+            $values = array_filter($values, static fn (string $value): bool => $value !== '');
+
+            if ($values === []) {
+                return;
+            }
+
+            foreach ($component->getSiblingRepeaterItemStates($context) as $path => $siblingState) {
+                if (is_array($siblingState)) {
+                    $remaining = array_values(array_filter($siblingState, static fn (mixed $siblingValue): bool => ! in_array(static::toRuleString($siblingValue), $values, strict: true)));
+
+                    if (count($remaining) !== count($siblingState)) {
+                        $context->set("/{$path}", $remaining);
+                    }
+                } elseif (in_array(static::toRuleString($siblingState), $values, strict: true)) {
+                    $context->set("/{$path}", null);
+                }
+            }
+        });
+
+        return $this;
+    }
+
+    /**
+     * Inside a repeater item, disables options chosen in the same select in the repeater's other items.
+     * Also makes the select `distinct()` and `live()`. Works alongside `disableOptionWhen()`.
+     */
+    public function disableOptionsWhenSelectedInSiblingRepeaterItems(): static
+    {
+        $this->distinct();
+        $this->live();
+        $this->shouldDisableOptionsWhenSelectedInSiblingRepeaterItems = true;
+
+        return $this;
+    }
+
     public function searchesServer(): bool
     {
         return $this->getSearchResultsUsing !== null;
@@ -419,12 +472,24 @@ class Select extends Field
      */
     protected function disableOptions(Context $context, array $options): array
     {
-        if ($this->disableOptionWhen === null) {
+        $siblingValues = $this->getSiblingRepeaterItemValues($context);
+
+        if ($this->disableOptionWhen === null && $siblingValues === []) {
             return $options;
         }
 
         foreach ($options as &$option) {
             if ($option['disabled'] ?? false) {
+                continue;
+            }
+
+            if (in_array($option['value'], $siblingValues, strict: true)) {
+                $option['disabled'] = true;
+
+                continue;
+            }
+
+            if ($this->disableOptionWhen === null) {
                 continue;
             }
 
@@ -437,6 +502,28 @@ class Select extends Field
         }
 
         return $options;
+    }
+
+    /**
+     * The values chosen in the select in its repeater's other items, except this item's own, when `disableOptionsWhenSelectedInSiblingRepeaterItems()` is on.
+     *
+     * @return list<string>
+     */
+    protected function getSiblingRepeaterItemValues(Context $context): array
+    {
+        if (! $this->shouldDisableOptionsWhenSelectedInSiblingRepeaterItems) {
+            return [];
+        }
+
+        $siblingValues = [];
+
+        foreach ($this->getSiblingRepeaterItemStates($context) as $siblingState) {
+            array_push($siblingValues, ...static::toRuleValues(is_array($siblingState) ? $siblingState : [$siblingState]));
+        }
+
+        $state = $context->get($this->getName());
+
+        return array_values(array_diff(array_filter($siblingValues, static fn (string $value): bool => $value !== ''), static::toRuleValues(is_array($state) ? $state : [$state])));
     }
 
     /**
@@ -575,7 +662,7 @@ class Select extends Field
             throw new LogicException('optionsLimit() must be a positive integer.');
         }
 
-        if ($this->disableOptionWhen === null && $this->options instanceof Expression) {
+        if ($this->disableOptionWhen === null && (! $this->shouldDisableOptionsWhenSelectedInSiblingRepeaterItems) && $this->options instanceof Expression) {
             $context->prop('options', $this->options, $this);
         }
 

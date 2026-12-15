@@ -579,6 +579,7 @@ func conformanceFixture() *filament.Panel {
 		persistenceConformancePage(),
 		conformanceSelects(),
 		conformanceSelectGroups(),
+		conformanceSelectSiblings(),
 		conformanceSelectCounts(),
 		conformanceSections(),
 		conformanceSectionCollapse(),
@@ -1700,6 +1701,22 @@ func conformanceSelects() *filament.Page {
 			Options([]forms.SelectOption{forms.NewSelectOption("a", "Alpha"), forms.NewSelectOption("b", "Beta")}),
 	).FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"initial": "7", "limited": "b"}, nil
+	})})
+}
+
+// conformanceSelectSiblings returns selects in a repeater that fix
+// indistinct state or disable options chosen in sibling items.
+func conformanceSelectSiblings() *filament.Page {
+	options := [][2]string{{"1", "One"}, {"2", "Two"}, {"3", "Three"}}
+
+	return filament.NewPage("select-siblings").Content([]filament.Component{forms.NewForm("siblings").Schema([]filament.Component{
+		forms.NewRepeater("members").Schema([]filament.Component{
+			forms.NewSelect("role").Options(options).FixIndistinctState(),
+			forms.NewSelect("topics").Multiple(true).Options(options).FixIndistinctState(),
+		}),
+		forms.NewRepeater("teams").Schema([]filament.Component{
+			forms.NewSelect("lead").Multiple(true).Options(options).DisableOptionsWhenSelectedInSiblingRepeaterItems(),
+		}),
 	})})
 }
 

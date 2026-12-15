@@ -468,16 +468,11 @@ trait CanBeValidated
      */
     public function validateDistinct(Context $context, mixed $value, Closure $fail): void
     {
-        $repeaterPath = $context->getParentRepeaterStatePath();
-        $itemKey = $context->getParentRepeaterItemKey();
-
-        if (blank($value) || $repeaterPath === null || $itemKey === null) {
+        if (blank($value) || $context->getParentRepeaterItemKey() === null) {
             return;
         }
 
-        $path = Str::after(FormState::relative($context->getContainer(), $this->getName()), "{$repeaterPath}.{$itemKey}.");
-        $items = $context->get("/{$repeaterPath}");
-        $siblings = is_array($items) ? array_map(static fn (mixed $item): mixed => data_get($item, $path), Arr::except($items, [$itemKey])) : [];
+        $siblings = array_values($this->getSiblingRepeaterItemStates($context));
         $normalize = static fn (mixed $value): mixed => $value instanceof BackedEnum ? $value->value : $value;
 
         if (is_bool($value)) {
@@ -502,6 +497,33 @@ trait CanBeValidated
         if ($isDuplicate) {
             $this->failRule($fail, 'distinct', $context);
         }
+    }
+
+    /**
+     * @internal
+     *
+     * The field's state in each other item of its parent repeater, keyed by the absolute state path of the field in that item.
+     *
+     * @return array<string, mixed>
+     */
+    public function getSiblingRepeaterItemStates(Context $context): array
+    {
+        $repeaterPath = $context->getParentRepeaterStatePath();
+        $itemKey = $context->getParentRepeaterItemKey();
+
+        if ($repeaterPath === null || $itemKey === null) {
+            return [];
+        }
+
+        $path = Str::after(FormState::relative($context->getContainer(), $this->getName()), "{$repeaterPath}.{$itemKey}.");
+        $items = $context->get("/{$repeaterPath}");
+        $states = [];
+
+        foreach (is_array($items) ? Arr::except($items, [$itemKey]) : [] as $key => $item) {
+            $states["{$repeaterPath}.{$key}.{$path}"] = data_get($item, $path);
+        }
+
+        return $states;
     }
 
     public function uniqueValidationIgnoresRecordByDefault(bool | Closure $condition = true): static

@@ -265,7 +265,7 @@ class ConformanceFixture
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
                 TextInput::make('weight')->numeric(),
             ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
-            static::selectsPage(), static::selectGroupsPage(), static::selectCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            static::selectsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
                 FileUpload::make('photos')->upload($documents)->multiple()->withFileNames()->reorderable()->panelLayout('grid')
@@ -1124,6 +1124,21 @@ class ConformanceFixture
             Select::make('remote')
                 ->getSearchResultsUsing(static fn (string $search): array => [SelectOption::group('People', [SelectOption::make('1', 'Ada ' . $search)])])
                 ->getOptionLabelsUsing(static fn (array $values): array => [SelectOption::group('People', [SelectOption::make('1', 'Ada')])]),
+        ])]);
+    }
+
+    protected static function selectSiblingsPage(): Page
+    {
+        $options = ['1' => 'One', '2' => 'Two', '3' => 'Three'];
+
+        return Page::make('select-siblings')->content([Form::make('siblings')->schema([
+            Repeater::make('members')->schema([
+                Select::make('role')->options($options)->fixIndistinctState(),
+                Select::make('topics')->multiple()->options($options)->fixIndistinctState(),
+            ]),
+            Repeater::make('teams')->schema([
+                Select::make('lead')->multiple()->options($options)->disableOptionsWhenSelectedInSiblingRepeaterItems(),
+            ]),
         ])]);
     }
 
