@@ -2,6 +2,7 @@
 
 namespace Filament\Forms\Components;
 
+use BackedEnum;
 use Closure;
 use Filament\Context;
 use Filament\Contracts\HasLabel;
@@ -14,7 +15,6 @@ use Filament\Schemas\Method;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Validation\ValidationException;
 use LogicException;
-use BackedEnum;
 use stdClass;
 use UnitEnum;
 
@@ -394,7 +394,7 @@ class Select extends Field
     {
         $enum = $this->getEnum($context);
 
-        return $enum === null ? null : array_map(static fn (UnitEnum $case): string => static::getEnumCaseValue($case), $enum::cases());
+        return $enum === null ? null : array_map(static::getEnumCaseValue(...), $enum::cases());
     }
 
     protected static function getEnumCaseValue(UnitEnum $case): string

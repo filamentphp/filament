@@ -26,12 +26,22 @@
                                             "props": {
                                                 "$etc": true,
                                                 "options": [
-                                                    { "value": "top", "label": "Top" },
+                                                    {
+                                                        "value": "top",
+                                                        "label": "Top"
+                                                    },
                                                     {
                                                         "label": "In process",
                                                         "options": [
-                                                            { "value": "draft", "label": "Draft" },
-                                                            { "value": "review", "label": "Review", "disabled": true }
+                                                            {
+                                                                "value": "draft",
+                                                                "label": "Draft"
+                                                            },
+                                                            {
+                                                                "value": "review",
+                                                                "label": "Review",
+                                                                "disabled": true
+                                                            }
                                                         ]
                                                     }
                                                 ]
@@ -46,8 +56,15 @@
                                                     {
                                                         "label": "Reviewed",
                                                         "options": [
-                                                            { "value": "published", "label": "Published" },
-                                                            { "value": "rejected", "label": "Rejected", "disabled": true }
+                                                            {
+                                                                "value": "published",
+                                                                "label": "Published"
+                                                            },
+                                                            {
+                                                                "value": "rejected",
+                                                                "label": "Rejected",
+                                                                "disabled": true
+                                                            }
                                                         ]
                                                     }
                                                 ]
@@ -56,7 +73,11 @@
                                         {
                                             "$etc": true,
                                             "key": "groups.remote",
-                                            "props": { "$etc": true, "options": [], "searchesServer": true }
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [],
+                                                "searchesServer": true
+                                            }
                                         }
                                     ]
                                 }
@@ -70,26 +91,22 @@
             "request": {
                 "method": "POST",
                 "path": "/admin/select-groups",
-                "json": { "component": "groups.remote", "method": "search", "arguments": { "search": "L" } }
-            },
-            "response": {
-                "status": 200,
-                "json": { "result": [{ "label": "People", "options": [{ "value": "1", "label": "Ada L" }] }] }
-            }
-        },
-        {
-            "request": {
-                "method": "POST",
-                "path": "/admin/select-groups",
                 "json": {
-                    "component": "groups",
-                    "method": "submit",
-                    "state": { "nested": "In process", "grouped": ["published", "rejected"], "remote": "2" }
+                    "component": "groups.remote",
+                    "method": "search",
+                    "arguments": { "search": "L" }
                 }
             },
             "response": {
                 "status": 200,
-                "json": { "$etc": true, "errors": { "nested": "$any", "grouped": "$any", "remote": "$any" } }
+                "json": {
+                    "result": [
+                        {
+                            "label": "People",
+                            "options": [{ "value": "1", "label": "Ada L" }]
+                        }
+                    ]
+                }
             }
         },
         {
@@ -99,7 +116,37 @@
                 "json": {
                     "component": "groups",
                     "method": "submit",
-                    "state": { "nested": "review", "grouped": ["published"], "remote": "1" }
+                    "state": {
+                        "nested": "In process",
+                        "grouped": ["published", "rejected"],
+                        "remote": "2"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "nested": "$any",
+                        "grouped": "$any",
+                        "remote": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-groups",
+                "json": {
+                    "component": "groups",
+                    "method": "submit",
+                    "state": {
+                        "nested": "review",
+                        "grouped": ["published"],
+                        "remote": "1"
+                    }
                 }
             },
             "response": {
@@ -114,7 +161,11 @@
                 "json": {
                     "component": "groups",
                     "method": "submit",
-                    "state": { "nested": "draft", "grouped": ["published"], "remote": "1" }
+                    "state": {
+                        "nested": "draft",
+                        "grouped": ["published"],
+                        "remote": "1"
+                    }
                 }
             },
             "response": {

@@ -9,14 +9,9 @@ use UnitEnum;
 
 class NavigationGroup
 {
-    protected ?string $label = null;
-
     protected string | BackedEnum | null $icon = null;
 
-    public function __construct(?string $label = null)
-    {
-        $this->label = $label;
-    }
+    public function __construct(protected ?string $label = null) {}
 
     public static function make(?string $label = null): static
     {

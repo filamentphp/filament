@@ -190,7 +190,7 @@ class Panel
 
             $groups = array_combine(
                 array_map(static fn (UnitEnum $case): string => $case->name, $groups::cases()),
-                array_map(static fn (UnitEnum $case): NavigationGroup => NavigationGroup::fromEnum($case), $groups::cases()),
+                array_map(NavigationGroup::fromEnum(...), $groups::cases()),
             );
         }
 
