@@ -505,14 +505,14 @@ async fn changes_to_fields_without_hooks_or_that_are_disabled_run_no_hook_and_ke
 async fn a_request_runs_the_hooks_of_at_most_max_hooked_changes_fields() {
     let hooks = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&hooks);
-    let app = common::form_app(Submitted::default().form().schema([
-        Repeater::new("items").item_limit(200).schema([
-            TextInput::new("name").after_state_updated(move |_| {
+    let app = common::form_app(
+        Submitted::default().form().schema([Repeater::new("items")
+            .max_items_for_processing(200)
+            .schema([TextInput::new("name").after_state_updated(move |_| {
                 counted.fetch_add(1, Ordering::SeqCst);
                 async { Ok(()) }
-            }),
-        ]),
-    ]));
+            })])]),
+    );
     let request = |count: usize| {
         let items: Vec<String> = (0..count).map(|item| format!("i{item}")).collect();
         let updated: Vec<String> = items

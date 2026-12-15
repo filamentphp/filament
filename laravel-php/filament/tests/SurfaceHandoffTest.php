@@ -87,7 +87,7 @@ it('reports a completed `submitUsing()` only on the nested editor when its hando
     }));
     Panel::make('admin')->pages([Page::make('dashboard')->schema([
         Action::make('open')->modal(Modal::make()->schema([
-            Form::make('owner')->itemLimit(1)->schema([Repeater::make('members')->schema([TextInput::make('name')]), $edit]),
+            Form::make('owner')->maxItemsForProcessing(1)->schema([Repeater::make('members')->schema([TextInput::make('name')]), $edit]),
         ])),
     ])])->register();
 

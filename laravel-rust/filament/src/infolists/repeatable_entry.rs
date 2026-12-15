@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::{Presentation, subject_value};
 use crate::Context;
-use crate::forms::{DEFAULT_ITEM_LIMIT, Limit};
+use crate::forms::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Limit};
 use crate::props::{Prop, Props};
 use crate::schemas::{
     Component, CustomComponent, DisplayItem, DisplayItems, Responsive, TableColumn,
@@ -42,7 +42,7 @@ impl RepeatableEntry {
             source: Source {
                 state: None,
                 default: Prop::fixed(Value::Null.into()),
-                item_limit: DEFAULT_ITEM_LIMIT.into(),
+                max_items_for_processing: DEFAULT_MAX_ITEMS_FOR_PROCESSING.into(),
             },
             contained: true.into(),
             grid: Responsive::default(),
@@ -120,8 +120,8 @@ impl RepeatableEntry {
 
     /// Rejects larger collections before rendering any item. Defaults to 100 per entry.
     #[must_use]
-    pub fn item_limit(mut self, limit: impl Into<Limit>) -> Self {
-        self.source.item_limit = limit.into();
+    pub fn max_items_for_processing(mut self, count: impl Into<Limit>) -> Self {
+        self.source.max_items_for_processing = count.into();
         self
     }
 }
@@ -129,7 +129,7 @@ impl RepeatableEntry {
 impl From<RepeatableEntry> for Component {
     fn from(entry: RepeatableEntry) -> Self {
         let mut component = entry.component;
-        let limit = entry.source.item_limit.fixed();
+        let limit = entry.source.max_items_for_processing.fixed();
         component.supports_local_items = limit.is_some()
             && entry.source.state.is_none()
             && matches!(entry.source.default.value(), Some(Items::Json(value)) if value.is_null())
@@ -248,12 +248,12 @@ impl<T: Send + Sync + 'static, const N: usize> From<[T; N]> for Items {
 struct Source {
     state: Option<Prop<Items>>,
     default: Prop<Items>,
-    item_limit: Limit,
+    max_items_for_processing: Limit,
 }
 
 impl Source {
     async fn rows(&self, context: &Context, path: &str) -> laravel::Result<Vec<DisplayItem>> {
-        let limit = self.item_limit.resolve(context).await?;
+        let limit = self.max_items_for_processing.resolve(context).await?;
         let mut rows = if let Some(state) = &self.state {
             state.resolve(context).await?.rows(limit)?
         } else if context.entry_scope.from_state {
@@ -307,7 +307,7 @@ fn json_rows(value: &Value, limit: usize) -> laravel::Result<Vec<DisplayItem>> {
 fn check_limit(count: usize, limit: usize) -> laravel::Result<()> {
     if count > limit {
         return Err(laravel::Error::msg(format!(
-            "a repeatable entry holds {count} items, more than its item_limit() of {limit}"
+            "a repeatable entry holds {count} items, more than its max_items_for_processing() of {limit}"
         )));
     }
     Ok(())

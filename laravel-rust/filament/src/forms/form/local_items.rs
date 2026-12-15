@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::{Form, levels};
-use crate::forms::{DEFAULT_ITEM_LIMIT, Field, FormState, get_path, join};
+use crate::forms::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Field, FormState, get_path, join};
 use crate::infolists::EntryScope;
 use crate::props::Prop;
 use crate::schemas::{Component, CustomComponent, Inner, Node, NodeProps};
@@ -23,7 +23,10 @@ impl Form {
         if context.disabled_outside() {
             return None;
         }
-        let limit = self.item_limit.fixed().filter(|limit| *limit > 0)?;
+        let limit = self
+            .max_items_for_processing
+            .fixed()
+            .filter(|limit| *limit > 0)?;
         let mut items = LocalItems::default();
         let schema = items.project(&self.schema, "", rendered)?;
         if !items.has_edits {
@@ -257,9 +260,9 @@ impl LocalItems {
                     return None;
                 }
                 branch.existing_only |= base.fill_using.is_some();
-                let limit = match &base.item_limit {
+                let limit = match &base.max_items_for_processing {
                     Some(limit) => limit.fixed().filter(|limit| *limit > 0)?,
-                    None => DEFAULT_ITEM_LIMIT,
+                    None => DEFAULT_MAX_ITEMS_FOR_PROCESSING,
                 };
                 let nested = join(&path, ITEM);
                 // Any edit can change row counts and positions used by another control.

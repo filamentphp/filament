@@ -7,7 +7,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
-use Filament\Schemas\Concerns\HasItemLimit;
+use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
 use Filament\Schemas\Concerns\HasName;
 use Filament\Schemas\Slot;
 use Illuminate\Support\Arr;
@@ -17,10 +17,10 @@ use stdClass;
 
 abstract class Field extends Component
 {
-    use HasItemLimit;
+    use CanLimitItemsForProcessing;
     use HasName;
 
-    public const DEFAULT_ITEM_LIMIT = 100;
+    public const DEFAULT_MAX_ITEMS_FOR_PROCESSING = 100;
 
     protected ?string $attribute = null;
 

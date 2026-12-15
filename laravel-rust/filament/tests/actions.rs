@@ -1314,7 +1314,7 @@ async fn failures_after_a_successful_submission_stop_further_writes_at_the_submi
 }
 
 #[laravel::test]
-async fn an_owner_item_limit_rejection_allows_retry_only_for_a_draft_handoff() {
+async fn an_owner_max_items_for_processing_rejection_allows_retry_only_for_a_draft_handoff() {
     let editor = Form::new("editor").schema([TextInput::new("title")]);
     let modal = Modal::new().apply_using("editor", |context, _: Rename| async move {
         context.set("members", json!({"first":{}, "second":{}}));
@@ -1322,7 +1322,7 @@ async fn an_owner_item_limit_rejection_allows_retry_only_for_a_draft_handoff() {
     });
     let app = common::form_app(
         Form::new("settings")
-            .item_limit(1)
+            .max_items_for_processing(1)
             .schema([Repeater::new("members").schema([TextInput::new("name")])])
             .surface("draft", modal.clone().schema([editor.clone()]))
             .surface(

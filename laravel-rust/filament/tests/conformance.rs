@@ -1416,7 +1416,7 @@ fn repeater_operations() -> Page {
                 Repeater::new("rows")
                     .add_between(true)
                     .add_between_action_label("Add a row here")
-                    .item_limit(4)
+                    .max_items_for_processing(4)
                     .after_state_updated(|context: Context| async move {
                         context.set("touched", "yes");
                         Ok(())
@@ -1443,7 +1443,7 @@ fn repeater_simple() -> Page {
             vec![
                 Repeater::new("emails")
                     .simple(TextInput::new("email").email().required(true))
-                    .item_limit(3)
+                    .max_items_for_processing(3)
                     .into(),
             ],
         )
@@ -2446,11 +2446,11 @@ fn submission() -> Form {
 /// Repeaters that hold at most 2 items, and 4 together.
 fn limits() -> Form {
     Form::new("limits")
-        .item_limit(4)
+        .max_items_for_processing(4)
         .schema([
             Component::from(
                 Repeater::new("members")
-                    .item_limit(2)
+                    .max_items_for_processing(2)
                     .schema([Component::from(TextInput::new("name"))]),
             ),
             Repeater::new("notes")
@@ -2617,7 +2617,7 @@ fn plans() -> Form {
         .schema([
             Component::from(TextInput::new("plan")),
             Repeater::new("seats")
-                .item_limit(|context: Context| async move {
+                .max_items_for_processing(|context: Context| async move {
                     Ok(
                         if context.state().get_string("plan").as_deref() == Some("pro") {
                             10
@@ -2701,7 +2701,7 @@ fn concealed() -> Form {
 /// A form that holds at most 3 items, in a repeater that holds more by itself.
 fn crowded() -> Form {
     Form::new("crowded")
-        .item_limit(3)
+        .max_items_for_processing(3)
         .schema([Repeater::new("members").schema([Component::from(TextInput::new("name"))])])
         .submit_using(|_, _: Value| async { Ok(()) })
 }
@@ -2715,7 +2715,7 @@ fn busy() -> Form {
         .schema([
             Component::from(
                 Repeater::new("entries")
-                    .item_limit(200)
+                    .max_items_for_processing(200)
                     .schema([Component::from(TextInput::new("text").after_state_updated(
                         move |_: Context| {
                             counted.fetch_add(1, Ordering::SeqCst);
@@ -3963,7 +3963,7 @@ fn customs() -> Form {
             ),
             TextInput::new("summary").into(),
             Checklist::new("checks", vec![Component::from(TextInput::new("entry"))])
-                .item_limit(2)
+                .max_items_for_processing(2)
                 .into(),
             Repeater::new("rows").schema([Bag::new("bag")]).into(),
             CustomComponent::new("card", json!({}))

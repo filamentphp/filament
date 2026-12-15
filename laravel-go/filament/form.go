@@ -27,9 +27,9 @@ func NewFormBase[Self any](self Self, key string) FormBase[Self] {
 	return FormBase[Self]{
 		self: self,
 		formSettings: formSettings{
-			key:               key,
-			submitActionLabel: fixed("Save"),
-			itemLimit:         fixed(DefaultFormItemLimit),
+			key:                   key,
+			submitActionLabel:     fixed("Save"),
+			maxItemsForProcessing: fixed(DefaultFormMaxItemsForProcessing),
 		},
 	}
 }
@@ -42,17 +42,17 @@ type formComponent interface {
 func (f *FormBase[Self]) formBase() *formSettings { return &f.formSettings }
 
 type formSettings struct {
-	surfaces          surfaceSet
-	key               string
-	columnSpan        wireColumnSpan
-	schema            *Schema
-	childLayout       schemaLayoutOverrides
-	submitActionLabel Prop[string]
-	fillUsing         func(ctx *Context) (any, error)
-	submitUsing       func(ctx *Context) (any, error)
-	itemLimit         Prop[int]
-	subject           subjectSetting
-	persistence       *persistentForm
+	surfaces              surfaceSet
+	key                   string
+	columnSpan            wireColumnSpan
+	schema                *Schema
+	childLayout           schemaLayoutOverrides
+	submitActionLabel     Prop[string]
+	fillUsing             func(ctx *Context) (any, error)
+	submitUsing           func(ctx *Context) (any, error)
+	maxItemsForProcessing Prop[int]
+	subject               subjectSetting
+	persistence           *persistentForm
 }
 
 // Surface registers a surface owned by the whole form's draft.
@@ -135,18 +135,18 @@ func (f *FormBase[Self]) Schema[V []Component | *Schema](components V) Self {
 	return f.self
 }
 
-// DefaultFormItemLimit is the most items a form's fields with items hold
-// together from a request, unless [FormBase.ItemLimit] sets another.
-const DefaultFormItemLimit = 500
+// DefaultFormMaxItemsForProcessing is the most items a form's fields with items hold
+// together from a request, unless [FormBase.MaxItemsForProcessing] sets another.
+const DefaultFormMaxItemsForProcessing = 500
 
-// ItemLimit sets the most items the form's fields with items, such as
-// nested repeaters, hold together from a request, [DefaultFormItemLimit] until
+// MaxItemsForProcessing sets the most items the form's fields with items, such as
+// nested repeaters, hold together from a request, [DefaultFormMaxItemsForProcessing] until
 // it's set: an int, or a callback that works it out from ctx each time a
 // request needs it. The callback gets the request but no form state, since
 // the limit applies while the browser's values are read. A request with
-// more fails with a 422. Each field's own [FieldBase.ItemLimit] applies too.
-func (f *FormBase[Self]) ItemLimit[V int | func(ctx *Context) (int, error)](itemLimit V) Self {
-	f.itemLimit = NewProp[int](itemLimit)
+// more fails with a 422. Each field's own [FieldBase.MaxItemsForProcessing] applies too.
+func (f *FormBase[Self]) MaxItemsForProcessing[V int | func(ctx *Context) (int, error)](count V) Self {
+	f.maxItemsForProcessing = NewProp[int](count)
 
 	return f.self
 }
@@ -1225,10 +1225,10 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	// Preserve the writing scope while the item check resolves the changed state.
 	rollback := writing.publishSubjects()
 
-	// A method that adds items past the form's ItemLimit, such as a
+	// A method that adds items past the form's MaxItemsForProcessing, such as a
 	// repeater's add when the form holds its most items, changes nothing,
-	// as one at the field's ItemLimit does.
-	if over, err := f.overItemLimit(ctx, key, ctx.State, nested != nil); err != nil || over {
+	// as one at the field's MaxItemsForProcessing does.
+	if over, err := f.overMaxItemsForProcessing(ctx, key, ctx.State, nested != nil); err != nil || over {
 		if rollback != nil {
 			rollback()
 		}
@@ -1283,8 +1283,8 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 
 // A handoff can replace an entire collection without going through the
 // repeater's own add or duplicate checks.
-func (f *formSettings) overItemLimit(ctx context.Context, key string, state *FormState, handoff bool) (bool, error) {
-	formMax, err := f.itemLimit.resolve(ctx, nil)
+func (f *formSettings) overMaxItemsForProcessing(ctx context.Context, key string, state *FormState, handoff bool) (bool, error) {
+	formMax, err := f.maxItemsForProcessing.resolve(ctx, nil)
 	if err != nil {
 		return false, err
 	}
@@ -1301,7 +1301,7 @@ func (f *formSettings) overItemLimit(ctx context.Context, key string, state *For
 			return true, nil
 		}
 		if handoff {
-			maximum, err := resolved.itemLimitAt(ctx, path)
+			maximum, err := resolved.maxItemsForProcessingAt(ctx, path)
 			if err != nil || count > maximum {
 				return count > maximum, err
 			}

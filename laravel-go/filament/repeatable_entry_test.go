@@ -261,8 +261,8 @@ func TestRepeatableEntriesRejectZeroValueTableColumns(t *testing.T) {
 
 func TestRepeatableEntriesEnforceTheirOwnLimitsBeforeResolvingAnyItemSchema(t *testing.T) {
 	for _, entry := range []*infolists.RepeatableEntry{
-		infolists.NewRepeatableEntry("items").State(make([]struct{}, filament.DefaultItemLimit+1)),
-		infolists.NewRepeatableEntry("items").ItemLimit(1).Default(map[string]struct{}{"x": {}, "y": {}}),
+		infolists.NewRepeatableEntry("items").State(make([]struct{}, filament.DefaultMaxItemsForProcessing+1)),
+		infolists.NewRepeatableEntry("items").MaxItemsForProcessing(1).Default(map[string]struct{}{"x": {}, "y": {}}),
 		infolists.NewRepeatableEntry("items").State("invalid"),
 		infolists.NewRepeatableEntry("items").State([]string{"invalid"}),
 	} {
@@ -273,10 +273,10 @@ func TestRepeatableEntriesEnforceTheirOwnLimitsBeforeResolvingAnyItemSchema(t *t
 		}))
 		client.Get(editPage).AssertInternalServerError()
 	}
-	client := newPage(t, forms.NewForm("form").ItemLimit(1).Schema([]filament.Component{
-		forms.NewRepeater("items").ItemLimit(1),
-		infolists.NewRepeatableEntry("items").ItemLimit(1).State([]struct{}{{}}),
-		infolists.NewRepeatableEntry("items").ItemLimit(2).State([]struct{}{{}, {}}),
+	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(1).Schema([]filament.Component{
+		forms.NewRepeater("items").MaxItemsForProcessing(1),
+		infolists.NewRepeatableEntry("items").MaxItemsForProcessing(1).State([]struct{}{{}}),
+		infolists.NewRepeatableEntry("items").MaxItemsForProcessing(2).State([]struct{}{{}, {}}),
 	}))
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.2.schema.1.type", "repeatable-item")
 }

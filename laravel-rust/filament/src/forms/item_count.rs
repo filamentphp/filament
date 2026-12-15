@@ -2,7 +2,7 @@ use super::ResolvedField;
 use crate::Context;
 use crate::props::{Prop, Props};
 
-/// How many items a valid value holds, unlike `item_limit()`, which bounds a request. Its limits
+/// How many items a valid value holds, unlike `max_items_for_processing()`, which bounds a request. Its limits
 /// may follow the state, so they never raise that bound; `None` or `0` sets none.
 #[derive(Clone, Debug)]
 pub(super) struct ItemCount {

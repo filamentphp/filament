@@ -250,10 +250,10 @@ func conformanceFixture() *filament.Panel {
 	).FillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free", "pin": "1234"}, nil })
 
 	// Repeaters that hold at most 2 items, and 4 together.
-	limits := forms.NewForm("limits").ItemLimit(4).
+	limits := forms.NewForm("limits").MaxItemsForProcessing(4).
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{
-			forms.NewRepeater("members").ItemLimit(2).Schema([]filament.Component{forms.NewTextInput("name")}),
+			forms.NewRepeater("members").MaxItemsForProcessing(2).Schema([]filament.Component{forms.NewTextInput("name")}),
 			forms.NewRepeater("notes").Schema([]filament.Component{forms.NewTextInput("text")}),
 		})
 
@@ -387,7 +387,7 @@ func conformanceFixture() *filament.Panel {
 		Schema([]filament.Component{
 			forms.NewTextInput("plan"),
 			forms.NewRepeater("seats").
-				ItemLimit(func(ctx *filament.Context) (int, error) {
+				MaxItemsForProcessing(func(ctx *filament.Context) (int, error) {
 					if ctx.State.String("plan") == "pro" {
 						return 10, nil
 					}
@@ -427,7 +427,7 @@ func conformanceFixture() *filament.Panel {
 
 	// A form that holds at most 3 items, in a repeater that holds more by
 	// itself.
-	crowded := forms.NewForm("crowded").ItemLimit(3).
+	crowded := forms.NewForm("crowded").MaxItemsForProcessing(3).
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")})})
 
@@ -438,7 +438,7 @@ func conformanceFixture() *filament.Panel {
 	busy := forms.NewForm("busy").
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{
-			forms.NewRepeater("entries").ItemLimit(200).Schema([]filament.Component{
+			forms.NewRepeater("entries").MaxItemsForProcessing(200).Schema([]filament.Component{
 				forms.NewTextInput("text").AfterStateUpdated(func(*filament.Context) error {
 					runs.Add(1)
 
@@ -1305,7 +1305,7 @@ func repeaterOperationsConformancePage() *filament.Page {
 			forms.NewRepeater("rows").
 				AddBetween(true).
 				AddBetweenActionLabel("Add a row here").
-				ItemLimit(4).
+				MaxItemsForProcessing(4).
 				AfterStateUpdated(func(ctx *filament.Context) error {
 					ctx.Set("touched", "yes")
 
@@ -1375,7 +1375,7 @@ func repeaterSimpleConformancePage() *filament.Page {
 		recordingConformanceForm("emails",
 			forms.NewRepeater("emails").
 				Simple(forms.NewTextInput("email").Email().Required(true)).
-				ItemLimit(3),
+				MaxItemsForProcessing(3),
 		).FillUsing(fill(map[string]any{"emails": []any{"dan@example.com", "ryan@example.com"}})),
 		recordingConformanceForm("matrix",
 			forms.NewRepeater("rows").
@@ -2538,7 +2538,7 @@ func conformanceCustoms() *forms.Form {
 				return nil
 			}),
 		forms.NewTextInput("summary"),
-		newConformanceChecklist("checks", forms.NewTextInput("entry")).ItemLimit(2),
+		newConformanceChecklist("checks", forms.NewTextInput("entry")).MaxItemsForProcessing(2),
 		forms.NewRepeater("rows").Schema([]filament.Component{newConformanceBag("bag")}),
 		newConformanceNode("card", "card", nil).StatePath("card").
 			Schema(func(*filament.Context) ([]filament.Component, error) {

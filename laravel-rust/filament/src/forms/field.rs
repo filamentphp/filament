@@ -45,8 +45,8 @@ impl fmt::Debug for FieldTransform {
     }
 }
 
-/// The most items a field with items holds from a request, unless its `item_limit()` sets another.
-pub const DEFAULT_ITEM_LIMIT: usize = 100;
+/// The most items a field with items holds from a request, unless its `max_items_for_processing()` sets another.
+pub const DEFAULT_MAX_ITEMS_FOR_PROCESSING: usize = 100;
 
 /// A field: a component whose value its form holds, validates and submits. Filament's own
 /// fields implement it, and so does a custom field:
@@ -362,9 +362,9 @@ pub struct FieldBase {
     pub partially_render_components_after_state_updated: Prop<Vec<String>>,
     #[doc(hidden)]
     pub extra_input_attributes: Vec<Prop<BTreeMap<String, String>>>,
-    /// The most items given to `item_limit()`, or `None` for [`DEFAULT_ITEM_LIMIT`].
+    /// The most items given to `max_items_for_processing()`, or `None` for [`DEFAULT_MAX_ITEMS_FOR_PROCESSING`].
     #[doc(hidden)]
-    pub item_limit: Option<Limit>,
+    pub max_items_for_processing: Option<Limit>,
     #[doc(hidden)]
     pub rules: Vec<Prop<Vec<Rule>>>,
     #[doc(hidden)]
@@ -420,7 +420,7 @@ impl FieldBase {
             partially_render_after_state_updated: Prop::fixed(false),
             partially_render_components_after_state_updated: Prop::fixed(Vec::new()),
             extra_input_attributes: Vec::new(),
-            item_limit: None,
+            max_items_for_processing: None,
             rules: Vec::new(),
             validation_attribute: Prop::fixed(String::new()),
             validation_messages: Prop::fixed(BTreeMap::new()),
@@ -640,12 +640,15 @@ impl dyn Field {
         self.base().after_state_updated.as_ref()
     }
 
-    /// The most items the field holds, as `item_limit()` sets it, for the request in `context`,
+    /// The most items the field holds, as `max_items_for_processing()` sets it, for the request in `context`,
     /// without the form's state.
-    pub(crate) async fn item_limit(&self, context: &Context) -> laravel::Result<usize> {
-        match &self.base().item_limit {
+    pub(crate) async fn max_items_for_processing(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<usize> {
+        match &self.base().max_items_for_processing {
             Some(max) => max.resolve(context).await,
-            None => Ok(DEFAULT_ITEM_LIMIT),
+            None => Ok(DEFAULT_MAX_ITEMS_FOR_PROCESSING),
         }
     }
 

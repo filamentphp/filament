@@ -7,7 +7,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 )
 
-// itemCount validates how many items a field holds, unlike [filament.FieldBase.ItemLimit],
+// itemCount validates how many items a field holds, unlike [filament.FieldBase.MaxItemsForProcessing],
 // which bounds a request. Its limits may follow the state, so they never raise it.
 type itemCount struct {
 	min filament.Prop[int]

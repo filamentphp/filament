@@ -11,12 +11,12 @@ import (
 type RepeatableEntry struct {
 	filament.EntryLabelBase[*RepeatableEntry]
 
-	state     func(*filament.Context) (filament.DisplayItems, error)
-	fallback  func(*filament.Context) (filament.DisplayItems, error)
-	itemLimit filament.Prop[int]
-	grid      filament.Columns
-	contained filament.Prop[bool]
-	table     schemas.TableColumns
+	state                 func(*filament.Context) (filament.DisplayItems, error)
+	fallback              func(*filament.Context) (filament.DisplayItems, error)
+	maxItemsForProcessing filament.Prop[int]
+	grid                  filament.Columns
+	contained             filament.Prop[bool]
+	table                 schemas.TableColumns
 }
 
 var (
@@ -27,8 +27,8 @@ var (
 // NewRepeatableEntry uses name as the collection path and the source of its label.
 func NewRepeatableEntry(name string) *RepeatableEntry {
 	entry := &RepeatableEntry{
-		itemLimit: filament.NewProp[int](filament.DefaultItemLimit),
-		contained: filament.NewProp[bool](true),
+		maxItemsForProcessing: filament.NewProp[int](filament.DefaultMaxItemsForProcessing),
+		contained:             filament.NewProp[bool](true),
 	}
 	entry.EntryLabelBase = filament.NewEntryLabelBase(entry, name)
 
@@ -57,10 +57,10 @@ func (e *RepeatableEntry) Grid[V int | filament.Columns](columns V) *RepeatableE
 	return e
 }
 
-// ItemLimit bounds the number of rows before resolving their schemas. The
-// callback runs without browser state. The default is [filament.DefaultItemLimit].
-func (e *RepeatableEntry) ItemLimit[V int | func(ctx *filament.Context) (int, error)](limit V) *RepeatableEntry {
-	e.itemLimit = filament.NewProp[int](limit)
+// MaxItemsForProcessing bounds the number of rows before resolving their schemas. The
+// callback runs without browser state. The default is [filament.DefaultMaxItemsForProcessing].
+func (e *RepeatableEntry) MaxItemsForProcessing[V int | func(ctx *filament.Context) (int, error)](count V) *RepeatableEntry {
+	e.maxItemsForProcessing = filament.NewProp[int](count)
 
 	return e
 }
@@ -87,7 +87,7 @@ func (e *RepeatableEntry) ValidateItemSchema(componentCount int) error {
 
 // LocalItemSupport requires a direct preview without replacement rows.
 func (e *RepeatableEntry) LocalItemSupport() filament.LocalItemSupport {
-	limit, fixed := e.itemLimit.Value()
+	limit, fixed := e.maxItemsForProcessing.Value()
 	if !fixed || e.state != nil || e.fallback != nil || e.HasEntryCallbacks() || filament.HasCallbacks(e.contained) {
 		return filament.LocalItemSupport{}
 	}
@@ -113,12 +113,12 @@ func (e *RepeatableEntry) DisplayItems(ctx *filament.Context) (filament.DisplayI
 	}
 	limitContext := *ctx
 	limitContext.State = nil
-	limit, err := e.itemLimit.Resolve(&limitContext)
+	limit, err := e.maxItemsForProcessing.Resolve(&limitContext)
 	if err != nil {
 		return filament.DisplayItems{}, err
 	}
 	if items.Len() > limit {
-		return filament.DisplayItems{}, fmt.Errorf("filament: repeatable entry %q holds %d items, more than its ItemLimit of %d", e.EntryName(), items.Len(), limit)
+		return filament.DisplayItems{}, fmt.Errorf("filament: repeatable entry %q holds %d items, more than its MaxItemsForProcessing of %d", e.EntryName(), items.Len(), limit)
 	}
 	items.Columns = e.grid
 

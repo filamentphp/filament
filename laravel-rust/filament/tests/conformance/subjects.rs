@@ -236,7 +236,7 @@ fn methods(subject: Subject) -> Form {
 }
 
 fn nested(subject: Subject) -> Form {
-    Form::new("nested").item_limit(1).schema([
+    Form::new("nested").max_items_for_processing(1).schema([
         Component::from(TextInput::new("headline")),
         Section::new("Parent")
             .key("parent")

@@ -9,7 +9,7 @@ use Illuminate\Translation\PotentiallyTranslatedString;
 use LogicException;
 
 /**
- * Validates how many items a field holds, separately from `itemLimit()`, which bounds what a request may hold.
+ * Validates how many items a field holds, separately from `maxItemsForProcessing()`, which bounds what a request may hold.
  * The limits may follow the submitted state, so they never raise that processing bound.
  */
 trait CanLimitItemCount

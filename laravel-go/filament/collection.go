@@ -128,9 +128,9 @@ func (r *CollectionBase[Self]) SetItems(ctx *Context, items Items) {
 
 // ItemsFull checks the item limit in a collection's write method.
 func (r *CollectionBase[Self]) ItemsFull(ctx *Context, items Items) (bool, error) {
-	itemLimit, err := ctx.where.tree.itemLimitAt(ctx, ctx.where.path)
+	maxItemsForProcessing, err := ctx.where.tree.maxItemsForProcessingAt(ctx, ctx.where.path)
 
-	return len(items) >= itemLimit, err
+	return len(items) >= maxItemsForProcessing, err
 }
 
 // ItemContext scopes settings to an item present when the method started.

@@ -51,9 +51,9 @@ Pass a slice, array or string-keyed map of maps or structs, including pointers t
 
 <DynamicSetting language="go" methods="State() Default()" expressions="none" />
 
-Each entry processes at most `filament.DefaultItemLimit` (100) items. `ItemLimit(20)` changes this for one entry, independently of any nested entries, repeaters or form limits. Exceeding the limit fails rendering before item schemas run. Limit database queries separately. An `ItemLimit()` callback doesn't receive form state.
+Each entry processes at most `filament.DefaultMaxItemsForProcessing` (100) items. `MaxItemsForProcessing(20)` changes this for one entry, independently of any nested entries, repeaters or form limits. Exceeding the limit fails rendering before item schemas run. Limit database queries separately. An `MaxItemsForProcessing()` callback doesn't receive form state.
 
-<DynamicSetting language="go" methods="ItemLimit()" expressions="none" />
+<DynamicSetting language="go" methods="MaxItemsForProcessing()" expressions="none" />
 
 ## Arranging items
 

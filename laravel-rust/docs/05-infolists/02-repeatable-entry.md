@@ -49,9 +49,9 @@ You can also supply a vector or array of [native records](#displaying-related-re
 
 <DynamicSetting language="rust" methods="schema()" expressions="none" />
 
-By default, more than 100 items fail the request before any row renders. Set `item_limit(250)` to change the limit for this entry. Each nested collection has its own limit, separate from any form limits. Limit callbacks receive no form state. Limit the underlying query separately to control the volume of data you load.
+By default, more than 100 items fail the request before any row renders. Set `max_items_for_processing(250)` to change the limit for this entry. Each nested collection has its own limit, separate from any form limits. Limit callbacks receive no form state. Limit the underlying query separately to control the volume of data you load.
 
-<DynamicSetting language="rust" methods="item_limit()" expressions="none" />
+<DynamicSetting language="rust" methods="max_items_for_processing()" expressions="none" />
 
 ## Arranging items in a grid
 

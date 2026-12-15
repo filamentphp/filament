@@ -41,8 +41,8 @@ type SubmitUsingFn =
     Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
 
 /// The most items a form's fields with items hold together from a request, unless
-/// [`Form::item_limit`] sets another.
-pub const DEFAULT_FORM_ITEM_LIMIT: usize = 500;
+/// [`Form::max_items_for_processing`] sets another.
+pub const DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING: usize = 500;
 
 /// The most fields with hooks, their own or those of the components around them, that one
 /// request may say the user changed. A request with more fails with a `422` before any hook runs.
@@ -67,7 +67,7 @@ pub struct Form {
     spacing: crate::schemas::Spacing,
     column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
-    pub(crate) item_limit: Limit,
+    pub(crate) max_items_for_processing: Limit,
     fill_using: Option<FillUsingFn>,
     submit_using: Option<SubmitUsingFn>,
     subject: Option<Subject>,
@@ -87,7 +87,7 @@ impl Form {
             spacing: crate::schemas::Spacing::default(),
             column_span: Responsive::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
-            item_limit: Limit::from(DEFAULT_FORM_ITEM_LIMIT),
+            max_items_for_processing: Limit::from(DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING),
             fill_using: None,
             submit_using: None,
             subject: None,
@@ -202,13 +202,13 @@ impl Form {
     }
 
     /// Sets the most items the form's fields with items, such as nested repeaters, hold together
-    /// from a request, [`DEFAULT_FORM_ITEM_LIMIT`] until it's set: a number, or a closure that
+    /// from a request, [`DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING`] until it's set: a number, or a closure that
     /// works it out from the [`Context`] each time a request needs it, which gets the request but
     /// no form state, as a [`Limit`] says. A request with more fails with a `422`. Each field's
-    /// own `item_limit()` applies too.
+    /// own `max_items_for_processing()` applies too.
     #[must_use]
-    pub fn item_limit(mut self, max: impl Into<Limit>) -> Self {
-        self.item_limit = max.into();
+    pub fn max_items_for_processing(mut self, count: impl Into<Limit>) -> Self {
+        self.max_items_for_processing = count.into();
         self
     }
 
@@ -1206,13 +1206,13 @@ impl Form {
             let count = item_keys(&context.state().get(path)).count();
             total += count;
             if count > get_path(before, path).map_or(0, |value| item_keys(value).count())
-                && count > tree.item_limit_at(context, path).await?
+                && count > tree.max_items_for_processing_at(context, path).await?
             {
                 return Ok(true);
             }
         }
 
-        Ok(total > self.item_limit.resolve(context).await?)
+        Ok(total > self.max_items_for_processing.resolve(context).await?)
     }
 
     async fn state_after_changes(
@@ -1437,9 +1437,9 @@ impl Form {
                 }
             }
 
-            if field.item_schema().is_none() && field.base().item_limit.is_some() {
+            if field.item_schema().is_none() && field.base().max_items_for_processing.is_some() {
                 problems.push(format!(
-                    "field \"{path}\": item_limit() only applies to a field with items, such as a repeater"
+                    "field \"{path}\": max_items_for_processing() only applies to a field with items, such as a repeater"
                 ));
             }
 

@@ -499,7 +499,7 @@ class Repeater extends Field
                     return;
                 }
 
-                if ($operation === 'add' && count($items) < $this->getItemLimit($context)) {
+                if ($operation === 'add' && count($items) < $this->getMaxItemsForProcessing($context)) {
                     $newKey = Items::newKey($items);
 
                     if ($after !== null) {
@@ -509,7 +509,7 @@ class Repeater extends Field
                     }
                 } elseif ($operation === 'delete') {
                     unset($items[$arguments['item']]);
-                } elseif ($operation === 'duplicate' && count($items) < $this->getItemLimit($context)) {
+                } elseif ($operation === 'duplicate' && count($items) < $this->getMaxItemsForProcessing($context)) {
                     $items = $this->insertAfter($items, $arguments['item'], Items::newKey($items), $items[$arguments['item']]);
                 } elseif ($operation === 'reorder') {
                     $reordered = [];

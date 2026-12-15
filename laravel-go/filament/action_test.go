@@ -637,7 +637,7 @@ func TestFormOwnedSurfacesSeparateMatchingFormKeysAndRollBackRejectedHandoffs(t 
 	client.PostJSON(methodsURL, call("form", "applySurface", arguments, state)).AssertOK().AssertJSONPath("state.name", "SAVED").AssertJSONPath("result.submitted.state.name", "saved").AssertJSONPath("surfaces.editor.props.heading", "saved/SAVED")
 }
 
-func TestARejectedHandoffKeepsTheEditorDraftAndRollsBackTheOwnerAtEitherItemLimit(t *testing.T) {
+func TestARejectedHandoffKeepsTheEditorDraftAndRollsBackTheOwnerAtEitherMaxItemsForProcessing(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		limit  int
@@ -646,7 +646,7 @@ func TestARejectedHandoffKeepsTheEditorDraftAndRollsBackTheOwnerAtEitherItemLimi
 		t.Run(test.name, func(t *testing.T) {
 			fields := []filament.Component{forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")})}
 			if test.shared {
-				fields = append(fields, forms.NewRepeater("members").Key("roles").ItemLimit(1).Schema([]filament.Component{forms.NewTextInput("role")}))
+				fields = append(fields, forms.NewRepeater("members").Key("roles").MaxItemsForProcessing(1).Schema([]filament.Component{forms.NewTextInput("role")}))
 			}
 			invite := schemas.NewAction("invite").Schema([]filament.Component{
 				forms.NewTextInput("name").AfterStateUpdated(func(ctx *filament.Context) error {
@@ -665,7 +665,7 @@ func TestARejectedHandoffKeepsTheEditorDraftAndRollsBackTheOwnerAtEitherItemLimi
 
 				return true, nil
 			}))
-			client := newPage(t, forms.NewForm("settings").ItemLimit(test.limit).Schema(append(fields, invite)))
+			client := newPage(t, forms.NewForm("settings").MaxItemsForProcessing(test.limit).Schema(append(fields, invite)))
 			state := map[string]any{"name": "Grace", "slug": "", "guest": "Ada"}
 			child := call("form", "submit", map[string]any{}, state)
 			child["updated"] = []string{"name"}
@@ -737,7 +737,7 @@ func TestNestedSavesSurviveHandoffAndEncodingFailuresWithoutReturningDrafts(t *t
 
 				return make(chan int), nil
 			})
-			owner := forms.NewForm("owner").ItemLimit(1).Schema([]filament.Component{forms.NewTextInput("name"), forms.NewRepeater("members")}).Surface("edit", modal)
+			owner := forms.NewForm("owner").MaxItemsForProcessing(1).Schema([]filament.Component{forms.NewTextInput("name"), forms.NewRepeater("members")}).Surface("edit", modal)
 			client := newPage(t, schemas.NewAction("open").Modal(schemas.NewModal().Schema([]filament.Component{owner})))
 			apply := call("owner", "applySurface", map[string]any{"surface": "edit", "key": "edit", "request": call("editor", "submit", map[string]any{}, map[string]any{})}, map[string]any{})
 			response := client.PostJSON(methodsURL, call("open", "surface", map[string]any{"surface": "modal", "key": "modal", "request": apply}, nil)).AssertOK().

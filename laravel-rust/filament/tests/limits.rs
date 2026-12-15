@@ -3,7 +3,7 @@
 mod common;
 
 use filament::Context;
-use filament::forms::{DEFAULT_ITEM_LIMIT, Repeater, TextInput};
+use filament::forms::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Repeater, TextInput};
 use filament::schemas::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -16,7 +16,7 @@ fn limited() -> Application {
             Component::from(TextInput::new("title")),
             Component::from(
                 Repeater::new("members")
-                    .item_limit(2)
+                    .max_items_for_processing(2)
                     .schema([TextInput::new("name")]),
             ),
             Component::from(Repeater::new("notes").schema([TextInput::new("text")])),
@@ -42,8 +42,8 @@ async fn more_items_than_a_repeater_holds_fail_the_request_whichever_method_send
 }
 
 #[laravel::test]
-async fn a_repeater_without_item_limit_holds_at_most_the_default() {
-    let keys: Vec<String> = (0..=DEFAULT_ITEM_LIMIT)
+async fn a_repeater_without_max_items_for_processing_holds_at_most_the_default() {
+    let keys: Vec<String> = (0..=DEFAULT_MAX_ITEMS_FOR_PROCESSING)
         .map(|key| format!("k{key}"))
         .collect();
 
@@ -56,7 +56,7 @@ async fn a_repeater_without_item_limit_holds_at_most_the_default() {
 }
 
 #[laravel::test]
-async fn adding_or_duplicating_an_item_at_a_repeaters_item_limit_changes_nothing() {
+async fn adding_or_duplicating_an_item_at_a_repeaters_max_items_for_processing_changes_nothing() {
     let app = limited();
 
     for (method, arguments) in [("add", json!({})), ("duplicate", json!({ "item": "a" }))] {
@@ -82,8 +82,12 @@ async fn adding_or_duplicating_an_item_at_a_repeaters_item_limit_changes_nothing
 async fn repeaters_sharing_a_path_enforce_the_lower_limit_in_either_order() {
     for strict_first in [true, false] {
         let mut fields = [
-            Repeater::new("members").key("wide").item_limit(4),
-            Repeater::new("members").key("narrow").item_limit(2),
+            Repeater::new("members")
+                .key("wide")
+                .max_items_for_processing(4),
+            Repeater::new("members")
+                .key("narrow")
+                .max_items_for_processing(2),
         ];
         if strict_first {
             fields.reverse();
@@ -144,16 +148,26 @@ async fn submitting_a_mode_that_adds_a_stricter_repeater_limits_the_shared_rows(
     let submitted = Submitted::default();
     let strict = Section::new("Limits").schema(|context: Context| async move {
         Ok(if context.get_string("mode").as_deref() == Some("strict") {
-            vec![Repeater::new("members").key("strict").item_limit(2).into()]
+            vec![
+                Repeater::new("members")
+                    .key("strict")
+                    .max_items_for_processing(2)
+                    .into(),
+            ]
         } else {
             Vec::new()
         })
     });
-    let app = common::form_app(submitted.form().schema([
-        Component::from(TextInput::new("mode")),
-        Repeater::new("members").key("wide").item_limit(4).into(),
-        strict.into(),
-    ]));
+    let app = common::form_app(
+        submitted.form().schema([
+            Component::from(TextInput::new("mode")),
+            Repeater::new("members")
+                .key("wide")
+                .max_items_for_processing(4)
+                .into(),
+            strict.into(),
+        ]),
+    );
     let submit = |mode: &str| common::submit(json!({ "mode": mode, "members": ["a", "b", "c"] }));
 
     app.post(METHODS)
@@ -172,11 +186,16 @@ async fn submitting_a_mode_that_adds_a_stricter_repeater_limits_the_shared_rows(
 }
 
 #[laravel::test]
-async fn adding_or_duplicating_an_item_at_the_forms_item_limit_changes_nothing() {
-    let app = common::form_app(Submitted::default().form().item_limit(4).schema([
-        Component::from(Repeater::new("a").schema([TextInput::new("x")])),
-        Component::from(Repeater::new("b").schema([TextInput::new("x")])),
-    ]));
+async fn adding_or_duplicating_an_item_at_the_forms_max_items_for_processing_changes_nothing() {
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .max_items_for_processing(4)
+            .schema([
+                Component::from(Repeater::new("a").schema([TextInput::new("x")])),
+                Component::from(Repeater::new("b").schema([TextInput::new("x")])),
+            ]),
+    );
     let state = json!({
         "a": ["a1", "a2"],
         "b": ["b1", "b2"],
@@ -201,7 +220,7 @@ async fn adding_or_duplicating_an_item_at_the_forms_item_limit_changes_nothing()
 }
 
 #[laravel::test]
-async fn a_item_limit_closure_reads_no_form_state_so_the_browser_cant_raise_it() {
+async fn a_max_items_for_processing_closure_reads_no_form_state_so_the_browser_cant_raise_it() {
     // The plan comes from the browser, so it can't raise the limit: the closure sees no state.
     let plan_limit = |context: Context| async move {
         Ok(if context.get_string("plan").as_deref() == Some("pro") {
@@ -211,14 +230,17 @@ async fn a_item_limit_closure_reads_no_form_state_so_the_browser_cant_raise_it()
         })
     };
     let app = common::form_app(
-        Submitted::default().form().item_limit(plan_limit).schema([
-            Component::from(TextInput::new("plan")),
-            Component::from(
-                Repeater::new("members")
-                    .item_limit(plan_limit)
-                    .schema([TextInput::new("name")]),
-            ),
-        ]),
+        Submitted::default()
+            .form()
+            .max_items_for_processing(plan_limit)
+            .schema([
+                Component::from(TextInput::new("plan")),
+                Component::from(
+                    Repeater::new("members")
+                        .max_items_for_processing(plan_limit)
+                        .schema([TextInput::new("name")]),
+                ),
+            ]),
     );
 
     app.post(METHODS)
@@ -247,10 +269,14 @@ async fn a_item_limit_closure_reads_no_form_state_so_the_browser_cant_raise_it()
 }
 
 #[laravel::test]
-async fn a_forms_fields_with_items_hold_at_most_its_item_limit_together() {
-    let app = common::form_app(Submitted::default().form().item_limit(12).schema([
-        Repeater::new("outer").schema([Repeater::new("inner").schema([TextInput::new("b")])]),
-    ]));
+async fn a_forms_fields_with_items_hold_at_most_its_max_items_for_processing_together() {
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .max_items_for_processing(12)
+            .schema([Repeater::new("outer")
+                .schema([Repeater::new("inner").schema([TextInput::new("b")])])]),
+    );
     let mut state = json!({ "outer": ["o1", "o2", "o3"] });
 
     for outer in ["o1", "o2", "o3"] {
@@ -283,7 +309,7 @@ async fn a_forms_fields_with_items_hold_at_most_its_item_limit_together() {
     let app = common::form_app(
         Submitted::default()
             .form()
-            .item_limit(5)
+            .max_items_for_processing(5)
             .fill_using(|_| async { Ok(json!({ "outer": [{}] })) })
             .schema([
                 Component::from(TextInput::new("mode")),
@@ -315,7 +341,7 @@ async fn too_many_items_from_the_server_fail_with_an_error_naming_the_field() {
         Submitted::default()
             .form()
             .fill_using(|_| async { Ok(json!({ "members": [{}, {}, {}] })) })
-            .schema([Repeater::new("members").item_limit(2)]),
+            .schema([Repeater::new("members").max_items_for_processing(2)]),
     )
     .get(PAGE)
     .await
@@ -329,7 +355,7 @@ async fn too_many_items_from_the_server_fail_with_an_error_naming_the_field() {
                 Ok(())
             },
         )),
-        Component::from(Repeater::new("members").item_limit(2)),
+        Component::from(Repeater::new("members").max_items_for_processing(2)),
     ]));
 
     app.post(METHODS)
@@ -342,11 +368,11 @@ async fn too_many_items_from_the_server_fail_with_an_error_naming_the_field() {
 }
 
 #[laravel::test]
-async fn a_locked_repeaters_server_items_count_towards_the_forms_item_limit() {
+async fn a_locked_repeaters_server_items_count_towards_the_forms_max_items_for_processing() {
     let app = common::form_app(
         Submitted::default()
             .form()
-            .item_limit(4)
+            .max_items_for_processing(4)
             .fill_using(|_| async { Ok(json!({ "locked": [{}, {}, {}] })) })
             .schema([
                 Component::from(Repeater::new("notes")),

@@ -70,7 +70,7 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
                     .relationship(Project::tasks)
                     .order_column(Task::position)
                     .add_action_label("Add task")
-                    .item_limit(20)
+                    .max_items_for_processing(20)
                     .schema([TextInput::new(Task::name)
                         .label("Task name")
                         .required(true)

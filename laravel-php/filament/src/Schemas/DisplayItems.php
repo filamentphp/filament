@@ -15,7 +15,7 @@ use LogicException;
 /** @phpstan-type Items array<array-key, object | array<array-key, mixed>> */
 class DisplayItems
 {
-    public const DEFAULT_ITEM_LIMIT = 100;
+    public const DEFAULT_MAX_ITEMS_FOR_PROCESSING = 100;
 
     /** @var Items */
     public private(set) array $items = [];
@@ -29,7 +29,7 @@ class DisplayItems
     public array $columns = [];
 
     /** @param iterable<mixed, mixed> $items */
-    public function __construct(iterable $items, int $limit = self::DEFAULT_ITEM_LIMIT)
+    public function __construct(iterable $items, int $limit = self::DEFAULT_MAX_ITEMS_FOR_PROCESSING)
     {
         if ($limit < 0) {
             throw new LogicException('The item limit must be a non-negative integer.');
@@ -49,12 +49,12 @@ class DisplayItems
     }
 
     /** @param iterable<mixed, mixed> $items An iterable checked for unique keys and array or object subjects as it is consumed. */
-    public static function make(iterable $items, int $limit = self::DEFAULT_ITEM_LIMIT): static
+    public static function make(iterable $items, int $limit = self::DEFAULT_MAX_ITEMS_FOR_PROCESSING): static
     {
         return app(static::class, ['items' => $items, 'limit' => $limit]);
     }
 
-    public static function fromState(Context $context, string $path, int $limit = self::DEFAULT_ITEM_LIMIT): static
+    public static function fromState(Context $context, string $path, int $limit = self::DEFAULT_MAX_ITEMS_FOR_PROCESSING): static
     {
         // Only a visible collection's ordered keys select rows. Leaves read their own declared fields.
         $display = static::make(array_fill_keys($context->getEntryItemKeys($path), []), $limit);

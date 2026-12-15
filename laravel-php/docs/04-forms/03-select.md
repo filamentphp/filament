@@ -251,7 +251,7 @@ Once the user chooses `maxItems()` options, the others can't be chosen until the
 
 The failures use Laravel's translated `min` and `max` array messages, which [`validationMessages()`](01-overview.md#adding-validation-rules) replaces by those rule names, with `:min` and `:max` for the limits.
 
-These limits validate the user's choice. They aren't the [`itemLimit()`](04-repeater.md#limiting-processed-items) a field with items has, which bounds the work a request may cause, and they don't raise the 100 values a [select that searches the server](#searching-the-server) accepts.
+These limits validate the user's choice. They aren't the [`maxItemsForProcessing()`](04-repeater.md#limiting-processed-items) a field with items has, which bounds the work a request may cause, and they don't raise the 100 values a [select that searches the server](#searching-the-server) accepts.
 
 ## Setting the default value
 

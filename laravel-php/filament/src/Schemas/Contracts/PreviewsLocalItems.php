@@ -9,5 +9,5 @@ interface PreviewsLocalItems extends HasDisplayItems
 {
     public function getName(): string;
 
-    public function getItemLimit(Context $context): int;
+    public function getMaxItemsForProcessing(Context $context): int;
 }

@@ -176,9 +176,9 @@ Before adding an item, check `field.ItemsFull(ctx, items)` and handle any error.
 
 If you need different schema settings, you may implement `ItemSchema() *filament.Prop[*filament.Schema]` directly on a field that embeds `FieldBase`. Store a setting made with `filament.NewProp[*filament.Schema](schema)` or a callback returning `(*filament.Schema, error)` and return its address. The callback resolves inside each item with its current values, subject, stable `ItemKey()` and zero-based `ItemIndex()`. Startup checks inspect only fixed schemas. Return `nil` for a scalar field, or a non-nil setting with an empty schema for a collection with no child components. Filament snapshots the configuration when resolving it, without cloning its components or attaching request state to it.
 
-The form submits the items as an ordered list without their keys. Each collection holds at most `filament.DefaultItemLimit` items by default. You may change that using `ItemLimit()` in the field's constructor. Its callback doesn't receive the form's state, so the user can't raise the limit.
+The form submits the items as an ordered list without their keys. Each collection holds at most `filament.DefaultMaxItemsForProcessing` items by default. You may change that using `MaxItemsForProcessing()` in the field's constructor. Its callback doesn't receive the form's state, so the user can't raise the limit.
 
-<DynamicSetting language="go" methods="ItemLimit()" expressions="none" />
+<DynamicSetting language="go" methods="MaxItemsForProcessing()" expressions="none" />
 
 Each item renders as a `collection-item` node. Render `children` in your [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component) to show the item's schema without repeater controls. For a custom wrapper, implement `ItemType() string` on the field and register a renderer for the returned type. Return extra props from `ItemProps()`, where `ctx.Get()` reads the item's fields. Filament supplies `item` with the item's key. You can't replace it with a prop or expression.
 

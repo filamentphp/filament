@@ -48,7 +48,7 @@ class Projects extends Page
                         Repeater::make('tasks')
                             ->relationship()
                             ->orderColumn('position')
-                            ->addActionLabel('Add task')->itemLimit(20)->schema([
+                            ->addActionLabel('Add task')->maxItemsForProcessing(20)->schema([
                                 TextInput::make('name')->label('Task name')->required()->maxLength(100),
                             ]),
                         Section::make('Project brief')

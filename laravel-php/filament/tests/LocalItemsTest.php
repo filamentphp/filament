@@ -21,10 +21,10 @@ use Illuminate\Http\Request;
 
 it('renders one example of each empty nested item and its `fromState()` preview with scoped expressions', function (): void {
     $role = Expression::switch(Expression::state('role'), otherwise: null, cases: [['member', 'Member']]);
-    $form = Form::make('edit')->itemLimit(25)->schema([
-        Repeater::make('teams')->itemLimit(10)->schema([
+    $form = Form::make('edit')->maxItemsForProcessing(25)->schema([
+        Repeater::make('teams')->maxItemsForProcessing(10)->schema([
             TextInput::make('name')->rules(static fn (): never => throw new RuntimeException('Validated an example row')),
-            Repeater::make('members')->itemLimit(20)->table([TableColumn::make('Role')])->schema([
+            Repeater::make('members')->maxItemsForProcessing(20)->table([TableColumn::make('Role')])->schema([
                 Select::make('role')->options(Expression::when(Expression::state('../../name')->isFilled(), then: [], otherwise: [SelectOption::make('member', 'Member')]))->default('member'),
             ]),
         ]),
@@ -269,13 +269,13 @@ it('skips an invalid synthetic row but reports errors when a real row renders', 
 });
 
 it('uses the smaller form or collection budget for previews and never copies a bound subject', function (): void {
-    $form = Form::make('edit')->itemLimit(3)->schema(Schema::make()->fromState()->components([
-        Repeater::make('members')->itemLimit(5)->simple(TextInput::make('name')),
-        $preview = RepeatableEntry::make('members')->itemLimit(2)->schema([TextEntry::make('name')]),
+    $form = Form::make('edit')->maxItemsForProcessing(3)->schema(Schema::make()->fromState()->components([
+        Repeater::make('members')->maxItemsForProcessing(5)->simple(TextInput::make('name')),
+        $preview = RepeatableEntry::make('members')->maxItemsForProcessing(2)->schema([TextEntry::make('name')]),
     ]));
     $render = static fn (): array => $form->render(new Context(Request::create('/')), 'edit')['props'];
     expect($render())->not->toHaveKey('localItems');
-    $preview->itemLimit(3);
+    $preview->maxItemsForProcessing(3);
     expect($render())->toHaveKey('localItems');
     $calls = 0;
     $form->subject(static function () use (&$calls): array {
@@ -318,7 +318,7 @@ it('leaves server-dependent or ambiguous forms on the request path without probi
         [$members, Repeater::make('other')->recordIdentity()->schema([$preview(RepeatableEntry::make('/members'))])],
         [$members, $preview(RepeatableEntry::make('members')->state([]))],
         [$members, $preview(RepeatableEntry::make('other'))],
-        [$members, $preview(RepeatableEntry::make('members')->itemLimit(1))],
+        [$members, $preview(RepeatableEntry::make('members')->maxItemsForProcessing(1))],
         [$members, $preview(RepeatableEntry::make('members')->schema([TextEntry::make('name')->state($unused)]))],
     ] as $components) {
         $node = Form::make('edit')->schema($components)->render(new Context(Request::create('/')), 'edit');

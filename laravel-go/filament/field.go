@@ -114,9 +114,9 @@ type Field interface {
 	base() *fieldSettings
 }
 
-// DefaultItemLimit is the most items a field with items holds from a request,
-// unless [FieldBase.ItemLimit] sets another.
-const DefaultItemLimit = 100
+// DefaultMaxItemsForProcessing is the most items a field with items holds from a request,
+// unless [FieldBase.MaxItemsForProcessing] sets another.
+const DefaultMaxItemsForProcessing = 100
 
 // Live is how a live field sends its changes, which Live takes:
 // as the user types, debounced by the field, as Live does; when the user
@@ -214,38 +214,38 @@ func (r ResolvedField) RequiredError(value any) string {
 // fieldSettings is what every field has, whatever its type, which
 // [FieldBase]'s setters set.
 type fieldSettings struct {
-	surfaces          surfaceSet
-	buttons           collectionButtons
-	kind              string
-	name              string
-	key               string
-	columnSpan        wireColumnSpan
-	itemLayout        schemaLayoutOverrides
-	label             Prop[string]
-	helperText        Prop[string]
-	required          Prop[bool]
-	disabled          Prop[bool]
-	hidden            Prop[bool]
-	submitted         Prop[bool]
-	submittedHidden   Prop[bool]
-	submittedDisabled Prop[bool]
-	rules             []Prop[[]validation.Rule]
-	extraInput        []Prop[map[string]string]
-	attributeName     Prop[string]
-	messages          Prop[map[string]string]
-	validated         Prop[bool]
-	fillUsing         func(ctx *Context, value any) (any, error)
-	submitUsing       func(ctx *Context, value any) (any, error)
-	afterUpdated      func(ctx *Context) error
-	live              Prop[*Live]
-	partialItself     Prop[bool]
-	partialKeys       Prop[[]string]
-	itemLimit         Prop[int]
-	itemLimitSet      bool
-	subject           subjectSetting
-	attribute         string
-	relationship      *relationshipSetting
-	orderColumn       string
+	surfaces                 surfaceSet
+	buttons                  collectionButtons
+	kind                     string
+	name                     string
+	key                      string
+	columnSpan               wireColumnSpan
+	itemLayout               schemaLayoutOverrides
+	label                    Prop[string]
+	helperText               Prop[string]
+	required                 Prop[bool]
+	disabled                 Prop[bool]
+	hidden                   Prop[bool]
+	submitted                Prop[bool]
+	submittedHidden          Prop[bool]
+	submittedDisabled        Prop[bool]
+	rules                    []Prop[[]validation.Rule]
+	extraInput               []Prop[map[string]string]
+	attributeName            Prop[string]
+	messages                 Prop[map[string]string]
+	validated                Prop[bool]
+	fillUsing                func(ctx *Context, value any) (any, error)
+	submitUsing              func(ctx *Context, value any) (any, error)
+	afterUpdated             func(ctx *Context) error
+	live                     Prop[*Live]
+	partialItself            Prop[bool]
+	partialKeys              Prop[[]string]
+	maxItemsForProcessing    Prop[int]
+	maxItemsForProcessingSet bool
+	subject                  subjectSetting
+	attribute                string
+	relationship             *relationshipSetting
+	orderColumn              string
 }
 
 // FieldBase holds what every field has, whatever its type, and the setters
@@ -262,7 +262,7 @@ type FieldBase[Self any] struct {
 // type is kind, such as "rating", for the form value name. Until Label
 // sets one, its label comes from the name: `owner_id` is labelled "Owner id".
 func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
-	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), itemLimit: fixed(DefaultItemLimit)}}
+	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), maxItemsForProcessing: fixed(DefaultMaxItemsForProcessing)}}
 }
 
 // Surface registers separately mounted content, or removes it with nil.
@@ -699,8 +699,8 @@ func (f *FieldBase[Self]) ItemIdentity() string {
 	return ""
 }
 
-// ItemLimit sets the most items a field with an ItemSchema, such as a
-// repeater, holds, [DefaultItemLimit] until it's set: an int, or a callback
+// MaxItemsForProcessing sets the most items a field with an ItemSchema, such as a
+// repeater, holds, [DefaultMaxItemsForProcessing] until it's set: an int, or a callback
 // that works it out from ctx each time it's needed. The callback gets the
 // request but no form state, since the limit applies while the browser's
 // values are read. The user can't add or duplicate items past it, and a
@@ -708,9 +708,9 @@ func (f *FieldBase[Self]) ItemIdentity() string {
 // sends and each item's components resolve for every request. Keep it as
 // low as the form needs. The panel's startup check reports it on a field
 // without items.
-func (f *FieldBase[Self]) ItemLimit[V int | func(ctx *Context) (int, error)](itemLimit V) Self {
-	f.itemLimit = NewProp[int](itemLimit)
-	f.itemLimitSet = true
+func (f *FieldBase[Self]) MaxItemsForProcessing[V int | func(ctx *Context) (int, error)](count V) Self {
+	f.maxItemsForProcessing = NewProp[int](count)
+	f.maxItemsForProcessingSet = true
 
 	return f.self
 }

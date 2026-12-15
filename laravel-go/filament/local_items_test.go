@@ -11,10 +11,10 @@ import (
 
 func TestLocalItemsRenderNestedPreviewsAndScopedExpressionsEvenWhenEmpty(t *testing.T) {
 	columns := []schemas.TableColumn{schemas.NewTableColumn("Role")}
-	client := newPage(t, forms.NewForm("form").ItemLimit(30).Schema([]filament.Component{
-		forms.NewRepeater("teams").ItemLimit(10).Schema([]filament.Component{
+	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(30).Schema([]filament.Component{
+		forms.NewRepeater("teams").MaxItemsForProcessing(10).Schema([]filament.Component{
 			forms.NewTextInput("name"),
-			forms.NewRepeater("members").ItemLimit(20).Table(columns).Schema([]filament.Component{
+			forms.NewRepeater("members").MaxItemsForProcessing(20).Table(columns).Schema([]filament.Component{
 				forms.NewSelect("role").Options([]forms.SelectOption{forms.NewSelectOption("member", "Member")}).
 					Default("member").Required(filament.State("../../name").IsFilled()),
 			}),
@@ -245,7 +245,7 @@ func TestLocalItemsDoNotProbeUnsafeSchemasOrExposeProtectedDefaults(t *testing.T
 		"duplicate":     forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("name"), forms.NewTextInput("name").Key("other")}),
 		"overlap":       forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("teams.count"), forms.NewRepeater("teams")}),
 		"slot":          forms.NewRepeater("rows").Schema([]filament.Component{schemas.NewSection("Info").Header([]filament.Component{forms.NewTextInput("name")})}),
-		"nested limit":  forms.NewRepeater("rows").Simple(forms.NewRepeater("teams").ItemLimit(func(*filament.Context) (int, error) { panic("limit") })),
+		"nested limit":  forms.NewRepeater("rows").Simple(forms.NewRepeater("teams").MaxItemsForProcessing(func(*filament.Context) (int, error) { panic("limit") })),
 		"modified":      forms.NewRepeater("rows").ModifyDeleteActionUsing(func(*schemas.Action) *schemas.Action { panic("button") }),
 		"surface":       forms.NewRepeater("rows").Simple(forms.NewTextInput("name").Surface("edit", schemas.NewModal().Heading(func(*filament.Context) (string, error) { panic("surface") }))),
 	} {
@@ -281,14 +281,14 @@ func TestLocalItemsRejectSkippedOrMisalignedPreviewSourcesAndUncountedRows(t *te
 func TestLocalItemsRequireADirectPreviewWithoutServerCallbacks(t *testing.T) {
 	for _, preview := range []*infolists.RepeatableEntry{
 		infolists.NewRepeatableEntry("other"),
-		infolists.NewRepeatableEntry("teams").ItemLimit(1),
+		infolists.NewRepeatableEntry("teams").MaxItemsForProcessing(1),
 		infolists.NewRepeatableEntry("teams").State(nil),
 		infolists.NewRepeatableEntry("teams").Default([]any{}),
 		infolists.NewRepeatableEntry("teams").Table([]schemas.TableColumn{schemas.NewTableColumn("Name")}).Schema([]filament.Component{
 			infolists.NewTextEntry("name").Default(func(*filament.Context) (any, error) { panic("preview") }),
 		}),
 		infolists.NewRepeatableEntry("teams").Schema([]filament.Component{
-			infolists.NewRepeatableEntry("members").ItemLimit(func(*filament.Context) (int, error) { panic("preview limit") }),
+			infolists.NewRepeatableEntry("members").MaxItemsForProcessing(func(*filament.Context) (int, error) { panic("preview limit") }),
 		}),
 	} {
 		client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{

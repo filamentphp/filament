@@ -172,8 +172,8 @@ Form input does not become an item subject. A child schema with `fromState(false
 
 ## Limiting processed items
 
-Each repeatable entry accepts up to 100 items by default. Use `itemLimit(200)` to raise the limit, or `itemLimit(null)` to restore the default. A callback runs without form state.
+Each repeatable entry accepts up to 100 items by default. Use `maxItemsForProcessing(200)` to raise the limit, or `maxItemsForProcessing(null)` to restore the default. A callback runs without form state.
 
-<DynamicSetting language="php" methods="itemLimit()" expressions="none" />
+<DynamicSetting language="php" methods="maxItemsForProcessing()" expressions="none" />
 
 Exceeding the limit raises a `LogicException` before Filament builds any item schemas. It does not truncate the collection or limit the source query. Nested entries have independent limits. Display rows do not count toward a form's processing limit.

@@ -54,7 +54,7 @@ type itemBranch struct {
 }
 
 func (f *formSettings) localItems(ctx context.Context, resolved *tree, rendered []wireNode) *localItems {
-	limit, fixed := f.itemLimit.Value()
+	limit, fixed := f.maxItemsForProcessing.Value()
 	if !fixed || limit <= 0 || whereOf(ctx).disabled ||
 		!slices.ContainsFunc(resolved.fields(), func(index int) bool { return resolved.entries[index].itemSchema() != nil }) {
 		return nil
@@ -254,7 +254,7 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 		return true
 	}
 
-	limit, fixed := base.itemLimit.Value()
+	limit, fixed := base.maxItemsForProcessing.Value()
 	if !fixed || limit <= 0 || setting.dynamic() || base.hidden.using != nil || base.hidden.value {
 		return false
 	}

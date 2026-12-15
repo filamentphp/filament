@@ -76,7 +76,7 @@ pub fn page() -> Page {
             Component::from(
                 Repeater::new("teams")
                     .add_action_label("Add team")
-                    .item_limit(10)
+                    .max_items_for_processing(10)
                     .schema([
                         Component::from(
                             TextInput::new("name")
@@ -268,7 +268,7 @@ fn members() -> Repeater {
     Repeater::new("members")
         .add_action_label("Add member")
         .add_between(true)
-        .item_limit(20)
+        .max_items_for_processing(20)
         .modify_add_action_using(|_, action| async move { Ok(action.icon(Heroicon::Plus)) })
         .modify_add_between_action_using(|_, action| async move {
             Ok(action.label("Insert member").icon(Heroicon::Plus))

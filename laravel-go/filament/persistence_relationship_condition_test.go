@@ -1117,7 +1117,7 @@ func hiddenNotesHelper() *forms.Repeater {
 		Schema([]filament.Component{forms.NewTextInput("body")})
 }
 
-func newNotesPage(t *testing.T, itemLimit int, mappedFirst bool, mapped *forms.Repeater, extra ...filament.Component) (*laraveltest.Client, *persistedArticle) {
+func newNotesPage(t *testing.T, maxItemsForProcessing int, mappedFirst bool, mapped *forms.Repeater, extra ...filament.Component) (*laraveltest.Client, *persistedArticle) {
 	t.Helper()
 
 	article := persistedArticle{Title: "Article", Owner: "Trusted"}
@@ -1134,7 +1134,7 @@ func newNotesPage(t *testing.T, itemLimit int, mappedFirst bool, mapped *forms.R
 	if !mappedFirst {
 		slices.Reverse(fields[1:])
 	}
-	client := newPage(t, forms.NewForm("form").ItemLimit(itemLimit).Persistence(filament.NewModelPersistence[persistedArticle]().
+	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(maxItemsForProcessing).Persistence(filament.NewModelPersistence[persistedArticle]().
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
 		RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Schema(fields))
 	if err := model.Create(client.Context(), &article); err != nil {

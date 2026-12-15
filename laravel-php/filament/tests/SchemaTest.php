@@ -779,9 +779,9 @@ it('bubbles a disappearing action to the same instance in its own state containe
 
 it('rejects an action submission when the owner rolls back a change beyond its item limit', function (bool $shared): void {
     Panel::make('admin')->pages([Page::make('dashboard')->schema([
-        Form::make('settings')->itemLimit($shared ? 2 : 1)->schema([
+        Form::make('settings')->maxItemsForProcessing($shared ? 2 : 1)->schema([
             Repeater::make('members')->schema([TextInput::make('name')]),
-            ...($shared ? [Repeater::make('members')->key('roles')->itemLimit(1)->schema([TextInput::make('role')])] : []),
+            ...($shared ? [Repeater::make('members')->key('roles')->maxItemsForProcessing(1)->schema([TextInput::make('role')])] : []),
             Action::make('invite')->schema([
                 TextInput::make('name')->required()->afterStateUpdated(static fn (Set $set) => $set('slug', 'grace')),
                 TextInput::make('slug'),

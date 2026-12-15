@@ -155,11 +155,11 @@ it('keeps the subject path when leaving a preview and registers fields in the ou
 
 it('does not expand hidden collections or consume a form or parent item budget', function (): void {
     $unused = static fn (): never => throw new RuntimeException('Hidden content evaluated');
-    $entry = RepeatableEntry::make('teams')->itemLimit(1)->state([['members' => [[], []]]])->schema([
-        RepeatableEntry::make('members')->itemLimit(2)->schema([Text::make('Member')]),
-        RepeatableEntry::make('hidden')->hidden()->state($unused)->itemLimit($unused)->schema($unused),
+    $entry = RepeatableEntry::make('teams')->maxItemsForProcessing(1)->state([['members' => [[], []]]])->schema([
+        RepeatableEntry::make('members')->maxItemsForProcessing(2)->schema([Text::make('Member')]),
+        RepeatableEntry::make('hidden')->hidden()->state($unused)->maxItemsForProcessing($unused)->schema($unused),
     ]);
-    $form = Form::make('edit')->itemLimit(0)->schema([$entry]);
+    $form = Form::make('edit')->maxItemsForProcessing(0)->schema([$entry]);
     $items = Schema::render([$form], new Context(Request::create('/')))[0]['schema'][0]['schema'][0]['schema'];
     expect($items[0]['schema'])->toHaveCount(2)->and($items[1]['hidden'])->toBeTrue();
 });

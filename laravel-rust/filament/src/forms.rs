@@ -11,9 +11,9 @@
 /// what they set in its [`FieldBase`]: `key()`, `column_span()`, `column_span_full()`,
 /// `label()`, `helper_text()`, `required()`,
 /// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `submit_using()`,
-/// `after_state_updated()`, `live()`, the partial renders, `item_limit()`, `validated()`, `rules()`,
+/// `after_state_updated()`, `live()`, the partial renders, `max_items_for_processing()`, `validated()`, `rules()`,
 /// `validation_attribute()` and `validation_messages()`. Value settings take a fixed value,
-/// a closure or an [`Expression`](crate::expression::Expression), except `item_limit()`, which takes a [`Limit`],
+/// a closure or an [`Expression`](crate::expression::Expression), except `max_items_for_processing()`, which takes a [`Limit`],
 /// and `rules()`, which takes rules or a closure, since rules run only on the server.
 /// Lifecycle callbacks take closures.
 /// They're inherent methods, so apps call them without importing a trait. Filament's own fields
@@ -396,7 +396,7 @@ macro_rules! field_builders {
             }
 
             /// Sets the most items a field with items, such as a repeater, holds,
-            /// [`DEFAULT_ITEM_LIMIT`]($crate::forms::DEFAULT_ITEM_LIMIT) until it's set: a number,
+            /// [`DEFAULT_MAX_ITEMS_FOR_PROCESSING`]($crate::forms::DEFAULT_MAX_ITEMS_FOR_PROCESSING) until it's set: a number,
             /// or a closure that works it out from the [`Context`]($crate::Context) each time
             /// it's needed, which gets the request but no form state, as a
             /// [`Limit`]($crate::forms::Limit) says. The user can't add or duplicate items past it, and a request with
@@ -404,8 +404,8 @@ macro_rules! field_builders {
             /// item's components resolve for every request. Keep it as low as the form needs.
             /// The panel's startup check reports it on a field without items.
             #[must_use]
-            pub fn item_limit(mut self, max: impl Into<$crate::forms::Limit>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).item_limit = Some(max.into());
+            pub fn max_items_for_processing(mut self, count: impl Into<$crate::forms::Limit>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).max_items_for_processing = Some(count.into());
                 self
             }
         }
@@ -433,13 +433,13 @@ pub use after_state_updated::AfterStateUpdated;
 #[doc(hidden)]
 pub use field::FieldTransform;
 pub(crate) use field::valid_item_key;
-pub use field::{DEFAULT_ITEM_LIMIT, Field, FieldBase, Live, ResolvedField};
+pub use field::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Field, FieldBase, Live, ResolvedField};
 pub use field_name::FieldName;
 pub use file_upload::{Dimensions, FileUpload, FileUploadPanelLayout, FileUploadResizeMode};
 pub(crate) use form::disabled_component;
 #[cfg(feature = "database")]
 pub(crate) use form::submitted_anyway;
-pub use form::{DEFAULT_FORM_ITEM_LIMIT, Form, MAX_HOOKED_CHANGES};
+pub use form::{DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
 pub use repeater::{Repeater, RepeaterAction};

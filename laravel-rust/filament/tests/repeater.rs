@@ -376,10 +376,10 @@ async fn mixed_collections_share_limits_and_defer_local_hooks() {
     let counted = Arc::clone(&calls);
     let scores = Repeater::new("scores")
         .live(true)
-        .item_limit(3)
+        .max_items_for_processing(3)
         .simple(TextInput::new("score").integer().default("4"));
     let members = Repeater::new("members")
-        .item_limit(7)
+        .max_items_for_processing(7)
         .after_state_updated(move |_| {
             counted.fetch_add(1, Ordering::SeqCst);
             async { Ok(()) }
@@ -659,7 +659,7 @@ async fn restoring_a_default_button_allows_item_templates_again() {
 #[laravel::test]
 async fn unsupported_item_settings_keep_server_edits_without_probing_empty_rows() {
     for field in vec![
-        Repeater::new("members").item_limit(0),
+        Repeater::new("members").max_items_for_processing(0),
         Repeater::new("members").addable(|_: Context| async { Ok(false) }),
         Repeater::new("members").schema(|_: Context| async { Ok(Schema::default()) }),
         Repeater::new("members").schema([TextInput::new("secret").hidden(true).default("private")]),

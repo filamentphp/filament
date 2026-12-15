@@ -18,7 +18,7 @@ use Filament\Schemas\ActionInterrupted;
 use Filament\Schemas\ActionResult;
 use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Component;
-use Filament\Schemas\Concerns\HasItemLimit;
+use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
 use Filament\Upload;
@@ -30,9 +30,9 @@ use LogicException;
 
 class Form extends Component
 {
-    use HasItemLimit;
+    use CanLimitItemsForProcessing;
 
-    public const DEFAULT_ITEM_LIMIT = 500;
+    public const DEFAULT_MAX_ITEMS_FOR_PROCESSING = 500;
 
     public const MAX_HOOKED_CHANGES = 100;
 
@@ -154,7 +154,7 @@ class Form extends Component
 
     protected function tree(Context $context, FormState $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false): Tree
     {
-        return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getItemLimit($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
+        return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
     }
 
     /**
@@ -192,8 +192,8 @@ class Form extends Component
         $schema = $tree->render($context, $state);
 
         if ($withLocalItems && $tree->hasCollections() && ! $isDisabled && $this->isDisabled === false
-            && static::class === self::class && $this->hasFixedItemLimit()) {
-            $props += LocalItems::props($this->getSchema(), $schema, $context->forItemTemplate(), $key, $this->getItemLimit($context));
+            && static::class === self::class && $this->hasFixedMaxItemsForProcessing()) {
+            $props += LocalItems::props($this->getSchema(), $schema, $context->forItemTemplate(), $key, $this->getMaxItemsForProcessing($context));
         }
 
         return [
@@ -846,11 +846,11 @@ class Form extends Component
                 $state = $beforeMethod;
             } else {
                 $rollbackSubjects = $writing->publishSubjects($subjectsChanged);
-                $afterMethod = $methodTree->exceedsItemLimit($state)
+                $afterMethod = $methodTree->exceedsMaxItemsForProcessing($state)
                     ? null
-                    : new Tree($this->getSchema(), $context, $state, $key, itemLimit: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
+                    : new Tree($this->getSchema(), $context, $state, $key, maxItemsForProcessing: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
 
-                if ($afterMethod === null || $afterMethod->getItemCount() > $this->getItemLimit($context)) {
+                if ($afterMethod === null || $afterMethod->getItemCount() > $this->getMaxItemsForProcessing($context)) {
                     $state = $beforeMethod;
                     $rollbackSubjects();
                     $subjectsChanged = false;

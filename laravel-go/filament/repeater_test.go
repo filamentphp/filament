@@ -384,7 +384,7 @@ func TestProtectedDefaultsInLargeNewCollectionsUseABoundedSchemaEvaluationBudget
 	var repeaters []filament.Component
 	state := map[string]any{}
 	for _, name := range []string{"first", "second"} {
-		repeaters = append(repeaters, forms.NewRepeater(name).ItemLimit(250).Schema([]filament.Component{
+		repeaters = append(repeaters, forms.NewRepeater(name).MaxItemsForProcessing(250).Schema([]filament.Component{
 			forms.NewTextInput("a").Default("D").Disabled(true).SubmittedWhenDisabled(true).
 				FillUsing(func(_ *filament.Context, value any) (any, error) { return "filled:" + value.(string), nil }),
 			forms.NewTextInput("b"),

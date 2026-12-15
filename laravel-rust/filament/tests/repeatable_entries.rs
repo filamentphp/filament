@@ -187,7 +187,7 @@ async fn nested_previews_follow_visible_fields_by_key_without_submitting_display
 #[laravel::test]
 async fn empty_nested_previews_bind_only_the_template_to_the_example_rows() {
     let members = Repeater::new("members")
-        .item_limit(8)
+        .max_items_for_processing(8)
         .table([TableColumn::new("Member"), TableColumn::new("Role")])
         .schema([
             Component::from(TextInput::new("name").required(state("role").is("lead"))),
@@ -207,7 +207,7 @@ async fn empty_nested_previews_bind_only_the_template_to_the_example_rows() {
             )),
         ])]);
     let app = common::form_app(
-        Form::new("settings").item_limit(25).schema([
+        Form::new("settings").max_items_for_processing(25).schema([
             Component::from(Repeater::new("teams").schema([members])),
             Section::new("Directory")
                 .schema(Schema::new([preview]).from_state(true))
@@ -309,7 +309,7 @@ async fn unsupported_previews_keep_structural_edits_on_the_server() {
         RepeatableEntry::new("other"),
         RepeatableEntry::new("teams").schema([TextEntry::new("/undeclared")]),
         RepeatableEntry::new("teams").state(json!([])),
-        RepeatableEntry::new("teams").item_limit(2),
+        RepeatableEntry::new("teams").max_items_for_processing(2),
         RepeatableEntry::new("teams").schema([TextEntry::new("name").state(|_: Context| async {
             panic!("a preview callback must not run for a synthetic row")
         })]),
@@ -440,11 +440,13 @@ async fn limits_apply_before_item_resolution_independently_of_other_entries_and_
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 
     let app = common::form_app(
-        Form::new("settings").item_limit(1).schema([
-            Component::from(Repeater::new("teams").item_limit(1)),
-            teams.item_limit(|_: Context| async { Ok(101) }).into(),
+        Form::new("settings").max_items_for_processing(1).schema([
+            Component::from(Repeater::new("teams").max_items_for_processing(1)),
+            teams
+                .max_items_for_processing(|_: Context| async { Ok(101) })
+                .into(),
             RepeatableEntry::new("teams")
-                .item_limit(1)
+                .max_items_for_processing(1)
                 .state([json!({})])
                 .into(),
         ]),
