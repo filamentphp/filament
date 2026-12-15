@@ -67,11 +67,8 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
                         .max_length(100),
                 ),
                 Repeater::new("tasks")
-                    .relationship(
-                        Relationship::new(Project::tasks).persistence(
-                            ModelPersistence::<Task>::new().order_column(Task::position),
-                        ),
-                    )
+                    .relationship(Project::tasks)
+                    .order_column(Task::position)
                     .add_action_label("Add task")
                     .item_limit(20)
                     .schema([TextInput::new(Task::name)

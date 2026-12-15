@@ -956,18 +956,16 @@ async fn persistence_retains_related_row_order_and_rolls_it_back_on_denial() {
         let editing = Arc::clone(&selected);
         let deny_delete = Arc::new(AtomicBool::new(false));
         let denial = Arc::clone(&deny_delete);
-        let mut policy = ModelPersistence::<Note>::new()
-            .order_column(Note::position)
-            .authorize_using(move |_, operation| {
-                let denied = denial.load(Ordering::SeqCst) && operation == Operation::Delete;
-                async move {
-                    if denied {
-                        Err(laravel::abort(403))
-                    } else {
-                        Ok(())
-                    }
+        let mut policy = ModelPersistence::<Note>::new().authorize_using(move |_, operation| {
+            let denied = denial.load(Ordering::SeqCst) && operation == Operation::Delete;
+            async move {
+                if denied {
+                    Err(laravel::abort(403))
+                } else {
+                    Ok(())
                 }
-            });
+            }
+        });
         if custom_save {
             policy = policy.save_using(|context: Context, input: Value| async move {
                 let body = input["body"].as_str().expect("body").to_owned();
@@ -991,6 +989,7 @@ async fn persistence_retains_related_row_order_and_rolls_it_back_on_denial() {
                     Component::from(TextInput::new(Article::title)),
                     Repeater::new("notes")
                         .relationship(Relationship::new(Article::notes).persistence(policy))
+                        .order_column(Note::position)
                         .submit_using(|_, mut value: Value| async move {
                             value.as_array_mut().expect("submitted items").reverse();
                             Ok(value)
@@ -1081,51 +1080,43 @@ async fn persistence_retains_related_row_order_and_rolls_it_back_on_denial() {
 }
 
 #[laravel::test]
-async fn persistence_rejects_order_columns_on_roots_singular_relationships_and_primary_keys() {
-    for form in [
-        Form::new("settings")
-            .persistence(
-                ModelPersistence::<Note>::new()
-                    .authorize_using(|_, _| async { Ok(()) })
-                    .record_using(|_| async { Note::query().first_or_fail().await })
-                    .order_column(Note::position),
-            )
-            .schema([TextInput::new(Note::body)]),
-        Form::new("settings").persistence(mapping()).schema([
-            Component::from(TextInput::new(Article::title)),
-            Section::new("Note")
-                .state_path("note")
-                .relationship(
-                    Relationship::new(Article::featured_note)
-                        .persistence(ModelPersistence::<Note>::new().order_column(Note::position)),
-                )
-                .schema([TextInput::new(Note::body)])
-                .into(),
-        ]),
-        Form::new("settings").persistence(mapping()).schema([
-            Component::from(TextInput::new(Article::title)),
-            Repeater::new("notes")
-                .relationship(
-                    Relationship::new(Article::notes)
-                        .persistence(ModelPersistence::<Note>::new().order_column(Note::id)),
-                )
-                .schema([TextInput::new(Note::body)])
-                .into(),
-        ]),
-    ] {
-        let app =
-            common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
-                .with_migrations(migrations())
-                .create();
-        app.scope(async || {
-            let article = Article::create().title("Original").owner("server").await.expect("article");
-            Note::create().article_id(article.id).body("Original").await.expect("note");
-            app.post(METHODS).json(common::submit(json!({"title": "Invalid", "body": "Invalid", "note.body": "Invalid", "notes": ["new"], "notes.new.body": "Invalid"}))).await.assert_status(500);
-            assert_eq!(Article::query().count().await.expect("articles"), 1);
-            assert_eq!(Note::query().count().await.expect("notes"), 1);
-            assert_eq!(Note::query().first_or_fail().await.expect("note").body, "Original");
-        }).await;
-    }
+async fn persistence_rejects_primary_key_order_columns() {
+    let form = Form::new("settings").persistence(mapping()).schema([
+        Component::from(TextInput::new(Article::title)),
+        Repeater::new("notes")
+            .relationship(Article::notes)
+            .order_column(Note::id)
+            .schema([TextInput::new(Note::body)])
+            .into(),
+    ]);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        Note::create()
+            .article_id(article.id)
+            .body("Original")
+            .await
+            .expect("note");
+        app.post(METHODS)
+            .json(common::submit(
+                json!({"title": "Invalid", "notes": ["new"], "notes.new.body": "Invalid"}),
+            ))
+            .await
+            .assert_status(500);
+        assert_eq!(Article::query().count().await.expect("articles"), 1);
+        assert_eq!(
+            Note::query().first_or_fail().await.expect("note").body,
+            "Original"
+        );
+    })
+    .await;
 }
 
 #[laravel::test]
@@ -1472,19 +1463,18 @@ async fn persistence_freezes_the_validated_dynamic_schema_before_projection_and_
 }
 
 fn dynamic_notes(policy: Arc<AtomicBool>) -> Section {
-    let notes = ModelPersistence::new()
-        .order_column(Note::position)
-        .authorize_using(move |_, operation| {
-            let denied = policy.load(Ordering::SeqCst);
-            async move {
-                if denied && operation == Operation::Read {
-                    return Err(laravel::abort(403));
-                }
-                Ok(())
+    let notes = ModelPersistence::new().authorize_using(move |_, operation| {
+        let denied = policy.load(Ordering::SeqCst);
+        async move {
+            if denied && operation == Operation::Read {
+                return Err(laravel::abort(403));
             }
-        });
+            Ok(())
+        }
+    });
     let repeater = Repeater::new("notes")
         .relationship(Relationship::new(Article::notes).persistence(notes))
+        .order_column(Note::position)
         .schema([TextInput::new(Note::body)
             .disabled(true)
             .fill_using(|_, body| async move {

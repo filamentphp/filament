@@ -70,6 +70,28 @@ func (r *CollectionBase[Self]) Schema[V []Component | *Schema | func(ctx *Contex
 	return r.self
 }
 
+// OrderColumn stores each item's position, starting at 1, in an integer
+// column of the related model, such as "position", when [FieldBase.Relationship]
+// saves, and loads the items in that order. No field is needed for the column.
+// An empty string clears it.
+func (r *CollectionBase[Self]) OrderColumn(column string) Self {
+	r.orderColumn = column
+	if r.relationship != nil {
+		r.relationship.orderColumn = column
+	}
+
+	return r.self
+}
+
+// Problems reports an OrderColumn without a Relationship to save it.
+func (r *CollectionBase[Self]) Problems() []string {
+	if r.orderColumn != "" && r.relationship == nil {
+		return []string{"it has OrderColumn without Relationship"}
+	}
+
+	return nil
+}
+
 // Simple makes each item hold one field, so the collection's value is a flat
 // list, such as a list of email addresses. The form fills the items from that list and
 // submits them as one. Inside an item, the value is still under the field's

@@ -758,8 +758,10 @@ impl CustomComponent {
         F: Fn(Context) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<()>> + Send + 'static,
     {
-        self.after_state_updated =
-            AfterStateUpdated::add(self.after_state_updated.take(), AfterStateUpdated::new(hook));
+        self.after_state_updated = AfterStateUpdated::add(
+            self.after_state_updated.take(),
+            AfterStateUpdated::new(hook),
+        );
         self
     }
 

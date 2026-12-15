@@ -96,14 +96,6 @@ func (p *ModelPersistence[T]) Value(column string, value any) *ModelPersistence[
 	return p
 }
 
-// OrderColumn stores one-based submitted positions for an owned collection.
-// The column must be a non-key integer attribute. An empty string clears it.
-func (p *ModelPersistence[T]) OrderColumn(column string) *ModelPersistence[T] {
-	p.orderColumn = column
-
-	return p
-}
-
 func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], condition bool) persistedRelation[T] {
 	return persistedRelation[T]{
 		path: path,
@@ -408,9 +400,6 @@ func (p *ModelPersistence[T]) check() error {
 		return err
 	}
 	if p.orderColumn != "" {
-		if !p.collection || p.root {
-			return errors.New("filament: an order column requires an owned collection relationship")
-		}
 		field, err := persistenceColumn[T](p.orderColumn)
 		if err != nil {
 			return err
@@ -683,6 +672,7 @@ type relationshipSetting struct {
 	source         *Context
 	inheritedOptIn bool
 	excluded       bool
+	orderColumn    string
 }
 
 func newRelationship[Parent, Related any](name string, policies []*ModelPersistence[Related], collection bool) *relationshipSetting {
@@ -754,41 +744,45 @@ func newRelationship[Parent, Related any](name string, policies []*ModelPersiste
 		return &record, nil
 	}
 
-	return &relationshipSetting{
+	setting := &relationshipSetting{
 		parent:  reflect.TypeFor[Parent](),
 		subject: subject,
-		load: func(ctx *Context, schema []Component) (any, bool, error) {
-			parent, err := ctx.Subject[Parent]()
-			if err != nil || parent == nil {
-				return nil, false, err
-			}
-			local := *policy
-			local.schema = schema
-			local.source = ctx
-			local.collection = collection
-			relation := hasMany[Parent]("", name, &local)
-			if err := relation.check(); err != nil {
-				return nil, false, err
-			}
-			value, err := relation.load(ctx, parent)
-
-			return value, true, err
-		},
-		build: func(path string, schema []Component, itemSchemas [][]Component, itemSelectors []any, source *Context, reconstruct, condition bool) any {
-			local := *policy
-			local.schema = schema
-			local.itemSchemas = itemSchemas
-			local.itemSelectors = itemSelectors
-			local.source = source
-			local.collection = collection
-			local.reconstruct = reconstruct
-			if collection {
-				return hasMany[Parent](path, name, &local)
-			}
-
-			return hasOne[Parent](path, name, &local, condition)
-		},
 	}
+	setting.load = func(ctx *Context, schema []Component) (any, bool, error) {
+		parent, err := ctx.Subject[Parent]()
+		if err != nil || parent == nil {
+			return nil, false, err
+		}
+		local := *policy
+		local.schema = schema
+		local.source = ctx
+		local.collection = collection
+		local.orderColumn = setting.orderColumn
+		relation := hasMany[Parent]("", name, &local)
+		if err := relation.check(); err != nil {
+			return nil, false, err
+		}
+		value, err := relation.load(ctx, parent)
+
+		return value, true, err
+	}
+	setting.build = func(path string, schema []Component, itemSchemas [][]Component, itemSelectors []any, source *Context, reconstruct, condition bool) any {
+		local := *policy
+		local.schema = schema
+		local.itemSchemas = itemSchemas
+		local.itemSelectors = itemSelectors
+		local.source = source
+		local.collection = collection
+		local.reconstruct = reconstruct
+		local.orderColumn = setting.orderColumn
+		if collection {
+			return hasMany[Parent](path, name, &local)
+		}
+
+		return hasOne[Parent](path, name, &local, condition)
+	}
+
+	return setting
 }
 
 type persistenceGroup struct {

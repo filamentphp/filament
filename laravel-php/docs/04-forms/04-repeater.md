@@ -203,7 +203,23 @@ Relationship configuration enables identity automatically. The form must opt int
 > [!WARNING]
 > With persistence enabled, removing an existing item deletes its owned record after authorization. Submitting an empty collection deletes all its existing records. See [removing related records](08-persistence.md#removing-related-records).
 
-Protected child fields follow record selectors rather than browser keys. Renaming or reordering browser keys cannot select another record's protected values. To retain row order after saving and reloading, configure an [`orderColumn()` on the related persistence policy](08-persistence.md#saving-related-row-order). Without an order column, Filament retains the relationship's ordering and appends the primary key as a tie-breaker. Reordering is not persisted.
+Protected child fields follow record selectors rather than browser keys. Renaming or reordering browser keys cannot select another record's protected values. 
+### Reordering items in a relationship
+
+Without an order column, Filament loads related records in the relationship's ordering and doesn't save the order of the items. To save it, use the `orderColumn()` method, passing in the name of an integer column on your related model to store each item's position in:
+
+```php
+use Filament\Forms\Components\Repeater;
+
+Repeater::make('comments')
+    ->relationship()
+    ->schema([
+        // ...
+    ])
+    ->orderColumn('position');
+```
+
+`orderColumn()` also makes the items [reorderable](#preventing-changes-to-the-items). Pass `null` to remove the order column. See [saving related row order](08-persistence.md#saving-related-row-order) for how positions are written.
 
 ## Setting the add button label
 

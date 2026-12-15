@@ -67,6 +67,51 @@ impl<M: Model, N: Model> Relationship<M, N> {
     pub(crate) fn into_subject(self, collection: bool) -> Arc<RelationshipSubject> {
         Arc::new((self.bind)(self.persistence, collection))
     }
+
+    /// The relationship with `order` as its persistence's order column.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `order` is a column of another model than the related one.
+    pub(crate) fn with_order_column(mut self, order: Option<&OrderColumn>) -> Self {
+        self.persistence.order_column = order.map(|order| {
+            order
+                .0
+                .downcast_ref::<Arc<dyn Attribute<N>>>()
+                .expect("order_column() needs a column of the relationship's related model")
+                .clone()
+        });
+        self
+    }
+}
+
+/// An integer column of a repeater's related model that stores each item's position, which
+/// [`Repeater::order_column`](crate::forms::Repeater::order_column) takes, such as
+/// `Comment::position`.
+#[derive(Clone)]
+pub struct OrderColumn(Arc<dyn std::any::Any + Send + Sync>);
+
+impl<N, T> From<Column<N, T>> for OrderColumn
+where
+    N: Model,
+    T: Serialize + DeserializeOwned + IntoExpr + TryFrom<usize> + Clone + Send + Sync + 'static,
+{
+    fn from(column: Column<N, T>) -> Self {
+        let attribute: Arc<dyn Attribute<N>> = Arc::new(MappedColumn {
+            path: None,
+            column,
+            value: None,
+        });
+        Self(Arc::new(attribute))
+    }
+}
+
+impl fmt::Debug for OrderColumn {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("OrderColumn")
+            .finish_non_exhaustive()
+    }
 }
 
 impl<M: Model, N: Model, R> From<R> for Relationship<M, N>
@@ -191,21 +236,6 @@ impl<M: Model> ModelPersistence<M> {
         } else {
             self.attributes.push(attribute);
         }
-        self
-    }
-
-    /// Stores one-based submitted positions in a non-key integer column of an
-    /// owned collection. No browser field is needed for this column.
-    #[must_use]
-    pub fn order_column<T>(mut self, column: Column<M, T>) -> Self
-    where
-        T: Serialize + DeserializeOwned + IntoExpr + TryFrom<usize> + Clone + Send + Sync + 'static,
-    {
-        self.order_column = Some(Arc::new(MappedColumn {
-            path: None,
-            column,
-            value: None,
-        }));
         self
     }
 

@@ -190,6 +190,16 @@ func (r *Repeater) Duplicable[V bool | func(ctx *filament.Context) (bool, error)
 	return r
 }
 
+// OrderColumn stores each item's position, starting at 1, in an integer
+// column of the related model, such as "position", when Relationship saves,
+// and loads the items in that order. It makes the items reorderable, or not
+// when the column is empty. No field is needed for the column.
+func (r *Repeater) OrderColumn(column string) *Repeater {
+	r.CollectionBase.OrderColumn(column)
+
+	return r.Reorderable(column != "")
+}
+
 // Reorderable sets whether the user can reorder the items, true until it's
 // set: a bool, a callback, or an [filament.Expression] the browser follows. The
 // server checks it again before reordering.

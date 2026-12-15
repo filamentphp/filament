@@ -245,7 +245,10 @@ impl LocalItems {
                     || !base.helper_text.is_local()
                     || !base.required.is_local()
                     || base.live.value().is_none()
-                    || base.extra_input_attributes.iter().any(|attributes| attributes.value().is_none());
+                    || base
+                        .extra_input_attributes
+                        .iter()
+                        .any(|attributes| attributes.value().is_none());
                 let Some(schema) = field.item_schema() else {
                     return Some(());
                 };

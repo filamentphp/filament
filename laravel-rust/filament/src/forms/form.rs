@@ -1422,7 +1422,12 @@ impl Form {
                 problems.push(format!("field \"{path}\": {problem}"));
             }
 
-            for name in field.partially_rendered_components().value().into_iter().flatten() {
+            for name in field
+                .partially_rendered_components()
+                .value()
+                .into_iter()
+                .flatten()
+            {
                 let wanted = relative(&entry.keys, &tree.root_keys, name);
 
                 if !keys.contains(&wanted.as_str()) && !tree.may_be_dynamic(&wanted) {

@@ -66,7 +66,7 @@ func posts() *filament.Page {
 							return fmt.Sprintf("Editing post %d", post.ID), nil
 						}),
 						forms.NewRepeater("notes").
-							Relationship[models.Post]("Notes", filament.NewModelPersistence[models.PostNote]().OrderColumn("position")).
+							Relationship[models.Post, models.PostNote]("Notes").OrderColumn("position").
 							Schema([]filament.Component{
 								forms.NewTextInput("body").Label("Note").Required(true),
 							}),

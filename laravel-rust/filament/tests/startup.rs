@@ -113,7 +113,11 @@ async fn partial_render_targets_inside_dynamic_items_are_deferred_without_runnin
     ] {
         common::configure([Panel::new("admin").pages([Page::new("settings").schema([
             Form::new("settings").schema([
-                Component::from(TextInput::new("trigger").live(true).partially_render_components_after_state_updated([target])),
+                Component::from(
+                    TextInput::new("trigger")
+                        .live(true)
+                        .partially_render_components_after_state_updated([target]),
+                ),
                 repeater.into(),
             ]),
         ])])])
@@ -134,7 +138,11 @@ async fn dynamic_items_do_not_allow_partial_render_targets_outside_their_scope()
         let error = boot_error(
             Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
                 .schema([
-                    Component::from(TextInput::new("trigger").live(true).partially_render_components_after_state_updated([target])),
+                    Component::from(
+                        TextInput::new("trigger")
+                            .live(true)
+                            .partially_render_components_after_state_updated([target]),
+                    ),
                     Repeater::new("rows")
                         .simple(Repeater::new("cells").schema(|_: Context| async {
                             Err::<Schema, _>(laravel::Error::msg(
@@ -146,7 +154,10 @@ async fn dynamic_items_do_not_allow_partial_render_targets_outside_their_scope()
         )
         .await;
 
-        assert!(error.contains("partially_render_components_after_state_updated() names"), "{error}");
+        assert!(
+            error.contains("partially_render_components_after_state_updated() names"),
+            "{error}"
+        );
     }
 }
 

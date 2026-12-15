@@ -131,11 +131,13 @@ class ModelPersistence
         return $this;
     }
 
-    public function orderColumn(?string $column): static
+    /** @internal */
+    public function withOrderColumn(?string $column): static
     {
-        $this->orderColumn = $column;
+        $mapping = clone $this;
+        $mapping->orderColumn = $column;
 
-        return $this;
+        return $mapping;
     }
 
     public function afterSave(Closure $callback): static
@@ -153,10 +155,6 @@ class ModelPersistence
 
         if ($related && $this->afterSave !== null) {
             throw new LogicException('Related persistence cannot configure an afterSave() hook.');
-        }
-
-        if (! $related && $this->orderColumn !== null) {
-            throw new LogicException('An order column requires an owned collection relationship.');
         }
 
         if (! isset($this->model)) {
@@ -919,9 +917,6 @@ class ModelPersistence
             throw new LogicException('ModelPersistence requires the mapped native has-one or has-many relationship.');
         }
 
-        if (! $configuration['many'] && $configuration['mapping']->orderColumn !== null) {
-            throw new LogicException('An order column requires an owned collection relationship.');
-        }
         $configuration['mapping']->validate(true, $record->getConnection());
 
         return $relationship;

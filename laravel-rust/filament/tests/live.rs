@@ -102,7 +102,9 @@ async fn a_live_field_can_render_only_some_components_again() {
     };
     let app = common::form_app(
         Form::new("settings").schema([
-            Component::from(country().partially_render_components_after_state_updated(["city", "preview"])),
+            Component::from(
+                country().partially_render_components_after_state_updated(["city", "preview"]),
+            ),
             Section::new("Address")
                 .schema([Component::from(city()), preview()])
                 .into(),
@@ -348,10 +350,15 @@ async fn one_setter_takes_each_form_of_live_and_its_keys() {
 }
 
 #[laravel::test]
-async fn partially_render_after_state_updated_takes_false_or_a_closure_that_reads_the_state_after_the_hooks() {
+async fn partially_render_after_state_updated_takes_false_or_a_closure_that_reads_the_state_after_the_hooks()
+ {
     let app = common::form_app(
         Form::new("settings").schema([
-            Component::from(TextInput::new("off").live(true).partially_render_after_state_updated(false)),
+            Component::from(
+                TextInput::new("off")
+                    .live(true)
+                    .partially_render_after_state_updated(false),
+            ),
             TextInput::new("title")
                 .live(true)
                 .after_state_updated(|context: Context| async move {

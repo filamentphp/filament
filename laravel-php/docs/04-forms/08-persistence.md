@@ -182,18 +182,15 @@ A relationship Repeater enables [record identity](04-repeater.md#editing-related
 
 ### Saving related row order
 
-To retain row order after saving and reloading, configure an integer order column on the related persistence policy:
+To retain row order after saving and reloading, pass an integer column of the related model to the repeater's [`orderColumn()`](04-repeater.md#reordering-items-in-a-relationship):
 
 ```php
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
-use Filament\Persistence\ModelPersistence;
 
 Repeater::make('comments')
-    ->relationship(
-        persistence: ModelPersistence::make()
-            ->orderColumn('position'),
-    )
+    ->relationship()
+    ->orderColumn('position')
     ->schema([TextInput::make('body')]);
 ```
 
@@ -201,7 +198,7 @@ Add the integer `position` column to your related table. Filament writes positio
 
 A custom `saveUsing()` still receives the normal submitted data, then Filament writes its result's position inside the same transaction. Give the column a default or make it nullable if your custom saver creates rows without setting it. Do not use an immediately checked unique constraint on positions: rows can temporarily share a position during a reorder.
 
-Roots and singular relationships cannot configure an order column. Pass `null` to `orderColumn()` to clear it. Without an order column, Filament retains the relationship's ordering and appends the primary key as a tie-breaker. Reordering is not persisted.
+Without an order column, Filament retains the relationship's ordering and appends the primary key as a tie-breaker. Reordering is not persisted.
 
 A Repeater without a relationship is stored as one native attribute, such as a JSON-cast array. You cannot nest a relationship inside that collection. Use a relationship Repeater when its descendants need an owned record scope.
 

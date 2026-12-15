@@ -986,6 +986,43 @@ impl Tree {
         Ok(Some(nodes))
     }
 
+    /// A collection item, which has no component of its own, as the frontend receives it.
+    async fn render_item(
+        &self,
+        entry: &Entry,
+        at: &Context,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Node> {
+        let item = entry.item.clone().unwrap_or_default();
+        let field = entry
+            .parent
+            .and_then(|parent| self.entries[parent].field())
+            .ok_or_else(|| {
+                laravel::Error::msg("a collection item isn't inside a field with items")
+            })?;
+        let inside = at
+            .at(&[entry.container.as_slice(), std::slice::from_ref(&item)].concat())
+            .with_item(&item, entry.item_scope.as_ref().expect("item scope").1)
+            .with_state(state.snapshot());
+        let mut props = field.item_props(&inside).await?;
+        props.values.insert("item".to_owned(), json!(item));
+        props.expressions.remove("item");
+
+        Ok(Node {
+            kind: field.item_kind().to_owned(),
+            key: entry.key.clone(),
+            expressions: props.expressions,
+            props: props.values,
+            schema: self.render_all(&entry.children, context, state).await?,
+            schema_layout: entry.schema_layout.with_overrides(
+                field.base().item_columns.as_ref(),
+                field.base().item_spacing,
+            ),
+            ..Node::default()
+        })
+    }
+
     /// The entry `index` as the frontend receives it, with the values `state`.
     pub(crate) fn render<'f>(
         &'f self,
@@ -998,32 +1035,7 @@ impl Tree {
             let at = self.at(context, index);
 
             let Some(component) = &entry.component else {
-                let item = entry.item.clone().unwrap_or_default();
-                let field = entry
-                    .parent
-                    .and_then(|parent| self.entries[parent].field())
-                    .ok_or_else(|| {
-                        laravel::Error::msg("a collection item isn't inside a field with items")
-                    })?;
-                let inside = at
-                    .at(&[entry.container.as_slice(), std::slice::from_ref(&item)].concat())
-                    .with_item(&item, entry.item_scope.as_ref().expect("item scope").1)
-                    .with_state(state.snapshot());
-                let mut props = field.item_props(&inside).await?;
-                props.values.insert("item".to_owned(), json!(item));
-                props.expressions.remove("item");
-
-                return Ok(Node {
-                    kind: field.item_kind().to_owned(),
-                    key: entry.key.clone(),
-                    expressions: props.expressions,
-                    props: props.values,
-                    schema: self.render_all(&entry.children, context, state).await?,
-                    schema_layout: entry
-                        .schema_layout
-                        .with_overrides(field.base().item_columns.as_ref(), field.base().item_spacing),
-                    ..Node::default()
-                });
+                return self.render_item(entry, &at, context, state).await;
             };
 
             match &*component.0 {

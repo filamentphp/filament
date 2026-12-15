@@ -14,7 +14,7 @@ use crate::tree::Tree;
 use crate::{Context, Schema, Subject};
 
 #[cfg(feature = "database")]
-pub use model::{ModelPersistence, Operation, Relationship};
+pub use model::{ModelPersistence, Operation, OrderColumn, Relationship};
 
 // A committed write can still have an after-commit error. It must not enter validation
 // or the failure path for a transaction that rolled back.

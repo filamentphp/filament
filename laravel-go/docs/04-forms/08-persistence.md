@@ -178,11 +178,11 @@ forms.NewRepeater("comments").
 	Schema([]filament.Component{forms.NewTextInput("body")})
 ```
 
-The related type can be inferred when you supply a policy. `models.AuthorizeComment` is application code with the same signature as `models.AuthorizePost`; use `Subject()` and `ParentSubject()` for record-specific checks. Child authorization is optional, including when using `Value()`, `SaveUsing()` or `OrderColumn()`. Reusing a policy as a root still requires explicit authorization. Passing `nil`, multiple policies, or a policy with `RecordUsing()` or `AfterSave()` is a configuration error.
+The related type can be inferred when you supply a policy. `models.AuthorizeComment` is application code with the same signature as `models.AuthorizePost`; use `Subject()` and `ParentSubject()` for record-specific checks. Child authorization is optional, including when using `Value()` or `SaveUsing()`. Reusing a policy as a root still requires explicit authorization. Passing `nil`, multiple policies, or a policy with `RecordUsing()` or `AfterSave()` is a configuration error.
 
-### Ordering related records
+### Saving related row order
 
-To retain row order after saving and reloading, configure an integer order column on the related persistence policy:
+To retain row order after saving and reloading, pass an integer column of the related model to the repeater's [`OrderColumn()`](repeater#reordering-items-in-a-relationship):
 
 ```go
 import (
@@ -192,11 +192,9 @@ import (
 	"app/models"
 )
 
-var commentPersistence = filament.NewModelPersistence[models.Comment]().
-	OrderColumn("position")
-
 forms.NewRepeater("comments").
-	Relationship[models.Post]("Comments", commentPersistence).
+	Relationship[models.Post, models.Comment]("Comments").
+	OrderColumn("position").
 	Schema([]filament.Component{forms.NewTextInput("body")})
 ```
 
@@ -204,7 +202,7 @@ Add the integer `Position` field and `position` column to your related model and
 
 A custom `SaveUsing()` still receives the normal submitted data, then Filament writes its result's position inside the same transaction. Do not use an immediately checked unique constraint on positions: rows can temporarily share a position during a reorder.
 
-Roots and singular relationships cannot configure an order column. Pass an empty string to `OrderColumn()` to clear it. Without an order column, collections load by primary key and reordering is not persisted.
+Without an order column, collections load by primary key and reordering is not persisted.
 
 Without form persistence, a relationship under an application-resolved passive subject can still scope callbacks through the owner's native lookup. It does not automatically fill fields, write records or grant authorization. The subject resolver and manual handlers remain responsible for root access and writes; optional child authorization adds checks. See [subject inheritance](subjects#inheriting-and-overriding-context). The automatic root authorization boundary described on this page applies only to forms with `Persistence()`.
 

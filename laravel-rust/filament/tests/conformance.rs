@@ -2236,7 +2236,11 @@ fn received_paths(values: &Value) -> String {
 fn partial() -> Form {
     Form::new("partial")
         .schema([
-            Component::from(TextInput::new("country").live(true).partially_render_components_after_state_updated(["city"])),
+            Component::from(
+                TextInput::new("country")
+                    .live(true)
+                    .partially_render_components_after_state_updated(["city"]),
+            ),
             TextInput::new("region")
                 .live(true)
                 .partially_render_after_state_updated(true)
@@ -3467,13 +3471,17 @@ fn paths() -> Form {
                         .schema([Component::from(
                             TextInput::new("a")
                                 .live(true)
-                                .partially_render_components_after_state_updated(["../note", "/title"]),
+                                .partially_render_components_after_state_updated([
+                                    "../note", "/title",
+                                ]),
                         )])
                         .into(),
                     Section::new("Meta")
                         .state_path("meta")
                         .schema([Component::from(
-                            TextInput::new("b").live(true).partially_render_components_after_state_updated(["note"]),
+                            TextInput::new("b")
+                                .live(true)
+                                .partially_render_components_after_state_updated(["note"]),
                         )])
                         .into(),
                 ])

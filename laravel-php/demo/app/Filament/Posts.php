@@ -42,7 +42,8 @@ class Posts extends Page
                             TextInput::make('body'),
                             Text::make(static fn (?Post $subject): string => $subject === null ? 'No post has been created yet.' : 'Editing post ' . $subject->id),
                             Repeater::make('notes')
-                                ->relationship(persistence: ModelPersistence::make()->orderColumn('position'))
+                                ->relationship()
+                                ->orderColumn('position')
                                 ->schema([TextInput::make('body')->label('Note')->required()]),
                         ]),
                 ];

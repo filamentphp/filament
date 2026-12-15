@@ -348,7 +348,26 @@ If a hook switches an item to a different record, replace the whole item. Changi
 
 Disabled or server-hidden fields that opt into submission reload their protected values from the filled item with the same record selector, including nested collections. An existing selector absent from that authorized fill fails with `422`; new items use field defaults. If a hook or submit reload replaces an item's record selector, the browser replaces that item's whole subtree, discarding concurrent edits intended for the previous record.
 
-Record-backed items have no duplicate button, and direct duplicate requests fail with `403`. To retain row order after saving and reloading, configure an [`order_column()` on the related persistence policy](persistence#persisting-item-order). Without an order column, persisted rows load by primary key. Related-record copying is not supported.
+Record-backed items have no duplicate button, and direct duplicate requests fail with `403`. Related-record copying is not supported.
+
+### Reordering items in a relationship
+
+Without an order column, Filament loads related records by primary key and doesn't save the order of the items. To save it, use the `order_column()` method, passing in an integer column on your related model to store each item's position in:
+
+```rust
+use filament::forms::Repeater;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .schema([
+        // ...
+    ])
+    .order_column(Comment::position)
+```
+
+`order_column()` also makes the items [reorderable](#preventing-changes-to-the-items). See [saving related row order](persistence#saving-related-row-order) for how positions are written.
 
 ## Setting the items from a hook
 

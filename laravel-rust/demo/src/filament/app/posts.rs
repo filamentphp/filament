@@ -1,5 +1,5 @@
 use filament::forms::{Form, Repeater, TextInput};
-use filament::persistence::{ModelPersistence, Relationship};
+use filament::persistence::ModelPersistence;
 use filament::schemas::{Component, Section, Text};
 use filament::{Context, Page};
 use laravel::OrAbort;
@@ -71,12 +71,8 @@ pub fn page() -> Page {
                                 })
                                 .into(),
                             Repeater::new("notes")
-                                .relationship(
-                                    Relationship::new(Post::notes).persistence(
-                                        ModelPersistence::<PostNote>::new()
-                                            .order_column(PostNote::position),
-                                    ),
-                                )
+                                .relationship(Post::notes)
+                                .order_column(PostNote::position)
                                 .schema([TextInput::new(PostNote::body)
                                     .label("Note")
                                     .required(true)])

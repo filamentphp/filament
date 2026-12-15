@@ -282,7 +282,7 @@ func TestPersistenceRetainsRelatedRowOrderAndRollsItBackOnDenial(t *testing.T) {
 		t.Run(fmt.Sprintf("customSave=%t", customSave), func(t *testing.T) {
 			var selected int64
 			denyDelete := false
-			policy := filament.NewModelPersistence[persistedNote]().OrderColumn("position").Value("position", int64(999)).
+			policy := filament.NewModelPersistence[persistedNote]().Value("position", int64(999)).
 				AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
 					if denyDelete && operation == filament.PersistenceOperationDelete {
 						return web.Errorf(http.StatusForbidden, "Cannot delete")
@@ -320,7 +320,7 @@ func TestPersistenceRetainsRelatedRowOrderAndRollsItBackOnDenial(t *testing.T) {
 					return &record, err
 				})).Schema([]filament.Component{
 				forms.NewTextInput("title"),
-				forms.NewRepeater("notes").Relationship[persistedArticle]("Notes", policy).
+				forms.NewRepeater("notes").Relationship[persistedArticle]("Notes", policy).OrderColumn("position").
 					SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 						slices.Reverse(value.([]any))
 						return value, nil
@@ -374,39 +374,35 @@ func TestPersistenceRetainsRelatedRowOrderAndRollsItBackOnDenial(t *testing.T) {
 	}
 }
 
-func TestPersistenceRejectsOrderColumnsOnRootsSingularRelationshipsAndPrimaryKeys(t *testing.T) {
-	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
-	for _, configuration := range []string{"root", "singular", "key"} {
-		t.Run(configuration, func(t *testing.T) {
-			form := forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(allow).Value("owner", "server"))
-			switch configuration {
-			case "root":
-				form.Persistence(filament.NewModelPersistence[persistedNote]().AuthorizeUsing(allow).OrderColumn("position").
-					RecordUsing(func(ctx *filament.Context) (*persistedNote, error) {
-						record, err := model.Query[persistedNote]().First(ctx)
-						return &record, err
-					})).Schema([]filament.Component{forms.NewTextInput("body")})
-			case "singular":
-				form.Schema([]filament.Component{forms.NewTextInput("title"), schemas.NewSection("Details").StatePath("details").
-					Relationship[persistedArticle]("Details", filament.NewModelPersistence[persistedDetails]().OrderColumn("article_id")).
-					Schema([]filament.Component{forms.NewTextInput("summary")})})
-			case "key":
-				form.Schema([]filament.Component{forms.NewTextInput("title"), forms.NewRepeater("notes").
-					Relationship[persistedArticle]("Notes", filament.NewModelPersistence[persistedNote]().OrderColumn("id")).
-					Schema([]filament.Component{forms.NewTextInput("body")})})
-			}
-			client := newPage(t, form)
-			article := persistedArticle{Title: "Original", Owner: "server"}
-			if err := model.Create(client.Context(), &article); err != nil {
-				t.Fatal(err)
-			}
-			if err := model.Create(client.Context(), &persistedNote{ArticleID: article.ID, Body: "Original"}); err != nil {
-				t.Fatal(err)
-			}
-			submit(client, map[string]any{"title": "Invalid", "body": "Invalid", "notes": []string{"new"}, "notes.new.body": "Invalid", "details.summary": "Invalid"}).AssertStatus(http.StatusInternalServerError)
-			client.AssertDatabaseCount("persisted_articles", 1).AssertDatabaseCount("persisted_notes", 1).
-				AssertDatabaseHas("persisted_notes", db.Values{"body": "Original"})
-		})
+func TestPersistenceRejectsPrimaryKeyOrderColumns(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").
+		Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).Value("owner", "server")).
+		Schema([]filament.Component{forms.NewTextInput("title"), forms.NewRepeater("notes").
+			OrderColumn("id").
+			Relationship[persistedArticle, persistedNote]("Notes").
+			Schema([]filament.Component{forms.NewTextInput("body")})}))
+	article := persistedArticle{Title: "Original", Owner: "server"}
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(client.Context(), &persistedNote{ArticleID: article.ID, Body: "Original"}); err != nil {
+		t.Fatal(err)
+	}
+	submit(client, map[string]any{"title": "Invalid", "notes": []string{"new"}, "notes.new.body": "Invalid"}).AssertStatus(http.StatusInternalServerError)
+	client.AssertDatabaseCount("persisted_articles", 1).AssertDatabaseCount("persisted_notes", 1).
+		AssertDatabaseHas("persisted_notes", db.Values{"body": "Original"})
+}
+
+func TestAnOrderColumnWithoutARelationshipStopsTheApp(t *testing.T) {
+	err := startupError(filament.NewPanel("admin").Pages(
+		filament.NewPage("settings").Schema([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{
+			forms.NewRepeater("notes").OrderColumn("position").Schema([]filament.Component{forms.NewTextInput("body")}),
+		})}),
+	))
+
+	want := wantStartupError(`panel "admin", page "settings", form "settings", field "notes": it has OrderColumn without Relationship`)
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
 	}
 }
 

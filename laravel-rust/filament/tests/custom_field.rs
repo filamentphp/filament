@@ -466,9 +466,13 @@ async fn custom_collections_and_plain_repeaters_refresh_only_the_targeted_items(
     };
     let app = common::form_app(
         Form::new("settings").schema([
-            Component::from(TextInput::new("project").live(true).partially_render_components_after_state_updated(
-                |_: Context| async { Ok(vec!["/tasks.a".to_owned(), "/members.b".to_owned()]) },
-            )),
+            Component::from(
+                TextInput::new("project")
+                    .live(true)
+                    .partially_render_components_after_state_updated(|_: Context| async {
+                        Ok(vec!["/tasks.a".to_owned(), "/members.b".to_owned()])
+                    }),
+            ),
             tasks.into(),
             Repeater::new("members")
                 .schema([TextInput::new("name")])

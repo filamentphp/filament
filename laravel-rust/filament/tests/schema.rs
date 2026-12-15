@@ -852,9 +852,7 @@ async fn a_schema_callback_changes_the_fields_with_the_forms_state() {
 async fn rendering_reuses_the_schema_resolved_for_the_request() {
     let calls = Arc::new(AtomicUsize::new(0));
     let resolved = Arc::clone(&calls);
-    let schema = Schema::new([Text::new("Inside")])
-        .columns(2)
-        .dense(true);
+    let schema = Schema::new([Text::new("Inside")]).columns(2).dense(true);
     let app = app(vec![
         Section::new("Details")
             .columns(3)

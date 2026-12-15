@@ -294,6 +294,17 @@ impl Repeater {
         self
     }
 
+    /// Stores each item's position, starting at 1, in an integer column of the related model,
+    /// such as `Comment::position`, when a [`relationship()`](Self::relationship) saves, and
+    /// loads the items in that order. It makes the items [`reorderable()`](Self::reorderable).
+    /// No field is needed for the column.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn order_column(mut self, column: impl Into<crate::persistence::OrderColumn>) -> Self {
+        self.field.order_column(column);
+        self.reorderable(true)
+    }
+
     /// Carries each item's untrusted `_record` selector for an owned collection mapping.
     /// This does not load or save records by itself. Record copying is disabled.
     #[must_use]
@@ -426,14 +437,18 @@ impl Field for Repeater {
     }
 
     fn problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        if self.field.has_order_column() && !self.field.has_relationship() {
+            problems.push("it has order_column() without relationship()".to_owned());
+        }
         if self.simple_item.is_some() && self.item_identity().is_some() {
-            return vec![
+            problems.push(
                 "it has simple() with relationship() or record_identity(), which need items that are objects"
                     .to_owned(),
-            ];
+            );
         }
 
-        Vec::new()
+        problems
     }
 
     fn item_identity(&self) -> Option<&str> {

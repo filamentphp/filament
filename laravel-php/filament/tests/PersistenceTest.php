@@ -933,7 +933,7 @@ it('persists related row order across saving and reloading and rolls it back on 
     $removed = $post->comments()->create(['body' => 'Removed', 'position' => 20]);
     $foreign = PersistedPost::create(['title' => 'Other'])->comments()->create(['body' => 'Foreign', 'position' => 42]);
     $denyDelete = false;
-    $policy = ModelPersistence::make()->orderColumn('position')
+    $policy = ModelPersistence::make()
         ->authorizeUsing(static function (Operation $operation) use (&$denyDelete): bool {
             return ! $denyDelete || $operation !== Operation::Delete;
         });
@@ -949,7 +949,7 @@ it('persists related row order across saving and reloading and rolls it back on 
     }
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title'),
-        Repeater::make('comments')->relationship(persistence: $policy)
+        Repeater::make('comments')->relationship(persistence: $policy)->orderColumn('position')
             ->submitUsing(static fn (array $state): array => array_reverse($state))
             ->schema([TextInput::make('body'), TextInput::make('position')]),
     ]));
@@ -976,17 +976,13 @@ it('persists related row order across saving and reloading and rolls it back on 
         ->and($post->comments()->orderBy('position')->pluck('position')->all())->toBe([1, 2, 3]);
 })->with([false, true]);
 
-it('rejects order columns on roots, singular relationships and primary keys', function (string $configuration): void {
-    $policy = ModelPersistence::make()->orderColumn($configuration === 'key' ? 'id' : 'position');
-    $form = Form::make('form')->subject(PersistedPost::class)->persistence($configuration === 'root' ? $policy->authorizeUsing(static fn (): bool => true) : postMapping());
+it('rejects order columns without a relationship and on primary keys', function (string $configuration): void {
+    $repeater = Repeater::make('comments')->orderColumn($configuration === 'key' ? 'id' : 'position')->schema([TextInput::make('body')]);
+    $form = Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())
+        ->schema([$configuration === 'key' ? $repeater->relationship() : $repeater]);
 
-    if ($configuration === 'singular') {
-        $form->schema([Section::make('Metadata')->relationship('metadata', persistence: $policy)->schema([TextInput::make('summary')])]);
-    } elseif ($configuration === 'key') {
-        $form->schema([Repeater::make('comments')->relationship(persistence: $policy)->schema([TextInput::make('body')])]);
-    }
     expect(fn () => registerPersistenceForm($form))->toThrow(LogicException::class);
-})->with(['root', 'singular', 'key']);
+})->with(['plain', 'key']);
 
 it('rejects model operations as relationships before invoking them', function (string $name): void {
     DB::enableQueryLog();

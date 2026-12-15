@@ -185,20 +185,18 @@ Repeater::new("comments")
 
 The optional child authorizer receives its own `Read`, `Create`, `Update` and `Delete` operations, with `subject()` and `parent_subject()` supplying its model and immediate owner. It adds checks and can never bypass a root denial. You may omit it when configuring only child server values or `save_using()`. This permission is local to the owned relationship: reusing that `ModelPersistence` as a form root still requires explicit root authorization.
 
-### Persisting item order
+### Saving related row order
 
-To retain row order after saving and reloading, configure an integer order column on the related persistence policy:
+To retain row order after saving and reloading, pass an integer column of the related model to the repeater's [`order_column()`](repeater#reordering-items-in-a-relationship):
 
 ```rust
 use filament::forms::{Repeater, TextInput};
-use filament::persistence::{ModelPersistence, Relationship};
 
 use crate::models::{Comment, Post};
 
 Repeater::new("comments")
-    .relationship(Relationship::new(Post::comments)
-        .persistence(ModelPersistence::<Comment>::new()
-            .order_column(Comment::position)))
+    .relationship(Post::comments)
+    .order_column(Comment::position)
     .schema([TextInput::new(Comment::body)])
 ```
 
@@ -206,7 +204,7 @@ Add the integer `position` column to your related model and table. Filament writ
 
 A custom `save_using()` still receives the normal submitted data, then Filament writes its result's position inside the same transaction. Give the column a database default and mark the model field `#[default]` if your custom saver creates rows without setting it. Do not use an immediately checked unique constraint on positions: rows can temporarily share a position during a reorder.
 
-Roots and singular relationships cannot configure an order column. Without an order column, collections load by primary key and reordering is not persisted.
+Without an order column, collections load by primary key and reordering is not persisted.
 
 ### Saving and deleting related records
 

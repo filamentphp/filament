@@ -26,10 +26,39 @@ class Repeater extends Field
 
     protected ?string $simpleItem = null;
 
+    protected ?string $orderColumn = null;
+
     /** @param bool | Expression<bool> | Closure $condition */
     public function relationship(?string $name = null, bool | Expression | Closure $condition = true, ?ModelPersistence $persistence = null): static
     {
         return parent::relationship($name ?? $this->getName(), $condition, $persistence);
+    }
+
+    public function orderColumn(?string $column = 'sort'): static
+    {
+        $this->orderColumn = $column;
+
+        return $this->reorderable($column !== null);
+    }
+
+    public function getOrderColumn(): ?string
+    {
+        return $this->orderColumn;
+    }
+
+    /**
+     * @param  class-string | null  $parentModel
+     * @return ($parentModel is null ? array{name: string, mapping: ModelPersistence | null} | null : array{name: string, mapping: ModelPersistence} | null)
+     */
+    public function getRelationship(?string $parentModel = null): ?array
+    {
+        $relationship = parent::getRelationship($parentModel);
+
+        if ($relationship !== null && $relationship['mapping'] !== null) {
+            $relationship['mapping'] = $relationship['mapping']->withOrderColumn($this->orderColumn);
+        }
+
+        return $relationship;
     }
 
     public function recordIdentity(bool $condition = true): static
@@ -242,6 +271,10 @@ class Repeater extends Field
     {
         if ($this->default !== null) {
             throw new LogicException('Repeater defaults are not supported. Use fillUsing() to supply items.');
+        }
+
+        if ($this->orderColumn !== null && $this->getRelationship() === null) {
+            throw new LogicException("Repeater [{$this->getName()}] has orderColumn() without relationship().");
         }
 
         if ($this->simpleItem !== null && $this->getItemIdentity() !== null) {

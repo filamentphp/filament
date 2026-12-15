@@ -11,7 +11,8 @@ use super::{
 };
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
-    Component, Inner, Method, Modal, Node, Responsive, Schema, SchemaLayout, Span, Spacing, Surfaces,
+    Component, Inner, Method, Modal, Node, Responsive, Schema, SchemaLayout, Spacing, Span,
+    Surfaces,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Context, Subject, Upload};
@@ -277,6 +278,27 @@ impl<F: Field> From<F> for Component {
     }
 }
 
+/// Binds a field's relationship with its order column, again whenever either changes.
+#[cfg(feature = "database")]
+#[derive(Clone)]
+struct BindRelationship(Arc<BindRelationshipFn>);
+
+#[cfg(feature = "database")]
+type BindRelationshipFn = dyn Fn(
+        Option<&crate::persistence::OrderColumn>,
+    ) -> Arc<crate::persistence::model::RelationshipSubject>
+    + Send
+    + Sync;
+
+#[cfg(feature = "database")]
+impl fmt::Debug for BindRelationship {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("BindRelationship")
+            .finish_non_exhaustive()
+    }
+}
+
 /// What every field has, whatever its type, which [`field_builders!`](crate::field_builders)
 /// sets: its type, name, key, label and the rest. A field keeps one and returns it from
 /// [`Field::base`].
@@ -288,6 +310,10 @@ pub struct FieldBase {
     pub(crate) attribute: Option<crate::persistence::model::ColumnBinding>,
     #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
+    #[cfg(feature = "database")]
+    bind_relationship: Option<BindRelationship>,
+    #[cfg(feature = "database")]
+    order_column: Option<crate::persistence::OrderColumn>,
     #[doc(hidden)]
     pub subject: Option<Subject>,
     /// The `type` of the field's React component.
@@ -366,6 +392,10 @@ impl FieldBase {
             attribute: name.attribute,
             #[cfg(feature = "database")]
             relationship: None,
+            #[cfg(feature = "database")]
+            bind_relationship: None,
+            #[cfg(feature = "database")]
+            order_column: None,
             subject: None,
             surfaces: Surfaces::default(),
             kind: kind.into(),
@@ -413,7 +443,36 @@ impl FieldBase {
         &mut self,
         relationship: impl Into<crate::persistence::Relationship<M, N>>,
     ) {
-        self.relationship = Some(relationship.into().into_subject(true));
+        let relationship = relationship.into();
+        self.bind_relationship = Some(BindRelationship(Arc::new(move |order| {
+            relationship
+                .clone()
+                .with_order_column(order)
+                .into_subject(true)
+        })));
+        self.bind();
+    }
+
+    /// Stores each item's position in `column` of the related model when the relationship
+    /// saves.
+    #[cfg(feature = "database")]
+    pub fn order_column(&mut self, column: impl Into<crate::persistence::OrderColumn>) {
+        self.order_column = Some(column.into());
+        self.bind();
+    }
+
+    #[cfg(feature = "database")]
+    fn bind(&mut self) {
+        if let Some(bind) = &self.bind_relationship {
+            self.relationship = Some((bind.0)(self.order_column.as_ref()));
+        }
+    }
+
+    pub(crate) fn has_order_column(&self) -> bool {
+        #[cfg(feature = "database")]
+        return self.order_column.is_some();
+        #[cfg(not(feature = "database"))]
+        false
     }
 
     pub(crate) fn has_attribute(&self) -> bool {

@@ -164,7 +164,8 @@ impl DisplayItems {
         Ok((
             props,
             nodes,
-            SchemaLayout::default().with_overrides(Some(&self.grid), crate::schemas::Spacing::default()),
+            SchemaLayout::default()
+                .with_overrides(Some(&self.grid), crate::schemas::Spacing::default()),
             items_from,
         ))
     }

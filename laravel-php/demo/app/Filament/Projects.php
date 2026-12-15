@@ -46,7 +46,8 @@ class Projects extends Page
                     ->submitActionLabel('Save project')->persistence($mapping)->schema([
                         TextInput::make('name')->label('Project name')->required()->maxLength(100),
                         Repeater::make('tasks')
-                            ->relationship(persistence: ModelPersistence::make()->orderColumn('position'))
+                            ->relationship()
+                            ->orderColumn('position')
                             ->addActionLabel('Add task')->itemLimit(20)->schema([
                                 TextInput::make('name')->label('Task name')->required()->maxLength(100),
                             ]),

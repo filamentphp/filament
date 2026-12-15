@@ -245,6 +245,7 @@ type fieldSettings struct {
 	subject           subjectSetting
 	attribute         string
 	relationship      *relationshipSetting
+	orderColumn       string
 }
 
 // FieldBase holds what every field has, whatever its type, and the setters
@@ -290,6 +291,7 @@ func (f *FieldBase[Self]) Attribute(column string) Self {
 // An optional policy adds checks or custom persistence within the form's authorization.
 func (f *FieldBase[Self]) Relationship[Parent, Related any](name string, policies ...*ModelPersistence[Related]) Self {
 	f.relationship = newRelationship[Parent, Related](name, policies, true)
+	f.relationship.orderColumn = f.orderColumn
 
 	return f.self
 }

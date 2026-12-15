@@ -5,8 +5,8 @@ mod common;
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, RepeaterAction, Select, TextInput};
 use filament::schemas::{
-    Action, ActionGroup, ActionGroupItem, ActionSize, Component, CustomComponent,
-    IconPosition, Method, Modal, ModalWidth, Section, Text,
+    Action, ActionGroup, ActionGroupItem, ActionSize, Component, CustomComponent, IconPosition,
+    Method, Modal, ModalWidth, Section, Text,
 };
 use filament::{Color, Context, Heroicon, Page, Panel, Schema, Subject};
 #[cfg(feature = "database")]
@@ -338,11 +338,7 @@ async fn mandatory_modals_never_evaluate_or_advertise_a_confirmation_condition()
             Action::new("info")
                 .column_span(2)
                 .column_span_full()
-                .schema(
-                    Schema::new([Text::new("Details")])
-                        .columns(2)
-                        .dense(true),
-                )
+                .schema(Schema::new([Text::new("Details")]).columns(2).dense(true))
                 .modal(Modal::new().lazy(false))
                 .requires_confirmation(unused),
             Action::new("visit")
