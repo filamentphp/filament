@@ -2,6 +2,7 @@
 
 namespace Filament\Schemas;
 
+use Closure;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\ActionTrigger;
 use Filament\Context;
@@ -17,6 +18,9 @@ use LogicException;
 class Slot extends Component
 {
     protected bool $hasSmallActionTriggers = false;
+
+    /** @var list<list<Component> | Closure(mixed ...): (list<Component> | Schema)> */
+    protected array $additionalActions = [];
 
     public function __construct(protected string $name, protected Component $owner)
     {
@@ -47,6 +51,17 @@ class Slot extends Component
         return $this;
     }
 
+    /** @param list<Component> | Closure(mixed ...): (list<Component> | Schema) $actions */
+    public function appendActions(array | Closure $actions): void
+    {
+        $this->additionalActions[] = $actions;
+    }
+
+    public function hasDynamicSchema(): bool
+    {
+        return parent::hasDynamicSchema() || array_any($this->additionalActions, static fn ($actions): bool => $actions instanceof Closure);
+    }
+
     /** @param array<string, mixed> $parameters */
     public function getSchema(?Context $context = null, array $parameters = []): Schema
     {
@@ -57,6 +72,14 @@ class Slot extends Component
         }
 
         $components = $schema->getComponents();
+
+        foreach ($this->additionalActions as $actions) {
+            if ($actions instanceof Closure) {
+                $actions = $context === null ? [] : Schema::from($this->evaluate($actions, $context, $parameters))->getComponents();
+            }
+
+            array_push($components, ...$actions);
+        }
 
         foreach ($components as $index => $component) {
             if (! $component instanceof ActionTrigger) {

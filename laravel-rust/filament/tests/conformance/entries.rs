@@ -23,6 +23,12 @@ pub(super) fn page() -> Page {
                 })
                 .label(when(state("city").is("York"), "Office", "Location"))
                 .into(),
+            TextEntry::new("authors")
+                .state(json!(["Ada", "Grace"]))
+                .bulleted(state("city").is("York"))
+                .limit_list(1)
+                .expandable_limited_list(true)
+                .into(),
             preview().into(),
         ],
         Arc::clone(&received),

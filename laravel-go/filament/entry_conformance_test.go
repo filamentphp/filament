@@ -132,6 +132,8 @@ func entriesConformancePage() *filament.Page {
 			infolists.NewTextEntry("summary").
 				State(func(ctx *filament.Context) (any, error) { return "City: " + ctx.String("city"), nil }).
 				Label(filament.When(filament.State("city").Is("York"), "Office", "Location")),
+			infolists.NewTextEntry("authors").State([]string{"Ada", "Grace"}).
+				Bulleted(filament.State("city").Is("York")).LimitList(1).ExpandableLimitedList(true),
 			schemas.NewSection("Preview").Schema(filament.NewSchema(
 				infolists.NewTextEntry("city"),
 				infolists.NewTextEntry("city").Default("Unknown"),

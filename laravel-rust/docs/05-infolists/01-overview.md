@@ -243,7 +243,7 @@ TextEntry::new("nickname")
 
 ### Running an action when an entry is clicked
 
-You may run an [action](../actions/overview) when the value is clicked using the `action()` method. A `url()` takes precedence:
+Use `action()` to run an [action](../actions/overview) when a value is clicked. In a list, each value runs the same action unless it has a `url()`, which takes precedence:
 
 ```rust
 use filament::actions::Action;

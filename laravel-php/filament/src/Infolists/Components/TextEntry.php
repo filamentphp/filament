@@ -315,7 +315,7 @@ class TextEntry extends Entry
     /** @param list<Component> | Closure $actions */
     public function prefixActions(array | Closure $actions): static
     {
-        return $this->entrySlot('prefixActions', $actions);
+        return $this->addAffixActions('prefixActions', $actions);
     }
 
     public function suffixAction(Component $action): static
@@ -326,7 +326,19 @@ class TextEntry extends Entry
     /** @param list<Component> | Closure $actions */
     public function suffixActions(array | Closure $actions): static
     {
-        return $this->entrySlot('suffixActions', $actions);
+        return $this->addAffixActions('suffixActions', $actions);
+    }
+
+    /** @param list<Component> | Closure $actions */
+    protected function addAffixActions(string $name, array | Closure $actions): static
+    {
+        if (! isset($this->slots[$name])) {
+            return $this->entrySlot($name, $actions);
+        }
+
+        $this->slots[$name]->smallActionTriggers()->appendActions($actions);
+
+        return $this;
     }
 
     public function html(bool | Closure $condition = true): static
@@ -643,12 +655,13 @@ class TextEntry extends Entry
             'copyable' => $isCopyable,
             'copyMessage' => $copyMessage,
             'copyMessageDuration' => $this->resolvePositiveInteger($this->copyMessageDuration, $context, $parameters, 'copy message duration') ?? 2000,
-            'listWithLineBreaks' => $isListWithLineBreaks || $isBulleted,
+            'listWithLineBreaks' => $isListWithLineBreaks,
             'bulleted' => $isBulleted,
         ];
 
         $hiddenCount = ($listLimit !== null) ? max(0, count($state) - $listLimit) : 0;
-        $isExpandable = $hiddenCount && $props['listWithLineBreaks'] && $this->evaluate($this->isLimitedListExpandable, $context->inside(''), $parameters);
+        $canBreakLines = $isListWithLineBreaks || $isBulleted || $this->isListWithLineBreaks instanceof Expression || $this->isBulleted instanceof Expression;
+        $isExpandable = $hiddenCount && $canBreakLines && $this->evaluate($this->isLimitedListExpandable, $context->inside(''), $parameters);
 
         if ($hiddenCount && (! $isExpandable)) {
             $state = array_slice($state, 0, $listLimit);

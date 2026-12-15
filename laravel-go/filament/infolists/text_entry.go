@@ -8,6 +8,7 @@ import (
 	"math"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -372,30 +373,39 @@ func (e *TextEntry) Suffix[V string | func(ctx *filament.Context) (string, error
 	return e
 }
 
-// PrefixAction replaces the components before the value with one action.
+// PrefixAction adds an action before the value.
 func (e *TextEntry) PrefixAction(action filament.Component) *TextEntry {
 	return e.PrefixActions([]filament.Component{action})
 }
 
-// PrefixActions replaces the components before the value, in the slot named prefixActions.
+// PrefixActions adds actions before the value in registration order.
 func (e *TextEntry) PrefixActions[V []filament.Component | func(ctx *filament.Context) ([]filament.Component, error)](actions V) *TextEntry {
-	e.Slot("prefixActions", actions)
-	slots.SmallTriggers(e, "prefixActions")
+	e.addAffixActions("prefixActions", actions)
 
 	return e
 }
 
-// SuffixAction replaces the components after the value with one action.
+// SuffixAction adds an action after the value.
 func (e *TextEntry) SuffixAction(action filament.Component) *TextEntry {
 	return e.SuffixActions([]filament.Component{action})
 }
 
-// SuffixActions replaces the components after the value, in the slot named suffixActions.
+// SuffixActions adds actions after the value in registration order.
 func (e *TextEntry) SuffixActions[V []filament.Component | func(ctx *filament.Context) ([]filament.Component, error)](actions V) *TextEntry {
-	e.Slot("suffixActions", actions)
-	slots.SmallTriggers(e, "suffixActions")
+	e.addAffixActions("suffixActions", actions)
 
 	return e
+}
+
+func (e *TextEntry) addAffixActions[V []filament.Component | func(ctx *filament.Context) ([]filament.Component, error)](name string, actions V) {
+	setting := filament.NewProp[[]filament.Component](actions)
+	if fixed, ok := setting.Value(); ok {
+		setting = filament.NewProp[[]filament.Component](slices.Clone(fixed))
+	}
+	if !slots.AppendEntryActions(e, name, setting) {
+		e.Slot(name, actions)
+	}
+	slots.SmallTriggers(e, name)
 }
 
 // HTML renders each value as HTML, which the browser sanitizes.
@@ -728,7 +738,6 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 	if err != nil {
 		return err
 	}
-	lineBreaks = lineBreaks || bulleted
 	props["listWithLineBreaks"] = filament.OptionalProp(lineBreaks, e.listWithLineBreaks, false)
 	props["bulleted"] = filament.OptionalProp(bulleted, e.bulleted, false)
 
@@ -742,7 +751,10 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 		}
 	}
 	expandable := false
-	if hidden > 0 && lineBreaks {
+	_, fixedLines := e.listWithLineBreaks.Value()
+	_, fixedBullets := e.bulleted.Value()
+	canBreakLines := lineBreaks || bulleted || (!fixedLines && !filament.HasCallbacks(e.listWithLineBreaks)) || (!fixedBullets && !filament.HasCallbacks(e.bulleted))
+	if hidden > 0 && canBreakLines {
 		if expandable, err = e.expandableLimitedList.Resolve(ctx); err != nil {
 			return err
 		}

@@ -1293,6 +1293,24 @@ impl CustomComponent {
                         || character == b'-'),
             "invalid slot name"
         );
+        if matches!(self.kind.as_str(), "text-entry" | "repeatable-entry") {
+            assert!(
+                matches!(
+                    name,
+                    "aboveLabel"
+                        | "belowLabel"
+                        | "beforeLabel"
+                        | "afterLabel"
+                        | "aboveContent"
+                        | "belowContent"
+                        | "beforeContent"
+                        | "afterContent"
+                ) || (self.kind == "text-entry"
+                    && matches!(name, "prefixActions" | "suffixActions")),
+                "unsupported slot [{name}] on [{}]",
+                self.kind
+            );
+        }
         let mut slot = CustomComponent::new("slot", serde_json::json!({ "slot": name }))
             .key(name)
             .state_path(name);
@@ -1300,15 +1318,19 @@ impl CustomComponent {
             slot = slot.small_action_triggers(name);
         }
         slot.schema = components;
-        let component = slot.into();
         if let Some(existing) = self
             .slots
             .iter_mut()
             .find(|component| matches!(&*component.0, Inner::Node(node) if node.key.as_deref() == Some(name)))
         {
-            *existing = component;
+            if small && matches!(name, "prefixActions" | "suffixActions")
+                && let Inner::Node(previous) = &*existing.0
+            {
+                slot.schema = hint::action_schema(&[previous.schema.clone(), slot.schema]);
+            }
+            *existing = slot.into();
         } else {
-            self.slots.push(component);
+            self.slots.push(slot.into());
         }
         self
     }

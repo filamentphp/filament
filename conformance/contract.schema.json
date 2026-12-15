@@ -2620,7 +2620,7 @@
                 },
                 "listWithLineBreaks": {
                     "type": "boolean",
-                    "description": "Puts each item on its own line. Comes with `bulleted`."
+                    "description": "Puts each item on its own line even when bullets are off."
                 },
                 "bulleted": {
                     "type": "boolean"

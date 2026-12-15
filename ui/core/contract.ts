@@ -611,7 +611,7 @@ export interface TextEntryProps extends EntryProps {
      * @minimum 1
      */
     copyMessageDuration?: number
-    /** Puts each item on its own line. Comes with `bulleted`. */
+    /** Puts each item on its own line even when bullets are off. */
     listWithLineBreaks?: boolean
     bulleted?: boolean
     /**

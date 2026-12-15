@@ -329,7 +329,7 @@ infolists.NewTextEntry("authors").
 	ExpandableLimitedList(true)
 ```
 
-This only works with `ListWithLineBreaks(true)` or `Bulleted(true)`, where each item is on its own line. Otherwise, Filament sends only the first items.
+Users can expand the list only when `ListWithLineBreaks()` or `Bulleted()` puts each item on its own line. If an expression controls either setting, Filament sends all items for the expandable list even when it starts inline.
 
 ### Splitting a single value into multiple list items
 
@@ -508,4 +508,4 @@ infolists.NewTextEntry("cost").
 	SuffixAction(actions.NewAction("copyCostToPrice").Icon(filament.HeroiconDocumentDuplicate))
 ```
 
-Use `PrefixActions()` or `SuffixActions()` for several actions. Each call replaces the earlier list.
+Use `PrefixActions()` and `SuffixActions()` to add several. Each call appends actions in the order you register them.

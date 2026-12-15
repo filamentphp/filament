@@ -122,12 +122,21 @@ pub(crate) fn actions_slot(
         return None;
     }
 
+    let mut slot = CustomComponent::new("slot", json!({ "slot": name }))
+        .key(key)
+        .small_action_triggers(name);
+    slot.schema = action_schema(registrations);
+
+    Some(slot.into())
+}
+
+pub(super) fn action_schema(registrations: &[Prop<Schema>]) -> Prop<Schema> {
     let fixed: Option<Vec<Component>> = registrations
         .iter()
         .map(|actions| actions.value().map(|schema| schema.components.to_vec()))
         .collect::<Option<Vec<_>>>()
         .map(|actions| actions.concat());
-    let schema = if let Some(actions) = fixed {
+    if let Some(actions) = fixed {
         Prop::fixed(Schema::new(actions))
     } else {
         let registrations = registrations.to_vec();
@@ -148,11 +157,5 @@ pub(crate) fn actions_slot(
                 Ok(Schema::new(actions))
             }
         })
-    };
-    let mut slot = CustomComponent::new("slot", json!({ "slot": name }))
-        .key(key)
-        .small_action_triggers(name);
-    slot.schema = schema;
-
-    Some(slot.into())
+    }
 }

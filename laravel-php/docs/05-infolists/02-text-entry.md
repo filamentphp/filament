@@ -303,7 +303,7 @@ TextEntry::make('authors')
     ->expandableLimitedList();
 ```
 
-This only works with `listWithLineBreaks()` or `bulleted()`, where each item is on its own line. Otherwise, Filament sends only the first items.
+Users can expand the list only when `listWithLineBreaks()` or `bulleted()` puts each item on its own line. If an expression controls either setting, Filament sends all items for the expandable list even when it starts inline.
 
 ### Splitting a single value into multiple list items
 
@@ -471,4 +471,4 @@ TextEntry::make('cost')
     ->suffixAction(Action::make('copyCostToPrice')->icon(Heroicon::DocumentDuplicate));
 ```
 
-Use `prefixActions()` and `suffixActions()` to add several.
+Use `prefixActions()` and `suffixActions()` to add several. Each call appends actions in the order you register them.

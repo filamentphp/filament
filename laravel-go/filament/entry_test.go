@@ -19,6 +19,24 @@ import (
 	"go.laravel.com/web"
 )
 
+func TestOnlyCustomEntriesAcceptCustomSlotPositions(t *testing.T) {
+	fields := []filament.Component{forms.NewTextInput("note").Required(true)}
+	for name, configure := range map[string]func(){
+		"text":       func() { infolists.NewTextEntry("name").Slot("header", fields) },
+		"repeatable": func() { infolists.NewRepeatableEntry("teams").Slot("prefixActions", fields) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("accepted a slot the renderer never displays")
+				}
+			}()
+			configure()
+		})
+	}
+	newScore("score").Slot("header", fields)
+}
+
 type score struct {
 	filament.EntryBase[*score]
 

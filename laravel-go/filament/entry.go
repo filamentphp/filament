@@ -21,7 +21,7 @@ type EntryBase[Self any] struct {
 	EntryLabelBase[Self]
 
 	emptyTooltip    Prop[string]
-	action          ActionGroupItem
+	action          actionComponent
 	state           *entrySetting
 	fallback        entrySetting
 	alignment       Prop[Alignment]
@@ -176,9 +176,8 @@ func (e *EntryBase[Self]) EmptyTooltip[V string | func(ctx *Context) (string, er
 	return e.self
 }
 
-// Action runs action when the entry's value is clicked. A URL takes
-// precedence.
-func (e *EntryBase[Self]) Action(action ActionGroupItem) Self {
+// Action runs an actions.Action when a value is clicked. A URL takes precedence.
+func (e *EntryBase[Self]) Action(action actionComponent) Self {
 	e.action = action
 
 	return e.self
@@ -235,6 +234,57 @@ func (e *EntryBase[Self]) AlignJustify() Self { return e.Alignment(AlignmentJust
 
 // AlignBetween spreads the content across the line, with the space between.
 func (e *EntryBase[Self]) AlignBetween() Self { return e.Alignment(AlignmentBetween) }
+
+func init() {
+	slots.AppendEntryActions = func(entry any, name string, setting any) bool {
+		owner := entry.(baseComponent).componentBase()
+		actions := setting.(Prop[[]Component])
+		index := slices.IndexFunc(owner.slots, func(child *slot) bool { return child.name == name })
+		if index < 0 {
+			return false
+		}
+		child := owner.slots[index]
+		previous := child.schema
+		appendActions := func(schema Schema, items []Component) *Schema {
+			schema.components = slices.Concat(schema.components, items)
+
+			return &schema
+		}
+		if !previous.dynamic() && !actions.dynamic() {
+			child.schema = fixed(appendActions(*previous.value, actions.value))
+
+			return true
+		}
+		child.schema = Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
+			schema, err := previous.Resolve(ctx)
+			if err != nil {
+				return nil, err
+			}
+			items, err := actions.Resolve(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			return appendActions(*schema, items), nil
+		}}
+
+		return true
+	}
+}
+
+// Slot replaces a named child schema. Built-in entries only accept positions their renderer displays.
+func (e *EntryLabelBase[Self]) Slot[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](name string, components V) Self {
+	switch name {
+	case "aboveLabel", "belowLabel", "beforeLabel", "afterLabel", "aboveContent", "belowContent", "beforeContent", "afterContent":
+	default:
+		kind := any(e.self).(Component).Node().Type
+		if kind == "repeatable-entry" || (kind == "text-entry" && name != "prefixActions" && name != "suffixActions") {
+			panic(fmt.Sprintf("filament: unsupported slot [%s] on [%s]", name, kind))
+		}
+	}
+
+	return e.ComponentBase.Slot(name, components)
+}
 
 func (e *EntryLabelBase[Self]) entrySlot[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](name string, components V) Self {
 	owner := e.Slot(name, components)

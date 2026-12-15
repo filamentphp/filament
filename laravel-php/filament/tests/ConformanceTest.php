@@ -560,7 +560,10 @@ class ConformanceFixture
                 ->hintColor('success')
                 ->hintAction(Action::make('copy')->action(static fn (): string => 'Copied'))
                 ->afterLabel(Action::make('details'))
-                ->suffixActions([Action::make('inspect')->icon(Heroicon::MagnifyingGlass), Action::make('open')->button()])
+                ->suffixAction(Action::make('inspect')->icon(Heroicon::MagnifyingGlass))
+                ->prefixActions(static fn (): array => [Action::make('first')->button()])
+                ->suffixAction(Action::make('open')->button())
+                ->prefixAction(Action::make('second')->button())
                 ->helperText(static fn (string $state): string => 'Length: ' . strlen($state))
                 ->action(Action::make('edit')->action(static fn (): string => 'Edited'))
                 ->extraAttributes(['data-value' => 'name'])
@@ -733,6 +736,7 @@ class ConformanceFixture
                 TextInput::make('city'),
                 TextEntry::make('summary')->state(static fn (Context $context): string => 'City: ' . $context->getString('city'))
                     ->label(Expression::when(Expression::state('city')->is('York'), then: 'Office', otherwise: 'Location')),
+                TextEntry::make('authors')->state(['Ada', 'Grace'])->bulleted(Expression::state('city')->is('York'))->limitList(1)->expandableLimitedList(),
                 Section::make('Preview')->schema(Schema::make()->fromState()->components([
                     TextEntry::make('city'),
                     TextEntry::make('city')->default('Unknown'),

@@ -73,6 +73,28 @@
                                             ]
                                         },
                                         {
+                                            "$etc": true,
+                                            "props": {
+                                                "slot": "prefixActions"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "label": "First"
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "label": "Second"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
                                             "type": "slot",
                                             "key": "name.@hintActions",
                                             "props": { "slot": "hintActions" },

@@ -297,26 +297,26 @@ impl TextEntry {
         self
     }
 
-    /// Replaces the `prefixActions` slot with one action, shown before the value.
+    /// Adds an action before the value.
     #[must_use]
     pub fn prefix_action(self, action: impl Into<Component>) -> Self {
         self.prefix_actions([action.into()])
     }
 
-    /// Replaces the `prefixActions` slot, shown before the value.
+    /// Adds actions before the value in registration order.
     #[must_use]
     pub fn prefix_actions<Kind>(mut self, actions: impl Into<ComponentSchema<Kind>>) -> Self {
         self.component = self.component.small_slot("prefixActions", actions);
         self
     }
 
-    /// Replaces the `suffixActions` slot with one action, shown after the value.
+    /// Adds an action after the value.
     #[must_use]
     pub fn suffix_action(self, action: impl Into<Component>) -> Self {
         self.suffix_actions([action.into()])
     }
 
-    /// Replaces the `suffixActions` slot, shown after the value.
+    /// Adds actions after the value in registration order.
     #[must_use]
     pub fn suffix_actions<Kind>(mut self, actions: impl Into<ComponentSchema<Kind>>) -> Self {
         self.component = self.component.small_slot("suffixActions", actions);
@@ -860,7 +860,6 @@ impl TextSettings {
         let copyable = self.copyable.resolve(context).await?;
         let list_with_line_breaks = self.list_with_line_breaks.resolve(context).await?;
         let bulleted = self.bulleted.resolve(context).await?;
-        let list_with_line_breaks = list_with_line_breaks || bulleted;
 
         props = props
             .prop("iconPosition", &self.icon_position, context)
@@ -900,7 +899,10 @@ impl TextSettings {
         let count = state.as_array().map_or(0, Vec::len);
         let hidden = list_limit.map_or(0, |limit| count.saturating_sub(limit));
         let expandable = hidden > 0
-            && list_with_line_breaks
+            && (list_with_line_breaks
+                || bulleted
+                || self.list_with_line_breaks.is_expression()
+                || self.bulleted.is_expression())
             && self.expandable_limited_list.resolve(context).await?;
 
         let items = match state {

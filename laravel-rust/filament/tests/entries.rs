@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::actions::Action;
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, TextInput};
-use filament::infolists::{Entry, TextEntry};
+use filament::infolists::{Entry, RepeatableEntry, TextEntry};
 use filament::props::{Prop, Props};
 use filament::schemas::{Component, CustomComponent, Method, Section, Text};
 use filament::{Alignment, Context, Page, Panel, Schema, Subject};
@@ -18,6 +18,16 @@ use serde::de::IgnoredAny;
 use serde_json::Value;
 
 use common::{METHODS, PAGE};
+
+#[test]
+fn only_custom_entries_accept_custom_slot_positions() {
+    let fields = || [TextInput::new("note").required(true)];
+    assert!(catch_unwind(|| TextEntry::new("name").slot("header", fields())).is_err());
+    assert!(
+        catch_unwind(|| RepeatableEntry::new("teams").slot("prefixActions", fields())).is_err()
+    );
+    let _ = Entry::custom("score", CustomComponent::new("score", ())).slot("header", fields());
+}
 
 struct Company {
     name: &'static str,

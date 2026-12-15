@@ -8,6 +8,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
 use Filament\Infolists\Components\Entry;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -17,6 +18,23 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Method;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+
+it('only accepts custom slot positions on custom entries', function (): void {
+    $fields = [TextInput::make('note')->required()];
+
+    expect(static fn () => TextEntry::make('name')->slot('header', $fields))->toThrow(LogicException::class, 'Unsupported slot')
+        ->and(static fn () => RepeatableEntry::make('teams')->slot('prefixActions', $fields))->toThrow(LogicException::class, 'Unsupported slot');
+
+    $entry = new class('score') extends Entry
+    {
+        public function getType(): string
+        {
+            return 'score';
+        }
+    };
+
+    expect($entry->slot('header', $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
+});
 
 it('resolves the value and its default once and injects the result into isolated presentation callbacks', function (): void {
     $context = new Context(Request::create('/'), new FormState(['currency' => 'USD']));

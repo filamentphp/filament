@@ -681,6 +681,59 @@ test('custom entries share slots and placeholders, follow form expressions and s
     })
 })
 
+test('bullets follow local edits in both directions without overriding explicit line breaks', async (context) => {
+    const authors = (label, listWithLineBreaks) => ({
+        ...entry(label, null, {
+            items: [{ text: 'Ada' }, { text: 'Grace' }, { text: 'Lin' }],
+            listWithLineBreaks,
+            limitList: 2,
+        }),
+        expressions: {
+            bulleted: { eq: [{ state: 'layout' }, { value: 'list' }] },
+        },
+    })
+    const page = await renderEntries(context, [
+        {
+            type: 'form',
+            key: 'edit',
+            props: { state: { layout: 'inline' }, submitActionLabel: 'Save' },
+            schema: [
+                {
+                    type: 'text-input',
+                    key: 'edit.layout',
+                    props: {
+                        name: 'layout',
+                        label: 'Layout',
+                        type: 'text',
+                        live: null,
+                    },
+                },
+                authors('Authors', false),
+                authors('Reviewers', true),
+            ],
+        },
+    ])
+    const layout = page.getByRole('textbox', { name: 'Layout' })
+    const inline = page.getByRole('group', { name: 'Authors' })
+    const lines = page.getByRole('group', { name: 'Reviewers' })
+    await expect(inline).toContainText('Ada, Grace')
+    await layout.fill('list')
+    await expect(inline.getByRole('listitem')).toHaveCount(2)
+    await expect(inline.getByRole('list')).toHaveCSS('list-style-type', 'disc')
+    await inline.getByRole('button', { name: 'Show 1 more' }).click()
+    await expect(inline.getByRole('listitem')).toHaveCount(3)
+    await layout.fill('inline')
+    await expect(inline.getByRole('list')).toHaveCount(0)
+    await expect(inline).toContainText('Ada, Grace')
+    await expect(inline).toContainText('and 1 more')
+    await expect(inline.getByText('Lin')).toHaveCount(0)
+    await expect(lines.getByRole('listitem')).toHaveCount(2)
+    await expect(lines.getByRole('list')).not.toHaveCSS(
+        'list-style-type',
+        'disc',
+    )
+})
+
 test('entries show hints, helper text and an empty tooltip, and an action runs from the value', async (context) => {
     const button = (key, label) => ({
         type: 'button',
@@ -720,7 +773,9 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
             ],
         },
         {
-            ...entry('Profile', 'Grace'),
+            ...entry('Profile', null, {
+                items: [{ text: 'Grace' }, { text: 'Lin', url: '/people/8' }],
+            }),
             schema: [
                 {
                     type: 'slot',
@@ -736,6 +791,24 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
                             },
                         },
                     ],
+                },
+            ],
+        },
+        {
+            ...entry('Editors', null, {
+                items: [
+                    { text: 'Jo' },
+                    { text: 'Max', url: '/people/9' },
+                    { text: 'Sam' },
+                ],
+                bulleted: true,
+            }),
+            schema: [
+                {
+                    type: 'slot',
+                    key: 'editors.@action',
+                    props: { slot: 'action' },
+                    schema: [button('editors.@action.edit', 'Edit')],
                 },
             ],
         },
@@ -773,6 +846,19 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
         '/people/7',
     )
     await expect(profile.getByText('View')).toHaveCount(0)
+    await expect(profile.getByRole('link', { name: 'Lin' })).toHaveAttribute(
+        'href',
+        '/people/8',
+    )
+    const editors = page.getByRole('group', { name: 'Editors' })
+    await expect(editors.getByRole('button')).toHaveText(['Jo', 'Sam'])
+    await expect(editors.getByRole('link', { name: 'Max' })).toHaveAttribute(
+        'href',
+        '/people/9',
+    )
+    const edit = page.waitForRequest((request) => request.method() === 'POST')
+    await editors.getByRole('button', { name: 'Sam' }).click()
+    assert.equal((await edit).postDataJSON().component, 'editors.@action.edit')
 
     const nickname = page
         .getByRole('group', { name: 'Nickname' })

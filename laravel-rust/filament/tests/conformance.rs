@@ -2384,10 +2384,12 @@ fn entry_wrapper() -> Page {
                         |_: Context, _: IgnoredAny| async { Ok("Copied") },
                     )))
                     .after_label([Action::new("details")])
-                    .suffix_actions([
-                        Action::new("inspect").icon(Heroicon::MagnifyingGlass),
-                        Action::new("open").button(),
-                    ])
+                    .suffix_action(Action::new("inspect").icon(Heroicon::MagnifyingGlass))
+                    .prefix_actions(|_: Context| async {
+                        Ok(vec![Action::new("first").button().into()])
+                    })
+                    .suffix_action(Action::new("open").button())
+                    .prefix_action(Action::new("second").button())
                     .helper_text(|context: Context| async move {
                         let length = context.entry_state().as_str().map_or(0, str::len);
                         Ok(format!("Length: {length}"))

@@ -3103,7 +3103,12 @@ func entryWrapperConformancePage() *filament.Page {
 			HintColor(filament.ColorSuccess).
 			HintAction(actions.NewAction("copy").Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return "Copied", nil }))).
 			AfterLabel([]filament.Component{actions.NewAction("details")}).
-			SuffixActions([]filament.Component{actions.NewAction("inspect").Icon(filament.HeroiconMagnifyingGlass), actions.NewAction("open").Button()}).
+			SuffixAction(actions.NewAction("inspect").Icon(filament.HeroiconMagnifyingGlass)).
+			PrefixActions(func(*filament.Context) ([]filament.Component, error) {
+				return []filament.Component{actions.NewAction("first").Button()}, nil
+			}).
+			SuffixAction(actions.NewAction("open").Button()).
+			PrefixAction(actions.NewAction("second").Button()).
 			HelperText(func(ctx *filament.Context) (string, error) {
 				return fmt.Sprintf("Length: %d", len(fmt.Sprint(ctx.EntryState()))), nil
 			}).
