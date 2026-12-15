@@ -485,36 +485,80 @@ func TestValidationMessagesReplaceShortcutMessagesByRuleName(t *testing.T) {
 	assertJSONEqual(t, errors["confirmation"], "The confirmation field must start with one of the following: ada.")
 }
 
-func TestUniqueIgnoresTheSubjectsRecordUnlessTurnedOff(t *testing.T) {
-	var selected int64
+func TestUniqueIgnoresTheRecordThatItsSettingsChoose(t *testing.T) {
+	var selected, taken int64
 
-	client := newRawInputPage(t, forms.NewForm("form").
-		Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
-			record, err := model.Find[persistedArticle](ctx, selected)
-			return &record, err
-		})).
-		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
-		Schema([]filament.Component{
-			forms.NewTextInput("title").Unique[persistedArticle](),
-			forms.NewTextInput("copy").Unique[persistedArticle]("title").UniqueValidationIgnoresRecordByDefault(false),
-		}))
-
-	articles := []persistedArticle{{Title: "Mine", Owner: "ada"}, {Title: "Taken", Owner: "ada"}}
-	for index := range articles {
-		if err := model.Create(client.Context(), &articles[index]); err != nil {
-			t.Fatal(err)
-		}
+	cases := []struct {
+		name      string
+		configure func(*forms.TextInput) *forms.TextInput
+		// Whether "Mine", the subject's own title, then "Taken", another
+		// record's, pass.
+		passes [2]bool
+	}{
+		{"default", func(field *forms.TextInput) *forms.TextInput { return field.Unique[persistedArticle]() }, [2]bool{true, false}},
+		{"ignore record off", func(field *forms.TextInput) *forms.TextInput {
+			return field.Unique[persistedArticle]().UniqueIgnoreRecord(false)
+		}, [2]bool{false, false}},
+		{"default off", func(field *forms.TextInput) *forms.TextInput {
+			return field.Unique[persistedArticle]().UniqueValidationIgnoresRecordByDefault(false)
+		}, [2]bool{false, false}},
+		{"ignore record wins over the default, in either order", func(field *forms.TextInput) *forms.TextInput {
+			return field.UniqueIgnoreRecord(true).UniqueValidationIgnoresRecordByDefault(false).Unique[persistedArticle]()
+		}, [2]bool{true, false}},
+		{"ignorable replaces the subject", func(field *forms.TextInput) *forms.TextInput {
+			return field.Unique[persistedArticle]().UniqueIgnorable(func(ctx *filament.Context) (int64, error) { return taken, nil })
+		}, [2]bool{false, true}},
+		{"modify rule before unique", func(field *forms.TextInput) *forms.TextInput {
+			return field.UniqueModifyRuleUsing(func(ctx *filament.Context, rule model.UniqueRule[persistedArticle]) (model.UniqueRule[persistedArticle], error) {
+				return rule.Where("owner", "ada"), nil
+			}).Unique[persistedArticle]()
+		}, [2]bool{true, true}},
+		{"column", func(field *forms.TextInput) *forms.TextInput {
+			return field.Unique[persistedArticle]().UniqueColumn("owner")
+		}, [2]bool{true, true}},
 	}
 
-	selected = articles[0].ID
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			client := newRawInputPage(t, forms.NewForm("form").
+				Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+					record, err := model.Find[persistedArticle](ctx, selected)
+					return &record, err
+				})).
+				SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
+				Schema([]filament.Component{test.configure(forms.NewTextInput("title"))}))
 
-	errors := assertErrors(t, submit(client, map[string]any{"title": "Mine", "copy": "Mine"}), "copy")
-	assertJSONEqual(t, errors["copy"], "The copy has already been taken.")
+			articles := []persistedArticle{{Title: "Mine", Owner: "ada"}, {Title: "Taken", Owner: "grace"}}
+			for index := range articles {
+				if err := model.Create(client.Context(), &articles[index]); err != nil {
+					t.Fatal(err)
+				}
+			}
 
-	errors = assertErrors(t, submit(client, map[string]any{"title": "Taken", "copy": ""}), "title")
-	assertJSONEqual(t, errors["title"], "The title has already been taken.")
+			selected, taken = articles[0].ID, articles[1].ID
 
-	assertSubmitted(t, submit(client, map[string]any{"title": "Mine", "copy": "New"}))
+			for index, title := range []string{"Mine", "Taken"} {
+				response := submit(client, map[string]any{"title": title})
+				if test.passes[index] {
+					assertSubmitted(t, response)
+				} else {
+					errors := assertErrors(t, response, "title")
+					assertJSONEqual(t, errors["title"], "The title has already been taken.")
+				}
+			}
+		})
+	}
+}
+
+func TestUniqueRejectsAModifyRuleUsingOfAnotherModel(t *testing.T) {
+	client := newRawInputPage(t, forms.NewForm("form").
+		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
+		Schema([]filament.Component{forms.NewTextInput("title").Unique[persistedArticle]().
+			UniqueModifyRuleUsing(func(ctx *filament.Context, rule model.UniqueRule[persistedNote]) (model.UniqueRule[persistedNote], error) {
+				return rule, nil
+			})}))
+
+	submit(client, map[string]any{"title": "New"}).AssertStatus(500)
 }
 
 func TestDistinctChecksTheSameFieldInTheRepeatersOtherItems(t *testing.T) {

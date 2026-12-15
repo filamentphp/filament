@@ -52,9 +52,9 @@ pub use width::Width;
 /// What [`field_builders!`] and [`entry_builders!`] expand to, which isn't part of the API.
 #[doc(hidden)]
 pub mod __private {
-    #[cfg(feature = "database")]
-    pub use crate::forms::ModifyRule;
     pub use crate::forms::{AfterStateUpdated, FieldTransform, RuleShortcut};
+    #[cfg(feature = "database")]
+    pub use crate::forms::{DatabaseRuleSettings, ModifyRule};
     pub use laravel;
     pub use serde;
     pub use serde_json;

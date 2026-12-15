@@ -217,7 +217,7 @@ TextInput::new("post_id")
     .exists(Post::id)
 ```
 
-You may further customize the rule with `exists_using()`, whose closure receives Laravel Rust's `Exists` rule and the [context](overview#field-callbacks):
+You may further customize the rule by passing a closure to `exists_modify_rule_using()`, which receives the [context](overview#field-callbacks) and Laravel Rust's `Exists` rule:
 
 ```rust
 use crate::models::Post;
@@ -225,7 +225,8 @@ use filament::forms::TextInput;
 use laravel::db::col;
 
 TextInput::new("post_id")
-    .exists_using(Post::id, |rule, _context| async move { Ok(rule.filter(col("is_active").eq(true))) })
+    .exists(Post::id)
+    .exists_modify_rule_using(|_context, rule| async move { Ok(rule.filter(col("is_active").eq(true))) })
 ```
 
 Laravel Rust models have no global scopes, so the rule checks every row of the table.
@@ -601,7 +602,7 @@ TextInput::new("email")
     .unique(User::email)
 ```
 
-When the form's [subject](subjects) is a saved record of that model, Filament ignores its row, so a user can keep their own email address. To check the subject's row too, pass `false` to `unique_validation_ignores_record_by_default()`:
+When the form's [subject](subjects) is a saved record of that model, Filament ignores its row, so a user can keep their own email address. To check the subject's row too, pass `false` to `unique_ignore_record()`:
 
 ```rust
 use crate::models::User;
@@ -609,10 +610,22 @@ use filament::forms::TextInput;
 
 TextInput::new("email")
     .unique(User::email)
-    .unique_validation_ignores_record_by_default(false)
+    .unique_ignore_record(false)
 ```
 
-You may further customize the rule with `unique_using()`, whose closure receives Laravel Rust's `Unique` rule and the [context](overview#field-callbacks):
+Alternatively, to ignore a record of your choice, pass a closure that returns it to `unique_ignorable()`:
+
+```rust
+use crate::models::User;
+use filament::Context;
+use filament::forms::TextInput;
+
+TextInput::new("email")
+    .unique(User::email)
+    .unique_ignorable(|context: Context| async move { context.request().user::<User>().await })
+```
+
+You may further customize the rule by passing a closure to `unique_modify_rule_using()`, which receives the [context](overview#field-callbacks) and Laravel Rust's `Unique` rule:
 
 ```rust
 use crate::models::User;
@@ -620,7 +633,8 @@ use filament::forms::TextInput;
 use laravel::db::col;
 
 TextInput::new("email")
-    .unique_using(User::email, |rule, _context| async move { Ok(rule.filter(col("deleted_at").is_null())) })
+    .unique(User::email)
+    .unique_modify_rule_using(|_context, rule| async move { Ok(rule.filter(col("is_active").eq(true))) })
 ```
 
 Laravel Rust models have no global scopes, so the rule checks every row of the table, including soft-deleted ones unless you filter them out.

@@ -1,5 +1,5 @@
 #[cfg(feature = "database")]
-use std::any::TypeId;
+use std::any::{Any, TypeId};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -79,7 +79,44 @@ impl From<Timestamp> for DateComparison {
 /// A callback that changes a database rule's builder, such as to filter its rows.
 #[cfg(feature = "database")]
 #[doc(hidden)]
-pub type ModifyRule<T> = Arc<dyn Fn(T, Context) -> CallbackFuture<T> + Send + Sync>;
+pub type ModifyRule<T> = Arc<dyn Fn(Context, T) -> CallbackFuture<T> + Send + Sync>;
+
+/// What the setters prefixed `unique_` and `exists_` set, which the field's `unique()` and
+/// `exists()` rules read when they're built, whichever order the setters run in.
+#[cfg(feature = "database")]
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct DatabaseRuleSettings {
+    /// `unique_ignore_record()`, or `None` for `unique_ignores_record_by_default`.
+    pub unique_ignore_record: Option<Prop<bool>>,
+    pub unique_ignores_record_by_default: Prop<bool>,
+    /// The `Prop<Option<M>>` that `unique_ignorable()` sets, for the model `M` of `unique()`.
+    pub unique_ignorable: Option<Arc<dyn Any + Send + Sync>>,
+    pub unique_modify_rule_using: Option<ModifyRule<Unique>>,
+    pub exists_modify_rule_using: Option<ModifyRule<Exists>>,
+}
+
+#[cfg(feature = "database")]
+impl fmt::Debug for DatabaseRuleSettings {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("DatabaseRuleSettings")
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(feature = "database")]
+impl Default for DatabaseRuleSettings {
+    fn default() -> Self {
+        Self {
+            unique_ignore_record: None,
+            unique_ignores_record_by_default: Prop::fixed(true),
+            unique_ignorable: None,
+            unique_modify_rule_using: None,
+            exists_modify_rule_using: None,
+        }
+    }
+}
 
 /// The rules one validation shortcut, such as `same()`, adds to a field, built when the form
 /// validates, after the paths of the fields they name resolve.
@@ -232,31 +269,51 @@ impl RuleShortcut {
         })
     }
 
-    /// A `unique` shortcut, which skips the row of the field's subject when `ignores_record` and
-    /// the subject is a `M`.
+    /// A `unique` shortcut, which skips the row that the field's `unique_ignorable()` returns, or
+    /// the row of the field's subject when it's a `M` and `unique_ignore_record()` holds, then
+    /// applies `unique_modify_rule_using()`.
     #[cfg(feature = "database")]
     #[must_use]
     #[track_caller]
-    pub fn unique<M, C>(column: Column<M, C>, modify: Option<ModifyRule<Unique>>) -> Self
+    pub fn unique<M, C>(column: Column<M, C>) -> Self
     where
-        M: Model,
+        M: Model + Sync,
         C: DeserializeOwned + Into<laravel::db::Value<'static>>,
     {
         let rule = Rule::unique(column);
 
         Self::new("unique", Vec::new(), move |context, target| {
             let mut rule = rule.clone();
-            let modify = modify.clone();
+            let settings = target.database;
             async move {
-                if target.ignores_record
+                let ignorable = match &settings.unique_ignorable {
+                    Some(ignorable) => ignorable
+                        .downcast_ref::<Prop<Option<M>>>()
+                        .ok_or_else(|| {
+                            laravel::Error::msg(
+                                "unique_ignorable() returns a record of a different model than unique()'s column",
+                            )
+                        })?
+                        .resolve(&context)
+                        .await?,
+                    None => None,
+                };
+                if let Some(record) = ignorable {
+                    rule = rule.filter(M::META.key.ne(M::META.key.get(&record).clone()));
+                } else if settings
+                    .unique_ignore_record
+                    .as_ref()
+                    .unwrap_or(&settings.unique_ignores_record_by_default)
+                    .resolve(&context)
+                    .await?
                     && context.subject_type() == Some(TypeId::of::<M>())
                     && let Some(record) = context.subject::<M>()?
                 {
                     rule = rule.filter(M::META.key.ne(M::META.key.get(&record).clone()));
                 }
 
-                if let Some(modify) = modify {
-                    rule = modify(rule, context).await?;
+                if let Some(modify) = &settings.unique_modify_rule_using {
+                    rule = modify(context, rule).await?;
                 }
 
                 Ok(vec![rule.into()])
@@ -264,24 +321,24 @@ impl RuleShortcut {
         })
     }
 
-    /// An `exists` shortcut.
+    /// An `exists` shortcut, which applies `exists_modify_rule_using()`.
     #[cfg(feature = "database")]
     #[must_use]
     #[track_caller]
-    pub fn exists<M, C>(column: Column<M, C>, modify: Option<ModifyRule<Exists>>) -> Self
+    pub fn exists<M, C>(column: Column<M, C>) -> Self
     where
         M: Model,
         C: DeserializeOwned + Into<laravel::db::Value<'static>>,
     {
         let rule = Rule::exists(column);
 
-        Self::new("exists", Vec::new(), move |context, _| {
+        Self::new("exists", Vec::new(), move |context, target| {
             let rule = rule.clone();
-            let modify = modify.clone();
+            let modify = target.database.exists_modify_rule_using;
             async move {
                 Ok(vec![
                     match modify {
-                        Some(modify) => modify(rule, context).await?,
+                        Some(modify) => modify(context, rule).await?,
                         None => rule,
                     }
                     .into(),
@@ -310,7 +367,8 @@ impl RuleShortcut {
             context,
             Target {
                 fields,
-                ignores_record: base.unique_validation_ignores_record,
+                #[cfg(feature = "database")]
+                database: base.database_rules.as_deref().cloned().unwrap_or_default(),
                 name: base.name.clone(),
                 required: resolved.required,
                 messages,
@@ -341,7 +399,8 @@ impl fmt::Debug for RuleShortcut {
 /// What a shortcut's rules are built for.
 struct Target {
     fields: Vec<String>,
-    ignores_record: bool,
+    #[cfg(feature = "database")]
+    database: DatabaseRuleSettings,
     /// The field's name, relative to its container.
     name: String,
     required: bool,
@@ -978,7 +1037,8 @@ macro_rules! __database_rule_builders {
             /// Requires a value that no row of the model's table has in `column`, such as
             /// `User::email`, with Laravel's `unique` rule. While the form's subject is a record
             /// of that model, the rule skips its row, unless
-            /// [`unique_validation_ignores_record_by_default(false)`](Self::unique_validation_ignores_record_by_default).
+            /// [`unique_ignore_record(false)`](Self::unique_ignore_record). Calling it again
+            /// replaces the column.
             #[must_use]
             #[track_caller]
             pub fn unique<M, C>(
@@ -986,30 +1046,58 @@ macro_rules! __database_rule_builders {
                 column: $crate::__private::laravel::model::Column<M, C>,
             ) -> Self
             where
-                M: $crate::__private::laravel::model::Model,
+                M: $crate::__private::laravel::model::Model + Sync,
                 C: $crate::__private::serde::de::DeserializeOwned
                     + Into<$crate::__private::laravel::db::Value<'static>>,
             {
                 $crate::forms::Field::base_mut(&mut self)
-                    .add_rule_shortcut($crate::__private::RuleShortcut::unique(column, None));
+                    .set_rule_shortcut($crate::__private::RuleShortcut::unique(column));
                 self
             }
 
-            /// Adds [`unique()`](Self::unique) for `column`, with its builder changed by
-            /// `modify`, which receives it and the [`Context`]($crate::Context), such as to
-            /// filter the rows it checks.
+            /// Sets whether [`unique()`](Self::unique) skips the row of the form's subject when
+            /// the subject is the column's model, which
+            /// [`unique_validation_ignores_record_by_default()`](Self::unique_validation_ignores_record_by_default)
+            /// decides until it's set.
             #[must_use]
-            #[track_caller]
-            pub fn unique_using<M, C, F, Fut>(
+            pub fn unique_ignore_record(
                 mut self,
-                column: $crate::__private::laravel::model::Column<M, C>,
-                modify: F,
+                condition: impl Into<$crate::props::Prop<bool>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self)
+                    .database_rules
+                    .get_or_insert_default()
+                    .unique_ignore_record = Some(condition.into());
+                self
+            }
+
+            /// Sets the record whose row [`unique()`](Self::unique) skips, usually a closure
+            /// that finds it from the [`Context`]($crate::Context), instead of the form's
+            /// subject. When it returns `None`, [`unique_ignore_record()`](Self::unique_ignore_record)
+            /// decides whether the subject's row is skipped. The record's model must be the
+            /// column's.
+            #[must_use]
+            pub fn unique_ignorable<M>(
+                mut self,
+                ignorable: impl Into<$crate::props::Prop<Option<M>>>,
             ) -> Self
             where
-                M: $crate::__private::laravel::model::Model,
-                C: $crate::__private::serde::de::DeserializeOwned
-                    + Into<$crate::__private::laravel::db::Value<'static>>,
-                F: Fn($crate::__private::laravel::validation::Unique, $crate::Context) -> Fut
+                M: $crate::__private::laravel::model::Model + Sync,
+            {
+                $crate::forms::Field::base_mut(&mut self)
+                    .database_rules
+                    .get_or_insert_default()
+                    .unique_ignorable = Some(std::sync::Arc::new(ignorable.into()));
+                self
+            }
+
+            /// Changes the builder of [`unique()`](Self::unique)'s rule with `modify`, which
+            /// receives the [`Context`]($crate::Context) and the builder, such as to filter the
+            /// rows it checks.
+            #[must_use]
+            pub fn unique_modify_rule_using<F, Fut>(mut self, modify: F) -> Self
+            where
+                F: Fn($crate::Context, $crate::__private::laravel::validation::Unique) -> Fut
                     + Send
                     + Sync
                     + 'static,
@@ -1020,28 +1108,33 @@ macro_rules! __database_rule_builders {
                     > + Send
                     + 'static,
             {
-                $crate::forms::Field::base_mut(&mut self).add_rule_shortcut(
-                    $crate::__private::RuleShortcut::unique(
-                        column,
-                        Some(std::sync::Arc::new(move |rule, context| {
-                            Box::pin(modify(rule, context))
-                        })),
-                    ),
-                );
+                $crate::forms::Field::base_mut(&mut self)
+                    .database_rules
+                    .get_or_insert_default()
+                    .unique_modify_rule_using = Some(std::sync::Arc::new(move |context, rule| {
+                    Box::pin(modify(context, rule))
+                }));
                 self
             }
 
             /// Sets whether [`unique()`](Self::unique) skips the row of the form's subject when
-            /// the subject is the column's model, `true` until it's set.
+            /// [`unique_ignore_record()`](Self::unique_ignore_record) isn't set, `true` until
+            /// it's set.
             #[must_use]
-            pub fn unique_validation_ignores_record_by_default(mut self, condition: bool) -> Self {
-                $crate::forms::Field::base_mut(&mut self).unique_validation_ignores_record =
-                    condition;
+            pub fn unique_validation_ignores_record_by_default(
+                mut self,
+                condition: impl Into<$crate::props::Prop<bool>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self)
+                    .database_rules
+                    .get_or_insert_default()
+                    .unique_ignores_record_by_default = condition.into();
                 self
             }
 
             /// Requires a value that some row of the model's table has in `column`, such as
-            /// `Category::id`, with Laravel's `exists` rule.
+            /// `Category::id`, with Laravel's `exists` rule. Calling it again replaces the
+            /// column.
             #[must_use]
             #[track_caller]
             pub fn exists<M, C>(
@@ -1054,24 +1147,17 @@ macro_rules! __database_rule_builders {
                     + Into<$crate::__private::laravel::db::Value<'static>>,
             {
                 $crate::forms::Field::base_mut(&mut self)
-                    .add_rule_shortcut($crate::__private::RuleShortcut::exists(column, None));
+                    .set_rule_shortcut($crate::__private::RuleShortcut::exists(column));
                 self
             }
 
-            /// Adds [`exists()`](Self::exists) for `column`, with its builder changed by
-            /// `modify`, as [`unique_using()`](Self::unique_using) changes its builder.
+            /// Changes the builder of [`exists()`](Self::exists)'s rule with `modify`, as
+            /// [`unique_modify_rule_using()`](Self::unique_modify_rule_using) changes
+            /// `unique()`'s.
             #[must_use]
-            #[track_caller]
-            pub fn exists_using<M, C, F, Fut>(
-                mut self,
-                column: $crate::__private::laravel::model::Column<M, C>,
-                modify: F,
-            ) -> Self
+            pub fn exists_modify_rule_using<F, Fut>(mut self, modify: F) -> Self
             where
-                M: $crate::__private::laravel::model::Model,
-                C: $crate::__private::serde::de::DeserializeOwned
-                    + Into<$crate::__private::laravel::db::Value<'static>>,
-                F: Fn($crate::__private::laravel::validation::Exists, $crate::Context) -> Fut
+                F: Fn($crate::Context, $crate::__private::laravel::validation::Exists) -> Fut
                     + Send
                     + Sync
                     + 'static,
@@ -1082,14 +1168,12 @@ macro_rules! __database_rule_builders {
                     > + Send
                     + 'static,
             {
-                $crate::forms::Field::base_mut(&mut self).add_rule_shortcut(
-                    $crate::__private::RuleShortcut::exists(
-                        column,
-                        Some(std::sync::Arc::new(move |rule, context| {
-                            Box::pin(modify(rule, context))
-                        })),
-                    ),
-                );
+                $crate::forms::Field::base_mut(&mut self)
+                    .database_rules
+                    .get_or_insert_default()
+                    .exists_modify_rule_using = Some(std::sync::Arc::new(move |context, rule| {
+                    Box::pin(modify(context, rule))
+                }));
                 self
             }
         }

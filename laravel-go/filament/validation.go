@@ -327,43 +327,91 @@ func (f *FieldBase[Self]) Distinct() Self {
 	})
 }
 
-// Unique requires a value that no row of T's table holds in column, or in
-// the column of the field's [FieldBase.Attribute], or one named after the
-// field, as model.Unique[T] does. While the form's subject is a T, its row
-// is ignored, so a record keeps its own value, unless
-// UniqueValidationIgnoresRecordByDefault(false) turns that off.
-func (f *FieldBase[Self]) Unique[T any](column ...string) Self {
-	return f.UniqueUsing[T](nil, column...)
+// databaseRules holds what the setters prefixed Unique and Exists set, which
+// the rules of [FieldBase.Unique] and [FieldBase.Exists] read when the form
+// submits, so the setters work in any order.
+type databaseRules struct {
+	// unique and exists are 1 more than the index in rules of the rules
+	// Unique and Exists add, or 0.
+	unique, exists        int
+	uniqueColumn          string
+	existsColumn          string
+	uniqueIgnoreRecord    *Prop[bool]
+	uniqueIgnoresDefault  Prop[bool]
+	uniqueIgnorable       any
+	uniqueModifyRuleUsing any
+	existsModifyRuleUsing any
 }
 
-// UniqueUsing adds the rule Unique adds, after modifyRuleUsing changes it,
-// such as to scope it with Where.
-func (f *FieldBase[Self]) UniqueUsing[T any](modifyRuleUsing func(ctx *Context, rule model.UniqueRule[T]) (model.UniqueRule[T], error), column ...string) Self {
+// setRules replaces the rules at index, 1 more than their index in rules,
+// or adds them and sets index.
+func (f *fieldSettings) setRules(index *int, rules func(ctx *Context) ([]validation.Rule, error)) {
+	if *index > 0 {
+		f.rules[*index-1] = NewProp[[]validation.Rule](rules)
+
+		return
+	}
+
+	f.rules = append(f.rules, NewProp[[]validation.Rule](rules))
+	*index = len(f.rules)
+}
+
+// Unique requires a value that no row of T's table holds in the column
+// UniqueColumn sets, or in the column of the field's [FieldBase.Attribute],
+// or one named after the field, as model.Unique[T] does. While the form's
+// subject is a T, its row is ignored, so a record keeps its own value,
+// unless UniqueIgnoreRecord(false) turns that off. Calling it again replaces
+// the model.
+func (f *FieldBase[Self]) Unique[T any]() Self {
 	settings := &f.fieldSettings
 
-	return f.Rules(func(ctx *Context) ([]validation.Rule, error) {
-		columns := column
-		if len(columns) == 0 && settings.attribute != "" {
+	settings.setRules(&settings.database.unique, func(ctx *Context) ([]validation.Rule, error) {
+		database := &settings.database
+
+		columns := []string{}
+		if database.uniqueColumn != "" {
+			columns = []string{database.uniqueColumn}
+		} else if settings.attribute != "" {
 			columns = []string{settings.attribute}
 		}
 
 		uniqueRule := model.Unique[T](columns...)
 
-		ignores, err := settings.uniqueIgnores.Resolve(ctx)
+		ignorable, err := resolveIgnorable(ctx, database.uniqueIgnorable)
 		if err != nil {
 			return nil, err
 		}
 
-		if ignores && ctx.SubjectType() == reflect.TypeFor[T]() {
-			record, err := ctx.Subject[T]()
+		if ignorable == nil {
+			ignores := database.uniqueIgnoresDefault
+			if database.uniqueIgnoreRecord != nil {
+				ignores = *database.uniqueIgnoreRecord
+			}
+
+			ignoresRecord, err := ignores.Resolve(ctx)
 			if err != nil {
 				return nil, err
 			}
 
-			uniqueRule = uniqueRule.Ignore(record)
+			if ignoresRecord && ctx.SubjectType() == reflect.TypeFor[T]() {
+				if ignorable, err = ctx.Subject[T](); err != nil {
+					return nil, err
+				}
+			}
 		}
 
-		if modifyRuleUsing != nil {
+		if ignorable != nil {
+			if uniqueRule, err = ignoreRow(uniqueRule, ignorable); err != nil {
+				return nil, err
+			}
+		}
+
+		if database.uniqueModifyRuleUsing != nil {
+			modifyRuleUsing, ok := database.uniqueModifyRuleUsing.(func(ctx *Context, rule model.UniqueRule[T]) (model.UniqueRule[T], error))
+			if !ok {
+				return nil, fmt.Errorf("filament: UniqueModifyRuleUsing takes a rule for another model than Unique[%s]", reflect.TypeFor[T]())
+			}
+
 			if uniqueRule, err = modifyRuleUsing(ctx, uniqueRule); err != nil {
 				return nil, err
 			}
@@ -371,29 +419,86 @@ func (f *FieldBase[Self]) UniqueUsing[T any](modifyRuleUsing func(ctx *Context, 
 
 		return []validation.Rule{uniqueRule}, nil
 	})
-}
-
-// UniqueValidationIgnoresRecordByDefault sets whether Unique ignores the row
-// of the form's subject, which it does by default: a bool, or a callback
-// that works it out from ctx each time the form submits.
-func (f *FieldBase[Self]) UniqueValidationIgnoresRecordByDefault[V bool | func(ctx *Context) (bool, error)](ignores V) Self {
-	f.uniqueIgnores = NewProp[bool](ignores)
 
 	return f.self
 }
 
-// Exists requires a value that a row of T's table holds in column, or in its
-// ID column, as model.Exists[T] does.
-func (f *FieldBase[Self]) Exists[T any](column ...string) Self {
-	return f.ExistsUsing[T](nil, column...)
+// UniqueColumn sets the column of T's table that Unique checks.
+func (f *FieldBase[Self]) UniqueColumn(column string) Self {
+	f.database.uniqueColumn = column
+
+	return f.self
 }
 
-// ExistsUsing adds the rule Exists adds, after modifyRuleUsing changes it,
-// such as to scope it with Where.
-func (f *FieldBase[Self]) ExistsUsing[T any](modifyRuleUsing func(ctx *Context, rule model.ExistsRule[T]) (model.ExistsRule[T], error), column ...string) Self {
-	return f.Rules(func(ctx *Context) ([]validation.Rule, error) {
-		existsRule := model.Exists[T](column...)
-		if modifyRuleUsing != nil {
+// UniqueIgnoreRecord sets whether Unique ignores the row of the form's
+// subject, which UniqueValidationIgnoresRecordByDefault decides until it's
+// set: a bool, or a callback that works it out from ctx each time the form
+// submits.
+func (f *FieldBase[Self]) UniqueIgnoreRecord[V bool | func(ctx *Context) (bool, error)](condition V) Self {
+	ignores := NewProp[bool](condition)
+	f.database.uniqueIgnoreRecord = &ignores
+
+	return f.self
+}
+
+// UniqueIgnorable sets the row Unique ignores instead of the subject's: a T,
+// a *T or an ID, as model.UniqueRule.Ignore takes them, or a callback
+// func(ctx *Context) (R, error) that returns one each time the form
+// submits. When it's nil, UniqueIgnoreRecord decides whether the subject's
+// row is ignored. It panics for a function of another shape.
+func (f *FieldBase[Self]) UniqueIgnorable(ignorable any) Self {
+	if callback := reflect.ValueOf(ignorable); callback.Kind() == reflect.Func {
+		callbackType := callback.Type()
+		if callbackType.NumIn() != 1 || callbackType.In(0) != reflect.TypeFor[*Context]() || callbackType.NumOut() != 2 || callbackType.Out(1) != reflect.TypeFor[error]() {
+			panic(fmt.Sprintf("filament: UniqueIgnorable takes a record, an ID or a func(*filament.Context) (R, error), not a %s", callbackType))
+		}
+	}
+
+	f.database.uniqueIgnorable = ignorable
+
+	return f.self
+}
+
+// UniqueModifyRuleUsing changes the rule Unique adds with modifyRuleUsing,
+// such as to scope it with Where. T must be Unique's.
+func (f *FieldBase[Self]) UniqueModifyRuleUsing[T any](modifyRuleUsing func(ctx *Context, rule model.UniqueRule[T]) (model.UniqueRule[T], error)) Self {
+	f.database.uniqueModifyRuleUsing = modifyRuleUsing
+
+	return f.self
+}
+
+// UniqueValidationIgnoresRecordByDefault sets whether Unique ignores the row
+// of the form's subject when UniqueIgnoreRecord isn't set, which it does by
+// default: a bool, or a callback that works it out from ctx each time the
+// form submits.
+func (f *FieldBase[Self]) UniqueValidationIgnoresRecordByDefault[V bool | func(ctx *Context) (bool, error)](condition V) Self {
+	f.database.uniqueIgnoresDefault = NewProp[bool](condition)
+
+	return f.self
+}
+
+// Exists requires a value that a row of T's table holds in the column
+// ExistsColumn sets, or in its ID column, as model.Exists[T] does. Calling
+// it again replaces the model.
+func (f *FieldBase[Self]) Exists[T any]() Self {
+	settings := &f.fieldSettings
+
+	settings.setRules(&settings.database.exists, func(ctx *Context) ([]validation.Rule, error) {
+		database := &settings.database
+
+		columns := []string{}
+		if database.existsColumn != "" {
+			columns = []string{database.existsColumn}
+		}
+
+		existsRule := model.Exists[T](columns...)
+
+		if database.existsModifyRuleUsing != nil {
+			modifyRuleUsing, ok := database.existsModifyRuleUsing.(func(ctx *Context, rule model.ExistsRule[T]) (model.ExistsRule[T], error))
+			if !ok {
+				return nil, fmt.Errorf("filament: ExistsModifyRuleUsing takes a rule for another model than Exists[%s]", reflect.TypeFor[T]())
+			}
+
 			var err error
 			if existsRule, err = modifyRuleUsing(ctx, existsRule); err != nil {
 				return nil, err
@@ -402,6 +507,55 @@ func (f *FieldBase[Self]) ExistsUsing[T any](modifyRuleUsing func(ctx *Context, 
 
 		return []validation.Rule{existsRule}, nil
 	})
+
+	return f.self
+}
+
+// ExistsColumn sets the column of T's table that Exists checks.
+func (f *FieldBase[Self]) ExistsColumn(column string) Self {
+	f.database.existsColumn = column
+
+	return f.self
+}
+
+// ExistsModifyRuleUsing changes the rule Exists adds with modifyRuleUsing,
+// such as to scope it with Where. T must be Exists's.
+func (f *FieldBase[Self]) ExistsModifyRuleUsing[T any](modifyRuleUsing func(ctx *Context, rule model.ExistsRule[T]) (model.ExistsRule[T], error)) Self {
+	f.database.existsModifyRuleUsing = modifyRuleUsing
+
+	return f.self
+}
+
+// resolveIgnorable returns the record or ID UniqueIgnorable set, calling a
+// callback, or nil for none.
+func resolveIgnorable(ctx *Context, ignorable any) (any, error) {
+	value := reflect.ValueOf(ignorable)
+	if value.Kind() == reflect.Func {
+		results := value.Call([]reflect.Value{reflect.ValueOf(ctx)})
+		if err, _ := results[1].Interface().(error); err != nil {
+			return nil, err
+		}
+
+		value = results[0]
+	}
+
+	if !value.IsValid() || (value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface) && value.IsNil() {
+		return nil, nil
+	}
+
+	return value.Interface(), nil
+}
+
+// ignoreRow returns uniqueRule ignoring target's row, or an error where
+// model.UniqueRule.Ignore panics, for a record of another model.
+func ignoreRow[T any](uniqueRule model.UniqueRule[T], target any) (ignoring model.UniqueRule[T], err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("filament: UniqueIgnorable: %v", recovered)
+		}
+	}()
+
+	return uniqueRule.Ignore(target), nil
 }
 
 // resolveValidation works out the field's ValidationAttribute,

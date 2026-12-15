@@ -226,7 +226,7 @@ forms.NewTextInput("username").
 
 The field value must exist in the database. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-exists)
 
-Pass the model to search. By default, the rule searches the model's ID column; you may pass another column:
+Pass the model to search. By default, the rule searches the model's ID column:
 
 ```go
 import (
@@ -239,7 +239,21 @@ forms.NewTextInput("post_id").
 	Exists[models.Post]()
 ```
 
-You may further customize the rule with `ExistsUsing()`, whose callback receives Laravel Go's `model.ExistsRule` and the [context](overview#field-callbacks):
+You may specify a custom column to search with `ExistsColumn()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+forms.NewTextInput("post").
+	Exists[models.Post]().
+	ExistsColumn("title")
+```
+
+You may further customize the rule by passing a callback to `ExistsModifyRuleUsing()`, which receives the [context](overview#field-callbacks) and Laravel Go's `model.ExistsRule`:
 
 ```go
 import (
@@ -251,8 +265,9 @@ import (
 )
 
 forms.NewTextInput("post_id").
-	ExistsUsing[models.Post](func(ctx *filament.Context, rule model.ExistsRule[models.Post]) (model.ExistsRule[models.Post], error) {
-		return rule.Where("user_id", models.CurrentUser(ctx).ID), nil
+	Exists[models.Post]().
+	ExistsModifyRuleUsing(func(ctx *filament.Context, rule model.ExistsRule[models.Post]) (model.ExistsRule[models.Post], error) {
+		return rule.Where("is_active", true), nil
 	})
 ```
 
@@ -619,7 +634,7 @@ forms.NewTextInput("name").
 
 The field value must not exist in the database. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-unique)
 
-Pass the model to search. By default, the rule searches the column with the field's name; you may pass another column:
+Pass the model to search. By default, the rule searches the column with the field's name:
 
 ```go
 import (
@@ -628,11 +643,11 @@ import (
 	"app/models"
 )
 
-forms.NewTextInput("title").
-	Unique[models.Post]()
+forms.NewTextInput("email").
+	Unique[models.User]()
 ```
 
-When the form's [subject](subjects) is a saved record of that model, Filament ignores its row, so a user can keep their own email address. To check the subject's row too, pass `false` to `UniqueValidationIgnoresRecordByDefault()`:
+You may specify a custom column to search with `UniqueColumn()`:
 
 ```go
 import (
@@ -641,12 +656,43 @@ import (
 	"app/models"
 )
 
-forms.NewTextInput("title").
-	Unique[models.Post]().
-	UniqueValidationIgnoresRecordByDefault(false)
+forms.NewTextInput("email").
+	Unique[models.User]().
+	UniqueColumn("email_address")
 ```
 
-You may further customize the rule with `UniqueUsing()`, whose callback receives Laravel Go's `model.UniqueRule` and the [context](overview#field-callbacks):
+When the form's [subject](subjects) is a saved record of that model, Filament ignores its row, so a user can keep their own email address. To check the subject's row too, pass `false` to `UniqueIgnoreRecord()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+forms.NewTextInput("email").
+	Unique[models.User]().
+	UniqueIgnoreRecord(false)
+```
+
+Alternatively, to ignore a record of your choice, pass it, its ID or a callback that returns it to `UniqueIgnorable()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+forms.NewTextInput("email").
+	Unique[models.User]().
+	UniqueIgnorable(func(ctx *filament.Context) (*models.User, error) {
+		return models.CurrentUser(ctx), nil
+	})
+```
+
+You may further customize the rule by passing a callback to `UniqueModifyRuleUsing()`, which receives the [context](overview#field-callbacks) and Laravel Go's `model.UniqueRule`:
 
 ```go
 import (
@@ -657,9 +703,10 @@ import (
 	"app/models"
 )
 
-forms.NewTextInput("title").
-	UniqueUsing[models.Post](func(ctx *filament.Context, rule model.UniqueRule[models.Post]) (model.UniqueRule[models.Post], error) {
-		return rule.Where("user_id", models.CurrentUser(ctx).ID), nil
+forms.NewTextInput("email").
+	Unique[models.User]().
+	UniqueModifyRuleUsing(func(ctx *filament.Context, rule model.UniqueRule[models.User]) (model.UniqueRule[models.User], error) {
+		return rule.Where("is_active", true), nil
 	})
 ```
 

@@ -474,11 +474,11 @@ pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
 pub use repeater::{Repeater, RepeaterAction};
 pub use rule_shortcut::DateComparison;
-#[cfg(feature = "database")]
-#[doc(hidden)]
-pub use rule_shortcut::ModifyRule;
 #[doc(hidden)]
 pub use rule_shortcut::RuleShortcut;
+#[cfg(feature = "database")]
+#[doc(hidden)]
+pub use rule_shortcut::{DatabaseRuleSettings, ModifyRule};
 pub use select::{Select, SelectDefault, SelectOption};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};

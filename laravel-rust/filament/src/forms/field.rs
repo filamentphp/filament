@@ -386,10 +386,11 @@ pub struct FieldBase {
     /// The rules in the order they run: `one_of()`'s, then `regex()`'s, then the others in the
     /// order the field added them.
     pub(crate) rules: Vec<FieldRules>,
-    /// Whether `unique()` skips the row of the form's subject, as
-    /// `unique_validation_ignores_record_by_default()` sets it.
+    /// What the setters prefixed `unique_` and `exists_` set, or `None` until one does. Boxed,
+    /// since few fields set one.
+    #[cfg(feature = "database")]
     #[doc(hidden)]
-    pub unique_validation_ignores_record: bool,
+    pub database_rules: Option<Box<crate::forms::DatabaseRuleSettings>>,
     #[doc(hidden)]
     pub validation_attribute: Prop<String>,
     #[doc(hidden)]
@@ -490,7 +491,8 @@ impl FieldBase {
             extra_input_attributes: Vec::new(),
             max_items_for_processing: None,
             rules: Vec::new(),
-            unique_validation_ignores_record: true,
+            #[cfg(feature = "database")]
+            database_rules: None,
             validation_attribute: Prop::fixed(String::new()),
             validation_messages: Prop::fixed(BTreeMap::new()),
             validated: Prop::fixed(true),
@@ -547,6 +549,19 @@ impl FieldBase {
     #[doc(hidden)]
     pub fn add_rule_shortcut(&mut self, shortcut: RuleShortcut) {
         self.rules.push(FieldRules::Shortcut(shortcut));
+    }
+
+    /// Replaces the rules of the shortcut for the same Laravel rule, such as `unique()`'s, in
+    /// their place, or adds them.
+    #[doc(hidden)]
+    pub fn set_rule_shortcut(&mut self, shortcut: RuleShortcut) {
+        match shortcut
+            .rule
+            .and_then(|rule| self.rules.iter().position(|rules| rules.is_shortcut(rule)))
+        {
+            Some(position) => self.rules[position] = FieldRules::Shortcut(shortcut),
+            None => self.rules.push(FieldRules::Shortcut(shortcut)),
+        }
     }
 
     /// Replaces the rule `one_of()` sets, which runs first.

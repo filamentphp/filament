@@ -225,7 +225,7 @@ type fieldSettings struct {
 	rules                    []Prop[[]validation.Rule]
 	in                       Prop[[]string]
 	regex                    validation.Rule
-	uniqueIgnores            Prop[bool]
+	database                 databaseRules
 	extraInput               []Prop[map[string]string]
 	attributeName            Prop[string]
 	messages                 Prop[map[string]string]
@@ -262,7 +262,7 @@ type FieldBase[Self any] struct {
 // type is kind, such as "rating", for the form value name. Until Label
 // sets one, its label comes from the name: `owner_id` is labelled "Owner id".
 func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
-	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), uniqueIgnores: fixed(true), maxItemsForProcessing: fixed(DefaultMaxItemsForProcessing)}}
+	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), validated: fixed(true), database: databaseRules{uniqueIgnoresDefault: fixed(true)}, maxItemsForProcessing: fixed(DefaultMaxItemsForProcessing)}}
 }
 
 // Surface registers separately mounted content, or removes it with nil.

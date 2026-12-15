@@ -3251,11 +3251,81 @@ async fn persistence_rejects_wrong_model_columns_and_primary_key_writes() {
     }
 }
 
+type UniqueCase = (
+    &'static str,
+    Box<dyn Fn(TextInput, Arc<AtomicU64>) -> TextInput>,
+    // Whether "Mine", the subject's own title, then "Taken", another record's, pass.
+    [bool; 2],
+);
+
+fn unique_cases() -> [UniqueCase; 7] {
+    [
+        (
+            "default",
+            Box::new(|field, _| field.unique(Article::title)),
+            [true, false],
+        ),
+        (
+            "ignore record off",
+            Box::new(|field, _| field.unique(Article::title).unique_ignore_record(false)),
+            [false, false],
+        ),
+        (
+            "default off",
+            Box::new(|field, _| {
+                field
+                    .unique(Article::title)
+                    .unique_validation_ignores_record_by_default(false)
+            }),
+            [false, false],
+        ),
+        (
+            "ignore record wins over the default, in either order",
+            Box::new(|field, _| {
+                field
+                    .unique_ignore_record(true)
+                    .unique_validation_ignores_record_by_default(false)
+                    .unique(Article::title)
+            }),
+            [true, false],
+        ),
+        (
+            "ignorable replaces the subject",
+            Box::new(|field, taken| {
+                field
+                    .unique(Article::title)
+                    .unique_ignorable(move |_context: Context| {
+                        let taken = taken.load(Ordering::SeqCst);
+                        async move { Article::find(taken).await }
+                    })
+            }),
+            [false, true],
+        ),
+        (
+            "modify rule before unique",
+            Box::new(|field, _| {
+                field
+                    .unique_modify_rule_using(|_context, rule| async move {
+                        Ok(rule.filter(Article::owner.ne("Other".to_owned())))
+                    })
+                    .unique(Article::title)
+            }),
+            [true, true],
+        ),
+        (
+            "unique again replaces the column",
+            Box::new(|field, _| field.unique(Article::title).unique(Article::owner)),
+            [true, true],
+        ),
+    ]
+}
+
 #[laravel::test]
-async fn unique_ignores_the_subjects_record_unless_turned_off() {
-    for ignores in [true, false] {
+async fn unique_ignores_the_record_that_its_settings_choose() {
+    for (case, configure, passes) in unique_cases() {
         let selected = Arc::new(AtomicU64::new(0));
         let editing = Arc::clone(&selected);
+        let taken_id = Arc::new(AtomicU64::new(0));
         let app =
             common::configure([Panel::new("admin").pages([Page::new("settings").content([
                 Form::new("settings")
@@ -3264,18 +3334,20 @@ async fn unique_ignores_the_subjects_record_unless_turned_off() {
                         async move { Article::find_or_fail(selected).await }
                     }))
                     .persistence(mapping())
-                    .schema([TextInput::new(Article::title)
-                        .unique(Article::title)
-                        .unique_validation_ignores_record_by_default(ignores)]),
+                    .schema([configure(
+                        TextInput::new(Article::title),
+                        Arc::clone(&taken_id),
+                    )]),
             ])])])
             .with_migrations(migrations())
             .create();
         app.scope(async || {
-            Article::create()
+            let taken = Article::create()
                 .title("Taken")
                 .owner("Other")
                 .await
                 .expect("article");
+            taken_id.store(taken.id, Ordering::SeqCst);
             let article = Article::create()
                 .title("Mine")
                 .owner("Trusted")
@@ -3283,27 +3355,42 @@ async fn unique_ignores_the_subjects_record_unless_turned_off() {
                 .expect("article");
             selected.store(article.id, Ordering::SeqCst);
 
-            let response = app
-                .post(METHODS)
-                .json(common::submit(json!({ "title": "Mine" })))
-                .await;
-            if ignores {
-                response.assert_submitted();
-            } else {
-                assert_eq!(
-                    response.assert_ok().json()["errors"],
-                    json!({ "title": "The title has already been taken." })
-                );
-            }
-            assert_eq!(
-                app.post(METHODS)
-                    .json(common::submit(json!({ "title": "Taken" })))
+            for (title, passes) in ["Mine", "Taken"].into_iter().zip(passes) {
+                let errors = app
+                    .post(METHODS)
+                    .json(common::submit(json!({ "title": title })))
                     .await
                     .assert_ok()
-                    .json()["errors"],
-                json!({ "title": "The title has already been taken." })
-            );
+                    .json()["errors"]
+                    .clone();
+                let expected = if passes {
+                    Value::Null
+                } else {
+                    json!({ "title": "The title has already been taken." })
+                };
+                assert_eq!(errors, expected, "{case}: {title}");
+            }
         })
         .await;
     }
+}
+
+#[laravel::test]
+async fn unique_rejects_an_ignorable_of_another_model() {
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
+        Form::new("settings")
+            .persistence(mapping())
+            .schema([TextInput::new(Article::title)
+                .unique(Article::title)
+                .unique_ignorable(|_context: Context| async move { Ok(None::<Details>) })]),
+    ])])])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        app.post(METHODS)
+            .json(common::submit(json!({ "title": "New" })))
+            .await
+            .assert_status(500);
+    })
+    .await;
 }
