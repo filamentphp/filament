@@ -252,8 +252,8 @@ async fn modal_callbacks_edit_the_default_confirmation_once_in_declaration_order
     let modal = &action["surfaces"]["modal"]["props"];
     assert_eq!(modal["heading"], "Leave?");
     assert_eq!(modal["description"], "Exit the editor");
-    assert_eq!(modal["submitActionLabel"], "Confirm");
-    assert_eq!(modal["cancelActionLabel"], "Cancel");
+    assert_eq!(modal.get("submitActionLabel"), Some(&json!(null)));
+    assert_eq!(modal.get("cancelActionLabel"), Some(&json!(null)));
 }
 
 #[laravel::test]
@@ -323,10 +323,7 @@ async fn a_callback_can_replace_the_modal_and_clearing_it_keeps_the_operation_an
     assert!(actions[1]["props"].get("surface").is_none());
     assert_eq!(actions[2]["props"]["requiresConfirmation"], true);
     assert_eq!(actions[2]["props"]["url"], "/admin");
-    assert_eq!(
-        actions[2]["surfaces"]["modal"]["props"]["heading"],
-        "Are you sure?"
-    );
+    assert_eq!(actions[2]["surfaces"]["modal"]["props"]["heading"], "Confirm");
 }
 
 #[laravel::test]

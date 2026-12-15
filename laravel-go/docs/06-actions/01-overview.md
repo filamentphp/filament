@@ -122,7 +122,7 @@ actions.NewAction("leaveEditor").
 		CancelActionLabel("Keep editing"))
 ```
 
-The default Confirm or Apply button inherits the opening action's color, including when the action collects form input. If you [replace the footer](modals#customizing-the-footer), set the color on each footer action separately.
+The default Confirm or Submit button inherits the opening action's color, including when the action collects form input. If you [replace the footer](modals#customizing-the-footer), set the color on each footer action separately.
 
 To ask only in certain cases, pass a condition to `RequiresConfirmation()`. Here the action asks only when the surrounding form's `status` is `draft`. The `Modal()` callback changes just the heading of the current or default dialog:
 

@@ -528,9 +528,6 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 		if modal.apply != nil || modal.fill != nil || modal.hasBody() {
 			return nil, errors.New("filament: configure the schema, fill and handler on the action or the modal, not both")
 		}
-		if label, ok := a.label.(Prop[string]); ok && !label.dynamic() && !modal.heading.dynamic() && modal.heading.value == "" {
-			modal.heading = label
-		}
 		if a.handler.writes {
 			modal.schema = Prop[*Schema]{}
 			modal.actionForm = a.actionSchema
@@ -550,6 +547,9 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 		if modal.operation && modal.apply != nil {
 			return nil, errors.New("filament: configure the operation on the action or the modal form, not both")
 		}
+	}
+	if label, ok := a.label.(Prop[string]); ok && !modal.heading.dynamic() && modal.heading.value == "" {
+		modal.heading = label
 	}
 	surfaces := surfaceSet{}
 	maps.Copy(surfaces, a.surfaces)

@@ -337,8 +337,8 @@ impl Action {
         self
     }
 
-    pub(crate) fn modal_button(key: &'static str, fallback: &'static str) -> Self {
-        let mut action = Self::new(key).label(fallback);
+    pub(crate) fn modal_button(key: &'static str) -> Self {
+        let mut action = Self::new(key);
         action.modal_label = Some(key);
         action
     }
@@ -613,6 +613,10 @@ impl Action {
             props = props.insert("validateParentForm", true);
         }
         if self.component.surfaces.has_modal() {
+            self.component
+                .surfaces
+                .modal()
+                .with_default_heading(&self.label);
             props = props.insert("surface", "modal");
             if self.hidden_trigger {
                 props = props.insert("hiddenTrigger", true);
@@ -645,9 +649,6 @@ impl Action {
                 return Err(
                     "configure the form, fill and handler on the action or the modal, not both",
                 );
-            }
-            if modal.heading.is_none() {
-                modal.heading = self.label.value().cloned().map(Prop::fixed);
             }
             let Some(operation) = self.operation.take() else {
                 modal.surface.schema = Prop::fixed(schema);

@@ -1662,27 +1662,34 @@
                     ]
                 },
                 "heading": {
-                    "type": "string"
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The developer's heading, or the action's label. The UI supplies a fallback."
                 },
                 "description": {
                     "type": [
                         "string",
                         "null"
-                    ]
+                    ],
+                    "description": "The developer's description. Confirmations fall back to the UI's default."
                 },
                 "submitActionLabel": {
-                    "type": "string"
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The developer's label for the default footer's submit action, or the UI's default."
                 },
                 "cancelActionLabel": {
-                    "type": "string"
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The developer's label for the default footer's cancel action, or the UI's default."
                 }
             },
-            "required": [
-                "heading",
-                "description",
-                "submitActionLabel",
-                "cancelActionLabel"
-            ],
             "additionalProperties": false,
             "description": "The presentation and default footer labels of a modal."
         },

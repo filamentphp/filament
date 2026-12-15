@@ -163,10 +163,13 @@ class Action extends ActionTrigger
         return parent::label($label);
     }
 
-    /** @internal */
-    public function modalLabel(string $name, string $fallback): static
+    /**
+     * @param  'submit' | 'cancel'  $name
+     *
+     * @internal
+     */
+    public function modalLabel(string $name): static
     {
-        $this->label = $fallback;
         $this->modalLabel = $name;
 
         return $this;
@@ -271,13 +274,12 @@ class Action extends ActionTrigger
                 $this->actionSchema,
                 $this->fillForm,
                 $this->actionMethod(),
-                is_string($this->label) ? $this->label : 'Details',
             );
         } elseif ($this->hasOperation()) {
             $modal = $modal->withOperation();
         }
 
-        $surfaces['modal'] = $modal;
+        $surfaces['modal'] = $modal->withDefaultHeading($this->label);
 
         return $surfaces;
     }

@@ -859,7 +859,10 @@ func TestModalCallbacksCustomizeTheCurrentDialogOnceInDeclarationOrder(t *testin
 		AssertProp("page.schema.1.surfaces.modal.props.description", "Continue to the next page.").
 		AssertPropMissing("page.schema.1.surfaces.modal.props.width").
 		AssertProp("page.schema.2.props.url", "/view").AssertProp("page.schema.2.props.requiresConfirmation", true).
-		AssertProp("page.schema.2.surfaces.modal.props.heading", "Are you sure?")
+		AssertProp("page.schema.2.surfaces.modal.props.heading", "Clear").
+		AssertProp("page.schema.2.surfaces.modal.props.description", nil).
+		AssertProp("page.schema.2.surfaces.modal.props.submitActionLabel", nil).
+		AssertProp("page.schema.2.surfaces.modal.props.cancelActionLabel", nil)
 	if calls != 2 {
 		t.Errorf("got %d callbacks after rendering, want 2", calls)
 	}
@@ -930,7 +933,8 @@ func TestOnlyUsedDefaultFooterActionsAreCustomizedAndKeepTheirKeys(t *testing.T)
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0"+footer+"0.key", "footer.submit").AssertProp("page.schema.0"+footer+"0.props.submit", true).
 		AssertProp("page.schema.0"+footer+"0.props.label", "Publish").AssertPropMissing("page.schema.0"+footer+"0.props.modalLabel").
-		AssertProp("page.schema.1"+footer+"0.props.label", "Close").AssertPropMissing("page.schema.1"+footer+"1").
+		AssertProp("page.schema.1"+footer+"0.key", "footer.cancel").AssertProp("page.schema.1"+footer+"0.props.modalLabel", "cancel").
+		AssertProp("page.schema.1.surfaces.modal.props.cancelActionLabel", nil).AssertPropMissing("page.schema.1"+footer+"1").
 		AssertProp("page.schema.2"+footer+"0.key", "footer.done").AssertPropMissing("page.schema.2"+footer+"1").
 		AssertProp("page.schema.3"+footer+"0.props.modalLabel", "cancel").AssertPropMissing("page.schema.3" + footer + "1")
 }

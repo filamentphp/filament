@@ -31,7 +31,7 @@ type modalSettings struct {
 	fillUsing                                                  func(*Context) (any, error)
 	footer                                                     *Schema
 	extraFooterActions                                         []FooterAction
-	submitButton, cancelButton                                 func(string) FooterAction
+	submitButton, cancelButton                                 func() FooterAction
 	fill                                                       map[string]map[string]any
 	lazy                                                       *bool
 	operation, unsavedChangesAlert, keepOpen                   bool
@@ -236,7 +236,7 @@ func (m *ModalBase[Self, Button]) Description[V string | func(ctx *Context) (str
 	return m.self
 }
 
-// SubmitActionLabel replaces Confirm or Apply in the default footer.
+// SubmitActionLabel replaces Confirm or Submit in the default footer.
 func (m *ModalBase[Self, Button]) SubmitActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	m.submitActionLabel = NewProp[string](label)
 
@@ -281,25 +281,13 @@ type modalDefinition struct {
 	Content             *surfaceContent            `json:"content,omitempty"`
 }
 
-func (m *modalSettings) defaultLabels() (heading, confirm, cancel string) {
-	if m.operation {
-		return "Are you sure?", "Confirm", "Cancel"
-	}
-	if m.applyForm != "" {
-		return "Details", "Apply", "Cancel"
-	}
-
-	return "Details", "Confirm", "Close"
-}
-
-type footerBuilder[Button any] func(key string, configure func(Button) Button) func(label string) FooterAction
+type footerBuilder[Button any] func(key string, configure func(Button) Button) func() FooterAction
 
 func footerActions[Button actionBuilder[Button]](newAction func(string) Button) footerBuilder[Button] {
-	return func(key string, configure func(Button) Button) func(string) FooterAction {
-		return func(label string) FooterAction {
+	return func(key string, configure func(Button) Button) func() FooterAction {
+		return func() FooterAction {
 			action := newAction(key)
 			base := action.actionBase()
-			base.Label(label)
 			base.modalLabel = key
 			if key == "submit" {
 				base.Submit()
@@ -327,15 +315,14 @@ func (m *modalSettings) footerSchema() *Schema {
 		return m.footer.snapshot()
 	}
 	actions := make([]Component, 0, len(m.extraFooterActions)+2)
-	_, confirm, cancel := m.defaultLabels()
-	if action := m.cancelButton(cancel); action != nil {
+	if action := m.cancelButton(); action != nil {
 		actions = append(actions, action)
 	}
 	for _, action := range m.extraFooterActions {
 		actions = append(actions, action)
 	}
 	if m.operation || m.applyForm != "" {
-		if action := m.submitButton(confirm); action != nil {
+		if action := m.submitButton(); action != nil {
 			actions = append(actions, action)
 		}
 	}
@@ -344,17 +331,9 @@ func (m *modalSettings) footerSchema() *Schema {
 }
 
 func (m *modalSettings) definition(ctx *Context, name string) (modalDefinition, error) {
-	heading, confirm, cancel := m.defaultLabels()
-	fallback := func(setting Prop[string], value string) Prop[string] {
-		if !setting.dynamic() && setting.value == "" {
-			return fixed(value)
-		}
-
-		return setting
-	}
 	settings := map[string]any{
-		"heading": fallback(m.heading, heading), "description": MapProp(m.description, wire.TextOrNull),
-		"submitActionLabel": fallback(m.submitActionLabel, confirm), "cancelActionLabel": fallback(m.cancelActionLabel, cancel),
+		"heading": MapProp(m.heading, wire.TextOrNull), "description": MapProp(m.description, wire.TextOrNull),
+		"submitActionLabel": MapProp(m.submitActionLabel, wire.TextOrNull), "cancelActionLabel": MapProp(m.cancelActionLabel, wire.TextOrNull),
 	}
 	maps.Copy(settings, m.options)
 	if m.alignment != nil {

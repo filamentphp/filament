@@ -97,7 +97,7 @@ Form callbacks use their own state and subject. `ctx.MountArguments()` returns a
 
 ### Customizing the footer
 
-The default footer offers Cancel and Confirm for a confirmation, Cancel and Apply for an editor with a handoff, otherwise Close. Use `ModifyCancelActionUsing()` and `ModifySubmitActionUsing()` to modify the supplied actions. `ExtraFooterActions()` places additional actions and action groups between them. For example, add these settings to the title editor's modal:
+The default footer offers Cancel and Confirm for a confirmation, Cancel and Submit for an editor with a handoff, otherwise Close. Use `ModifyCancelActionUsing()` and `ModifySubmitActionUsing()` to modify the supplied actions. `ExtraFooterActions()` places additional actions and action groups between them. For example, add these settings to the title editor's modal:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/actions"

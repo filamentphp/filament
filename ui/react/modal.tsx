@@ -166,7 +166,7 @@ export function Modal({
                                         </span>
                                     )}
                                     <Title className="fi-modal-heading">
-                                        {heading.trim() || 'Details'}
+                                        {heading?.trim() || 'Details'}
                                     </Title>
                                     {description && (
                                         <Description className="fi-modal-description">

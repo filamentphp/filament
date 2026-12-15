@@ -127,7 +127,7 @@ Action::new("leaveEditor")
         .cancel_action_label("Keep editing"))
 ```
 
-The default Confirm or Apply button inherits the opening action's color, including when the action collects form input. If you replace the footer, set the color on each footer action separately.
+The default Confirm or Submit button inherits the opening action's color, including when the action collects form input. If you replace the footer, set the color on each footer action separately.
 
 To ask only in certain cases, pass a condition to `requires_confirmation()`. You can customize the current dialog without replacing it by passing a closure to `modal()`. For example, inside a form with a `status` field:
 

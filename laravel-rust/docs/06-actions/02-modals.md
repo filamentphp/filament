@@ -122,7 +122,7 @@ Serialized content is exposed while closed and has no opening arguments during r
 
 ### Customizing the footer
 
-The default footer offers Cancel and Confirm for confirmation, Cancel and Apply for an editor with a primary form, otherwise Close. On `Modal`, use `modify_cancel_action_using()` and `modify_submit_action_using()` to customize the default actions. Return `Some(action)` to keep the action or `None` to remove it. `extra_footer_actions()` replaces the actions between them:
+The default footer offers Cancel and Confirm for confirmation, Cancel and Submit for an editor with a primary form, otherwise Close. On `Modal`, use `modify_cancel_action_using()` and `modify_submit_action_using()` to customize the default actions. Return `Some(action)` to keep the action or `None` to remove it. `extra_footer_actions()` replaces the actions between them:
 
 ```rust
 use filament::Heroicon;

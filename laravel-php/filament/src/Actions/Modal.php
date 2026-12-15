@@ -209,9 +209,9 @@ class Modal extends Surface
             }
         }
 
-        $cancel = $this->footerAction('cancel', Action::make('cancel')->close()->modalLabel('cancel', $this->defaultCancelLabel()), $this->modifyCancelActionUsing);
+        $cancel = $this->footerAction('cancel', Action::make('cancel')->close()->modalLabel('cancel'), $this->modifyCancelActionUsing);
         $submit = $this->hasOperation || $this->applyForm !== null
-            ? $this->footerAction('submit', Action::make('submit')->submit()->modalLabel('submit', $this->defaultSubmitLabel()), $this->modifySubmitActionUsing)
+            ? $this->footerAction('submit', Action::make('submit')->submit()->modalLabel('submit'), $this->modifySubmitActionUsing)
             : null;
 
         return Schema::make()->components([
@@ -240,14 +240,17 @@ class Modal extends Surface
         return ($result === null ? $action : clone $result)->key($key);
     }
 
-    protected function defaultCancelLabel(): string
+    /**
+     * @param  string | Expression<string> | Closure  $heading
+     *
+     * @internal
+     */
+    public function withDefaultHeading(string | Expression | Closure $heading): static
     {
-        return $this->hasOperation || $this->applyForm !== null ? 'Cancel' : 'Close';
-    }
+        $modal = clone $this;
+        $modal->heading ??= $heading;
 
-    protected function defaultSubmitLabel(): string
-    {
-        return $this->applyForm === null ? 'Confirm' : 'Apply';
+        return $modal;
     }
 
     /** @internal */
@@ -274,7 +277,7 @@ class Modal extends Surface
      *
      * @internal
      */
-    public function withActionSchema(Schema | Closure $schema, array | Closure | null $fill, ?Method $handler, string $heading): static
+    public function withActionSchema(Schema | Closure $schema, array | Closure | null $fill, ?Method $handler): static
     {
         if ($this->hasBody()) {
             throw new LogicException('Configure the form, fill and handler on the action or the modal, not both.');
@@ -283,7 +286,6 @@ class Modal extends Surface
         $modal = clone $this;
         $modal->schema($schema);
         $modal->isLazy ??= true;
-        $modal->heading ??= $heading;
 
         if ($handler === null) {
             return $modal;
@@ -335,10 +337,10 @@ class Modal extends Surface
         $context = $context->inside('');
         $props = [
             'slideOver' => $context->prop('slideOver', $this->isSlideOver),
-            'heading' => $context->prop('heading', $this->heading ?? ($this->hasOperation ? 'Are you sure?' : 'Details')),
+            'heading' => $context->prop('heading', $this->heading),
             'description' => $context->prop('description', $this->description),
-            'submitActionLabel' => $context->prop('submitActionLabel', $this->submitActionLabel ?? $this->defaultSubmitLabel()),
-            'cancelActionLabel' => $context->prop('cancelActionLabel', $this->cancelActionLabel ?? $this->defaultCancelLabel()),
+            'submitActionLabel' => $context->prop('submitActionLabel', $this->submitActionLabel),
+            'cancelActionLabel' => $context->prop('cancelActionLabel', $this->cancelActionLabel),
             ...$this->getIconProps($context),
         ];
 

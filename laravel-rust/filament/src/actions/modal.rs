@@ -141,7 +141,7 @@ impl Modal {
         self
     }
 
-    /// Sets the dialog heading.
+    /// Sets the dialog heading. Defaults to the opening action's label.
     #[must_use]
     pub fn heading(mut self, heading: impl Into<Prop<String>>) -> Self {
         self.heading = Some(heading.into());
@@ -279,18 +279,6 @@ impl Modal {
         self.operation || self.surface.apply.is_some()
     }
 
-    fn submit_label(&self) -> &'static str {
-        if self.surface.apply.is_some() {
-            "Apply"
-        } else {
-            "Confirm"
-        }
-    }
-
-    fn cancel_label(&self) -> &'static str {
-        if self.has_submit() { "Cancel" } else { "Close" }
-    }
-
     pub(crate) fn validate_footer(&self) -> laravel::Result<()> {
         if self.surface.footer.is_none()
             && self
@@ -305,11 +293,17 @@ impl Modal {
         Ok(())
     }
 
+    pub(crate) fn with_default_heading(&mut self, heading: &Prop<String>) {
+        if self.heading.is_none() {
+            self.heading = Some(heading.clone());
+        }
+    }
+
     pub(crate) fn footer_schema(&self) -> Schema {
         if let Some(footer) = &self.surface.footer {
             return footer.clone();
         }
-        let cancel = Action::modal_button("cancel", self.cancel_label()).close();
+        let cancel = Action::modal_button("cancel").close();
         let cancel = match &self.cancel_action {
             Some(Customize(customize)) => {
                 customize(cancel).map(|action| action.footer_key("cancel"))
@@ -317,7 +311,7 @@ impl Modal {
             None => Some(cancel),
         };
         let submit = if self.has_submit() {
-            let submit = Action::modal_button("submit", self.submit_label()).submit();
+            let submit = Action::modal_button("submit").submit();
             match &self.submit_action {
                 Some(Customize(customize)) => {
                     customize(submit).map(|action| action.footer_key("submit"))
@@ -338,36 +332,19 @@ impl Modal {
 
     pub(crate) async fn definition(&self, name: &str, context: &Context) -> laravel::Result<Value> {
         let surface = &self.surface;
-        let heading = if self.operation {
-            "Are you sure?"
-        } else {
-            "Details"
-        };
-        let props = Props::new()
-            .prop(
-                "heading",
-                self.heading.as_ref().unwrap_or(&heading.into()),
-                context,
-            )
-            .await?
+        let mut props = Props::new()
             .prop_map("description", &self.description, context, non_empty)
-            .await?
-            .prop(
-                "submitActionLabel",
-                self.submit_action_label
-                    .as_ref()
-                    .unwrap_or(&self.submit_label().into()),
-                context,
-            )
-            .await?
-            .prop(
-                "cancelActionLabel",
-                self.cancel_action_label
-                    .as_ref()
-                    .unwrap_or(&self.cancel_label().into()),
-                context,
-            )
             .await?;
+        for (name, setting) in [
+            ("heading", &self.heading),
+            ("submitActionLabel", &self.submit_action_label),
+            ("cancelActionLabel", &self.cancel_action_label),
+        ] {
+            props = match setting {
+                Some(setting) => props.prop(name, setting, context).await?,
+                None => props.insert(name, Value::Null),
+            };
+        }
         let props = self.settings.render(props, context).await?;
         let mut definition = json!({
             "props":props.values, "expressions":props.expressions,
