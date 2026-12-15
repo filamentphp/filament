@@ -41,7 +41,7 @@ A capability that can't work as it does in Classic still needs a Neo equivalent,
 
 ## Settings
 
-A setting without side effects gets one setter that takes a fixed value, a callback, or an expression where supported. The last call replaces the whole setting. PHP flags default to `true`, and `false` undoes them. Read [Settings and callbacks](reference/settings.md) before adding or changing settings, callbacks, expressions or injection.
+A setting without side effects gets one setter that takes a fixed value, a callback, or an expression where supported. The last call replaces the whole setting, unless the Classic method adds to earlier calls. PHP flags default to `true`, and `false` undoes them. Read [Settings and callbacks](reference/settings.md) before adding or changing settings, callbacks, expressions or injection.
 
 ## Reviewing
 

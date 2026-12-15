@@ -4,7 +4,7 @@
 
 Compare complete create, edit, dynamic and manual/service-backed call sites before adding a type or a second configuration path. Which current use requires it? Keep one source for a model, record or setting. Infer only what the framework exposes reliably; explicit overrides win regardless of setter order. Keep native typing. Never infer from diagnostic strings.
 
-Follow Classic's shape: separate setters where Classic has them, named arguments where Classic uses them. Rust or Go needing a builder doesn't justify a PHP wrapper. Use an object when users need to customize that group independently, not for internal caching or hypothetical reuse. State backend restrictions beside the first example; wait for a second backend before adding an adapter interface. Check the installed frameworks under `~/.cargo/registry/src/*/laravel-rust-*` and `$(go env GOMODCACHE)/go.laravel.com@*`.
+Follow Classic's shape: separate setters where Classic has them, named arguments where Classic uses them. Don't merge Classic's separate booleans, such as `gap()` and `dense()`, into one enum. Rust or Go needing a builder doesn't justify a PHP wrapper. Use an object when users need to customize that group independently, not for internal caching or hypothetical reuse. State backend restrictions beside the first example; wait for a second backend before adding an adapter interface. Check the installed frameworks under `~/.cargo/registry/src/*/laravel-rust-*` and `$(go env GOMODCACHE)/go.laravel.com@*`.
 
 ## Vocabulary
 
@@ -14,7 +14,7 @@ Follow Classic's shape: separate setters where Classic has them, named arguments
 ## Setters
 
 - Give a side-effect-free setting one setter for fixed values, callbacks and expressions where supported: PHP native types followed by `Expression | Closure` (`string | Expression | Closure | null`), Rust `impl Into<Prop<T>>`, Go a method constrained to `T | func(ctx *Context) (T, error) | Expression[T]`. Avoid untyped overloads and parallel callback setters. PHP flags may default to `true`; `false` undoes them. Rust and Go flags take a value, and Rust and Go shortcuts such as `email()` take none. PHP shortcuts take Classic's `$condition = true`.
-- The last call replaces the whole declaration, including omitted defaults and any earlier callback. Shortcuts replace the same setting. Don't merge by testing argument presence or `null`. Independent setters replace only their own setting; only explicitly additive operations accumulate. Test both orders, including inherited builders, narrower component kinds and omitted defaults. Reject unsupported configuration without evaluating callbacks.
+- The last call replaces the whole declaration, including omitted defaults and any earlier callback. Shortcuts replace the same setting. Don't merge by testing argument presence or `null`. Independent setters replace only their own setting. Methods that add to earlier calls in Classic, such as `afterStateUpdated()` and `rules()`, add in Neo too. Test both orders, including inherited builders, narrower component kinds and omitted defaults. Reject unsupported configuration without evaluating callbacks.
 
 ## What can be dynamic
 
