@@ -12,8 +12,66 @@
     grid-template-columns: minmax(0, 1fr);
 }
 
+.fi-fo-field-has-inline-label {
+    @media (width >= 40rem) {
+        @apply items-start gap-x-4;
+
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    }
+}
+
 .fi-fo-field-label-ctn {
     @apply flex items-start gap-x-3;
+
+    /* After-label content and the hint sit at the end of the row. */
+    & > .fi-fo-field-label + * {
+        @apply ms-auto;
+    }
+}
+
+.fi-fo-field-label.fi-sr-only,
+.fi-fo-field-label-content > .fi-sr-only {
+    @apply sr-only;
+}
+
+.fi-fo-field-content-ctn {
+    @apply flex w-full items-center gap-x-3;
+}
+
+.fi-fo-field-content {
+    @apply min-w-0 grow;
+}
+
+/* A slot's content sits in a row, like an action group's. */
+:is(
+        .fi-fo-field-label-col,
+        .fi-fo-field-label-ctn,
+        .fi-fo-field-content-col,
+        .fi-fo-field-content-ctn,
+        .fi-fo-field-content-slot
+    )
+    > .fi-sc
+    > .fi-sc-item
+    > .fi-sc {
+    @apply flex flex-wrap items-center gap-x-3 gap-y-1;
+}
+
+.fi-fo-field-wrp-hint {
+    @apply flex flex-wrap items-center gap-x-3 gap-y-1;
+}
+
+.fi-fo-field-wrp-hint-content {
+    @apply text-fi-tight inline-flex items-center gap-x-1;
+}
+
+.fi-fo-field-wrp-hint-icon {
+    @apply inline-flex;
+
+    &[tabindex]:focus-visible {
+        border-radius: var(--fi-small-radius);
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
 }
 
 .fi-fo-field-label {
@@ -34,10 +92,6 @@
     &::before {
         content: '*' / '';
     }
-}
-
-.fi-fo-field-label-content > .fi-sr-only {
-    @apply sr-only;
 }
 
 .fi-fo-field-wrp-helper-text {

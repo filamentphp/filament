@@ -11,7 +11,13 @@ import {
     NumberInputGroup,
     NumberInputIncrement,
 } from '@ui-sdk/react/number-input'
-import { useId, useRef, useState, type KeyboardEventHandler } from 'react'
+import {
+    type KeyboardEventHandler,
+    type ReactNode,
+    useId,
+    useRef,
+    useState,
+} from 'react'
 
 import type {
     AffixProps,
@@ -21,7 +27,11 @@ import type {
 } from '../core/contract'
 import { useClipboard } from './clipboard'
 import { useField } from './component-methods'
-import { FieldWrapper } from './field-wrapper'
+import {
+    FieldWrapper,
+    type FieldWrapperSettings,
+    fieldWrapperSettings,
+} from './field-wrapper'
 import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
 import { InputWrapper, inputClassName } from './input-wrapper'
@@ -30,6 +40,8 @@ import { InputWrapper, inputClassName } from './input-wrapper'
 const knownTypes: string[] = ['email', 'password', 'tel', 'text', 'url']
 
 export interface TextInputProps extends Partial<AffixProps> {
+    /** The field's hint, slots and other wrapper settings. */
+    wrapper?: FieldWrapperSettings
     name: string
     label: string
     /** The input's ID. */
@@ -66,6 +78,8 @@ export interface TextInputProps extends Partial<AffixProps> {
     datalist?: string[]
     /** HTML attributes for the input element, under its own attributes except `class`, which joins them. */
     extraInputAttributes?: FieldProps['extraInputAttributes']
+    /** HTML attributes for the input wrapper, joined like `extraInputAttributes`. */
+    extraAttributes?: FieldProps['extraAttributes']
 }
 
 function useInputClipboard({
@@ -147,6 +161,8 @@ export function TextInput({
     copyMessage,
     copyMessageDuration,
     extraInputAttributes,
+    extraAttributes,
+    wrapper,
     ...affixes
 }: TextInputProps) {
     const datalistId = useId()
@@ -215,6 +231,7 @@ export function TextInput({
 
     return (
         <FieldWrapper
+            {...wrapper}
             name={name}
             label={label}
             helperText={helperText}
@@ -228,7 +245,7 @@ export function TextInput({
                     suffixActions={suffixActions}
                     render={(props) => (
                         <PasswordInput
-                            {...props}
+                            {...withInputAttributes(extraAttributes, props)}
                             visible={revealed}
                             onVisibleChange={setRevealed}
                             defaultValue={inputDefaultValue}
@@ -255,7 +272,11 @@ export function TextInput({
                 <InputWrapper
                     {...affixes}
                     suffixActions={suffixActions}
-                    render={(props) => <InputGroup {...props} />}
+                    render={(props) => (
+                        <InputGroup
+                            {...withInputAttributes(extraAttributes, props)}
+                        />
+                    )}
                 >
                     <Input
                         ref={inputRef}
@@ -310,6 +331,7 @@ function NumberInputField({
     copyMessage,
     copyMessageDuration,
     extraInputAttributes,
+    extraAttributes,
     prefix,
     suffix,
     prefixIcon,
@@ -318,7 +340,11 @@ function NumberInputField({
     suffixIconColor,
     inlinePrefix,
     inlineSuffix,
-}: TextInputFieldProps & { field: ReturnType<typeof useField> }) {
+    wrapper,
+}: TextInputFieldProps & {
+    field: ReturnType<typeof useField>
+    wrapper: FieldWrapperSettings
+}) {
     const affixes = {
         prefix,
         suffix,
@@ -339,6 +365,7 @@ function NumberInputField({
 
     return (
         <FieldWrapper
+            {...wrapper}
             name={name}
             label={label}
             helperText={helperText}
@@ -376,7 +403,11 @@ function NumberInputField({
                             {copyButton}
                         </>
                     }
-                    render={(props) => <NumberInputGroup {...props} />}
+                    render={(props) => (
+                        <NumberInputGroup
+                            {...withInputAttributes(extraAttributes, props)}
+                        />
+                    )}
                 >
                     <NumberInputControl
                         {...withInputAttributes(extraInputAttributes, {
@@ -452,14 +483,18 @@ export function convertTextInputValue(
 }
 
 /** A text input in a schema form, bound to the form value `name`. */
-export function TextInputField(props: TextInputFieldProps) {
+export function TextInputField({
+    slots,
+    ...props
+}: TextInputFieldProps & { slots?: Record<string, ReactNode> }) {
     const field = useField(props)
+    const wrapper = fieldWrapperSettings(props, slots)
 
     if (isNumberType(props.type) && typeof field.value !== 'string') {
-        return <NumberInputField {...props} field={field} />
+        return <NumberInputField {...props} field={field} wrapper={wrapper} />
     }
 
-    return <PlainTextInputField {...props} field={field} />
+    return <PlainTextInputField {...props} field={field} wrapper={wrapper} />
 }
 
 function PlainTextInputField({
@@ -474,7 +509,10 @@ function PlainTextInputField({
     type,
     live: _live,
     ...props
-}: TextInputFieldProps & { field: ReturnType<typeof useField> }) {
+}: TextInputFieldProps & {
+    field: ReturnType<typeof useField>
+    wrapper: FieldWrapperSettings
+}) {
     const commitNumber = () => {
         if (isNumberType(type) && typeof field.value === 'string') {
             const value = numberValue(field.value)

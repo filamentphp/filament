@@ -525,6 +525,10 @@ class Tree
             }
         }
 
+        if (($attributes = $component->getExtraAttributes($here)) !== []) {
+            $props['extraAttributes'] = $attributes;
+        }
+
         $node['props'] = (object) $props;
 
         if (($surfaces = $component->renderSurfaces($here)) !== []) {

@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Actions\Action;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
@@ -14,6 +15,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\Method;
 use Illuminate\Http\Request;
 use Illuminate\Support\Fluent;
@@ -1206,4 +1208,88 @@ it('rejects oversized value counts before expanding per-entry validation errors'
     ])->assertStatus(413);
 
     expect(strlen($response->getContent()))->toBeLessThan(1024);
+});
+
+it('sends field wrapper settings, adding hint actions and inheriting a schema\'s inline labels', function (): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->schema([
+            Form::make('form')->schema(Schema::make()->inlineLabel()->components([
+                TextInput::make('name')
+                    ->hint('Max 20')
+                    ->hintIcon('heroicon-o-information-circle', 'Tip')
+                    ->hintColor('danger')
+                    ->hintAction(Action::make('fill'))
+                    ->hintAction(static fn (): Action => Action::make('clear'))
+                    ->hiddenLabel()
+                    ->autofocus()
+                    ->required()
+                    ->markAsRequired(false)
+                    ->extraAttributes(['data-replaced' => 'yes'])
+                    ->extraAttributes(['class' => 'a'])
+                    ->extraAttributes(['class' => 'b', 'data-on' => true], merge: true)
+                    ->extraFieldWrapperAttributes(['data-wrapper' => 'name']),
+                TextInput::make('plain')->inlineLabel(false),
+            ])),
+        ]),
+    ])->register();
+
+    $schema = $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema');
+
+    expect($schema[0]['props'])->toMatchArray([
+        'hint' => 'Max 20',
+        'hintIcon' => 'heroicon-o-information-circle',
+        'hintIconTooltip' => 'Tip',
+        'hintColor' => 'danger',
+        'hiddenLabel' => true,
+        'inlineLabel' => true,
+        'autofocus' => true,
+        'required' => true,
+        'markedAsRequired' => false,
+        'extraAttributes' => ['class' => 'a b', 'data-on' => true],
+        'extraFieldWrapperAttributes' => ['data-wrapper' => 'name'],
+    ])
+        ->and(array_column($schema[0]['schema'], 'key'))->toBe(['form.name.@hintActions'])
+        ->and(array_column($schema[0]['schema'][0]['schema'], 'key'))->toBe(['form.name.@hintActions.fill', 'form.name.@hintActions.clear'])
+        ->and($schema[1]['props'])->not->toHaveKeys(['inlineLabel', 'hiddenLabel', 'markedAsRequired', 'autofocus', 'hint', 'extraAttributes', 'extraFieldWrapperAttributes']);
+});
+
+it('renders content slots from text, components and callbacks, and `null` removes one', function (): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->schema([
+            Form::make('form')->schema([
+                TextInput::make('name')
+                    ->aboveLabel('Above')
+                    ->belowContent([Text::make('Below'), 'More'])
+                    ->afterLabel('Removed')
+                    ->afterLabel(null)
+                    ->belowErrorMessage(static fn (Get $get): string => 'Status: ' . $get('status')),
+                TextInput::make('status')->default('draft'),
+            ]),
+        ]),
+    ])->register();
+
+    $slots = $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema.0.schema');
+    $contents = array_map(static fn (array $slot): array => array_column(array_column($slot['schema'], 'props'), 'content'), $slots);
+
+    expect(array_column(array_column($slots, 'props'), 'slot'))->toBe(['aboveLabel', 'belowContent', 'belowErrorMessage'])
+        ->and($contents)->toBe([['Above'], ['Below', 'More'], ['Status: draft']]);
+});
+
+it('sends `extraAttributes()` from sections and prime components', function (): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->schema([
+            Section::make('Billing')->extraAttributes(['id' => 'billing'])->schema([
+                Text::make('Note')->extraAttributes(['data-note' => 'yes']),
+                UnorderedList::make()->extraAttributes(['class' => 'one'])->extraAttributes(['class' => 'two'], merge: true)
+                    ->schema([Text::make('Item')]),
+            ]),
+        ]),
+    ])->register();
+
+    $schema = $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema');
+
+    expect($schema[0]['props']['extraAttributes'])->toBe(['id' => 'billing'])
+        ->and($schema[0]['schema'][0]['props']['extraAttributes'])->toBe(['data-note' => 'yes'])
+        ->and($schema[0]['schema'][1]['props']['extraAttributes'])->toBe(['class' => 'one two'])
+        ->and($schema[0]['schema'][1]['schema'][0]['props'])->not->toHaveKey('extraAttributes');
 });

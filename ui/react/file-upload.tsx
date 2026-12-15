@@ -26,7 +26,7 @@ import {
 import type { IconAlias } from '../core/icon-aliases'
 import { ImageExportError } from '../core/upload-image'
 import { useField } from './component-methods'
-import { FieldWrapper } from './field-wrapper'
+import { FieldWrapper, fieldWrapperSettings } from './field-wrapper'
 import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
 import { useUploadTarget } from './upload'
@@ -538,8 +538,12 @@ function FileDetails({
 /** Binds a file field to the upload capability at its absolute component key. */
 export function FileUpload({
     componentKey,
+    slots,
     ...props
-}: FileUploadFieldProps & { componentKey: string }) {
+}: FileUploadFieldProps & {
+    componentKey: string
+    slots?: Record<string, ReactNode>
+}) {
     const field = useField(props)
     const target = useUploadTarget(componentKey)
     const {
@@ -582,6 +586,7 @@ export function FileUpload({
             disabled={disabled || target.methodsUrl === null}
             target={target}
             field={field}
+            slots={slots}
         />
     )
 }
@@ -590,6 +595,7 @@ function FileUploadControl(
     props: FileUploadFieldProps & {
         target: UploadTarget
         field: ReturnType<typeof useField>
+        slots?: Record<string, ReactNode>
     },
 ) {
     const { field } = props
@@ -636,6 +642,7 @@ function FileUploadControl(
 
     return (
         <FieldWrapper
+            {...fieldWrapperSettings(props, props.slots)}
             name={props.name}
             label={label}
             helperText={helperText}
@@ -652,7 +659,12 @@ function FileUploadControl(
             // The file picker is a button, which can't expose a required state.
             announceRequired
         >
-            <div className="fi-fo-file-upload-input-ctn" ref={picker}>
+            <div
+                {...withInputAttributes(props.extraAttributes, {
+                    className: 'fi-fo-file-upload-input-ctn',
+                    ref: picker,
+                })}
+            >
                 <FileInput
                     controller={controller}
                     value={[]}

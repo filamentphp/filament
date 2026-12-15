@@ -85,6 +85,9 @@ abstract class Component
     /** @var array<string, Slot> */
     protected array $slots = [];
 
+    /** @var list<array<string, scalar | null> | Closure(mixed ...): array<string, scalar | null>> */
+    protected array $extraAttributes = [];
+
     protected ?string $statePath = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
@@ -551,5 +554,53 @@ abstract class Component
     public function getProps(Context $context): array
     {
         return [];
+    }
+
+    /** @param array<string, scalar | null> | Closure $attributes */
+    public function extraAttributes(array | Closure $attributes, bool $merge = false): static
+    {
+        if (! $merge) {
+            $this->extraAttributes = [];
+        }
+
+        $this->extraAttributes[] = $attributes;
+
+        return $this;
+    }
+
+    /** @return array<string, string | true> */
+    public function getExtraAttributes(Context $context): array
+    {
+        return $this->evaluateAttributes($this->extraAttributes, $context);
+    }
+
+    /**
+     * Merges attribute arrays in order: a later value replaces an earlier one, `class` joins, and `null` or
+     * `false` removes the attribute.
+     *
+     * @param  list<array<string, scalar | null> | Closure(mixed ...): array<string, scalar | null>>  $registrations
+     * @return array<string, string | true>
+     */
+    protected function evaluateAttributes(array $registrations, Context $context): array
+    {
+        $attributes = [];
+
+        foreach ($registrations as $registration) {
+            foreach ($this->evaluate($registration, $context) as $name => $value) {
+                if ($name === 'class' && is_string($value) && isset($attributes['class']) && is_string($attributes['class'])) {
+                    $value = "{$attributes['class']} {$value}";
+                }
+
+                if ($value === null || $value === false) {
+                    unset($attributes[$name]);
+
+                    continue;
+                }
+
+                $attributes[$name] = $value === true ? true : (string) $value;
+            }
+        }
+
+        return $attributes;
     }
 }

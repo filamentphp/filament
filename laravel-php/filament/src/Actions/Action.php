@@ -106,12 +106,6 @@ class Action extends ActionTrigger
         return $this->option('keyBindings', $bindings);
     }
 
-    /** @param array<string, string> | null $attributes */
-    public function extraAttributes(?array $attributes): static
-    {
-        return $this->option('extraAttributes', $attributes);
-    }
-
     public function openUrlInNewTab(bool $condition = true): static
     {
         return $this->option('openUrlInNewTab', $condition);
@@ -417,7 +411,7 @@ class Action extends ActionTrigger
 
         foreach ($this->options as $name => $option) {
             $value = $context->prop($name, $option, $this);
-            $props[$name] = in_array($name, ['arguments', 'extraAttributes'], true) ? (object) $value : $value;
+            $props[$name] = $name === 'arguments' ? (object) $value : $value;
         }
 
         $hasModal = $this->hasModal();

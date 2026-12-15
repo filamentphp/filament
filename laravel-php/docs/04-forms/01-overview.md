@@ -164,6 +164,82 @@ TextInput::make('name')
     ->label(Expression::when(Expression::state('type')->is('company'), 'Company name', 'Full name'));
 ```
 
+### Hiding a field's label
+
+You may hide a field's label using the `hiddenLabel()` method. Screen readers still read it, so keep a meaningful label instead of setting an empty one:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('name')
+    ->hiddenLabel();
+```
+
+<DynamicSetting language="php" methods="hiddenLabel()" expressions="browser" />
+
+### Displaying a field's label inline
+
+You may show a field's label beside its content instead of above it using the `inlineLabel()` method:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('name')
+    ->inlineLabel();
+```
+
+<DynamicSetting language="php" methods="inlineLabel()" expressions="browser" />
+
+To show every label in a schema inline, call `inlineLabel()` on the schema. A field can opt out with `inlineLabel(false)`:
+
+```php
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Schema;
+
+Form::make('settings')
+    ->schema(Schema::make()->inlineLabel()->components([
+        TextInput::make('site_name'),
+        TextInput::make('support_email')
+            ->inlineLabel(false),
+    ]));
+```
+
+## Adding a hint to a field
+
+You may show a hint beside a field's label using the `hint()` method:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('password')
+    ->hint('At least 12 characters');
+```
+
+<DynamicSetting language="php" methods="hint() hintIcon() hintIconTooltip() hintColor()" expressions="browser" />
+
+You may add an icon with `hintIcon()`, whose second argument is its tooltip, and change the color of the hint and its icon with `hintColor()`:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Heroicon;
+
+TextInput::make('password')
+    ->hint('At least 12 characters')
+    ->hintIcon(Heroicon::InformationCircle, 'Use a passphrase you don\'t use anywhere else.')
+    ->hintColor('warning');
+```
+
+You may add [actions](../actions/overview) to the hint using the `hintAction()` method. Each call adds another action:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('slug')
+    ->hintAction(Action::make('generate'));
+```
+
 ## Adding helper text
 
 You may set the text shown under a field using the `helperText()` method. Pass `null` to show none:
@@ -208,6 +284,20 @@ TextInput::make('site_name')
 ```
 
 Each field also validates its own value, such as a text input's `maxLength()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
+
+### Marking a field as required
+
+Required fields show an asterisk after their label. You may hide it, or show it on a field that isn't required, using the `markAsRequired()` method. It doesn't change validation:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('name')
+    ->required()
+    ->markAsRequired(false);
+```
+
+<DynamicSetting language="php" methods="markAsRequired()" expressions="browser" />
 
 ### Adding validation rules
 
@@ -399,9 +489,69 @@ TextInput::make('password')
     ->submitted(Expression::state('password')->isFilled());
 ```
 
-## Adding extra HTML attributes to the input element of a field
+## Autofocusing a field when the page loads
 
-You may pass extra HTML attributes to the field's input element using the `extraInputAttributes()` method. The input's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+You may focus a field when its page loads using the `autofocus()` method. Typically, you should autofocus only the first significant field on a page:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('name')
+    ->autofocus();
+```
+
+<DynamicSetting language="php" methods="autofocus()" expressions="none" />
+
+## Adding extra content to a field
+
+Fields have slots where you may add text, [schema components](../schemas/overview) and [actions](../actions/overview):
+
+- `aboveLabel()`
+- `beforeLabel()`
+- `afterLabel()`
+- `belowLabel()`
+- `aboveContent()`
+- `beforeContent()`
+- `afterContent()`
+- `belowContent()`
+- `aboveErrorMessage()`
+- `belowErrorMessage()`
+
+Pass a string, a component, or an array of them. Pass `null` to empty the slot:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('name')
+    ->belowContent([
+        'This is the user\'s full name.',
+        Action::make('generate'),
+    ]);
+```
+
+<DynamicSetting language="php" methods="aboveLabel() belowContent()" expressions="none" />
+
+The `aboveErrorMessage()` and `belowErrorMessage()` slots show only while the field has a validation error. With an [inline label](#displaying-a-fields-label-inline), `belowLabel()` sits under the label, and `aboveContent()` sits above the input.
+
+## Adding extra HTML attributes to a field
+
+You may pass extra HTML attributes to the field's outer element using the `extraAttributes()` method, such as a text input's wrapper around its input. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('name')
+    ->extraAttributes(['title' => 'Text input']);
+```
+
+Calling `extraAttributes()` again replaces the previous attributes. Pass `merge: true` to add to them instead.
+
+<DynamicSetting language="php" methods="extraAttributes()" expressions="none" />
+
+### Adding extra HTML attributes to the input element of a field
+
+You may pass extra HTML attributes to the field's input element using the `extraInputAttributes()` method:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -410,9 +560,22 @@ TextInput::make('categories')
     ->extraInputAttributes(['width' => 200]);
 ```
 
-Calling `extraInputAttributes()` again replaces the previous attributes. Pass `merge: true` to add to them instead.
-
 <DynamicSetting language="php" methods="extraInputAttributes()" expressions="none" />
+
+### Adding extra HTML attributes to the field wrapper
+
+You may pass extra HTML attributes to the wrapper around the field's label and content using the `extraFieldWrapperAttributes()` method:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('categories')
+    ->extraFieldWrapperAttributes(['class' => 'components-locked']);
+```
+
+<DynamicSetting language="php" methods="extraFieldWrapperAttributes()" expressions="none" />
+
+Both methods take `merge: true`, as `extraAttributes()` does.
 
 ## Field callbacks
 

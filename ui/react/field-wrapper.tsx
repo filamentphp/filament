@@ -4,12 +4,63 @@ import {
     FieldError,
     FieldLabel,
 } from '@ui-sdk/react/field'
-import { type HTMLAttributes, type ReactNode, type Ref, useId } from 'react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
+import {
+    type HTMLAttributes,
+    type ReactNode,
+    type Ref,
+    useEffect,
+    useId,
+} from 'react'
 
+import { semanticColors } from '../core/colors'
 import type { FieldProps } from '../core/contract'
+import { useComponentColor } from './colors'
+import { Icon } from './icon'
+import { withInputAttributes } from './input-attributes'
+import { textColors } from './text'
+
+/** The field settings a standalone control, such as `TextInput`, passes on to its wrapper. */
+export type FieldWrapperSettings = Partial<
+    Pick<
+        FieldProps,
+        | 'markedAsRequired'
+        | 'hiddenLabel'
+        | 'inlineLabel'
+        | 'autofocus'
+        | 'hint'
+        | 'hintIcon'
+        | 'hintIconTooltip'
+        | 'hintColor'
+        | 'extraFieldWrapperAttributes'
+    >
+> & {
+    /** The field's rendered slots, such as `aboveLabel` and `hintActions`, from its renderer. */
+    slots?: Record<string, ReactNode>
+}
+
+/** Picks the settings a field sends for its wrapper from its props. */
+export function fieldWrapperSettings(
+    props: Omit<FieldWrapperSettings, 'slots'>,
+    slots?: Record<string, ReactNode>,
+): FieldWrapperSettings {
+    return {
+        markedAsRequired: props.markedAsRequired,
+        hiddenLabel: props.hiddenLabel,
+        inlineLabel: props.inlineLabel,
+        autofocus: props.autofocus,
+        hint: props.hint,
+        hintIcon: props.hintIcon,
+        hintIconTooltip: props.hintIconTooltip,
+        hintColor: props.hintColor,
+        extraFieldWrapperAttributes: props.extraFieldWrapperAttributes,
+        slots,
+    }
+}
 
 /** The props `FieldWrapper` reads, which a field passes on from its own. */
-export interface FieldWrapperProps extends Partial<Omit<FieldProps, 'label'>> {
+export interface FieldWrapperProps
+    extends Partial<Omit<FieldProps, 'label'>>, FieldWrapperSettings {
     label: string
     /** The IDs and error from `useField()`. */
     field: {
@@ -37,17 +88,28 @@ export interface FieldWrapperProps extends Partial<Omit<FieldProps, 'label'>> {
 }
 
 /**
- * The label, helper text and error around a field's control. A UI SDK
- * control inside it connects to them itself. A group or another control
- * needs `aria-invalid` and `aria-describedby` from `useField()`'s IDs.
+ * The label, hint, helper text, error and content slots around a field's
+ * control. A UI SDK control inside it connects to them itself. A group or
+ * another control needs `aria-invalid` and `aria-describedby` from
+ * `useField()`'s IDs.
  */
 export function FieldWrapper({
     name,
     label,
     helperText,
     required,
+    markedAsRequired,
     disabled,
+    hiddenLabel,
+    inlineLabel,
+    autofocus,
+    hint,
+    hintIcon,
+    hintIconTooltip,
+    hintColor,
+    extraFieldWrapperAttributes,
     field,
+    slots = {},
     group = false,
     announceRequired = group,
     labelSuffix,
@@ -57,12 +119,31 @@ export function FieldWrapper({
 }: FieldWrapperProps) {
     const fallbackId = useId()
     const labelId = `${field.id ?? fallbackId}-label`
-    const classes = ['fi-fo-field', className].filter(Boolean).join(' ')
+
+    // Only on mount, as the page loads, never when props change later.
+    useEffect(() => {
+        if (autofocus && field.id) document.getElementById(field.id)?.focus()
+    }, [])
+
+    const root = withInputAttributes(extraFieldWrapperAttributes, {
+        ...rootProps,
+        className: [
+            'fi-fo-field',
+            inlineLabel && 'fi-fo-field-has-inline-label',
+            className,
+            rootProps?.className,
+        ]
+            .filter(Boolean)
+            .join(' '),
+    })
+    const labelClass = hiddenLabel
+        ? 'fi-fo-field-label fi-sr-only'
+        : 'fi-fo-field-label'
     const labelContent = (
         <>
             <span className="fi-fo-field-label-content">
                 {label}
-                {required && !disabled && (
+                {(markedAsRequired ?? required) && !disabled && (
                     <>
                         <sup className="fi-fo-field-label-required-mark" />
                         {announceRequired && (
@@ -74,73 +155,81 @@ export function FieldWrapper({
             {labelSuffix}
         </>
     )
-
-    if (group) {
-        return (
-            <fieldset
-                {...rootProps}
-                ref={rootProps?.ref as Ref<HTMLFieldSetElement> | undefined}
-                className={classes}
-                disabled={disabled}
-                aria-labelledby={labelId}
-            >
-                <div className="fi-fo-field-label-col">
-                    <div className="fi-fo-field-label-ctn">
-                        <div id={labelId} className="fi-fo-field-label">
-                            {labelContent}
-                        </div>
-                    </div>
-                </div>
-                <div className="fi-fo-field-content-col">
-                    {children}
-                    {helperText && (
-                        <p
-                            id={field.descriptionId}
-                            className="fi-fo-field-wrp-helper-text"
-                        >
-                            {helperText}
-                        </p>
-                    )}
-                    {field.error && (
-                        <p
-                            id={field.errorId}
-                            className="fi-fo-field-wrp-error-message"
-                        >
-                            {field.error}
-                        </p>
-                    )}
-                </div>
-            </fieldset>
-        )
-    }
-
-    return (
-        <Field
-            {...rootProps}
-            ref={rootProps?.ref as Ref<HTMLDivElement> | undefined}
-            name={name}
-            disabled={disabled}
-            invalid={field.error ? true : undefined}
-            className={classes}
-        >
+    const hasHint = !!(hint || hintIcon || slots.hintActions)
+    const labelColumn = (labelElement: ReactNode) =>
+        (!hiddenLabel ||
+            inlineLabel ||
+            hasHint ||
+            slots.aboveLabel ||
+            slots.belowLabel ||
+            slots.beforeLabel ||
+            slots.afterLabel) && (
             <div className="fi-fo-field-label-col">
+                {slots.aboveLabel}
                 <div className="fi-fo-field-label-ctn">
-                    <FieldLabel className="fi-fo-field-label">
-                        {labelContent}
-                    </FieldLabel>
+                    {slots.beforeLabel}
+                    {labelElement}
+                    {slots.afterLabel}
+                    {hasHint && (
+                        <Hint
+                            hint={hint}
+                            icon={hintIcon}
+                            tooltip={hintIconTooltip}
+                            color={hintColor}
+                            actions={slots.hintActions}
+                        />
+                    )}
                 </div>
+                {slots.belowLabel}
             </div>
-            <div className="fi-fo-field-content-col">
-                {children}
-                {helperText && (
+        )
+    const content = (
+        <div className="fi-fo-field-content-col">
+            {slots.aboveContent && (
+                <div className="fi-fo-field-content-slot">
+                    {slots.aboveContent}
+                </div>
+            )}
+            {slots.beforeContent || slots.afterContent ? (
+                <div className="fi-fo-field-content-ctn">
+                    {slots.beforeContent && (
+                        <div className="fi-fo-field-content-slot">
+                            {slots.beforeContent}
+                        </div>
+                    )}
+                    <div className="fi-fo-field-content">{children}</div>
+                    {slots.afterContent}
+                </div>
+            ) : (
+                children
+            )}
+            {slots.belowContent}
+            {helperText &&
+                (group ? (
+                    <p
+                        id={field.descriptionId}
+                        className="fi-fo-field-wrp-helper-text"
+                    >
+                        {helperText}
+                    </p>
+                ) : (
                     <FieldDescription
                         id={field.descriptionId}
                         className="fi-fo-field-wrp-helper-text"
                     >
                         {helperText}
                     </FieldDescription>
-                )}
-                {field.error && (
+                ))}
+            {field.error && slots.aboveErrorMessage}
+            {field.error &&
+                (group ? (
+                    <p
+                        id={field.errorId}
+                        className="fi-fo-field-wrp-error-message"
+                    >
+                        {field.error}
+                    </p>
+                ) : (
                     <FieldError
                         id={field.errorId}
                         match
@@ -148,8 +237,103 @@ export function FieldWrapper({
                     >
                         {field.error}
                     </FieldError>
+                ))}
+            {field.error && slots.belowErrorMessage}
+        </div>
+    )
+
+    if (group) {
+        return (
+            <fieldset
+                {...root}
+                ref={rootProps?.ref as Ref<HTMLFieldSetElement> | undefined}
+                disabled={disabled}
+                aria-labelledby={labelId}
+            >
+                {labelColumn(
+                    <div id={labelId} className={labelClass}>
+                        {labelContent}
+                    </div>,
+                ) || (
+                    <div id={labelId} className={labelClass}>
+                        {labelContent}
+                    </div>
                 )}
-            </div>
+                {content}
+            </fieldset>
+        )
+    }
+
+    return (
+        <Field
+            {...root}
+            ref={rootProps?.ref as Ref<HTMLDivElement> | undefined}
+            name={name}
+            disabled={disabled}
+            invalid={field.error ? true : undefined}
+        >
+            {labelColumn(
+                <FieldLabel className={labelClass}>{labelContent}</FieldLabel>,
+            ) || <FieldLabel className={labelClass}>{labelContent}</FieldLabel>}
+            {content}
         </Field>
+    )
+}
+
+function Hint({
+    hint,
+    icon,
+    tooltip,
+    color,
+    actions,
+}: {
+    hint?: string | null
+    icon?: string | null
+    tooltip?: string | null
+    color?: string
+    actions?: ReactNode
+}) {
+    // A browser expression can restore the default after the initial render.
+    color ??= 'gray'
+    const semantic = semanticColors.includes(color)
+    const reference = useComponentColor(color, textColors, {
+        themeDefault: semantic,
+    })
+    const graphic = icon && <Icon name={icon} size="sm" />
+
+    return (
+        <div className="fi-fo-field-wrp-hint">
+            {(hint || graphic) && (
+                <span
+                    ref={reference}
+                    className={`fi-sc-text fi-fo-field-wrp-hint-content fi-color-${semantic ? color : 'gray'}`}
+                >
+                    {hint && <span>{hint}</span>}
+                    {graphic &&
+                        (tooltip?.trim() ? (
+                            <Tooltip type="description">
+                                <TooltipTrigger
+                                    render={
+                                        <span
+                                            className="fi-fo-field-wrp-hint-icon"
+                                            tabIndex={0}
+                                        >
+                                            {graphic}
+                                        </span>
+                                    }
+                                />
+                                <TooltipContent className="fi-tooltip">
+                                    {tooltip}
+                                </TooltipContent>
+                            </Tooltip>
+                        ) : (
+                            <span className="fi-fo-field-wrp-hint-icon">
+                                {graphic}
+                            </span>
+                        ))}
+                </span>
+            )}
+            {actions}
+        </div>
     )
 }

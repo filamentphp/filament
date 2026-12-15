@@ -291,6 +291,7 @@ export interface DisclosureProps {
 
 /** The `props` of a `section` component. */
 export interface SectionProps extends DisclosureProps {
+    extraAttributes?: ExtraAttributes
     heading: string
     description: string | null
     /** The semantic heading element, independent of its appearance. Defaults to `h2`. */
@@ -399,7 +400,7 @@ export interface ActionProps {
     tooltip?: string | null
     badge?: string | null
     keyBindings?: string[]
-    extraAttributes?: Record<string, string>
+    extraAttributes?: ExtraAttributes
     openUrlInNewTab?: boolean
     postToUrl?: boolean
     /** On successful submission reset to the opening state, retaining these field paths. */
@@ -445,6 +446,7 @@ export interface ActionProps {
 
 /** The `props` of a `text` component. */
 export interface TextProps {
+    extraAttributes?: ExtraAttributes
     content: string
     color: Color
     size: TextSize | null
@@ -489,6 +491,7 @@ export interface TableColumn {
 
 /** The `props` of an `unordered-list`. Each component in its `schema` is one item. */
 export interface UnorderedListProps {
+    extraAttributes?: ExtraAttributes
     /** The bullet size, independent of the content of each item. */
     size: TextSize | null
 }
@@ -556,7 +559,34 @@ export interface FieldProps {
      * field's own attributes win, except `class`, which joins them, and event
      * handler attributes are ignored.
      */
-    extraInputAttributes?: { [name: string]: string | true }
+    extraInputAttributes?: ExtraAttributes
+    /** HTML attributes for the field's outer element, such as a text input's input wrapper. */
+    extraAttributes?: ExtraAttributes
+    /** HTML attributes for the field wrapper around the label and content. */
+    extraFieldWrapperAttributes?: ExtraAttributes
+    hint?: string | null
+    /** A Heroicon name, or a custom icon's name. */
+    hintIcon?: string | null
+    hintIconTooltip?: string | null
+    /** The color of the hint and its icon. */
+    hintColor?: Color
+    /** Whether the label shows the required mark; follows `required` when absent. */
+    markedAsRequired?: boolean
+    /** Hides the label visually, keeping it for screen readers. */
+    hiddenLabel?: boolean
+    /** Shows the label beside the content instead of above it. */
+    inlineLabel?: boolean
+    /** Focuses the field's control when the page loads. */
+    autofocus?: boolean
+}
+
+/**
+ * HTML attributes by name, sent only when there are some. `true` adds an
+ * attribute without a value. A component's own attributes win, except
+ * `class`, which joins them, and event handler attributes are ignored.
+ */
+export interface ExtraAttributes {
+    [name: string]: string | true
 }
 
 /**

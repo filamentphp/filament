@@ -10,6 +10,7 @@ export function UnorderedList({
     size,
     schema,
     layout,
+    extraAttributes,
 }: UnorderedListProps & { schema: SchemaComponent[]; layout?: SchemaLayout }) {
     return (
         <Schema
@@ -17,6 +18,7 @@ export function UnorderedList({
             layout={layout}
             list="ul"
             className={`fi-sc-unordered-list${textSizeClass(size)}`}
+            attributes={extraAttributes}
         />
     )
 }

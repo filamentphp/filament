@@ -8,6 +8,7 @@ import {
     DisclosureTrigger,
 } from './disclosure'
 import { Icon } from './icon'
+import { withInputAttributes } from './input-attributes'
 
 export function Section({
     heading,
@@ -21,6 +22,7 @@ export function Section({
     children,
     header,
     footer,
+    extraAttributes,
 }: SectionProps & {
     componentKey?: string
     children?: ReactNode
@@ -51,11 +53,13 @@ export function Section({
             componentKey={componentKey}
             render={
                 <section
-                    data-aside={aside && hasHeader ? '' : undefined}
-                    aria-labelledby={hasHeading ? headingId : undefined}
-                    aria-describedby={
-                        hasDescription ? descriptionId : undefined
-                    }
+                    {...withInputAttributes(extraAttributes, {
+                        'data-aside': aside && hasHeader ? '' : undefined,
+                        'aria-labelledby': hasHeading ? headingId : undefined,
+                        'aria-describedby': hasDescription
+                            ? descriptionId
+                            : undefined,
+                    })}
                 />
             }
         >

@@ -29,7 +29,13 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@ui-sdk/react/select'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+    type ReactNode,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react'
 
 import type {
     FieldProps,
@@ -40,15 +46,23 @@ import type {
 } from '../core/contract'
 import { ownValue } from '../core/object'
 import { useComponentMethod, useField } from './component-methods'
-import { FieldWrapper } from './field-wrapper'
+import {
+    FieldWrapper,
+    type FieldWrapperSettings,
+    fieldWrapperSettings,
+} from './field-wrapper'
 import { useFormContext } from './form'
 import { withInputAttributes } from './input-attributes'
 
 export interface SelectProps {
+    /** The field's hint, slots and other wrapper settings. */
+    wrapper?: FieldWrapperSettings
     name: string
     label: string
     /** HTML attributes for the input element, under its own attributes except `class`, which joins them. */
     extraInputAttributes?: FieldProps['extraInputAttributes']
+    /** HTML attributes for the select's outer element, joined like `extraInputAttributes`. */
+    extraAttributes?: FieldProps['extraAttributes']
     /** The ID of the control that opens the options. */
     id?: string
     /** The ID of the helper text, which describes the control. */
@@ -146,6 +160,8 @@ export function Select({
     removeOptionActionLabel,
     clearActionLabel,
     extraInputAttributes,
+    extraAttributes,
+    wrapper,
 }: SelectProps) {
     const results = useAsyncOptions<SelectOption>(
         (query, { signal }) =>
@@ -281,6 +297,7 @@ export function Select({
 
     return (
         <FieldWrapper
+            {...wrapper}
             name={name}
             label={label}
             helperText={helperText}
@@ -297,7 +314,12 @@ export function Select({
                     value={toList(value)}
                     defaultValue={toList(defaultValue)}
                 >
-                    <ComboboxChips className="fi-input-wrp fi-select-input-value-badges-ctn">
+                    <ComboboxChips
+                        {...withInputAttributes(extraAttributes, {
+                            className:
+                                'fi-input-wrp fi-select-input-value-badges-ctn',
+                        })}
+                    >
                         <ComboboxValue>
                             {(state) =>
                                 (state.value as string[]).map(
@@ -395,7 +417,11 @@ export function Select({
                     defaultValue={toSingle(defaultValue)}
                     placeholder={placeholder}
                 >
-                    <div className="fi-select-input-ctn">
+                    <div
+                        {...withInputAttributes(extraAttributes, {
+                            className: 'fi-select-input-ctn',
+                        })}
+                    >
                         <SelectTrigger
                             {...withInputAttributes(extraInputAttributes, {
                                 id,
@@ -593,8 +619,12 @@ export function SelectField({
     searchesServer,
     options,
     live,
+    slots,
     ...props
-}: SelectFieldProps & { componentKey: string }) {
+}: SelectFieldProps & {
+    componentKey: string
+    slots?: Record<string, ReactNode>
+}) {
     const field = useField({ name, live })
     const { applyingChange } = useFormContext()
     const { call } = useComponentMethod(componentKey)
@@ -647,6 +677,7 @@ export function SelectField({
     return (
         <Select
             {...props}
+            wrapper={fieldWrapperSettings(props, slots)}
             name={name}
             id={field.id}
             descriptionId={field.descriptionId}

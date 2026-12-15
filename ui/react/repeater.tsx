@@ -22,7 +22,8 @@ import { ButtonScope } from './action'
 import { useField } from './component-methods'
 import { components } from './components'
 import { DisabledFieldsetContext } from './disclosure'
-import { FieldWrapper } from './field-wrapper'
+import { FieldWrapper, fieldWrapperSettings } from './field-wrapper'
+import { withInputAttributes } from './input-attributes'
 import { useFormContext } from './form'
 import type { MethodGuard } from './form-updates'
 import { type OperationOptions, OperationScopeContext } from './operation-scope'
@@ -92,6 +93,7 @@ export function RepeaterField({
     schema,
     children,
     slots = {},
+    ...props
 }: RepeaterFieldProps & {
     componentKey: string
     schema: SchemaComponent[]
@@ -252,6 +254,7 @@ export function RepeaterField({
 
     return (
         <FieldWrapper
+            {...fieldWrapperSettings(props, slots)}
             name={name}
             label={label}
             helperText={helperText}
@@ -261,6 +264,7 @@ export function RepeaterField({
             group
             className="fi-fo-repeater"
             rootProps={{
+                ...withInputAttributes(props.extraAttributes, {}),
                 ref: fieldset,
                 'aria-busy': running || undefined,
                 tabIndex: -1,
