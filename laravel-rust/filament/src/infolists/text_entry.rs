@@ -173,8 +173,8 @@ impl TextEntry {
     /// Sets the timezone that dates and date tooltips display in when their format doesn't
     /// name one. Defaults to UTC.
     #[must_use]
-    pub fn timezone(mut self, timezone: impl Into<Prop<Option<String>>>) -> Self {
-        self.text().timezone = timezone.into();
+    pub fn timezone(mut self, timezone: impl Into<Prop<String>>) -> Self {
+        self.text().timezone = timezone.into().some();
         self
     }
 
@@ -240,11 +240,10 @@ impl TextEntry {
     }
 
     /// Shortens text longer than `length` characters and appends [`Self::limit_end`].
-    /// `None` removes the limit. HTML and Markdown aren't shortened.
+    /// HTML and Markdown aren't shortened.
     #[must_use]
-    pub fn limit(mut self, length: impl Into<Prop<Option<usize>>>) -> Self {
-        let length = length.into();
-        self.text().limit = (length.value() != Some(&None)).then_some(length);
+    pub fn limit(mut self, length: impl Into<Prop<usize>>) -> Self {
+        self.text().limit = Some(length.into().some());
         self
     }
 
@@ -256,11 +255,10 @@ impl TextEntry {
     }
 
     /// Keeps the first `words` words of longer text and appends [`Self::words_end`].
-    /// `None` removes the limit. HTML and Markdown aren't shortened.
+    /// HTML and Markdown aren't shortened.
     #[must_use]
-    pub fn words(mut self, words: impl Into<Prop<Option<usize>>>) -> Self {
-        let words = words.into();
-        self.text().words = (words.value() != Some(&None)).then_some(words);
+    pub fn words(mut self, words: impl Into<Prop<usize>>) -> Self {
+        self.text().words = Some(words.into().some());
         self
     }
 
@@ -376,8 +374,8 @@ impl TextEntry {
 
     /// Truncates the text after this many lines. A zero count fails at render time.
     #[must_use]
-    pub fn line_clamp(mut self, lines: impl Into<Prop<Option<usize>>>) -> Self {
-        self.text().line_clamp = lines.into();
+    pub fn line_clamp(mut self, lines: impl Into<Prop<usize>>) -> Self {
+        self.text().line_clamp = lines.into().some();
         self
     }
 
@@ -433,8 +431,8 @@ impl TextEntry {
     /// Shows only this many values of a list, followed by how many more there are.
     /// A zero limit fails at render time.
     #[must_use]
-    pub fn limit_list(mut self, limit: impl Into<Prop<Option<usize>>>) -> Self {
-        self.text().limit_list = limit.into();
+    pub fn limit_list(mut self, limit: impl Into<Prop<usize>>) -> Self {
+        self.text().limit_list = limit.into().some();
         self
     }
 

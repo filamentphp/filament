@@ -121,7 +121,7 @@ func (s *Schema) Dense(dense bool) *Schema {
 	return s
 }
 
-// Subject replaces the subject for the schema's children, or clears it with nil.
+// Subject replaces the subject for the schema's children.
 // Entries read from the new root unless this schema enables [Schema.FromState].
 // See [NewMapSubject] for named values.
 func (s *Schema) Subject(subject *Subject) *Schema {

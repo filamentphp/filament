@@ -19,6 +19,12 @@ language_only_headings = {
     # Carbon's macro formats are PHP's.
     "05-infolists/02-text-entry.md": {"Date formatting using Carbon macro formats": ("laravel-php",)},
 }
+# Rust and Go setters take the plain value, and a `without_` method removes a setting.
+placeholder_arguments = {
+    "rust": re.compile(r"\.\w+\(\s*(?:None\s*\)|Some\()"),
+    # `State(nil)` sets an entry's state to null, which is a value.
+    "go": re.compile(r"(?:\)\.|^\s+\.?)(?!State\()[A-Z]\w*\(\s*nil\s*\)"),
+}
 # APIs that Laravel Rust and Laravel Go no longer have, checked in code and prose:
 # pattern -> what to write instead.
 removed_apis = {
@@ -78,10 +84,16 @@ for path in files:
         else:
             source = source[frontmatter.end():]
     if relative.split("/")[0] in implementations[1:]:
+        language = None
         for number, line in enumerate(path.read_text().splitlines(), 1):
             for pattern, replacement in removed_apis.items():
                 if re.search(pattern, line):
                     issues.append(f"{relative}:{number}: {replacement}")
+            fence = re.match(r"^\s*(`{3,}|~{3,})\s*(\w*)", line)
+            if fence:
+                language = None if language else fence[2] or "text"
+            elif language in placeholder_arguments and placeholder_arguments[language].search(line):
+                issues.append(f"{relative}:{number}: pass the setting's value, or remove it with a `without_` method, not `None`, `Some()` or `nil`")
     text = prose(source, relative)
     if path in documentation and relative.split("/")[0] in implementations:
         area, _, page = relative.split("/", 2)

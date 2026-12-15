@@ -224,9 +224,9 @@ func (t *TextInput) Numeric() *TextInput { return t.Type(InputTypeNumeric) }
 func (t *TextInput) Integer() *TextInput { return t.Type(InputTypeInteger) }
 
 // MinValue sets the lowest number a numeric or integer input accepts, which
-// it also validates: a number, a callback that returns a number or nil for no
-// minimum, or an [filament.Expression] the browser follows. Steps count from it.
-func (t *TextInput) MinValue[V int | float64 | func(ctx *filament.Context) (*float64, error) | filament.Expression[float64]](min V) *TextInput {
+// it also validates: a number, a callback, or an [filament.Expression] the
+// browser follows. Steps count from it.
+func (t *TextInput) MinValue[V int | float64 | func(ctx *filament.Context) (float64, error) | filament.Expression[float64]](min V) *TextInput {
 	t.minValue = optionalNumber(min)
 
 	return t
@@ -234,7 +234,7 @@ func (t *TextInput) MinValue[V int | float64 | func(ctx *filament.Context) (*flo
 
 // MaxValue sets the highest number a numeric or integer input accepts, and
 // takes what MinValue takes.
-func (t *TextInput) MaxValue[V int | float64 | func(ctx *filament.Context) (*float64, error) | filament.Expression[float64]](max V) *TextInput {
+func (t *TextInput) MaxValue[V int | float64 | func(ctx *filament.Context) (float64, error) | filament.Expression[float64]](max V) *TextInput {
 	t.maxValue = optionalNumber(max)
 
 	return t
@@ -265,8 +265,12 @@ func optionalNumber(value any) filament.Prop[*float64] {
 		return filament.NewProp[*float64](&number)
 	case float64:
 		return filament.NewProp[*float64](&value)
-	case func(ctx *filament.Context) (*float64, error):
-		return filament.NewProp[*float64](value)
+	case func(ctx *filament.Context) (float64, error):
+		return filament.NewProp[*float64](func(ctx *filament.Context) (*float64, error) {
+			number, err := value(ctx)
+
+			return &number, err
+		})
 	case filament.Expression[float64]:
 		return filament.NewProp[*float64](filament.Expression[*float64](value))
 	}

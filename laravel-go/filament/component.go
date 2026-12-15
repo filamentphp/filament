@@ -57,7 +57,7 @@ func NewLeafComponentBase[Self any](self Self, kind string) ComponentBase[Self] 
 }
 
 // Subject replaces the inherited subject for this component and its children.
-// Entries read from the new root unless previewing form state. Pass nil to clear it.
+// Entries read from the new root unless previewing form state.
 func (c *ComponentBase[Self]) Subject(subject *Subject) Self {
 	c.subject = subjectSetting{set: true, value: subject}
 

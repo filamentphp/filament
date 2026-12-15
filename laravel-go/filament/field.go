@@ -272,7 +272,6 @@ func (f *FieldBase[Self]) Surface(name string, modal Surface) Self {
 }
 
 // Subject replaces the inherited subject for this field and its item schema.
-// Pass nil to clear it.
 func (f *FieldBase[Self]) Subject(subject *Subject) Self {
 	f.subject = subjectSetting{set: true, value: subject}
 

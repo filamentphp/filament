@@ -135,6 +135,27 @@ impl<T: Clone + Send + DeserializeOwned + 'static> Prop<T> {
     }
 }
 
+impl<T: Clone + DeserializeOwned + Send + 'static> Prop<T> {
+    /// The setting as one that may be unset, for a setter that takes the plain value of a
+    /// setting stored as an `Option`.
+    pub(crate) fn some(self) -> Prop<Option<T>> {
+        Prop(match self.0 {
+            Inner::Fixed(value) => Inner::Fixed(Some(value)),
+            Inner::Using(callback) => Inner::Using(Arc::new(move |context| {
+                let value = callback(context);
+                Box::pin(async move { value.await.map(Some) })
+            })),
+            Inner::Expression(node, _) => Inner::Expression(node, |value| {
+                serde_json::from_value(value).map_err(|error| {
+                    laravel::Error::msg(format!(
+                        "an expression's value doesn't fit its setting: {error}"
+                    ))
+                })
+            }),
+        })
+    }
+}
+
 impl Prop<String> {
     /// Keep a label in its owner's scope when rendering it on a descendant.
     pub(crate) async fn scoped(&self, context: &Context) -> laravel::Result<Self> {

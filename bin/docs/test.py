@@ -99,6 +99,14 @@ class DocumentationCheckTest(unittest.TestCase):
         self.write("laravel-rust/docs/03-schemas/02-expressions.md", "## Introduction\n\n```rust\nuse filament::forms::TextInput;\n\nTextInput::new(\"title\").live_on_blur(true)\n```\n")
         self.check(0)
 
+    def test_placeholder_setter_argument_is_rejected(self):
+        self.write("laravel-rust/docs/03-schemas/02-expressions.md", "## Introduction\n\n```rust\nTextEntry::new(\"title\")\n    .limit(None)\n```\n")
+        self.write("laravel-go/docs/03-schemas/02-expressions.md", "## Introduction\n\n```go\nforms.NewTextInput(\"title\").\n\tSubject(nil)\n\nreturn field.RequiredError(nil), nil\n```\n")
+        self.check(1, "laravel-rust/docs/03-schemas/02-expressions.md:9: pass the setting's value")
+        self.check(1, "laravel-go/docs/03-schemas/02-expressions.md:9: pass the setting's value")
+        result = subprocess.run(["python3", str(repository / "bin/docs/check.py"), str(self.root)], capture_output=True, text=True)
+        self.assertNotIn("02-expressions.md:11", result.stderr)
+
     def test_missing_frontmatter_title_is_rejected(self):
         (self.root / self.page).write_text("---\ntitle: \nother: value\n---\n\n" + self.source)
         self.check(1, "missing frontmatter title")

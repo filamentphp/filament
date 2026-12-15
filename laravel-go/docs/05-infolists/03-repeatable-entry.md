@@ -94,7 +94,7 @@ To build the headings on the server, pass a callback returning `([]schemas.Table
 
 <DynamicSetting language="go" methods="Table()" expressions="none" />
 
-Hidden components still occupy a cell. A different number of headings and components is an error. Filament checks fixed declarations at startup. If a callback builds the headings, Filament checks the fixed item schema when rendering, even for an empty collection. If a callback builds each row, Filament checks each rendered row. Pass a typed nil, `[]schemas.TableColumn(nil)`, or an empty list to `Table()` to return to the list layout.
+Hidden components still occupy a cell. A different number of headings and components is an error. Filament checks fixed declarations at startup. If a callback builds the headings, Filament checks the fixed item schema when rendering, even for an empty collection. If a callback builds each row, Filament checks each rendered row. Pass an empty list to `Table()` to return to the list layout.
 
 ## Reading a relationship
 
