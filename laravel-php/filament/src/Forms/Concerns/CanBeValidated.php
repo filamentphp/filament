@@ -178,7 +178,6 @@ trait CanBeValidated
 
     /**
      * @param  array<scalar | BackedEnum> | Arrayable<array-key, scalar | BackedEnum> | string | Closure | null  $values
-     * @param  bool | Closure  $condition
      */
     public function in(array | Arrayable | string | Closure | null $values, bool | Closure $condition = true): static
     {

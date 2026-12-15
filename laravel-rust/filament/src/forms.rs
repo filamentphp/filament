@@ -461,10 +461,10 @@ pub use form::{DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
 pub use repeater::{Repeater, RepeaterAction};
+pub use rule_shortcut::DateComparison;
 #[cfg(feature = "database")]
 #[doc(hidden)]
 pub use rule_shortcut::ModifyRule;
-pub use rule_shortcut::DateComparison;
 #[doc(hidden)]
 pub use rule_shortcut::RuleShortcut;
 pub use select::{Select, SelectDefault, SelectOption};

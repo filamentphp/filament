@@ -217,10 +217,12 @@ async fn shortcut_paths_resolve_relative_to_the_container_up_a_level_and_from_th
 
 #[laravel::test]
 async fn validation_messages_replace_a_shortcuts_message_by_its_rule_name() {
-    let form = Submitted::default().form().schema([TextInput::new("username")
-        .alpha_dash()
-        .starts_with(["user_"])
-        .validation_messages([("starts_with", "Start :attribute with user_.")])]);
+    let form = Submitted::default()
+        .form()
+        .schema([TextInput::new("username")
+            .alpha_dash()
+            .starts_with(["user_"])
+            .validation_messages([("starts_with", "Start :attribute with user_.")])]);
 
     assert_eq!(
         errors(form, json!({ "username": "admin" })).await,
@@ -252,7 +254,11 @@ async fn date_shortcuts_compare_with_a_field_or_a_fixed_date() {
     );
     // A value that isn't a date fails the rule, with its own message.
     assert_eq!(
-        errors(form(), json!({ "starts_on": "soon", "paid_at": "yesterday" })).await,
+        errors(
+            form(),
+            json!({ "starts_on": "soon", "paid_at": "yesterday" })
+        )
+        .await,
         json!({
             "starts_on": "The starts on field must be a date after or equal to 2027-01-01.",
             "paid_at": "The paid at field must be a date before 2027-01-01.",
@@ -328,7 +334,9 @@ async fn one_of_and_regex_replace_earlier_calls_and_run_before_other_rules() {
                 .alpha_dash()
                 .regex("^x")
                 .regex("^[a-z]+$"),
-            TextInput::new("status").one_of(["draft"]).one_of(["published"]),
+            TextInput::new("status")
+                .one_of(["draft"])
+                .one_of(["published"]),
         ])
     };
 
@@ -360,7 +368,11 @@ async fn distinct_compares_the_same_field_in_the_repeaters_other_items() {
                     ),
                     Select::new("roles")
                         .multiple(true)
-                        .options([("admin", "Admin"), ("editor", "Editor"), ("viewer", "Viewer")])
+                        .options([
+                            ("admin", "Admin"),
+                            ("editor", "Editor"),
+                            ("viewer", "Viewer"),
+                        ])
                         .distinct()
                         .validation_messages([("distinct", "Each role belongs to one member.")])
                         .into(),

@@ -9,17 +9,17 @@ use std::sync::Arc;
 
 use bigdecimal::BigDecimal;
 use laravel::hash::Password;
-use laravel::time::Timestamp;
-use laravel::time::civil::Date;
 #[cfg(feature = "database")]
 use laravel::model::{Column, Model};
+use laravel::time::Timestamp;
+use laravel::time::civil::Date;
+use laravel::time::tz::Offset;
 #[cfg(feature = "database")]
 use laravel::validation::{DatabaseRules, Exists, Unique};
 use laravel::validation::{
     Field as RuleField, InputValue, Message, Rule, RuleError, RuleValue, Rules, ValidationError,
     ValidationRule,
 };
-use laravel::time::tz::Offset;
 use laravel_http::http::identity::Identify;
 #[cfg(feature = "database")]
 use serde::de::DeserializeOwned;
@@ -279,11 +279,13 @@ impl RuleShortcut {
             let rule = rule.clone();
             let modify = modify.clone();
             async move {
-                Ok(vec![match modify {
-                    Some(modify) => modify(rule, context).await?,
-                    None => rule,
-                }
-                .into()])
+                Ok(vec![
+                    match modify {
+                        Some(modify) => modify(rule, context).await?,
+                        None => rule,
+                    }
+                    .into(),
+                ])
             }
         })
     }
@@ -317,7 +319,10 @@ impl RuleShortcut {
         .await?;
 
         Ok(match message {
-            Some(message) => rules.into_iter().map(|rule| rule.message(&message)).collect(),
+            Some(message) => rules
+                .into_iter()
+                .map(|rule| rule.message(&message))
+                .collect(),
             None => rules,
         })
     }
@@ -462,7 +467,10 @@ struct Distinct {
 }
 
 impl ValidationRule for Distinct {
-    fn validate(&self, field: &RuleField<'_>) -> impl Future<Output = Result<(), RuleError>> + Send {
+    fn validate(
+        &self,
+        field: &RuleField<'_>,
+    ) -> impl Future<Output = Result<(), RuleError>> + Send {
         future::ready(self.check(field))
     }
 }
@@ -490,7 +498,9 @@ impl Distinct {
                 .iter()
                 .filter(|(item, _)| *item != key)
                 .filter_map(|(_, item)| match item {
-                    Value::Object(item) => Some(get_path(item, path).cloned().unwrap_or(Value::Null)),
+                    Value::Object(item) => {
+                        Some(get_path(item, path).cloned().unwrap_or(Value::Null))
+                    }
                     _ => None,
                 })
                 .collect(),
@@ -505,7 +515,10 @@ impl Distinct {
                         "distinct.only_one_must_be_selected",
                         "Only one :attribute field must be selected.",
                     ))
-                } else if !selected && !sibling_selected && !siblings.is_empty() && self.target.required
+                } else if !selected
+                    && !sibling_selected
+                    && !siblings.is_empty()
+                    && self.target.required
                 {
                     Some(self.target.message(
                         "distinct.must_be_selected",
@@ -949,7 +962,10 @@ macro_rules! __database_rule_builders {
             /// [`unique_validation_ignores_record_by_default(false)`](Self::unique_validation_ignores_record_by_default).
             #[must_use]
             #[track_caller]
-            pub fn unique<M, C>(mut self, column: $crate::__private::laravel::model::Column<M, C>) -> Self
+            pub fn unique<M, C>(
+                mut self,
+                column: $crate::__private::laravel::model::Column<M, C>,
+            ) -> Self
             where
                 M: $crate::__private::laravel::model::Model,
                 C: $crate::__private::serde::de::DeserializeOwned
@@ -965,21 +981,32 @@ macro_rules! __database_rule_builders {
             /// filter the rows it checks.
             #[must_use]
             #[track_caller]
-            pub fn unique_using<M, C, F, Fut>(mut self, column: $crate::__private::laravel::model::Column<M, C>, modify: F) -> Self
+            pub fn unique_using<M, C, F, Fut>(
+                mut self,
+                column: $crate::__private::laravel::model::Column<M, C>,
+                modify: F,
+            ) -> Self
             where
                 M: $crate::__private::laravel::model::Model,
                 C: $crate::__private::serde::de::DeserializeOwned
                     + Into<$crate::__private::laravel::db::Value<'static>>,
-                F: Fn($crate::__private::laravel::validation::Unique, $crate::Context) -> Fut + Send + Sync + 'static,
+                F: Fn($crate::__private::laravel::validation::Unique, $crate::Context) -> Fut
+                    + Send
+                    + Sync
+                    + 'static,
                 Fut: std::future::Future<
-                        Output = $crate::__private::laravel::Result<$crate::__private::laravel::validation::Unique>,
+                        Output = $crate::__private::laravel::Result<
+                            $crate::__private::laravel::validation::Unique,
+                        >,
                     > + Send
                     + 'static,
             {
                 $crate::forms::Field::base_mut(&mut self).add_rule_shortcut(
                     $crate::__private::RuleShortcut::unique(
                         column,
-                        Some(std::sync::Arc::new(move |rule, context| Box::pin(modify(rule, context)))),
+                        Some(std::sync::Arc::new(move |rule, context| {
+                            Box::pin(modify(rule, context))
+                        })),
                     ),
                 );
                 self
@@ -989,7 +1016,8 @@ macro_rules! __database_rule_builders {
             /// the subject is the column's model, `true` until it's set.
             #[must_use]
             pub fn unique_validation_ignores_record_by_default(mut self, condition: bool) -> Self {
-                $crate::forms::Field::base_mut(&mut self).unique_validation_ignores_record = condition;
+                $crate::forms::Field::base_mut(&mut self).unique_validation_ignores_record =
+                    condition;
                 self
             }
 
@@ -997,7 +1025,10 @@ macro_rules! __database_rule_builders {
             /// `Category::id`, with Laravel's `exists` rule.
             #[must_use]
             #[track_caller]
-            pub fn exists<M, C>(mut self, column: $crate::__private::laravel::model::Column<M, C>) -> Self
+            pub fn exists<M, C>(
+                mut self,
+                column: $crate::__private::laravel::model::Column<M, C>,
+            ) -> Self
             where
                 M: $crate::__private::laravel::model::Model,
                 C: $crate::__private::serde::de::DeserializeOwned
@@ -1012,21 +1043,32 @@ macro_rules! __database_rule_builders {
             /// `modify`, as [`unique_using()`](Self::unique_using) changes its builder.
             #[must_use]
             #[track_caller]
-            pub fn exists_using<M, C, F, Fut>(mut self, column: $crate::__private::laravel::model::Column<M, C>, modify: F) -> Self
+            pub fn exists_using<M, C, F, Fut>(
+                mut self,
+                column: $crate::__private::laravel::model::Column<M, C>,
+                modify: F,
+            ) -> Self
             where
                 M: $crate::__private::laravel::model::Model,
                 C: $crate::__private::serde::de::DeserializeOwned
                     + Into<$crate::__private::laravel::db::Value<'static>>,
-                F: Fn($crate::__private::laravel::validation::Exists, $crate::Context) -> Fut + Send + Sync + 'static,
+                F: Fn($crate::__private::laravel::validation::Exists, $crate::Context) -> Fut
+                    + Send
+                    + Sync
+                    + 'static,
                 Fut: std::future::Future<
-                        Output = $crate::__private::laravel::Result<$crate::__private::laravel::validation::Exists>,
+                        Output = $crate::__private::laravel::Result<
+                            $crate::__private::laravel::validation::Exists,
+                        >,
                     > + Send
                     + 'static,
             {
                 $crate::forms::Field::base_mut(&mut self).add_rule_shortcut(
                     $crate::__private::RuleShortcut::exists(
                         column,
-                        Some(std::sync::Arc::new(move |rule, context| Box::pin(modify(rule, context)))),
+                        Some(std::sync::Arc::new(move |rule, context| {
+                            Box::pin(modify(rule, context))
+                        })),
                     ),
                 );
                 self

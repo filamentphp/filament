@@ -3256,18 +3256,20 @@ async fn unique_ignores_the_subjects_record_unless_turned_off() {
     for ignores in [true, false] {
         let selected = Arc::new(AtomicU64::new(0));
         let editing = Arc::clone(&selected);
-        let app = common::configure([Panel::new("admin").pages([Page::new("settings")
-            .content([Form::new("settings")
-                .subject(Subject::of::<Article>().resolve_using(move |_| {
-                    let selected = editing.load(Ordering::SeqCst);
-                    async move { Article::find_or_fail(selected).await }
-                }))
-                .persistence(mapping())
-                .schema([TextInput::new(Article::title)
-                    .unique(Article::title)
-                    .unique_validation_ignores_record_by_default(ignores)])])])])
-        .with_migrations(migrations())
-        .create();
+        let app =
+            common::configure([Panel::new("admin").pages([Page::new("settings").content([
+                Form::new("settings")
+                    .subject(Subject::of::<Article>().resolve_using(move |_| {
+                        let selected = editing.load(Ordering::SeqCst);
+                        async move { Article::find_or_fail(selected).await }
+                    }))
+                    .persistence(mapping())
+                    .schema([TextInput::new(Article::title)
+                        .unique(Article::title)
+                        .unique_validation_ignores_record_by_default(ignores)]),
+            ])])])
+            .with_migrations(migrations())
+            .create();
         app.scope(async || {
             Article::create()
                 .title("Taken")

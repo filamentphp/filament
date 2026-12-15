@@ -841,7 +841,9 @@ impl Form {
                         .unwrap_or_default()
                         .snake()
                         .replace('_', " ");
-                    let value = get_path(&checked, &absolute).cloned().unwrap_or(Value::Null);
+                    let value = get_path(&checked, &absolute)
+                        .cloned()
+                        .unwrap_or(Value::Null);
                     named.push((key.clone(), label, value));
                     key
                 })

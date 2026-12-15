@@ -159,7 +159,8 @@ impl TextInput {
     /// Laravel's `current_password` rule. Guests fail.
     #[must_use]
     pub fn current_password(mut self) -> Self {
-        self.field.add_rule_shortcut(RuleShortcut::current_password());
+        self.field
+            .add_rule_shortcut(RuleShortcut::current_password());
         self
     }
 

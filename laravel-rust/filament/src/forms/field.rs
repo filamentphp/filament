@@ -508,7 +508,11 @@ impl FieldBase {
     #[doc(hidden)]
     pub fn set_regex(&mut self, shortcut: RuleShortcut) {
         self.rules.retain(|rules| !rules.is_shortcut("regex"));
-        let position = usize::from(self.rules.first().is_some_and(|rules| rules.is_shortcut("in")));
+        let position = usize::from(
+            self.rules
+                .first()
+                .is_some_and(|rules| rules.is_shortcut("in")),
+        );
         self.rules.insert(position, FieldRules::Shortcut(shortcut));
     }
 
