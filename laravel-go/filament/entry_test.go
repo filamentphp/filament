@@ -961,8 +961,7 @@ func TestEntriesSupplyTheSameItemDefaultsWhenRenderingAndCallingRepeaterMethods(
 
 func TestEntriesDoNotEvaluateStateBeforeRecordAuthorization(t *testing.T) {
 	calls := 0
-	client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
-		RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &persistedArticle{Title: "Private"}, nil }).
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) { return &persistedArticle{Title: "Private"}, nil })).Persistence(filament.NewModelPersistence[persistedArticle]().
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error {
 			return web.Errorf(http.StatusForbidden, "Cannot read this article")
 		})).Schema([]filament.Component{
@@ -1036,11 +1035,10 @@ func TestEntriesKeepTheirScopeWhenPersistenceLoadsAndReconstructsRelatedItems(t 
 					return item, err
 				})
 			}
-			client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
-				RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
-					record, err := model.Find[persistedArticle](ctx, article.ID)
-					return &record, err
-				}).AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
+			client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+				record, err := model.Find[persistedArticle](ctx, article.ID)
+				return &record, err
+			})).Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
 				Schema(filament.NewSchema([]filament.Component{notes}).Subject(filament.NewMapSubject(map[string]any{"plan": "Root"}))))
 			if err := model.Create(client.Context(), &article); err != nil {
 				t.Fatal(err)
@@ -1078,11 +1076,10 @@ func TestEntriesReadEachRelatedItemAndItsImmediateOwnerInsteadOfFormValues(t *te
 			return fmt.Sprintf("%s: %v", owner.Title, ctx.EntryState()), nil
 		})
 	client := newPage(t, forms.NewForm("form").
-		Persistence(filament.NewModelPersistence[persistedArticle]().
-			RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
-				record, err := model.Find[persistedArticle](ctx, article.ID)
-				return &record, err
-			}).AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
+		Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+			record, err := model.Find[persistedArticle](ctx, article.ID)
+			return &record, err
+		})).Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
 		Schema([]filament.Component{
 			forms.NewTextInput("title").Live(true),
 			forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").

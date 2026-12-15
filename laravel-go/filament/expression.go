@@ -30,6 +30,7 @@ type Expression[T any] struct{ node *expressionNode }
 
 type anyExpression interface {
 	entrySetting() entrySetting
+	binding() *expressionNode
 }
 
 // Entries need the same conversion to `T` for both the server result and

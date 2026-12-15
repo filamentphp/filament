@@ -70,8 +70,10 @@ func (f *FormBase[Self]) Subject(subject *Subject) Self {
 }
 
 // Persistence loads and saves the mapped root and owned related records in
-// one transaction. Each form remains independent. Use it instead of Subject,
-// FillUsing and SubmitUsing, which remain available for manual and data-only forms.
+// one transaction. Each form remains independent. The form's Subject supplies
+// an existing root record, whose read access the persistence authorizes;
+// without one, or with a type-only subject, the form creates a record.
+// FillUsing and SubmitUsing remain available for manual and data-only forms.
 func (f *FormBase[Self]) Persistence[T any](persistence *ModelPersistence[T]) Self {
 	f.persistence = persistence.form()
 
@@ -81,14 +83,23 @@ func (f *FormBase[Self]) Persistence[T any](persistence *ModelPersistence[T]) Se
 func (f *formSettings) bound(ctx context.Context, key string) (*Context, error) {
 	here := rootPersistenceContext(newContext(ctx, nil))
 	if f.persistence != nil {
-		if f.subject.set || f.fillUsing != nil || f.submitUsing != nil {
-			return nil, errors.New("filament: persistence cannot be combined with a form's subject, fill or submit handler")
+		if f.fillUsing != nil || f.submitUsing != nil {
+			return nil, errors.New("filament: persistence cannot be combined with a form's fill or submit handler")
 		}
 		if err := f.persistence.check(); err != nil {
 			return nil, err
 		}
 
-		return (subjectSetting{set: true, value: f.persistence.subject}).context(here, key)
+		setting := subjectSetting{set: true, value: f.persistence.subject}
+		if f.subject.set {
+			if f.subject.value == nil || f.subject.value.subjectType != f.persistence.subject.subjectType {
+				return nil, errors.New("filament: a persistent form's subject must have the persistence model's type")
+			}
+			setting = f.subject
+		}
+		setting.authorize = f.persistence.authorizeRead
+
+		return setting.context(here, key)
 	}
 
 	return f.subject.context(here, key)

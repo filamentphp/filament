@@ -1645,7 +1645,7 @@ fn check_relationship(
         Inner::Form(_) => false,
     } {
         match &*component.0 {
-            Inner::Node(node) if node.state_path.as_deref().is_none_or(str::is_empty) => {
+            Inner::Node(node) if node.nested_state_path().is_none_or(str::is_empty) => {
                 return Err(laravel::Error::msg(
                     "a singular relationship requires a state path",
                 ));
@@ -1687,7 +1687,7 @@ async fn walk_node(
     mode: Mode<'_>,
 ) -> laravel::Result<()> {
     let key = node.key.as_deref().filter(|key| !key.is_empty());
-    let state_path = node.state_path.as_deref().filter(|path| !path.is_empty());
+    let state_path = node.nested_state_path().filter(|path| !path.is_empty());
     let mut inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
     let inner_state = state_path.map_or_else(|| state.to_vec(), |path| with(state, path));
     let absolute = key.map(|_| inner_keys.join("."));

@@ -345,6 +345,10 @@ pub struct FieldBase {
     pub submitted_when_hidden: Prop<bool>,
     #[doc(hidden)]
     pub submitted_when_disabled: Prop<bool>,
+    /// The value given to `default()`, or `None` for the field's own default. Boxed, since
+    /// few fields set one.
+    #[doc(hidden)]
+    pub default: Option<Box<Prop<Value>>>,
     #[doc(hidden)]
     pub fill_using: Option<FieldTransform>,
     #[doc(hidden)]
@@ -410,6 +414,7 @@ impl FieldBase {
             submitted: Prop::fixed(true),
             submitted_when_hidden: Prop::fixed(false),
             submitted_when_disabled: Prop::fixed(false),
+            default: None,
             fill_using: None,
             submit_using: None,
             store_uploads: None,
@@ -805,8 +810,9 @@ impl dyn Field {
         }
     }
 
-    /// The value the field starts with, for its place in `context` and `state`: no items for
-    /// a field with items.
+    /// The value the field starts with, for its place in `context` and `state`: the value given
+    /// to `default()` converted for the browser, or the field's own default. A field with items
+    /// starts with none.
     pub(crate) async fn default(
         &self,
         context: &Context,
@@ -816,8 +822,18 @@ impl dyn Field {
             return Ok(Value::Object(Map::new()));
         }
 
-        self.default_state(&context.with_state(state.snapshot()))
-            .await
+        let context = context.with_state(state.snapshot());
+        match &self.base().default {
+            Some(default) => {
+                let value = default.resolve(&context).await?;
+                // `fill_using()` transforms the raw value, and the form normalizes its result.
+                if self.base().fill_using.is_some() {
+                    return Ok(value);
+                }
+                self.browser_state(&context, value).await
+            }
+            None => self.default_state(&context).await,
+        }
     }
 
     /// The value the browser holds for the field: a field with items holds its item keys in

@@ -1,6 +1,10 @@
 package filament
 
-import "slices"
+import (
+	"slices"
+
+	"go.laravel.com/db"
+)
 
 // componentSettings are what every component that isn't a field or a form
 // may have, which the page reads to walk, render and address it.
@@ -8,6 +12,7 @@ type componentSettings struct {
 	surfaces              surfaceSet
 	key                   string
 	statePath             string
+	statePathSet          bool
 	columnSpan            wireColumnSpan
 	schema                Prop[*Schema]
 	childLayout           schemaLayoutOverrides
@@ -59,11 +64,16 @@ func (c *ComponentBase[Self]) Subject(subject *Subject) Self {
 	return c.self
 }
 
-// Relationship loads and saves an owned singular relationship at StatePath.
-// Parent is explicit because the native model APIs require its static type.
-// An optional policy adds checks or custom persistence within the form's authorization.
+// Relationship loads and saves an owned singular relationship at StatePath,
+// which defaults to the relationship's column name, such as `metadata` for
+// "Metadata". Parent is explicit because the native model APIs require its
+// static type. An optional policy adds checks or custom persistence within
+// the form's authorization.
 func (c *ComponentBase[Self]) Relationship[Parent, Related any](name string, policies ...*ModelPersistence[Related]) Self {
 	c.relationship = newRelationship[Parent, Related](name, policies, false)
+	if !c.statePathSet {
+		c.statePath = db.ColumnName(name)
+	}
 
 	return c.self
 }
@@ -96,6 +106,7 @@ func (c *ComponentBase[Self]) Key(key string) Self {
 // start again where the subject is bound.
 func (c *ComponentBase[Self]) StatePath(path string) Self {
 	c.statePath = path
+	c.statePathSet = true
 
 	return c.self
 }

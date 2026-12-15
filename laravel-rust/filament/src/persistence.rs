@@ -29,7 +29,11 @@ type Save = dyn Fn(
 
 #[derive(Clone)]
 pub(crate) struct PersistentForm {
+    /// The subject of a form without its own `subject()`: the model's type, for creating.
     pub subject: Subject,
+    pub model: std::any::TypeId,
+    /// Checks the bound root record and authorizes reading it.
+    pub authorize_read: Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>,
     pub check: Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>,
     pub load: Arc<dyn Fn(Context, Schema) -> CallbackFuture<Value> + Send + Sync>,
     pub save: Arc<Save>,

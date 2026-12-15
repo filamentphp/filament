@@ -54,6 +54,9 @@ func (s *Subject) ResolveUsing[T any](resolve func(ctx *Context) (*T, error)) *S
 type subjectSetting struct {
 	set   bool
 	value *Subject
+	// authorize checks each instance the resolver returns, such as a
+	// persistent form's read access to its root record.
+	authorize func(*Context, any) error
 }
 
 type subjectScope struct {
@@ -121,9 +124,15 @@ func (s subjectSetting) context(ctx *Context, address string) (*Context, error) 
 		scope = &subjectScope{subjectType: configuration.subjectType, parent: ctx.subject}
 	}
 	if configuration.resolve != nil {
-		instance, err := configuration.resolve(newContext(ctx, ctx.State))
+		resolving := newContext(ctx, ctx.State)
+		instance, err := configuration.resolve(resolving)
 		if err != nil {
 			return nil, err
+		}
+		if s.authorize != nil {
+			if err := s.authorize(resolving, instance); err != nil {
+				return nil, err
+			}
 		}
 		scope.instance = instance
 		scope.resolution++

@@ -8,7 +8,7 @@
 //! [`field_builders!`](crate::field_builders), as Filament's own fields do.
 
 /// Adds the builder methods that every field has to the [`Field`] type `$field`, which keeps
-/// what they set in its [`FieldBase`]: `key()`, `column_span()`, `column_span_full()`,
+/// what they set in its [`FieldBase`]: `key()`, `default()`, `column_span()`, `column_span_full()`,
 /// `label()`, `helper_text()`, `required()`,
 /// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `submit_using()`,
 /// `after_state_updated()`, `live()`, the partial renders, `max_items_for_processing()`, `validated()`, `rules()`,
@@ -21,6 +21,20 @@
 #[macro_export]
 macro_rules! field_builders {
     ($field:ty) => {
+        $crate::field_builders!($field, own_default);
+        impl $field {
+            /// Sets the value the field starts with when the form has none: a value, or a
+            /// closure that works it out from the [`Context`]($crate::Context), such as from the
+            /// user's settings. The field converts it as it converts a loaded value.
+            #[must_use]
+            pub fn default(mut self, value: impl Into<$crate::props::Prop<$crate::__private::serde_json::Value>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).default = Some(Box::new(value.into()));
+                self
+            }
+        }
+    };
+    // For a field with its own typed `default()`, such as a text input's.
+    ($field:ty, own_default) => {
         $crate::__persistence_field_builders!($field);
         impl $field {
             /// Replaces or removes a named modal owned by the field.

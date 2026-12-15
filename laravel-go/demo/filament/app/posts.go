@@ -40,8 +40,9 @@ func posts() *filament.Page {
 
 					return nil
 				})
+			subject := filament.NewSubject[models.Post]()
 			if selected := ctx.Request().Session().Get(continuation); selected != nil {
-				persistence.RecordUsing(func(ctx *filament.Context) (*models.Post, error) {
+				subject.ResolveUsing(func(ctx *filament.Context) (*models.Post, error) {
 					post, err := model.Query[models.Post]().Where("user_id", "=", models.CurrentUser(ctx).ID).Find(ctx, selected)
 					if err != nil {
 						return nil, err
@@ -52,7 +53,7 @@ func posts() *filament.Page {
 			}
 
 			return []filament.Component{
-				forms.NewForm("post").Persistence(persistence).
+				forms.NewForm("post").Subject(subject).Persistence(persistence).
 					SubmitActionLabel("Save post").
 					Schema([]filament.Component{
 						forms.NewTextInput("headline").Attribute("title").Required(true).MaxLength(255),

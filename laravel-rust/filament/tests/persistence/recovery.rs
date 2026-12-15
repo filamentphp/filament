@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Relationship};
 use filament::schemas::{Component, Section};
-use filament::{Context, Page, Panel};
+use filament::{Context, Page, Panel, Subject};
 use laravel::model::UpdateBuilder;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -193,17 +193,14 @@ async fn late_database_and_custom_save_failures_roll_back_the_whole_tree_and_all
         };
         let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
             Form::new("edit")
-                .persistence(
-                    mapping()
-                        .record_using(move |_| {
-                            let selected = editing.load(Ordering::SeqCst);
-                            async move { Article::find_or_fail(selected).await }
-                        })
-                        .after_save(move |_| {
-                            continuation.fetch_add(1, Ordering::SeqCst);
-                            async { Ok(()) }
-                        }),
-                )
+                .subject(Subject::of::<Article>().resolve_using(move |_| {
+                    let selected = editing.load(Ordering::SeqCst);
+                    async move { Article::find_or_fail(selected).await }
+                }))
+                .persistence(mapping().after_save(move |_| {
+                    continuation.fetch_add(1, Ordering::SeqCst);
+                    async { Ok(()) }
+                }))
                 .schema(owned_fields(details)),
         ])])])
         .with_migrations(migrations())
@@ -249,17 +246,14 @@ async fn a_reused_persistent_form_rejects_stale_related_selectors_after_switchin
     let continuation = Arc::clone(&after_save);
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
         Form::new("edit")
-            .persistence(
-                mapping()
-                    .record_using(move |_| {
-                        let selected = editing.load(Ordering::SeqCst);
-                        async move { Article::find_or_fail(selected).await }
-                    })
-                    .after_save(move |_| {
-                        continuation.fetch_add(1, Ordering::SeqCst);
-                        async { Ok(()) }
-                    }),
-            )
+            .subject(Subject::of::<Article>().resolve_using(move |_| {
+                let selected = editing.load(Ordering::SeqCst);
+                async move { Article::find_or_fail(selected).await }
+            }))
+            .persistence(mapping().after_save(move |_| {
+                continuation.fetch_add(1, Ordering::SeqCst);
+                async { Ok(()) }
+            }))
             .schema(owned_fields(ModelPersistence::new())),
     ])])])
     .with_migrations(migrations())

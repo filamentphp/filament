@@ -77,7 +77,7 @@ pub struct TextInput {
     pub(super) step: Prop<f64>,
 }
 
-field_builders!(TextInput);
+field_builders!(TextInput, own_default);
 
 impl TextInput {
     /// Creates a text input for the form value `name`. Until [`TextInput::label`] sets one, its

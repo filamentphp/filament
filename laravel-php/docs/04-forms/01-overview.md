@@ -181,12 +181,16 @@ TextInput::make('support_email')
 
 You may set the value a field starts with when the form's fill has none using the `default()` method:
 
+<DynamicSetting language="php" methods="default()" expressions="server" />
+
 ```php
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('site_name')
     ->default('Acme Inc.');
 ```
+
+Fields with items, such as repeaters, don't accept a default yet.
 
 To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 

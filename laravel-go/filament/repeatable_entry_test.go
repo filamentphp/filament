@@ -70,9 +70,8 @@ func TestRepeatableEntriesScopeDynamicSchemasToSortedMapItemsWithoutPublishingTh
 func TestRepeatableEntriesKeepNativeRelatedRecordsAndTheirOwnerInPersistentForms(t *testing.T) {
 	article := persistedArticle{Title: "Launch", Owner: "private-owner"}
 	var queries, schemas int
-	client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
-		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
-		RecordUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
 		Schema([]filament.Component{
 			forms.NewTextInput("title"),
 			infolists.NewRepeatableEntry("notes").State(func(ctx *filament.Context) (any, error) {

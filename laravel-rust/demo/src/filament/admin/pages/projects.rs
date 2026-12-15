@@ -2,7 +2,7 @@ use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::schemas::{Component, Section, Text};
-use filament::{Context, Page};
+use filament::{Context, Page, Subject};
 
 use crate::models::{Project, ProjectBrief, Task};
 
@@ -22,7 +22,7 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
         owner
     });
     let authorized_owner = owner.clone();
-    let mut persistence = ModelPersistence::<Project>::new()
+    let persistence = ModelPersistence::<Project>::new()
         .value(Project::owner, owner.clone())
         .authorize_using(move |context: Context, _| {
             let owner = authorized_owner.clone();
@@ -42,8 +42,9 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
             Ok(())
         });
 
+    let mut subject = Subject::of::<Project>();
     if let Some(selected) = session.get::<u64>("project-id") {
-        persistence = persistence.record_using(move |_: Context| {
+        subject = subject.resolve_using(move |_: Context| {
             let owner = owner.clone();
             async move {
                 let project = Project::query()
@@ -57,6 +58,7 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
 
     Ok(vec![
         Form::new("project")
+            .subject(subject)
             .persistence(persistence)
             .submit_action_label("Save project")
             .schema([

@@ -205,6 +205,22 @@ async fn a_custom_field_renders_with_every_fields_props_and_its_own() {
 }
 
 #[laravel::test]
+async fn a_custom_field_starts_with_its_default_converted_for_the_browser() {
+    let app = common::form_app(Form::new("settings").schema([
+        Rating::new("score").default(4.0),
+        Rating::new("bonus").default(|context: Context| async move {
+            Ok(Value::from(context.get_string("missing").map_or(2, |_| 9)))
+        }),
+        Rating::new("unset"),
+    ]));
+
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.props.state",
+        json!({ "score": 4, "bonus": 2, "unset": null }),
+    );
+}
+
+#[laravel::test]
 async fn a_custom_field_validates_and_converts_its_value() {
     let submitted = Submitted::default();
     let app = common::form_app(form(&submitted));

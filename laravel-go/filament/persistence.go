@@ -35,7 +35,6 @@ const (
 // ModelPersistence supplies an opt-in model policy. The schema declares the fields
 // and owned relationships to load and write. Each Form owns its own root.
 type ModelPersistence[T any] struct {
-	resolve       func(*Context) (*T, error)
 	authorize     func(*Context, PersistenceOperation) error
 	attributes    []persistenceAttribute
 	related       []persistedRelation[T]
@@ -61,14 +60,6 @@ func NewModelPersistence[T any]() *ModelPersistence[T] {
 	return &ModelPersistence[T]{}
 }
 
-// RecordUsing selects an existing root through an application-scoped lookup.
-// A lookup error or nil result never becomes a request to create a record.
-func (p *ModelPersistence[T]) RecordUsing(resolve func(ctx *Context) (*T, error)) *ModelPersistence[T] {
-	p.resolve = resolve
-
-	return p
-}
-
 // AuthorizeUsing authorizes each operation with its existing Record, if any.
 // For related models, ParentSubject supplies the immediate owner. The callback
 // may run more than once and must not write data.
@@ -79,8 +70,9 @@ func (p *ModelPersistence[T]) AuthorizeUsing(authorize func(ctx *Context, operat
 }
 
 // Value supplies a server-controlled column value without exposing it in
-// state. It takes a fixed value or func(*Context) (any, error), and replaces
-// a mapped value of the same column, if any.
+// state. It takes a fixed value, a func(*Context) (any, error) or an
+// [Expression], which the server evaluates against the submitted state when
+// saving, and replaces a mapped value of the same column, if any.
 // Repeated calls for the same column replace the previous value or callback.
 func (p *ModelPersistence[T]) Value(column string, value any) *ModelPersistence[T] {
 	for index, attribute := range p.attributes {
@@ -310,34 +302,21 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 	configuration := *p
 	p = &configuration
 	p.root = true
-	subject := NewSubject[T]()
-	if p.resolve != nil {
-		subject.ResolveUsing(func(ctx *Context) (*T, error) {
-			record, err := p.resolve(ctx)
-			if err != nil {
-				return nil, err
-			}
-			if record == nil {
-				return nil, errors.New("filament: an existing-record resolver returned nil")
-			}
-			if err := p.authorizeRecord(recordContext(rootPersistenceContext(ctx), record), PersistenceOperationRead); err != nil {
-				return nil, err
-			}
-
-			return record, nil
-		})
+	authorizeRead := func(ctx *Context, record any) error {
+		return p.authorizeRecord(recordContext(rootPersistenceContext(ctx), record.(*T)), PersistenceOperationRead)
 	}
 
 	return &persistentForm{
-		subject: subject,
-		check:   p.check,
+		subject:       NewSubject[T](),
+		check:         p.check,
+		authorizeRead: authorizeRead,
 		read: func(ctx *Context) error {
 			record, err := ctx.Subject[T]()
 			if err != nil || record == nil {
 				return err
 			}
 
-			return p.authorizeRecord(recordContext(rootPersistenceContext(ctx), record), PersistenceOperationRead)
+			return authorizeRead(ctx, record)
 		},
 		save: func(ctx *Context, declared []Component) error {
 			if err := p.check(); err != nil {
@@ -464,8 +443,8 @@ func (t *tree) checkRelationshipPaths(start int) error {
 }
 
 func (p *ModelPersistence[T]) checkChild() error {
-	if p.resolve != nil || p.afterSave != nil {
-		return errors.New("filament: related persistence cannot configure a root resolver or AfterSave hook")
+	if p.afterSave != nil {
+		return errors.New("filament: related persistence cannot configure an AfterSave hook")
 	}
 
 	return p.check()
@@ -535,12 +514,19 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 				value, present := getPath(values, attribute.path)
 				if serverOnly {
 					value, present = attribute.value, true
-					if callback, ok := value.(func(*Context) (any, error)); ok {
+					switch setting := value.(type) {
+					case func(*Context) (any, error):
 						var err error
-						value, err = callback(ctx)
+						value, err = setting(ctx)
 						if err != nil {
 							return nil, err
 						}
+					case anyExpression:
+						// The submitted values were already filtered, so read
+						// them as a callback would, without browser masking.
+						here := *ctx
+						here.where.tree = nil
+						value = setting.binding().evaluate(&here)
 					}
 				}
 				if !present {
@@ -641,10 +627,12 @@ func (p *ModelPersistence[T]) authorizeRecord(ctx *Context, operation Persistenc
 }
 
 type persistentForm struct {
-	subject *Subject
-	check   func() error
-	read    func(*Context) error
-	save    func(*Context, []Component) error
+	// subject is the type-only default for a form without its own Subject.
+	subject       *Subject
+	check         func() error
+	authorizeRead func(*Context, any) error
+	read          func(*Context) error
+	save          func(*Context, []Component) error
 }
 
 type persistenceAttribute struct {
@@ -1103,7 +1091,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 							if _, present := getPath(state, join(base, path)); present {
 								continue
 							}
-							value, err := field.DefaultState(here)
+							value, err := settings.defaultState(field, here)
 							if err != nil {
 								return err
 							}

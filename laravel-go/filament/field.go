@@ -234,6 +234,8 @@ type fieldSettings struct {
 	attributeName            Prop[string]
 	messages                 Prop[map[string]string]
 	validated                Prop[bool]
+	fieldDefault             Prop[any]
+	hasDefault               bool
 	fillUsing                func(ctx *Context, value any) (any, error)
 	submitUsing              func(ctx *Context, value any) (any, error)
 	afterUpdated             func(ctx *Context) error
@@ -654,6 +656,25 @@ func (f *FieldBase[Self]) Node() Node {
 	return Node{Type: f.kind}
 }
 
+// Default sets the value the field starts with when the form has none: a
+// fixed value, a func(ctx *Context) (any, error), or an [Expression] the
+// server evaluates. The form converts it with BrowserState, as it does a
+// filled value, instead of using DefaultState. A field with items doesn't
+// support it yet.
+func (f *FieldBase[Self]) Default(value any) Self {
+	switch value := value.(type) {
+	case func(*Context) (any, error):
+		f.fieldDefault = Prop[any]{using: value}
+	case anyExpression:
+		f.fieldDefault = Prop[any]{expr: value.binding()}
+	default:
+		f.fieldDefault = fixed(value)
+	}
+	f.hasDefault = true
+
+	return f.self
+}
+
 // DefaultState returns nil, the value a field starts with by default.
 func (f *FieldBase[Self]) DefaultState(*Context) (any, error) { return nil, nil }
 
@@ -871,7 +892,7 @@ func (f *formField) defaultValue(ctx context.Context, state *FormState) (any, er
 	if f.ItemSchema() != nil {
 		value = []any{}
 	} else {
-		value, err = f.DefaultState(newContext(ctx, state))
+		value, err = f.defaultState(f.Field, newContext(ctx, state))
 	}
 	if err != nil {
 		return nil, err
@@ -883,6 +904,15 @@ func (f *formField) defaultValue(ctx context.Context, state *FormState) (any, er
 	}
 
 	return f.toBrowser(ctx, state, value)
+}
+
+// defaultState returns Default's value, if set, or else field's DefaultState.
+func (f *fieldSettings) defaultState(field Field, ctx *Context) (any, error) {
+	if f.hasDefault {
+		return f.fieldDefault.resolve(ctx, ctx.State)
+	}
+
+	return field.DefaultState(ctx)
 }
 
 func (f *formField) fillValue(ctx context.Context, state *FormState, value any) (any, error) {

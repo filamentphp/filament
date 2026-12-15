@@ -6,7 +6,7 @@ use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::props::Prop;
 use filament::schemas::{Component, CustomComponent, Section};
-use filament::{Context, Page, Panel};
+use filament::{Context, Page, Panel, Subject};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -36,10 +36,11 @@ async fn duplicate_relationship_paths_are_rejected_independently_of_schema_order
         }
         let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
             Form::new("form")
-                .persistence(mapping().record_using(move |_| {
+                .subject(Subject::of::<Article>().resolve_using(move |_| {
                     let identifier = editing.load(Ordering::SeqCst);
                     async move { Article::find_or_fail(identifier).await }
                 }))
+                .persistence(mapping())
                 .schema(sections),
         ])])])
         .with_migrations(migrations())
@@ -267,10 +268,11 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
     let disabling = Arc::clone(&disabled);
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
         Form::new("settings")
-            .persistence(mapping().record_using(move |_| {
+            .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
             }))
+            .persistence(mapping())
             .schema([
                 Component::from(
                     TextInput::new(Article::title).submit_using(move |_, _: Value| {
@@ -440,10 +442,11 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
     let checking_annotation = Arc::clone(&deny_annotation);
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
         Form::new("settings")
-            .persistence(mapping().record_using(move |_| {
+            .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
             }))
+            .persistence(mapping())
             .schema([
                 Component::from(TextInput::new(Article::title)),
                 Section::new("Featured note")
@@ -547,9 +550,11 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
 async fn deleting_a_nested_singular_record_resolves_its_schema_beside_its_own_siblings() {
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
         Form::new("settings")
-            .persistence(
-                mapping().record_using(|_| async { Article::query().first_or_fail().await }),
+            .subject(
+                Subject::of::<Article>()
+                    .resolve_using(|_| async { Article::query().first_or_fail().await }),
             )
+            .persistence(mapping())
             .schema([Section::new("Editor").state_path("editor").schema([
                 Component::from(TextInput::new("mode").submitted(false)),
                 Section::new("Featured note")
@@ -617,10 +622,10 @@ async fn singular_conditions_keep_item_scopes_and_identity_across_collection_tra
     let deciding = Arc::clone(&calls);
     let app = common::configure([
         Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
-            .persistence(mapping().record_using(move |_| {
+            .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
-            }))
+            })).persistence(mapping())
             .schema([
                 Component::from(TextInput::new("mode").default("allow").submitted(false)),
                 Repeater::new("notes")

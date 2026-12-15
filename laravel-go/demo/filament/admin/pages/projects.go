@@ -47,8 +47,9 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 
 			return nil
 		})
+	subject := filament.NewSubject[models.Project]()
 	if selected := session.Get("project-id"); selected != nil {
-		persistence.RecordUsing(func(ctx *filament.Context) (*models.Project, error) {
+		subject.ResolveUsing(func(ctx *filament.Context) (*models.Project, error) {
 			project, err := model.Query[models.Project]().Where("owner", "=", owner).Find(ctx, selected)
 			if err != nil {
 				return nil, err
@@ -59,7 +60,7 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 	}
 
 	return []filament.Component{
-		forms.NewForm("project").Persistence(persistence).SubmitActionLabel("Save project").Schema([]filament.Component{
+		forms.NewForm("project").Subject(subject).Persistence(persistence).SubmitActionLabel("Save project").Schema([]filament.Component{
 			forms.NewTextInput("name").Label("Project name").Required(true).MaxLength(100),
 			forms.NewRepeater("tasks").
 				Relationship[models.Project, models.Task]("Tasks").OrderColumn("position").

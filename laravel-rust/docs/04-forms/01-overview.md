@@ -202,7 +202,9 @@ TextInput::new("support_email")
 
 ## Setting the default value of a field
 
-You may set the value a field starts with when the form's fill has none using the `default()` method. The text input and the select have it:
+You may set the value a field starts with when the form's fill has none using the `default()` method:
+
+<DynamicSetting language="rust" methods="default()" expressions="server" />
 
 ```rust
 use filament::forms::TextInput;
@@ -210,6 +212,8 @@ use filament::forms::TextInput;
 TextInput::new("site_name")
     .default("Acme Inc.")
 ```
+
+Text inputs and selects take a typed value, such as text. Other fields take any value their state holds. Fields with items, such as repeaters, don't accept a default yet.
 
 To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 

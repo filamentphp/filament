@@ -1,6 +1,6 @@
 use filament::forms::{Form, Repeater, TextInput};
 use filament::schemas::{Component, CustomComponent, Section};
-use filament::{Context, Page, Panel};
+use filament::{Context, Page, Panel, Subject};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -80,7 +80,11 @@ fn editor() -> Application {
             Ok(())
         });
     let form = Form::new("settings")
-        .persistence(mapping().record_using(|_| async { Article::query().first_or_fail().await }))
+        .subject(
+            Subject::of::<Article>()
+                .resolve_using(|_| async { Article::query().first_or_fail().await }),
+        )
+        .persistence(mapping())
         .schema([
             Component::from(
                 TextInput::new("mode")

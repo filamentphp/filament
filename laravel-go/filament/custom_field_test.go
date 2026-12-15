@@ -211,6 +211,52 @@ func TestACustomFieldsProblemsStopTheApp(t *testing.T) {
 	}
 }
 
+func TestACustomFieldStartsWithItsDefaultUnlessTheFormFillsIt(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").
+		FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"filled": 1}, nil
+		}).
+		Schema([]filament.Component{
+			forms.NewSelect("scale").Options([]forms.SelectOption{forms.NewSelectOption("5", "Five"), forms.NewSelectOption("10", "Ten")}).Default("10"),
+			newRating("fixed").Default(4.0),
+			newRating("callback").Default(func(ctx *filament.Context) (any, error) {
+				if ctx.String("scale") == "10" {
+					return 9, nil
+				}
+
+				return 3, nil
+			}),
+			newRating("expression").Default(filament.When(filament.State("scale").Is("10"), 8, 4)),
+			// The last call replaces an earlier callback.
+			newRating("replaced").Default(func(*filament.Context) (any, error) { return 2, nil }).Default(5),
+			// Defaults are transformed like filled values.
+			newRating("transformed").Default(2).FillUsing(func(_ *filament.Context, value any) (any, error) {
+				stars, _ := wholeNumber(value)
+
+				return stars + 1, nil
+			}),
+			newRating("filled").Default(5),
+			newRating("none"),
+		}))
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
+		"scale": "10", "fixed": 4, "callback": 9, "expression": 8, "replaced": 5, "transformed": 3, "filled": 1, "none": nil,
+	})
+}
+
+func TestACustomFieldWithItemsCannotHaveADefaultYet(t *testing.T) {
+	field := &tasks{}
+	field.FieldBase = filament.NewFieldBase(field, "tasks", "tasks")
+	err := startupError(filament.NewPanel("admin").Pages(
+		filament.NewPage("settings").Schema([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{field.Default([]any{})})}),
+	))
+
+	want := wantStartupError(`panel "admin", page "settings", form "settings", field "tasks": it has Default(), which a field with items doesn't support yet`)
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}
+
 // tasks is a custom field whose value is a list of tasks, each holding a
 // title and a done flag.
 type tasks struct {

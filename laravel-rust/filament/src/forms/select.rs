@@ -167,7 +167,7 @@ impl Default for Messages {
 /// The plural categories a result count's forms may use, as `Intl.PluralRules` names them.
 const PLURAL_CATEGORIES: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
 
-field_builders!(Select);
+field_builders!(Select, own_default);
 
 impl Select {
     /// Creates a select for the form value `name`. Until [`Select::label`] sets one, its label

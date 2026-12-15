@@ -207,7 +207,7 @@ A body schema or callback defaults to lazy preparation. `Lazy(false)` includes t
 
 Successful submission closes the surface unless you set `CloseAfterSubmit(false)`. If you configure `ApplyUsing()`, only the primary form can close the surface on submission. Submitting another form leaves the editor open.
 
-A form without persistence keeps its normalized draft without rerunning `FillUsing()`. A form using [model persistence](../forms/persistence) reloads the saved record and related rows, including their new record selectors. To keep editing a newly created record, make sure `RecordUsing()` can select it on the next request.
+A form without persistence keeps its normalized draft without rerunning `FillUsing()`. A form using [model persistence](../forms/persistence) reloads the saved record and related rows, including their new record selectors. To keep editing a newly created record, make sure the form's `Subject()` can resolve it on the next request.
 
 If an action form's handler, `ApplyUsing()`, `SubmitUsing()` or persistence succeeds but a later step fails unexpectedly, Filament reports the save on the submitted form. Reload the page instead of repeating the write. For draft-only edits, an owner item limit rejects the change and leaves the editor open with a form error.
 

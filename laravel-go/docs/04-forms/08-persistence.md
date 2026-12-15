@@ -4,7 +4,7 @@ title: Model persistence
 
 ## Introduction
 
-Use `Persistence()` to load and save Laravel Go model attributes from your fields and owned relationships. The `filament.NewModelPersistence()` type parameter names its model: without a record, the form creates one, and `RecordUsing()` updates an existing record. Each form saves independently, even when two forms use the same model. Use a [subject](subjects) with manual handlers for plain Go values.
+Use `Persistence()` to load and save Laravel Go model attributes from your fields and owned relationships. The `filament.NewModelPersistence()` type parameter names its model: without a record, the form creates one, and an existing record from the form's `Subject()` is updated. Each form saves independently, even when two forms use the same model. Use a [subject](subjects) with manual handlers for plain Go values.
 
 ```go
 import (
@@ -39,34 +39,37 @@ forms.NewForm("post").
 
 The root persistence requires `AuthorizeUsing()`. It grants access by returning `nil`, and denies it by returning an error, such as `auth.Authorize()`'s. Filament doesn't call your policies itself. The `filament.PersistenceOperation` is `PersistenceOperationRead` when loading, and `PersistenceOperationCreate`, `PersistenceOperationUpdate` or `PersistenceOperationDelete` for each record a submission changes. Root permission covers the record's owned relationships too.
 
-Persistence fills and submits the form, so you can't combine it with the form's `Subject()`, `FillUsing()` or `SubmitUsing()`.
+Persistence fills and submits the form, so you can't combine it with the form's `FillUsing()` or `SubmitUsing()`.
 
 ## Resolving and authorizing records
 
-Use `RecordUsing()` to resolve an existing root through a scoped model query. For example, in an authenticated application whose posts belong to users:
+Use `Subject()` to resolve an existing root through a scoped model query. For example, in an authenticated application whose posts belong to users:
 
-<DynamicSetting language="go" methods="RecordUsing() AuthorizeUsing()" expressions="none" />
+<DynamicSetting language="go" methods="Subject() AuthorizeUsing()" expressions="none" />
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/model"
 
 	"app/models"
 )
 
-filament.NewModelPersistence[models.Post]().
-	RecordUsing(func(ctx *filament.Context) (*models.Post, error) {
-		post, err := model.Query[models.Post]().
-			Where("user_id", "=", models.CurrentUser(ctx).ID).
-			Find(ctx, ctx.Request().URL.Query().Get("post"))
-		if err != nil {
-			return nil, err
-		}
+forms.NewForm("post").
+	Subject(filament.NewSubject[models.Post]().
+		ResolveUsing(func(ctx *filament.Context) (*models.Post, error) {
+			post, err := model.Query[models.Post]().
+				Where("user_id", "=", models.CurrentUser(ctx).ID).
+				Find(ctx, ctx.Request().URL.Query().Get("post"))
+			if err != nil {
+				return nil, err
+			}
 
-		return &post, nil
-	}).
-	AuthorizeUsing(models.AuthorizePost)
+			return &post, nil
+		})).
+	Persistence(filament.NewModelPersistence[models.Post]().
+		AuthorizeUsing(models.AuthorizePost))
 ```
 
 Open this page with a query such as `/admin/posts?post=123`. The lookup and read authorization run on each request, and a missing or denied record keeps its status instead of becoming a creation form. Callbacks read the record with `ctx.Subject[models.Post]()`, which is `nil` when creating.
@@ -92,7 +95,7 @@ filament.NewModelPersistence[models.Post]().
 	})
 ```
 
-`Value()` takes a fixed value or a callback that reads [`ctx`](overview#field-callbacks), but not an expression.
+<DynamicSetting language="go" methods="Value()" expressions="server" />
 
 ## Saving owned relationships
 
@@ -114,7 +117,7 @@ forms.NewRepeater("comments").
 	})
 ```
 
-For a has-one relationship, call `Relationship[models.Post, models.PostMetadata]("Metadata")` on a section. Its fields read and write the related record's attributes. The section needs its own `StatePath()`, such as `StatePath("metadata")`, since Go doesn't default it to the relationship's name.
+For a has-one relationship, call `Relationship[models.Post, models.PostMetadata]("Metadata")` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name, such as `metadata`.
 
 The relationship must be a `has_one` or `has_many` field declared with the `model` tag on the owning model. The form around it needs root persistence, or the relationship only gives callbacks the related records without saving them.
 
@@ -141,7 +144,7 @@ forms.NewRepeater("comments").
 	)
 ```
 
-The same value accepts `Value()` and `SaveUsing()` for the related records. It can't use `RecordUsing()` or `AfterSave()`.
+The same value accepts `Value()` and `SaveUsing()` for the related records. It can't use `AfterSave()`.
 
 ### Making a singular relationship optional
 
@@ -157,7 +160,6 @@ import (
 )
 
 schemas.NewSection("Metadata").
-	StatePath("metadata").
 	Relationship[models.Post, models.PostMetadata]("Metadata").
 	RelationshipCondition(filament.State("metadata.summary").IsFilled()).
 	Schema([]filament.Component{

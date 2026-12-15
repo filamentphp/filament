@@ -327,6 +327,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
             .into(),
         TextInput::new("title").max_items_for_processing(5).into(),
         Repeater::new("members").max_items_for_processing(5).into(),
+        Repeater::new("crew").default(json!([])).into(),
     ]);
     let error =
         boot_error(Panel::new("admin").pages([Page::new("settings").schema([settings])])).await;
@@ -345,6 +346,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
             r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has the form "plenty", which isn't one of zero, one, two, few, many, other"#,
             r#"panel "admin", page "settings", form "settings", field "counts": its search_results_message() has no "other" form, which every language uses"#,
             r#"panel "admin", page "settings", form "settings", field "title": max_items_for_processing() only applies to a field with items, such as a repeater"#,
+            r#"panel "admin", page "settings", form "settings", field "crew": it has default(), which a field with items doesn't support yet"#,
             r#"panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another key()"#,
             r#"panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another key()"#,
         ]

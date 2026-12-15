@@ -100,7 +100,8 @@ impl Form {
         self
     }
 
-    /// Binds a trusted subject without filling or persisting values.
+    /// Binds a trusted subject. With [`Self::persistence`], it supplies the root record:
+    /// a resolver selects the record to edit, and a type alone creates one.
     /// Every form starts a fresh boundary, even inside a bound component.
     #[must_use]
     pub fn subject(mut self, subject: impl Into<Subject>) -> Self {
@@ -108,9 +109,10 @@ impl Form {
         self
     }
 
-    /// Loads and saves the mapped root and related records in one transaction.
-    /// This form remains independent of sibling forms. Use this instead of
-    /// `subject()`, `fill_using()` and `submit_using()`, which remain data-only/manual APIs.
+    /// Loads and saves the mapped root and related records in one transaction, for the record
+    /// that [`Self::subject`] resolves, or a new one without it. It authorizes reading the
+    /// record with its `authorize_using()`. This form remains independent of sibling forms.
+    /// Use this instead of `fill_using()` and `submit_using()`.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn persistence<M: laravel::model::Model>(
@@ -128,14 +130,21 @@ impl Form {
         context.form_key = Some(Arc::from(key));
 
         if let Some(persistence) = &self.persistence {
-            if self.subject.is_some() || self.fill_using.is_some() || self.submit_using.is_some() {
+            if self.fill_using.is_some() || self.submit_using.is_some() {
                 return Err(laravel::Error::msg(
-                    "persistence cannot be combined with a form's subject, fill or submit handler",
+                    "persistence cannot be combined with a form's fill or submit handler",
                 ));
             }
 
             (persistence.check)()?;
-            let mut bound = persistence.subject.context(&context, key).await?;
+            let subject = self.subject.as_ref().unwrap_or(&persistence.subject);
+            let mut bound = subject.context(&context, key).await?;
+            if bound.subject_type() != Some(persistence.model) {
+                return Err(laravel::Error::msg(
+                    "a persistent form's subject must be its persistence's model",
+                ));
+            }
+            (persistence.authorize_read)(bound.clone()).await?;
             bound.persistent = true;
             return Ok(bound);
         }
@@ -1433,6 +1442,12 @@ impl Form {
                         "field \"{path}\": partially_render_components_after_state_updated() names \"{name}\", which isn't a component in the form"
                     ));
                 }
+            }
+
+            if field.item_schema().is_some() && field.base().default.is_some() {
+                problems.push(format!(
+                    "field \"{path}\": it has default(), which a field with items doesn't support yet"
+                ));
             }
 
             if field.item_schema().is_none() && field.base().max_items_for_processing.is_some() {

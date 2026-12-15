@@ -130,6 +130,10 @@ func (f *formSettings) check(formAt location, key string) ([]error, error) {
 
 	var problems []error
 
+	if f.persistence != nil && f.subject.set && (f.subject.value == nil || f.subject.value.subjectType != f.persistence.subject.subjectType) {
+		problems = append(problems, formAt.problem("its Subject() doesn't have its Persistence() model's type"))
+	}
+
 	fields := resolved.fields()
 
 	for _, index := range fields {
@@ -139,6 +143,10 @@ func (f *formSettings) check(formAt location, key string) ([]error, error) {
 
 		if field.SimpleItem() != "" && field.ItemIdentity() != "" {
 			problems = append(problems, fieldAt.problem("a simple collection cannot have item identity, which needs items that are maps"))
+		}
+
+		if field.hasDefault && field.ItemSchema() != nil {
+			problems = append(problems, fieldAt.problem("it has Default(), which a field with items doesn't support yet"))
 		}
 
 		for _, problem := range field.Problems() {

@@ -671,6 +671,16 @@ impl CustomComponent {
         self.column_span([(Breakpoint::Default, Span::Full)])
     }
 
+    /// The state path the component nests its children under: its own, or for a singular
+    /// relationship without one, the relationship's name, as `state_path()` documents.
+    pub(crate) fn nested_state_path(&self) -> Option<&str> {
+        #[cfg(feature = "database")]
+        if self.state_path.is_none() {
+            return self.relationship.as_ref().map(|relationship| relationship.name);
+        }
+        self.state_path.as_deref()
+    }
+
     /// Nests fields and entries inside the component under `path`. With `state_path("address")`,
     /// a `city` field or entry reads `address.city`. Entries read an inherited JSON subject
     /// relative to where it was bound, and form previews always use the full field path.

@@ -1,7 +1,7 @@
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::ModelPersistence;
 use filament::schemas::{Component, Section, Text};
-use filament::{Context, Page};
+use filament::{Context, Page, Subject};
 use laravel::OrAbort;
 use laravel::auth::Authorizable;
 
@@ -16,7 +16,7 @@ pub fn page() -> Page {
                 let continuation = format!("post_editor.{}", user.id);
                 let selected = context.request().session()?.get::<u64>(&continuation);
 
-                let mut persistence = ModelPersistence::<Post>::new()
+                let persistence = ModelPersistence::<Post>::new()
                     .value(Post::user_id, |context: Context| async move {
                         Ok(context.request().user::<User>().await?.or_abort(401)?.id)
                     })
@@ -39,8 +39,9 @@ pub fn page() -> Page {
                         }
                     });
 
+                let mut subject = Subject::of::<Post>();
                 if let Some(selected) = selected {
-                    persistence = persistence.record_using(move |context: Context| async move {
+                    subject = subject.resolve_using(move |context: Context| async move {
                         let user = context.request().user::<User>().await?.or_abort(401)?;
                         let post = Post::query()
                             .filter(Post::user_id.eq(user.id))
@@ -52,6 +53,7 @@ pub fn page() -> Page {
 
                 Ok(vec![
                     Form::new("post")
+                        .subject(subject)
                         .persistence(persistence)
                         .submit_action_label("Save post")
                         .schema([

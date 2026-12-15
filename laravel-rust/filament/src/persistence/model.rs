@@ -1,6 +1,6 @@
 //! Opt-in persistence of a form's root record and its owned relationship tree.
 
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
@@ -25,7 +25,7 @@ use crate::tree::{self, Children, Mode, Tree};
 use crate::{Context, Schema, Subject};
 
 type Authorize = Arc<dyn Fn(Context, Operation) -> CallbackFuture<()> + Send + Sync>;
-type Resolve<M> = Arc<dyn Fn(Context) -> CallbackFuture<M> + Send + Sync>;
+type ReadCheck = dyn Fn(Context) -> CallbackFuture<()> + Send + Sync;
 type AfterSave = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 type Save<M> = Arc<dyn Fn(Context, Value) -> CallbackFuture<M> + Send + Sync>;
 type LoadRelated<M> = Arc<dyn Fn(Context, M) -> CallbackFuture<Value> + Send + Sync>;
@@ -150,7 +150,6 @@ pub enum Operation {
 /// root; configuring persistence never makes a sibling form save with it.
 #[derive(Clone)]
 pub struct ModelPersistence<M: Model> {
-    resolve: Option<Resolve<M>>,
     authorize: Option<Authorize>,
     attributes: Vec<Arc<dyn Attribute<M>>>,
     related: Vec<Related<M>>,
@@ -171,7 +170,6 @@ impl<M: Model> ModelPersistence<M> {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            resolve: None,
             authorize: None,
             attributes: Vec::new(),
             related: Vec::new(),
@@ -184,18 +182,6 @@ impl<M: Model> ModelPersistence<M> {
             position: None,
             collection: false,
         }
-    }
-
-    /// Selects an existing root record through an application-scoped lookup.
-    /// Lookup errors retain their status and never become creation requests.
-    #[must_use]
-    pub fn record_using<F, Fut>(mut self, resolve: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<M>> + Send + 'static,
-    {
-        self.resolve = Some(Arc::new(move |context| Box::pin(resolve(context))));
-        self
     }
 
     /// Authorizes each operation with its existing record, if any, in `subject()`.
@@ -553,29 +539,29 @@ impl<M: Model> ModelPersistence<M> {
 
     pub(crate) fn into_form(self) -> PersistentForm {
         let mapping = Arc::new(self);
-        let mut subject = Subject::of::<M>();
-        if let Some(resolve) = mapping.resolve.clone() {
-            let authorize = mapping.authorize.clone();
-            subject = subject.resolve_using(move |context: Context| {
-                let resolve = Arc::clone(&resolve);
-                let authorize = authorize.clone();
-                async move {
-                    let record = resolve(context.clone()).await?;
-                    check_record_connection(&record)?;
-                    authorize_record(
-                        authorize.as_ref(),
-                        context.with_subject(None).for_record(Some(record.clone())),
-                        Operation::Read,
-                    )
-                    .await?;
-                    Ok(record)
-                }
-            });
-        }
+        let authorize = mapping.authorize.clone();
+        let authorize_read: Arc<ReadCheck> = Arc::new(move |context: Context| {
+            let authorize = authorize.clone();
+            Box::pin(async move {
+                let Some(record) = context.subject::<M>()? else {
+                    return Ok(());
+                };
+                let record = (*record).clone();
+                check_record_connection(&record)?;
+                authorize_record(
+                    authorize.as_ref(),
+                    context.with_subject(None).for_record(Some(record)),
+                    Operation::Read,
+                )
+                .await
+            })
+        });
         let load = Arc::clone(&mapping);
         let check = Arc::clone(&mapping);
         PersistentForm {
-            subject,
+            subject: Subject::of::<M>(),
+            model: TypeId::of::<M>(),
+            authorize_read,
             check: Arc::new(move || check.check()),
             load: Arc::new(move |context, schema| {
                 let mut mapping = (*load).clone();
@@ -714,9 +700,9 @@ impl<M: Model> ModelPersistence<M> {
     }
 
     fn check_child(&self) -> laravel::Result<()> {
-        if self.resolve.is_some() || self.after_save.is_some() {
+        if self.after_save.is_some() {
             return Err(laravel::Error::msg(
-                "related persistence cannot configure a root resolver or after_save hook",
+                "related persistence cannot configure an after_save hook",
             ));
         }
         self.check()
@@ -1470,6 +1456,9 @@ pub(crate) struct RelationshipSubject {
     factory: Box<dyn Any + Send + Sync>,
     load_items: Box<LoadItems>,
     pub(crate) subject: Subject,
+    /// The relationship's name, such as `metadata`, which a singular relationship's layout
+    /// nests its state under unless it sets its own `state_path()`.
+    pub(crate) name: &'static str,
 }
 
 impl RelationshipSubject {
@@ -1547,6 +1536,9 @@ impl RelationshipSubject {
                 .expect("one relationship")
         });
         let load = Arc::clone(&factory);
+        // The database names a relation `Article::details`; its state path is `details`.
+        let name = relation.__relation().name();
+        let name = name.rsplit("::").next().unwrap_or(name);
         Self {
             factory: Box::new(factory),
             load_items: Box::new(move |context, path, schema| {
@@ -1565,6 +1557,7 @@ impl RelationshipSubject {
                 })
             }),
             subject,
+            name,
         }
     }
 

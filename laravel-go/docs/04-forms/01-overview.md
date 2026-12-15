@@ -223,7 +223,9 @@ forms.NewTextInput("support_email").
 
 ## Setting the default value of a field
 
-You may set the value a field starts with when the form's fill has none using the `Default()` method. Text inputs and selects have it:
+You may set the value a field starts with when the form's fill has none using the `Default()` method:
+
+<DynamicSetting language="go" methods="Default()" expressions="server" />
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -231,6 +233,8 @@ import "github.com/filamentphp/filament-laravel-go/forms"
 forms.NewTextInput("site_name").
 	Default("Acme Inc.")
 ```
+
+Text inputs and selects take a typed value, such as a `string`. Other fields take any value their state holds. Fields with items, such as repeaters, don't accept a default yet.
 
 To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 

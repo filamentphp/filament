@@ -166,7 +166,7 @@ impl LocalItems {
                         let mut layout = CustomComponent::new(&node.kind, ()).schema(body);
                         layout.props = NodeProps::Static(current?.props.clone());
                         layout.key.clone_from(&node.key);
-                        layout.state_path.clone_from(&node.state_path);
+                        layout.state_path = node.nested_state_path().map(str::to_owned);
                         layout.slots = slots;
                         projected.push(layout.into());
                         continue;
@@ -297,7 +297,7 @@ fn container(node: &CustomComponent, parent: &str) -> Option<String> {
     if node.key.as_deref().is_some_and(inside_item) {
         return None;
     }
-    match node.state_path.as_deref() {
+    match node.nested_state_path() {
         Some(path) if inside_item(path) => None,
         Some(path) if !path.is_empty() => Some(join(parent, path)),
         _ => Some(parent.to_owned()),

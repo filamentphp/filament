@@ -247,7 +247,7 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 		branch.existingOnly = true
 	}
 	if setting == nil {
-		if !support.FixedDefault || base.fillUsing != nil {
+		if !support.FixedDefault || base.fillUsing != nil || base.fieldDefault.dynamic() {
 			t.paths[path], owner.Mode = false, "copy"
 		}
 

@@ -4,7 +4,7 @@ title: Model persistence
 
 ## Introduction
 
-Use `persistence()` to load and save a model's attributes from your fields and owned relationships. The `ModelPersistence` you pass names the model: without `record_using()` it creates a record, and with it, it updates the record it returns. Each form saves independently, even when two forms use the same model. Use a [subject](subjects) with manual handlers for plain structs. Model persistence needs Filament's `database` feature and a Laravel database driver, such as `database-sqlite`.
+Use `persistence()` to load and save a model's attributes from your fields and owned relationships. The `ModelPersistence` you pass names the model, and the form's `subject()` supplies the record: without one it creates a record, and with one that resolves a saved record, it updates that record. Each form saves independently, even when two forms use the same model. Use a [subject](subjects) with manual handlers for plain structs. Model persistence needs Filament's `database` feature and a Laravel database driver, such as `database-sqlite`.
 
 ```rust
 use filament::forms::{Form, TextInput};
@@ -21,28 +21,28 @@ Form::new("post")
 
 The root persistence requires `authorize_using()`. Its callback receives the `Context` and an `Operation`, such as your application's `async fn authorize_post(context: Context, operation: Operation) -> laravel::Result<()>`, and grants access by returning `Ok(())` and denies it by returning an error. Filament doesn't call your policies itself. The `Operation` is `Read` when loading, and `Create`, `Update` or `Delete` for each record a submission changes. Root permission covers the record's owned relationships too.
 
-Persistence fills and submits the form, so you can't combine it with the form's `subject()`, `fill_using()` or `submit_using()`.
+Persistence fills and submits the form, so you can't combine it with the form's `fill_using()` or `submit_using()`.
 
 ## Resolving and authorizing records
 
-Use `record_using()` to resolve an existing root through a scoped query. For example, with the signed-in user's posts:
+Use `subject()` to resolve an existing root through a scoped query. For example, with the signed-in user's posts:
 
-<DynamicSetting language="rust" methods="record_using() authorize_using()" expressions="none" />
+<DynamicSetting language="rust" methods="subject() authorize_using()" expressions="none" />
 
 ```rust
-use filament::Context;
-use filament::persistence::ModelPersistence;
+use filament::forms::Form;
+use filament::{Context, Subject};
 use laravel::OrAbort;
 
-use crate::models::{Post, User, authorize_post};
+use crate::models::{Post, User};
 
 #[laravel::query]
 struct Selection {
     post: u64,
 }
 
-ModelPersistence::<Post>::new()
-    .record_using(|context: Context| async move {
+Form::new("post")
+    .subject(Subject::of::<Post>().resolve_using(|context: Context| async move {
         let request = context.request();
         let user = request.user::<User>().await?.or_abort(401)?;
         let selection: Selection = request.query().await?;
@@ -51,8 +51,7 @@ ModelPersistence::<Post>::new()
             .filter(Post::user_id.eq(user.id))
             .find_or_fail(selection.post)
             .await
-    })
-    .authorize_using(authorize_post)
+    }))
 ```
 
 Open this page with a query such as `/admin/posts?post=123`. The lookup and read authorization run on each request, and a missing or denied record keeps its status instead of becoming a creation form. Callbacks read the record with `context.subject::<Post>()?`, or `None` when creating.
@@ -95,7 +94,7 @@ Repeater::new("comments")
         .required(true)])
 ```
 
-For a has-one relationship, call `relationship(Post::metadata)` on a section. Its fields read and write the related record's attributes, and the section needs a `state_path()`, such as `state_path("metadata")`.
+For a has-one relationship, call `relationship(Post::metadata)` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name.
 
 The relationship must be a `#[has_one]` or `#[has_many]` field of the model. The form around it needs root persistence, or the relationship only gives callbacks the related records without saving them.
 
@@ -132,7 +131,6 @@ use filament::schemas::Section;
 use crate::models::{Post, PostMetadata};
 
 Section::new("Metadata")
-    .state_path("metadata")
     .relationship(Post::metadata)
     .relationship_condition(state("metadata.summary").is_filled())
     .schema([TextInput::new(PostMetadata::summary)])

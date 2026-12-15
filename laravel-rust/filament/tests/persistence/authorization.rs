@@ -43,10 +43,11 @@ async fn root_authorization_alone_allows_default_nested_creates_updates_and_recu
             .persistence(mapping())
             .schema(owned_fields()),
         Form::new("edit")
-            .persistence(mapping().record_using(move |_| {
+            .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
             }))
+            .persistence(mapping())
             .schema(owned_fields()),
     ])])])
     .with_migrations(migrations())
@@ -220,10 +221,11 @@ async fn root_denials_protect_all_descendant_writes_despite_permissive_custom_ch
             .persistence(persistence.clone())
             .schema(fields.clone()),
         Form::new("edit")
-            .persistence(persistence.record_using(move |_| {
+            .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
             }))
+            .persistence(persistence)
             .schema(fields),
     ])])])
     .with_migrations(migrations())
@@ -299,10 +301,11 @@ async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied
     let editing = Arc::clone(&selected);
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
         Form::new("settings")
-            .persistence(mapping().record_using(move |_| {
+            .subject(Subject::of::<Article>().resolve_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
             }))
+            .persistence(mapping())
             .schema([
                 Component::from(TextInput::new(Article::title)),
                 Section::new("Details")
