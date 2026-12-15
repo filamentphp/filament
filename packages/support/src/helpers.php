@@ -28,6 +28,7 @@ use Illuminate\Support\Str;
 use Illuminate\Translation\MessageSelector;
 use Illuminate\View\ComponentAttributeBag;
 use Illuminate\View\ComponentSlot;
+use IntlChar;
 use ReflectionClass;
 use Throwable;
 
@@ -83,6 +84,21 @@ if (! function_exists('Filament\Support\locale_has_pluralization')) {
         $locale = app()->getLocale();
 
         return (new MessageSelector)->getPluralIndex($locale, 10) > 0;
+    }
+}
+
+if (! function_exists('Filament\Support\lcfirst_preserving_acronyms')) {
+    /**
+     * @internal This function is only to be used internally by Filament and is subject to change at any time. Please do not use this function in your own code.
+     */
+    function lcfirst_preserving_acronyms(string $value): string
+    {
+        $secondCharacter = mb_substr($value, 1, 1, 'UTF-8');
+
+        // Keep leading acronyms like `URL` and `VAT number` intact.
+        return ($secondCharacter !== '') && IntlChar::isUUppercase($secondCharacter)
+            ? $value
+            : Str::lcfirst($value);
     }
 }
 

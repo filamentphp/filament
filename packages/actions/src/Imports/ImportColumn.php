@@ -21,6 +21,8 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 
+use function Filament\Support\lcfirst_preserving_acronyms;
+
 class ImportColumn extends Component
 {
     use HasEnum;
@@ -824,7 +826,7 @@ class ImportColumn extends Component
 
     public function getValidationAttribute(): ?string
     {
-        return $this->evaluate($this->validationAttribute) ?? (filled($label = $this->getLabel()) ? Str::lcfirst($label) : null);
+        return $this->evaluate($this->validationAttribute) ?? (filled($label = $this->getLabel()) ? lcfirst_preserving_acronyms($label) : null);
     }
 
     public function getLabel(): ?string
