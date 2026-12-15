@@ -441,7 +441,7 @@ forms.NewTextInput("username").
 
 ### Not Regex
 
-The field must not match the given regular expression. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-not-regex)
+The field must not match the given [regular expression](#regex).
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -620,7 +620,7 @@ forms.NewTextInput("email").
 
 ### Regex
 
-The field must match the given regular expression. Write the pattern without delimiters, in Go's RE2 syntax, which has no lookarounds or backreferences. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-regex)
+The field must match the given regular expression. Write the pattern without delimiters, in [Go's regular expression syntax](https://pkg.go.dev/regexp/syntax), which has no lookarounds or backreferences.
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -757,7 +757,7 @@ forms.NewTextInput("identifier").
 
 ### UUID
 
-The field must be a valid RFC 4122 (version 1, 3, 4, or 5) universally unique identifier (UUID). [See the Laravel documentation.](https://laravel.com/docs/validation#rule-uuid)
+The field must be a valid universally unique identifier (UUID).
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"

@@ -52,7 +52,7 @@ use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Validation\Rules\Unique;
 
 TextInput::make('slug')
-    ->unique(modifyRuleUsing: static fn (Unique $rule, #[CurrentUser] User $user): Unique => $rule->where('user_id', $user->getKey()));
+    ->unique(table: 'posts', modifyRuleUsing: static fn (Unique $rule, #[CurrentUser] User $user): Unique => $rule->where('user_id', $user->getKey()));
 ```
 
 Two requests can pass a uniqueness check at the same time, so back the column with a unique index too.

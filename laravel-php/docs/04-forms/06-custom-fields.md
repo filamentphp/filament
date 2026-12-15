@@ -80,6 +80,13 @@ class Rating extends Field
     {
         return [...parent::getProps($context), 'stars' => $context->prop('stars', $this->stars, $this)];
     }
+
+    protected function getTypeRules(Context $context): array
+    {
+        $stars = $context->evaluate($this->stars, $this);
+
+        return ['integer:strict', "between:1,{$stars}"];
+    }
 }
 ```
 

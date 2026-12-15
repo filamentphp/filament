@@ -212,11 +212,11 @@ The field value must exist in the database. [See the Laravel documentation.](htt
 ```php
 use Filament\Forms\Components\TextInput;
 
-TextInput::make('invitation')
-    ->exists();
+TextInput::make('code')
+    ->exists(table: 'invitations');
 ```
 
-By default, the table of the form's [subject](subjects) model is searched. You may specify a custom table name or model to search:
+You may omit `table` if the form has an Eloquent [subject](subjects). Without either, Filament skips the rule. You may also pass a model class:
 
 ```php
 use App\Models\Post;
@@ -232,7 +232,7 @@ By default, the field's name is used as the column to search. You may specify a 
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('invitation')
-    ->exists(column: 'code');
+    ->exists(table: 'invitations', column: 'code');
 ```
 
 You may further customize the rule by passing a callback to the `modifyRuleUsing` parameter:
@@ -241,18 +241,19 @@ You may further customize the rule by passing a callback to the `modifyRuleUsing
 use Filament\Forms\Components\TextInput;
 use Illuminate\Validation\Rules\Exists;
 
-TextInput::make('invitation')
-    ->exists(modifyRuleUsing: static fn (Exists $rule): Exists => $rule->where('is_active', 1));
+TextInput::make('code')
+    ->exists(table: 'invitations', modifyRuleUsing: static fn (Exists $rule): Exists => $rule->where('is_active', 1));
 ```
 
 Laravel's `exists` rule doesn't use the Eloquent model, so global scopes don't apply. To query the model with its global scopes, use `scopedExists()` instead. You may modify its query with the `modifyQueryUsing` parameter:
 
 ```php
+use App\Models\Post;
 use Filament\Forms\Components\TextInput;
 use Illuminate\Database\Eloquent\Builder;
 
-TextInput::make('invitation')
-    ->scopedExists(modifyQueryUsing: static fn (Builder $query): Builder => $query->where('is_active', true));
+TextInput::make('title')
+    ->scopedExists(model: Post::class, modifyQueryUsing: static fn (Builder $query): Builder => $query->where('is_active', true));
 ```
 
 ### Filled
@@ -643,10 +644,10 @@ The field value must not exist in the database. [See the Laravel documentation.]
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('email')
-    ->unique();
+    ->unique(table: 'users');
 ```
 
-By default, the table of the form's [subject](subjects) model is searched. You may specify a custom table name or model to search:
+You may omit `table` if the form has an Eloquent [subject](subjects). Without either, Filament skips the rule. You may also pass a model class:
 
 ```php
 use App\Models\User;
@@ -662,27 +663,27 @@ By default, the field's name is used as the column to search. You may specify a 
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('email')
-    ->unique(column: 'email_address');
+    ->unique(table: 'users', column: 'email_address');
 ```
 
-When the form's subject is a saved Eloquent model, Filament ignores its record, so a user can keep their own email address. To check the subject's record too, pass `false` to the `ignoreRecord` parameter:
+When the form's subject is a saved Eloquent model for the same table, Filament ignores its record, so a user can keep their own email address. To check the subject's record too, pass `false` to the `ignoreRecord` parameter:
 
 ```php
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('email')
-    ->unique(ignoreRecord: false);
+    ->unique(table: 'users', ignoreRecord: false);
 ```
 
-Alternatively, to ignore a record of your choice, pass it to the `ignorable` parameter:
+Alternatively, pass a record to `ignorable`. Resolve it on the server, never from a submitted ID:
 
 ```php
 use App\Models\User;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Get;
+use Illuminate\Container\Attributes\CurrentUser;
 
 TextInput::make('email')
-    ->unique(ignorable: static fn (Get $get): ?User => User::query()->find($get('user_id')));
+    ->unique(table: User::class, ignorable: static fn (#[CurrentUser] User $user): User => $user);
 ```
 
 You may further customize the rule by passing a callback to the `modifyRuleUsing` parameter:
@@ -692,18 +693,19 @@ use Filament\Forms\Components\TextInput;
 use Illuminate\Validation\Rules\Unique;
 
 TextInput::make('email')
-    ->unique(modifyRuleUsing: static fn (Unique $rule): Unique => $rule->where('is_active', 1));
+    ->unique(table: 'users', modifyRuleUsing: static fn (Unique $rule): Unique => $rule->where('is_active', 1));
 ```
 
 Laravel's `unique` rule doesn't use the Eloquent model, so global scopes, including soft deletes, don't apply. To query the model with its global scopes, use `scopedUnique()` instead. You may modify its query with the `modifyQueryUsing` parameter:
 
 ```php
+use App\Models\User;
 use Filament\Forms\Components\TextInput;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 
 TextInput::make('email')
-    ->scopedUnique(modifyQueryUsing: static fn (Builder $query): Builder => $query->withoutGlobalScope(SoftDeletingScope::class));
+    ->scopedUnique(model: User::class, modifyQueryUsing: static fn (Builder $query): Builder => $query->withoutGlobalScope(SoftDeletingScope::class));
 ```
 
 ### ULID
@@ -719,7 +721,7 @@ TextInput::make('identifier')
 
 ### UUID
 
-The field must be a valid RFC 4122 (version 1, 3, 4, or 5) universally unique identifier (UUID). [See the Laravel documentation.](https://laravel.com/docs/validation#rule-uuid)
+The field must be a valid universally unique identifier (UUID).
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -849,7 +851,7 @@ By default, Laravel's validation error message is used. To customize the error m
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('email')
-    ->unique()
+    ->unique(table: 'users')
     ->validationMessages([
         'unique' => 'The :attribute has already been registered.',
     ]);

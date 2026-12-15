@@ -103,6 +103,8 @@ The relationship must be a `#[has_one]` or `#[has_many]` field of the model. The
 > [!WARNING]
 > Submitting an empty repeater deletes all its records.
 
+Permission to save the main record covers the relationship. Each item holds its record's key in `_record`, which is untrusted input, so Filament looks it up through the relationship. If a hook switches an item to a different record, replace the whole item, since changing only `_record` could save its other values to the wrong record.
+
 ### Authorizing related records
 
 You may add authorization for the related records by passing a `ModelPersistence` to `relationship_persistence()`. It can only restrict what the root's authorization allows:
@@ -152,7 +154,7 @@ Each deletion is authorized first. Use `submitted(false)` on a repeater to show 
 
 ### Saving related row order
 
-You may save the order of a repeater's records to an integer column using the repeater's [`order_column()`](repeater#reordering-items-in-a-relationship) method:
+You may save the order of a repeater's records to an integer column using the repeater's `order_column()` method:
 
 ```rust
 use filament::forms::{Repeater, TextInput};
@@ -166,6 +168,214 @@ Repeater::new("comments")
 ```
 
 Filament writes positions from `1` in the submitted order, and loads the records in that order. Without an order column, records load in the order of the relationship's query, then by primary key, and reordering isn't saved.
+
+When saving a relationship, Filament checks `deletable()` against each removed item's stored data. With an `order_column()`, it also rejects changes to the relative order of saved items when `reorderable()` returns `false`.
+
+### Editing pivot records
+
+The repeater saves its items to the related model, not to the pivot table, so it can't use a `#[belongs_to_many]` relationship. To edit each row of a pivot table as an item, use a `#[has_many]` relationship to a pivot model, such as an `order_products` relationship on an `Order` model.
+
+The pivot model needs its own primary key column, such as `id`, so Filament can tell which rows to create, update and delete.
+
+Then use that relationship with the repeater:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+
+use crate::models::{Order, OrderProduct};
+
+Repeater::new("order_products")
+    .relationship(Order::order_products)
+    .schema([
+        TextInput::new(OrderProduct::product_id)
+            .integer()
+            .required(true),
+        TextInput::new(OrderProduct::quantity)
+            .integer()
+            .required(true),
+    ])
+```
+
+### Mutating related item data before filling the field
+
+You may mutate the data for a related item before it is filled into the field using the `mutate_data_before_fill_using()` method. It receives the item's data and returns the modified data:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+use serde_json::Value;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .mutate_data_before_fill_using(|_, mut data| async move {
+            let body = data["body"].as_str().unwrap_or_default().trim().to_owned();
+            data.insert("body".to_owned(), Value::String(body));
+
+            Ok(data)
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+### Mutating related item data before creating
+
+You may mutate the data for a new related item before it is created using the `mutate_data_before_create_using()` method. It runs once the creation is authorized, receives the item's data and returns the data to write:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+use serde_json::Value;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .mutate_data_before_create_using(|_, mut data| async move {
+            let body = data["body"].as_str().unwrap_or_default().trim().to_owned();
+            data.insert("body".to_owned(), Value::String(body));
+
+            Ok(data)
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+### Mutating related item data before saving
+
+You may mutate the data for an existing related item before it is saved using the `mutate_data_before_save_using()` method. It runs once the update is authorized, with the record in `context.subject()`, receives the item's data and returns the data to write:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+use serde_json::Value;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .mutate_data_before_save_using(|_, mut data| async move {
+            let body = data["body"].as_str().unwrap_or_default().trim().to_owned();
+            data.insert("body".to_owned(), Value::String(body));
+
+            Ok(data)
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+### Running code after creating a related item
+
+You may run code after a new related item is created using the `after_create()` method. It receives the data that created the record, with the record in `context.subject()`:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .after_create(|context, _data| async move {
+            let _comment = context.subject::<Comment>()?;
+            // ...
+
+            Ok(())
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+`after_create()`, `after_update()` and `after_delete()` run once the save's transaction commits, like [`after_save()`](#continuing-after-a-save).
+
+### Running code after updating a related item
+
+You may run code after an existing related item is updated using the `after_update()` method. It receives the data that updated the record, with the record in `context.subject()`:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .after_update(|context, _data| async move {
+            let _comment = context.subject::<Comment>()?;
+            // ...
+
+            Ok(())
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+### Running code after deleting a related item
+
+You may run code after a related item is deleted using the `after_delete()` method. The deleted record is in `context.subject()`, whose attributes you can still read:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .after_delete(|context| async move {
+            let _comment = context.subject::<Comment>()?;
+            // ...
+
+            Ok(())
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+### Modifying the related records query
+
+You may limit which related records the repeater loads using the `modify_query_using()` method. It receives the relationship's query builder and returns it:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("ranked_comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .modify_query_using(|query| query.filter(Comment::position.gt(0))))
+    .schema([TextInput::new(Comment::body)])
+```
+
+Records outside the query are never loaded, selected or deleted by the repeater.
+
+### Modifying related records after retrieval
+
+You may filter or reorder the related records after they are retrieved using the `modify_records_using()` method. It receives the loaded records and returns the records to fill the repeater with:
+
+```rust
+use std::cmp::Reverse;
+
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .modify_records_using(|mut records: Vec<Comment>| {
+            records.sort_by_key(|comment| Reverse(comment.position));
+
+            records
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+Saving only deletes removed items whose records this callback returns, so two repeaters can split one relationship between them.
 
 ### Keeping writes in one transaction
 

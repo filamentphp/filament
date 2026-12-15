@@ -50,7 +50,10 @@ type OrderProduct struct {
 }
 
 type User struct {
-	ID int64
+	ID      int64
+	Name    string
+	Email   string
+	IsAdmin bool
 }
 
 // These compile-only application contracts deny access rather than pretending

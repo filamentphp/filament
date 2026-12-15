@@ -210,7 +210,7 @@ TextInput::new("username")
 
 The field value must exist in the database. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-exists)
 
-Pass the model column to search. The rule decodes the value as the column's type:
+Enable Filament's `database` feature and a Laravel database driver such as `database-sqlite`. Pass the model column to search so the rule can decode the value as the column's type:
 
 ```rust
 use crate::models::Post;
@@ -408,7 +408,7 @@ TextInput::new("username")
 
 ### Not Regex
 
-The field must not match the given regular expression. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-not-regex)
+The field must not match the given [regular expression](#regex).
 
 ```rust
 use filament::forms::TextInput;
@@ -587,7 +587,7 @@ TextInput::new("email")
 
 ### Regex
 
-The field must match the given regular expression. Write the pattern without delimiters, in Rust's `regex` crate syntax, which has no lookarounds or backreferences. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-regex)
+The field must match the given regular expression. Write the pattern without delimiters, in [Rust's `regex` syntax](https://docs.rs/regex/latest/regex/#syntax), which has no lookarounds or backreferences.
 
 ```rust
 use filament::forms::TextInput;
@@ -633,7 +633,7 @@ TextInput::new("name")
 
 The field value must not exist in the database. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-unique)
 
-Pass the model column to search. The rule decodes the value as the column's type:
+Enable Filament's `database` feature and a Laravel database driver such as `database-sqlite`. Pass the model column to search so the rule can decode the value as the column's type:
 
 ```rust
 use crate::models::User;
@@ -693,7 +693,7 @@ TextInput::new("identifier")
 
 ### UUID
 
-The field must be a valid RFC 4122 (version 1, 3, 4, or 5) universally unique identifier (UUID). [See the Laravel documentation.](https://laravel.com/docs/validation#rule-uuid)
+The field must be a valid universally unique identifier (UUID).
 
 ```rust
 use filament::forms::TextInput;

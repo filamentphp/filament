@@ -20,6 +20,22 @@ A panel's pages load a theme instead of your app's CSS. The default theme, `@fil
 
 To load a custom theme, use `viteTheme()` in [Laravel PHP](../../laravel-php/docs/02-panels/03-themes.md), `vite_theme()` in [Laravel Rust](../../laravel-rust/docs/02-panels/03-themes.md) or `ViteTheme()` in [Laravel Go](../../laravel-go/docs/02-panels/03-themes.md).
 
+## Building a custom theme
+
+Add the theme to the Laravel Vite plugin's `input` array in [your Vite configuration](overview#configuring-the-vite-plugin). Keep the entries for your application's stylesheets and JavaScript:
+
+```ts
+import laravel from 'laravel-vite-plugin'
+
+laravel({
+    input: [
+        'resources/css/app.css',
+        'resources/css/filament/admin/theme.css',
+        'resources/js/app.tsx',
+    ],
+})
+```
+
 ## Controlling the cascade
 
 Both CSS entry points declare these layers, from lowest to highest priority:

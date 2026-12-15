@@ -32,17 +32,7 @@ Panel::new("admin")
     .vite_theme("resources/css/filament/admin/theme.css")
 ```
 
-Add that file to the Laravel Vite plugin's `input` array in `vite.config.ts`:
-
-```ts
-import laravel from 'laravel-vite-plugin'
-
-laravel({
-    input: ['resources/css/filament/admin/theme.css', 'resources/js/app.tsx'],
-})
-```
-
-Start the theme with:
+[Add the theme to your Vite inputs](../../../ui/docs/08-themes.md#building-a-custom-theme), then start the file with:
 
 ```css
 @import '@filament-hq/ui/theme.css';

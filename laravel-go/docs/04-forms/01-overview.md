@@ -4,7 +4,9 @@ title: Overview
 
 ## Introduction
 
-A form holds fields, loads their values, validates them and passes them to your submit handler. Create one with `forms.NewForm()`, passing its [key](../schemas/overview#setting-component-keys), and add it to a page's schema:
+A form holds fields, loads their values, validates them and passes them to your submit handler. Create one with `forms.NewForm()`, passing its [key](../schemas/overview#setting-component-keys), and add it to a page's schema.
+
+This example uses the `models.User` registered with Laravel Go's authentication guard. [Require authentication](../panels/overview#protecting-a-panel) before reading the signed-in user.
 
 ```go
 import (
@@ -12,13 +14,9 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/auth"
 	"go.laravel.com/model"
-)
 
-type User struct {
-	ID    int64
-	Name  string
-	Email string
-}
+	"app/models"
+)
 
 type Profile struct {
 	Name  string `json:"name"`
@@ -29,7 +27,7 @@ filament.NewPage("settings").
 	Content([]filament.Component{
 		forms.NewForm("settings").
 			FillUsing(func(ctx *filament.Context) (any, error) {
-				user := auth.User[User](ctx)
+				user := auth.User[models.User](ctx)
 
 				return Profile{Name: user.Name, Email: user.Email}, nil
 			}).
@@ -41,7 +39,7 @@ filament.NewPage("settings").
 					Required(true),
 			}).
 			SubmitUsing(func(ctx *filament.Context, submitted Profile) error {
-				user := auth.User[User](ctx)
+				user := auth.User[models.User](ctx)
 				user.Name = submitted.Name
 				user.Email = submitted.Email
 
@@ -407,7 +405,7 @@ Use `MergeExtraInputAttributes()` and `MergeExtraFieldWrapperAttributes()` to ad
 
 Every callback, whether it works out a [setting](../schemas/expressions) or is a callback such as `FillUsing()` or a hook, receives one `*filament.Context` as `ctx`, followed only by its own input, such as a field's value:
 
-- `ctx` is the request's `context.Context`, so pass it to the database, the cache and `auth`, such as `auth.User[User](ctx)` for the signed-in user. `ctx.Request()` is the current request.
+- `ctx` is the request's `context.Context`, so pass it to the database, the cache and `auth`, such as `auth.User[models.User](ctx)` for the signed-in user. `ctx.Request()` is the current request.
 - `ctx.SubjectType()`, `ctx.Subject[Post]()` and `ctx.ParentSubject[Post]()` are the nearest [subject](subjects).
 - `ctx.Get()`, `ctx.String()` and `ctx.Set()` read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.
 - `ctx.State` is the whole form's state, read and written by absolute state path.

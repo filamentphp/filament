@@ -70,14 +70,11 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/model"
+
+	"app/models"
 )
 
-type User struct {
-	ID   int64
-	Name string
-}
-
-func userOptions(users []User) []forms.SelectOption {
+func userOptions(users []models.User) []forms.SelectOption {
 	options := make([]forms.SelectOption, 0, len(users))
 
 	for _, user := range users {
@@ -89,7 +86,7 @@ func userOptions(users []User) []forms.SelectOption {
 
 forms.NewSelect("author_id").
 	GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
-		users, err := model.Query[User]().
+		users, err := model.Query[models.User]().
 			Where("name", "like", "%"+search+"%").
 			Limit(50).
 			Get(ctx)
@@ -97,7 +94,7 @@ forms.NewSelect("author_id").
 		return userOptions(users), err
 	}).
 	GetOptionLabelsUsing(func(ctx *filament.Context, values []string) ([]forms.SelectOption, error) {
-		users, err := model.Query[User]().
+		users, err := model.Query[models.User]().
 			WhereIn("id", values).
 			Get(ctx)
 

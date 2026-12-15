@@ -8,13 +8,13 @@ A panel loads Filament's default theme instead of your application's CSS, or [yo
 
 ## Loading the theme
 
-Use `filamentVite` once in your root view's `<head>`, before `{{.Head}}`, passing your application's JavaScript entry point:
+Use `filamentVite` once in your root view's `<head>`, before `{{.Head}}`, passing your application's JavaScript entry point and any stylesheets for non-panel pages:
 
 ```html
-{{filamentVite "resources/js/app.tsx"}}
+{{filamentVite "resources/js/app.tsx" "resources/css/app.css"}}
 ```
 
-In a panel, the function loads the panel's theme, your entry point and Filament's page module. Outside a panel, it loads only your entry point and any stylesheets you pass after it, such as `{{filamentVite "resources/js/app.tsx" "resources/css/app.css"}}`, so keep your application's CSS out of your JavaScript imports.
+In a panel, the function loads the panel's theme, your entry point and Filament's page module. Outside a panel, it loads only your entry point and any stylesheets you pass after it, so keep your application's CSS out of your JavaScript imports.
 
 `filamentVite` replaces your root view's `viteReactRefresh` and `vite` calls. It supports React Refresh in development and Laravel Go's production manifest, CSP nonces and integrity hashes.
 
@@ -31,17 +31,7 @@ filament.NewPanel("admin").
 	ViteTheme("resources/css/filament/admin/theme.css")
 ```
 
-Add that file to the Laravel Vite plugin's `input` array in `vite.config.ts`:
-
-```ts
-import laravel from 'laravel-vite-plugin'
-
-laravel({
-    input: ['resources/css/filament/admin/theme.css', 'resources/js/app.tsx'],
-})
-```
-
-Start the theme with:
+[Add the theme to your Vite inputs](../../../ui/docs/08-themes.md#building-a-custom-theme), then start the file with:
 
 ```css
 @import '@filament-hq/ui/theme.css';

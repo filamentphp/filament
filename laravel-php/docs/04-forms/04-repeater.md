@@ -283,257 +283,30 @@ Repeater::make('qualifications')
 
 <DynamicSetting language="php" methods="cloneable()" expressions="browser" />
 
-Like `deletable()`, `cloneable()` is evaluated for each item. Items of a [relationship](#integrating-with-an-eloquent-relationship) can't be cloned.
+Like `deletable()`, `cloneable()` is evaluated for each item. Items of a [relationship](#saving-related-records) can't be cloned.
 
-## Integrating with an Eloquent relationship
+## Saving related records
 
 You may use the `relationship()` method to load and save the items through a `HasMany` relationship when the form uses [persistence](persistence#saving-owned-relationships). If you don't pass a relationship name, Filament uses the field name:
 
 ```php
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 
 Repeater::make('comments')
     ->relationship()
     ->schema([
-        // ...
+        TextInput::make('body')
+            ->required(),
     ]);
 ```
-
-Permission to save the main record covers the relationship. Each item holds its record's key in `_record`, which is untrusted input, so Filament looks it up through the relationship.
 
 > [!WARNING]
 > Removing an existing item deletes its record when the form is saved. Submitting an empty list deletes all the relationship's records.
 
-To customize how the related records are loaded and saved, pass a callback to `persistence`. It receives the default `ModelPersistence`, which you may modify or replace:
-
-```php
-use Filament\Forms\Components\Repeater;
-use Filament\Persistence\ModelPersistence;
-use Filament\Persistence\Operation;
-use Illuminate\Http\Request;
-
-Repeater::make('comments')
-    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
-        ->authorizeUsing(static fn (Request $request, Operation $operation): bool => $operation !== Operation::Delete || $request->user()->can('delete-comments')))
-    ->schema([
-        // ...
-    ]);
-```
+You may [authorize changes](persistence#authorizing-related-records), [save the item order](persistence#saving-related-row-order), [edit pivot records](persistence#editing-pivot-records) or [customize how items are saved](persistence#mutating-related-item-data-before-saving).
 
 For manual forms, `recordIdentity()` carries each item's `_record` without loading or saving the relationship.
-
-### Integrating with a `BelongsToMany` Eloquent relationship
-
-The repeater saves its items to the related model, not to the pivot table, so it can't use a `BelongsToMany` relationship. To edit each row of a pivot table as an item, use a `HasMany` relationship to a pivot model, such as an `orderProducts()` relationship on an `Order` model.
-
-The pivot model needs its own primary key column, such as `id`, and `$incrementing` set to `true`, so Filament can tell which rows to create, update and delete:
-
-```php
-use Illuminate\Database\Eloquent\Relations\Pivot;
-
-class OrderProduct extends Pivot
-{
-    public $incrementing = true;
-}
-```
-
-Then use that relationship with the repeater:
-
-```php
-use Filament\Forms\Components\Repeater;
-use Filament\Forms\Components\TextInput;
-
-Repeater::make('orderProducts')
-    ->relationship()
-    ->schema([
-        TextInput::make('product_id')
-            ->integer()
-            ->required(),
-        TextInput::make('quantity')
-            ->integer()
-            ->required(),
-    ]);
-```
-
-### Reordering items in a relationship
-
-By default, relationship items can't be reordered, because the related model needs a column to store their order. To enable reordering, use the `orderColumn()` method, passing in the name of an integer column on your related model:
-
-```php
-use Filament\Forms\Components\Repeater;
-
-Repeater::make('comments')
-    ->relationship()
-    ->schema([
-        // ...
-    ])
-    ->orderColumn('sort');
-```
-
-See [saving related row order](persistence#saving-related-row-order) for how positions are written.
-
-When saving a relationship, Filament checks `deletable()` against each removed item's stored data. With an `orderColumn()`, it also rejects changes to the relative order of saved items when `reorderable()` returns `false`.
-
-### Mutating related item data before filling the field
-
-You may mutate the data for a related item before it is filled into the field using the `mutateDataBeforeFillUsing()` method. It receives the item's data in `$data` and returns the modified array:
-
-```php
-use Filament\Forms\Components\Repeater;
-use Filament\Persistence\ModelPersistence;
-
-Repeater::make('comments')
-    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
-        ->mutateDataBeforeFillUsing(static function (array $data): array {
-            $data['body'] = trim($data['body']);
-
-            return $data;
-        }))
-    ->schema([
-        // ...
-    ]);
-```
-
-### Mutating related item data before creating
-
-You may mutate the data for a new related item before it is created using the `mutateDataBeforeCreateUsing()` method. It receives the item's data in `$data` and returns the modified array:
-
-```php
-use Filament\Forms\Components\Repeater;
-use Filament\Persistence\ModelPersistence;
-
-Repeater::make('comments')
-    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
-        ->mutateDataBeforeCreateUsing(static function (array $data): array {
-            $data['body'] = 'New: ' . $data['body'];
-
-            return $data;
-        }))
-    ->schema([
-        // ...
-    ]);
-```
-
-Only mapped attributes are written, so use [`value()`](persistence#mapping-allowed-attributes) for a server-controlled column, such as the current user's ID.
-
-### Mutating related item data before saving
-
-You may mutate the data for an existing related item before it is saved using the `mutateDataBeforeSaveUsing()` method. It receives the item's data in `$data` and returns the modified array:
-
-```php
-use Filament\Forms\Components\Repeater;
-use Filament\Persistence\ModelPersistence;
-use Illuminate\Support\Str;
-
-Repeater::make('comments')
-    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
-        ->mutateDataBeforeSaveUsing(static function (array $data): array {
-            $data['body'] = Str::squish($data['body']);
-
-            return $data;
-        }))
-    ->schema([
-        // ...
-    ]);
-```
-
-### Running code after creating a related item
-
-You may run code after a new related item is created using the `afterCreate()` method. It receives the data that created the record in `$data` and the record in `$subject`:
-
-```php
-use App\Models\Comment;
-use Filament\Forms\Components\Repeater;
-use Filament\Persistence\ModelPersistence;
-
-Repeater::make('comments')
-    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
-        ->afterCreate(static function (array $data, Comment $subject): void {
-            // ...
-        }))
-    ->schema([
-        // ...
-    ]);
-```
-
-`afterCreate()`, `afterUpdate()` and `afterDelete()` run once the save's transaction commits, like [`afterSave()`](persistence#continuing-after-a-save).
-
-### Running code after updating a related item
-
-You may run code after an existing related item is updated using the `afterUpdate()` method. It receives the data that updated the record in `$data` and the record in `$subject`:
-
-```php
-use App\Models\Comment;
-use Filament\Forms\Components\Repeater;
-use Filament\Persistence\ModelPersistence;
-
-Repeater::make('comments')
-    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
-        ->afterUpdate(static function (array $data, Comment $subject): void {
-            // ...
-        }))
-    ->schema([
-        // ...
-    ]);
-```
-
-### Running code after deleting a related item
-
-You may run code after a related item is deleted using the `afterDelete()` method. It receives the deleted record in `$subject`, whose attributes you can still read:
-
-```php
-use App\Models\Comment;
-use Filament\Forms\Components\Repeater;
-use Filament\Persistence\ModelPersistence;
-use Illuminate\Support\Facades\Log;
-
-Repeater::make('comments')
-    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
-        ->afterDelete(static function (Comment $subject): void {
-            Log::info('Deleted comment ' . $subject->getKey());
-        }))
-    ->schema([
-        // ...
-    ]);
-```
-
-### Modifying the related records query
-
-You may limit which related records the repeater loads using the `modifyQueryUsing()` method. It receives the relationship query in `$query`:
-
-```php
-use Filament\Forms\Components\Repeater;
-use Filament\Persistence\ModelPersistence;
-use Illuminate\Database\Eloquent\Relations\HasMany;
-
-Repeater::make('approvedComments')
-    ->relationship('comments', persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
-        ->modifyQueryUsing(static fn (HasMany $query) => $query->where('is_approved', true)))
-    ->schema([
-        // ...
-    ]);
-```
-
-Records outside the query are never loaded, selected or deleted by the repeater.
-
-### Modifying related records after retrieval
-
-You may filter or modify the related records after they are retrieved using the `modifyRecordsUsing()` method. It receives a `Collection` of records in `$records` and returns the records to fill the repeater with:
-
-```php
-use Filament\Forms\Components\Repeater;
-use Filament\Persistence\ModelPersistence;
-use Illuminate\Database\Eloquent\Collection;
-
-Repeater::make('comments')
-    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
-        ->modifyRecordsUsing(static fn (Collection $records): Collection => $records->sortByDesc('is_pinned')))
-    ->schema([
-        // ...
-    ]);
-```
-
-Saving only deletes removed items whose records this callback returns, so two repeaters can split one relationship between them.
 
 ## Grid layout
 

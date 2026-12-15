@@ -15,7 +15,7 @@ implementations = areas[:3]
 # page -> heading -> implementations that have it.
 language_only_headings = {
     # Go has no enums.
-    "02-panels/02-pages.md": {"Registering navigation groups with an enum": ("laravel-php", "laravel-rust")},
+    "02-panels/04-navigation.md": {"Registering navigation groups with an enum": ("laravel-php", "laravel-rust")},
     # Carbon's macro formats are PHP's.
     "05-infolists/02-text-entry.md": {"Date formatting using Carbon macro formats": ("laravel-php",)},
 }

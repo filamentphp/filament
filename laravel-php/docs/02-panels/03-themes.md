@@ -33,7 +33,7 @@ Panel::make('admin')
     ->register();
 ```
 
-Add that file to the Laravel Vite plugin's `input` array and start it with:
+[Add the theme to your Vite inputs](../../../ui/docs/08-themes.md#building-a-custom-theme), then start the file with:
 
 ```css
 @import '@filament-hq/ui/theme.css';

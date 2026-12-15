@@ -97,6 +97,8 @@ The relationship method must be public, take no arguments and declare a `HasOne`
 > [!WARNING]
 > Submitting an empty repeater deletes all its records.
 
+Permission to save the main record covers the relationship. Each item holds its record's key in `_record`, which is untrusted input, so Filament looks it up through the relationship.
+
 ### Authorizing related records
 
 You may add authorization for the related records by passing a `ModelPersistence` to `relationship()`. It can only restrict what the root's authorization allows:
@@ -123,7 +125,7 @@ Repeater::make('comments')
     );
 ```
 
-The same object accepts `value()` and `saveUsing()` for the related records.
+The same object accepts `value()` and `saveUsing()` for the related records. You may also pass a callback to `persistence` to customize the default `ModelPersistence`, as in the [example below](#mutating-related-item-data-before-filling-the-field).
 
 ### Making a singular relationship optional
 
@@ -153,7 +155,7 @@ Each deletion is authorized first. Use `submitted(false)` on a repeater to show 
 
 ### Saving related row order
 
-You may save the order of a repeater's records to an integer column using the repeater's [`orderColumn()`](repeater#reordering-items-in-a-relationship) method:
+You may save the order of a repeater's records to an integer column using the repeater's `orderColumn()` method:
 
 ```php
 use Filament\Forms\Components\Repeater;
@@ -166,6 +168,202 @@ Repeater::make('comments')
 ```
 
 Filament writes positions from `1` in the submitted order, and loads the records in that order. Without an order column, records load in the order of the relationship's query, then by primary key, and reordering isn't saved.
+
+When saving a relationship, Filament checks `deletable()` against each removed item's stored data. With an `orderColumn()`, it also rejects changes to the relative order of saved items when `reorderable()` returns `false`.
+
+### Editing pivot records
+
+The repeater saves its items to the related model, not to the pivot table, so it can't use a `BelongsToMany` relationship. To edit each row of a pivot table as an item, use a `HasMany` relationship to a pivot model, such as an `orderProducts()` relationship on an `Order` model.
+
+The pivot model needs its own primary key column, such as `id`, and `$incrementing` set to `true`, so Filament can tell which rows to create, update and delete:
+
+```php
+use Illuminate\Database\Eloquent\Relations\Pivot;
+
+class OrderProduct extends Pivot
+{
+    public $incrementing = true;
+}
+```
+
+Then use that relationship with the repeater:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
+
+Repeater::make('orderProducts')
+    ->relationship()
+    ->schema([
+        TextInput::make('product_id')
+            ->integer()
+            ->required(),
+        TextInput::make('quantity')
+            ->integer()
+            ->required(),
+    ]);
+```
+
+### Mutating related item data before filling the field
+
+You may mutate the data for a related item before it is filled into the field using the `mutateDataBeforeFillUsing()` method. It receives the item's data in `$data` and returns the modified array:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Persistence\ModelPersistence;
+
+Repeater::make('comments')
+    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
+        ->mutateDataBeforeFillUsing(static function (array $data): array {
+            $data['body'] = trim($data['body']);
+
+            return $data;
+        }))
+    ->schema([
+        // ...
+    ]);
+```
+
+### Mutating related item data before creating
+
+You may mutate the data for a new related item before it is created using the `mutateDataBeforeCreateUsing()` method. It receives the item's data in `$data` and returns the modified array:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Persistence\ModelPersistence;
+
+Repeater::make('comments')
+    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
+        ->mutateDataBeforeCreateUsing(static function (array $data): array {
+            $data['body'] = 'New: ' . $data['body'];
+
+            return $data;
+        }))
+    ->schema([
+        // ...
+    ]);
+```
+
+Only mapped attributes are written, so use [`value()`](#mapping-allowed-attributes) for a server-controlled column, such as the current user's ID.
+
+### Mutating related item data before saving
+
+You may mutate the data for an existing related item before it is saved using the `mutateDataBeforeSaveUsing()` method. It receives the item's data in `$data` and returns the modified array:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Persistence\ModelPersistence;
+use Illuminate\Support\Str;
+
+Repeater::make('comments')
+    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
+        ->mutateDataBeforeSaveUsing(static function (array $data): array {
+            $data['body'] = Str::squish($data['body']);
+
+            return $data;
+        }))
+    ->schema([
+        // ...
+    ]);
+```
+
+### Running code after creating a related item
+
+You may run code after a new related item is created using the `afterCreate()` method. It receives the data that created the record in `$data` and the record in `$subject`:
+
+```php
+use App\Models\Comment;
+use Filament\Forms\Components\Repeater;
+use Filament\Persistence\ModelPersistence;
+
+Repeater::make('comments')
+    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
+        ->afterCreate(static function (array $data, Comment $subject): void {
+            // ...
+        }))
+    ->schema([
+        // ...
+    ]);
+```
+
+`afterCreate()`, `afterUpdate()` and `afterDelete()` run once the save's transaction commits, like [`afterSave()`](#continuing-after-a-save).
+
+### Running code after updating a related item
+
+You may run code after an existing related item is updated using the `afterUpdate()` method. It receives the data that updated the record in `$data` and the record in `$subject`:
+
+```php
+use App\Models\Comment;
+use Filament\Forms\Components\Repeater;
+use Filament\Persistence\ModelPersistence;
+
+Repeater::make('comments')
+    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
+        ->afterUpdate(static function (array $data, Comment $subject): void {
+            // ...
+        }))
+    ->schema([
+        // ...
+    ]);
+```
+
+### Running code after deleting a related item
+
+You may run code after a related item is deleted using the `afterDelete()` method. It receives the deleted record in `$subject`, whose attributes you can still read:
+
+```php
+use App\Models\Comment;
+use Filament\Forms\Components\Repeater;
+use Filament\Persistence\ModelPersistence;
+use Illuminate\Support\Facades\Log;
+
+Repeater::make('comments')
+    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
+        ->afterDelete(static function (Comment $subject): void {
+            Log::info('Deleted comment ' . $subject->getKey());
+        }))
+    ->schema([
+        // ...
+    ]);
+```
+
+### Modifying the related records query
+
+You may limit which related records the repeater loads using the `modifyQueryUsing()` method. It receives the relationship query in `$query`:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Persistence\ModelPersistence;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+Repeater::make('approvedComments')
+    ->relationship('comments', persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
+        ->modifyQueryUsing(static fn (HasMany $query) => $query->where('is_approved', true)))
+    ->schema([
+        // ...
+    ]);
+```
+
+Records outside the query are never loaded, selected or deleted by the repeater.
+
+### Modifying related records after retrieval
+
+You may filter or modify the related records after they are retrieved using the `modifyRecordsUsing()` method. It receives a `Collection` of records in `$records` and returns the records to fill the repeater with:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Persistence\ModelPersistence;
+use Illuminate\Database\Eloquent\Collection;
+
+Repeater::make('comments')
+    ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
+        ->modifyRecordsUsing(static fn (Collection $records): Collection => $records->sortByDesc('is_pinned')))
+    ->schema([
+        // ...
+    ]);
+```
+
+Saving only deletes removed items whose records this callback returns, so two repeaters can split one relationship between them.
 
 ### Keeping writes in one transaction
 
