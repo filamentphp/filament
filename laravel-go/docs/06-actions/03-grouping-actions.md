@@ -25,6 +25,8 @@ actions.NewActionGroup("tools").
 
 You may nest groups inside other groups. The group key prefixes each action's key, such as `tools.help`.
 
+Actions and groups read the surrounding form state. Configure columns, spacing, slots, state paths, relationships and state update hooks on the surrounding layout. Use `Subject()` on the group to share a [subject](../forms/subjects) with its actions.
+
 ## Displaying a group of buttons
 
 Use `ButtonGroup(true)` to display adjacent buttons instead of a dropdown. Each action keeps its own trigger:

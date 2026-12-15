@@ -18,8 +18,6 @@ class Action extends ActionTrigger
 {
     use RunsActions;
 
-    protected const bool CAN_CONTAIN_CHILDREN = false;
-
     /** @var Schema | Closure(mixed ...): (list<Component> | Schema) | null */
     protected Schema | Closure | null $actionSchema = null;
 

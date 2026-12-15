@@ -7,6 +7,7 @@ use Closure;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Persistence\ModelPersistence;
 use Filament\Schemas\Components\Badge;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
@@ -21,6 +22,8 @@ use LogicException;
 abstract class ActionTrigger extends Component
 {
     use HasIcon;
+
+    protected const bool CAN_CONTAIN_CHILDREN = false;
 
     protected string | Expression | Closure $label;
 
@@ -42,6 +45,21 @@ abstract class ActionTrigger extends Component
     protected array $triggerCallbacks = [];
 
     protected bool $isInMenu = false;
+
+    public function statePath(?string $path): static
+    {
+        throw new LogicException('Actions and action groups cannot set a state path.');
+    }
+
+    public function afterStateUpdated(?Closure $callback): static
+    {
+        throw new LogicException('Actions and action groups cannot register state update hooks.');
+    }
+
+    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null): static
+    {
+        throw new LogicException('Actions and action groups cannot configure a relationship.');
+    }
 
     public function parentForm(string | bool $form = true): static
     {

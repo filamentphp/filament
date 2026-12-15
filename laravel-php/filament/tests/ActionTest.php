@@ -196,6 +196,19 @@ it('rejects `schema()` on an action group in favor of `actions()`', function ():
         ->toThrow(LogicException::class, 'with `actions()`, not `schema()`');
 });
 
+it('rejects layout and state settings on actions and groups', function (string $class): void {
+    $trigger = $class::make('tools');
+    $unused = static fn (): never => throw new RuntimeException('Unexpected callback');
+
+    expect(fn () => $trigger->columns(2))->toThrow(LogicException::class)
+        ->and(fn () => $trigger->gap(false))->toThrow(LogicException::class)
+        ->and(fn () => $trigger->dense(false))->toThrow(LogicException::class)
+        ->and(fn () => $trigger->slot('footer', $unused))->toThrow(LogicException::class)
+        ->and(fn () => $trigger->statePath('details'))->toThrow(LogicException::class)
+        ->and(fn () => $trigger->afterStateUpdated($unused))->toThrow(LogicException::class)
+        ->and(fn () => $trigger->relationship('details', $unused, $unused))->toThrow(LogicException::class);
+})->with([Action::class, ActionGroup::class]);
+
 it('authorizes actions even with browser visibility and checks access again before mounting', function (): void {
     Gate::define('invite', static fn (?object $user): bool => false);
     Panel::make('admin')->pages([Page::make('dashboard')->content([
@@ -428,6 +441,23 @@ it('checks fixed footer form targets without evaluating dynamic schemas', functi
     Schema::validate([Action::make('edit')->modal(Modal::make()->schema([
         Section::make('Details')->key('details')->schema(static fn (): never => throw new RuntimeException('Unexpected evaluation')),
     ])->footerActions([$review->parentForm('details.editor')]))]);
+});
+
+it('reads the group subject and enclosing state in a grouped action', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Form::make('settings')->schema([
+            Section::make('Details')->statePath('details')->schema([
+                TextInput::make('title'),
+                ActionGroup::make('tools')->subject(['name' => 'Team'])->actions([
+                    Action::make('review')->action(static fn (array $subject, Get $get): array => [$subject['name'], $get('title')]),
+                ]),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings.tools.review', 'method' => 'action', 'state' => ['details.title' => 'Draft'],
+    ])->assertOk()->assertJsonPath('result', ['Team', 'Draft']);
 });
 
 it('rejects a replacement writer when a pending field hook changes the validation requirement', function (): void {

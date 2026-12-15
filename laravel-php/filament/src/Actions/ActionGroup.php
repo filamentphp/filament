@@ -65,7 +65,9 @@ class ActionGroup extends ActionTrigger
     /** @param list<Action | ActionGroup> | Closure(mixed ...): list<Action | ActionGroup> $actions */
     public function actions(array | Closure $actions): static
     {
-        return parent::schema($actions);
+        $this->schema = $actions instanceof Closure ? $actions : Schema::from($actions);
+
+        return $this;
     }
 
     /** @param list<Component> | Schema | Closure $components */

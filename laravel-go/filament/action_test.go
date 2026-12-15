@@ -42,6 +42,23 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{forms.NewForm("parent").Schema([]filament.Component{actions.NewAction("check").Submit().ValidateParentForm(true)}), "requires a writing action"},
 		{actions.NewAction("edit").ComponentBase.Schema(dynamic), "child components"},
 		{actions.NewAction("edit").Slot("footer", dynamic), "slots"},
+		{actions.NewActionGroup("tools").Slot("footer", dynamic), "slots"},
+		{actions.NewAction("edit").Columns(2), "Columns"},
+		{actions.NewActionGroup("tools").Columns(2), "Columns"},
+		{actions.NewAction("edit").Gap(true), "Gap"},
+		{actions.NewActionGroup("tools").Gap(false), "Gap"},
+		{actions.NewAction("edit").Dense(false), "Dense"},
+		{actions.NewActionGroup("tools").Dense(true), "Dense"},
+		{actions.NewAction("edit").StatePath(""), "StatePath"},
+		{actions.NewActionGroup("tools").Actions(dynamic).StatePath("details"), "StatePath"},
+		{actions.NewAction("edit").AfterStateUpdated(hook), "AfterStateUpdated"},
+		{actions.NewActionGroup("tools").AfterStateUpdated(hook), "AfterStateUpdated"},
+		{actions.NewAction("edit").Relationship[persistedArticle, persistedDetails]("Details"), "cannot configure a Relationship"},
+		{actions.NewActionGroup("tools").Relationship[persistedArticle, persistedDetails]("Details"), "cannot configure a Relationship"},
+		{actions.NewAction("edit").RelationshipCondition(true), "cannot configure a Relationship"},
+		{actions.NewActionGroup("tools").RelationshipCondition(func(*filament.Context) (bool, error) { panic("unused condition ran") }), "cannot configure a Relationship"},
+		{actions.NewAction("edit").RelationshipPersistence(filament.NewModelPersistence[persistedDetails]()), "cannot configure a Relationship"},
+		{actions.NewActionGroup("tools").RelationshipPersistence(filament.NewModelPersistence[persistedDetails]()), "cannot configure a Relationship"},
 		{actions.NewAction("edit").Schema([]filament.Component{}).URL("/admin"), "writing action"},
 		{actions.NewAction("edit").Submit().Schema([]filament.Component{}), "writing action"},
 		{actions.NewAction("edit").Schema([]filament.Component{}).Close(), "writing action"},
@@ -516,6 +533,26 @@ func TestParentValidationRestoresNewlyProtectedValuesBeforeResolvingTheAction(t 
 	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result", []any{"Original", "Original", "Original"})
 }
 
+func TestGroupedActionsReadTheGroupSubjectAndEnclosingState(t *testing.T) {
+	client := newPage(t, forms.NewForm("settings").Schema([]filament.Component{
+		schemas.NewSection("Details").StatePath("details").Schema([]filament.Component{
+			forms.NewTextInput("title"),
+			actions.NewActionGroup("tools").Subject(filament.NewMapSubject(map[string]any{"name": "Team"})).Actions([]filament.Component{
+				actions.NewAction("review").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) ([]any, error) {
+					subject, err := ctx.Subject[map[string]any]()
+					if err != nil || subject == nil {
+						return nil, err
+					}
+
+					return []any{(*subject)["name"], ctx.String("title")}, nil
+				})),
+			}),
+		}),
+	}))
+	state := map[string]any{"details.title": "Draft"}
+	client.PostJSON(methodsURL, call("settings.tools.review", "action", nil, state)).AssertOK().AssertJSONPath("result", []any{"Team", "Draft"})
+}
+
 func TestActionsResolveDependentDefaultsWhenTheyChangeASelectMode(t *testing.T) {
 	subject := filament.NewMapSubject(map[string]any{"multiple": false})
 	expand := filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
@@ -543,6 +580,10 @@ func TestActionsResolveDependentDefaultsWhenTheyChangeASelectMode(t *testing.T) 
 					}
 
 					return ctx.String("mode") == "many" || (*settings)["multiple"] == true, nil
+				}).AfterStateUpdated(func(*filament.Context) error {
+					t.Error("changing the select mode triggered a state hook")
+
+					return nil
 				}),
 			}, nil
 		}),
@@ -563,11 +604,7 @@ func TestActionsResolveDependentDefaultsWhenTheyChangeASelectMode(t *testing.T) 
 		})),
 		actions.NewAction("replace").ValidateParentForm(true).Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
 			return ctx.ParentData()["choice"], ctx.ReplaceSubject(&map[string]any{"multiple": true})
-		})).AfterStateUpdated(func(*filament.Context) error {
-			t.Error("replacing the subject triggered a state hook")
-
-			return nil
-		}),
+		})),
 	})
 	pending := call("settings.expand", "action", nil, map[string]any{"mode": "none"})
 	pending["updated"] = []string{"mode"}

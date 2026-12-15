@@ -43,14 +43,14 @@ func (g *ActionGroupBase[Self]) Actions[V []Component | *Schema | func(ctx *Cont
 	return g.self
 }
 
-// Validate reports actions set with the inherited Schema instead of Actions.
+// Validate rejects inherited layout and state settings and Schema instead of Actions.
 func (g *ActionGroupBase[Self]) Validate() error {
 	if (g.schema.dynamic() || g.schema.value != nil) &&
 		(g.schema.value != g.actions.value || g.schema.dynamic() != g.actions.dynamic()) {
 		return errors.New("it sets its actions with Schema; use Actions")
 	}
 
-	return nil
+	return g.validateActionSettings()
 }
 
 // Label names the group or its dropdown trigger.

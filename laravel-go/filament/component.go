@@ -112,6 +112,7 @@ func (c *ComponentBase[Self]) RelationshipPersistence[Related any](persistence *
 // It does not affect loading, visibility, disabled state or validation.
 func (c *ComponentBase[Self]) RelationshipCondition[V bool | func(ctx *Context) (bool, error) | Expression[bool]](condition V) Self {
 	c.relationshipCondition = NewProp[bool](condition)
+	c.relationshipBinding.hasCondition = true
 
 	return c.self
 }

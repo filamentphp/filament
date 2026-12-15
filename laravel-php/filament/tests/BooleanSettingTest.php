@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Actions\Action;
+use Filament\Actions\ActionTrigger;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
@@ -17,6 +18,7 @@ use Illuminate\Http\Request;
  * @var array<string, string>
  */
 const UNEXERCISED_BOOLEAN_SETTINGS = [
+    ActionTrigger::class . '::relationship' => 'Actions and action groups reject relationships before evaluating their conditions.',
     Field::class . '::relationship' => 'A field rejects any relationship condition, so its condition never holds an expression.',
     Form::class . '::relationship' => 'A form rejects any relationship, which goes on a layout inside it.',
 ];

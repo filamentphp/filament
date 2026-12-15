@@ -888,6 +888,7 @@ type relationshipBinding struct {
 	persistenceType reflect.Type
 	persistence     any
 	hasPersistence  bool
+	hasCondition    bool
 	singular        bool
 }
 

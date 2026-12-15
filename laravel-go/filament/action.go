@@ -59,6 +59,26 @@ func NewActionBase[Self actionBuilder[Self]](self Self, key string, newAction fu
 	return action
 }
 
+// Validate rejects layout and state settings inherited from ComponentBase.
+func (a *ActionBase[Self]) Validate() error {
+	return a.validateActionSettings()
+}
+
+func (c *componentSettings) validateActionSettings() error {
+	switch {
+	case c.childLayout != (schemaLayoutOverrides{}):
+		return errors.New("actions and action groups cannot set Columns, Gap or Dense")
+	case c.statePathSet:
+		return errors.New("actions and action groups cannot set StatePath")
+	case c.afterUpdated != nil:
+		return errors.New("actions and action groups cannot register AfterStateUpdated hooks")
+	case c.relationship != nil || c.relationshipBinding.hasCondition || c.relationshipBinding.hasPersistence:
+		return errors.New("actions and action groups cannot configure a Relationship")
+	}
+
+	return nil
+}
+
 // Label also supplies the accessible name of an icon button.
 func (a *ActionBase[Self]) Label[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	a.label = NewProp[string](label)

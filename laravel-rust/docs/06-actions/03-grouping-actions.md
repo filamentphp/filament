@@ -21,6 +21,8 @@ ActionGroup::new("tools")
 
 You may nest groups inside other groups. The group key prefixes each action's key, such as `tools.help`.
 
+Actions and groups read the surrounding form state. Configure columns, spacing, slots, state paths, relationships and state update hooks on the surrounding layout.
+
 Set `subject()` on the group to share a [subject](../forms/subjects) with its actions. An action can override it with `subject()` or clear it with `without_subject()`.
 
 Use `surface("details", Modal::new())` on the group to register a [named surface](../schemas/custom-components#owning-separately-mounted-content) for a custom renderer. Remove it with `without_surface("details")`.
