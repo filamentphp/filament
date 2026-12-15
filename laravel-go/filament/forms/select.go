@@ -21,14 +21,26 @@ import (
 type SelectOption struct {
 	Value    string
 	Label    string
-	Disabled bool
 	Options  []SelectOption
+	disabled bool
 }
 
-// NewSelectOption returns an option with this value and label. For one that
-// the user sees but can't choose, and that the form rejects, set Disabled.
+// NewSelectOption returns an option with this value and label.
 func NewSelectOption(value, label string) SelectOption {
 	return SelectOption{Value: value, Label: label}
+}
+
+// Disabled returns the option set to show without letting the user choose
+// it. The form rejects a disabled option.
+func (o SelectOption) Disabled(disabled bool) SelectOption {
+	o.disabled = disabled
+
+	return o
+}
+
+// IsDisabled reports whether the user can't choose the option.
+func (o SelectOption) IsDisabled() bool {
+	return o.disabled
 }
 
 // NewSelectOptionGroup returns a group of options shown together under
@@ -45,7 +57,24 @@ func (o SelectOption) MarshalJSON() ([]byte, error) {
 		return json.Marshal(selectOptionGroupJSON{Label: o.Label, Options: o.Options})
 	}
 
-	return json.Marshal(selectOptionJSON{Value: o.Value, Label: o.Label, Disabled: o.Disabled})
+	return json.Marshal(selectOptionJSON{Value: o.Value, Label: o.Label, Disabled: o.disabled})
+}
+
+// UnmarshalJSON reads the shapes MarshalJSON writes, such as options an
+// [filament.Expression] returns.
+func (o *SelectOption) UnmarshalJSON(data []byte) error {
+	var decoded struct {
+		Value    string         `json:"value"`
+		Label    string         `json:"label"`
+		Disabled bool           `json:"disabled"`
+		Options  []SelectOption `json:"options"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*o = SelectOption{Value: decoded.Value, Label: decoded.Label, Options: decoded.Options, disabled: decoded.Disabled}
+
+	return nil
 }
 
 type selectOptionJSON struct {
@@ -823,11 +852,11 @@ func (s *Select) disabledOptions(ctx *filament.Context, siblingChoices []string,
 
 			continue
 		}
-		if option.Disabled {
+		if option.disabled {
 			continue
 		}
 		if slices.Contains(siblingChoices, option.Value) {
-			option.Disabled = true
+			option.disabled = true
 
 			continue
 		}
@@ -838,7 +867,7 @@ func (s *Select) disabledOptions(ctx *filament.Context, siblingChoices []string,
 		if err != nil {
 			return nil, err
 		}
-		option.Disabled = disabled
+		option.disabled = disabled
 	}
 
 	return options, nil
@@ -870,7 +899,7 @@ func (s *Select) selectedOptions(ctx *filament.Context, values []string) ([]Sele
 	matched := make(map[string]SelectOption, len(options))
 	for _, option := range options {
 		if requested[option.Value] {
-			if previous, exists := matched[option.Value]; exists && (previous.Label != option.Label || previous.Disabled != option.Disabled) {
+			if previous, exists := matched[option.Value]; exists && (previous.Label != option.Label || previous.disabled != option.disabled) {
 				return nil, errors.New("the select label callback returned conflicting options for the same value")
 			}
 			matched[option.Value] = option
@@ -1001,7 +1030,7 @@ func enabledLabels(options []SelectOption) map[string]string {
 	labels := make(map[string]string, len(options))
 
 	for _, option := range options {
-		if _, seen := labels[option.Value]; !seen && !option.Disabled {
+		if _, seen := labels[option.Value]; !seen && !option.disabled {
 			labels[option.Value] = option.Label
 		}
 	}

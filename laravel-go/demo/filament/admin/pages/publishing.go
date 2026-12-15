@@ -30,7 +30,7 @@ func Publishing() *filament.Page {
 						forms.NewSelect("status").Required(true).Options([]forms.SelectOption{
 							forms.NewSelectOption("draft", "Draft"),
 							forms.NewSelectOption("review", "In review"),
-							{Value: "published", Label: "Published", Disabled: true},
+							forms.NewSelectOption("published", "Published").Disabled(true),
 						}),
 						forms.NewSelect("country").Required(true).Live(true).Options([]forms.SelectOption{
 							forms.NewSelectOption("gb", "United Kingdom"),

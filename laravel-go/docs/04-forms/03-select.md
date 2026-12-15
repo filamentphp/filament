@@ -371,7 +371,7 @@ forms.NewSelect("status").
 
 <DynamicSetting language="go" methods="DisableOptionWhen()" expressions="none" />
 
-The callback also receives the option's `label`. A disabled option shows but can't be chosen, and the form rejects it. You may also disable an option with `forms.SelectOption{Value: "published", Label: "Published", Disabled: true}`.
+The callback also receives the option's `label`. A disabled option shows but can't be chosen, and the form rejects it. You may also disable an option with `forms.NewSelectOption("published", "Published").Disabled(true)`.
 
 ## Adding affix text aside the field
 
