@@ -25,7 +25,7 @@ macro_rules! field_builders {
         impl $field {
             /// Replaces or removes a named modal owned by the field.
             #[must_use]
-            pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<$crate::schemas::Modal>>) -> Self {
+            pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<$crate::actions::Modal>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).surface(name.into(), modal.into());
                 self
             }

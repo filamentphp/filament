@@ -1,5 +1,7 @@
 <?php
 
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
@@ -13,14 +15,12 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\DisplayItems;
 use Filament\Schemas\Method;
-use Filament\Schemas\Modal;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 

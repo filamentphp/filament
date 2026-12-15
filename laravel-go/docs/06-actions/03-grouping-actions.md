@@ -9,12 +9,12 @@ You may group actions into a dropdown or a row of adjacent buttons:
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/actions"
 )
 
-schemas.NewActionGroup("tools").
+actions.NewActionGroup("tools").
 	Schema([]filament.Component{
-		schemas.NewAction("help").
+		actions.NewAction("help").
 			URL("/help"),
 	})
 ```
@@ -26,16 +26,16 @@ Give each group a local key. Its schema accepts only actions and other action gr
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/actions"
 )
 
-schemas.NewActionGroup("tools").
+actions.NewActionGroup("tools").
 	Label("Team tools").
 	Schema([]filament.Component{
-		schemas.NewAction("help").
+		actions.NewAction("help").
 			Icon(filament.HeroiconArrowRight).
 			URL("/help"),
-		schemas.NewAction("home").
+		actions.NewAction("home").
 			URL("/"),
 	})
 ```

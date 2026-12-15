@@ -7,9 +7,9 @@ title: Modals
 An action can open a modal to ask for confirmation, show content or edit a draft. Pass a `Modal` to `modal()` to customize it:
 
 ```php
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Modal;
+use Filament\Actions\Modal;
 
 Action::make('view-terms')
     ->modal(Modal::make()->heading('Terms'))
@@ -21,8 +21,8 @@ Action::make('view-terms')
 Keep the operation and its input on `Action`. Pass a `Modal` to change the dialog's appearance or buttons. Configuring a modal already opens it before the operation, so you only need `requiresConfirmation()` alongside it for a condition:
 
 ```php
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Action::make('leaveEditor')
     ->color('danger')
@@ -37,8 +37,8 @@ Action::make('leaveEditor')
 To customize an existing action, pass a callback instead. Each call builds on the previous one. Here the second callback changes the submit label without losing the heading:
 
 ```php
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 $action = Action::make('leaveEditor')
     ->url('/admin/projects')
@@ -71,9 +71,9 @@ Use `Modal::schema()` to add read-only content before running the original opera
 ```php
 use Filament\Alignment;
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Modal;
+use Filament\Actions\Modal;
 
 Action::make('reset-title')
     ->action(static function (Set $set): void {
@@ -101,8 +101,8 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Action::make('edit-title')
     ->modal(Modal::make()
@@ -153,8 +153,8 @@ The default footer contains Cancel and Confirm for a confirmation, Cancel and Ap
 Use `modifyCancelActionUsing()` and `modifySubmitActionUsing()` to customize the default actions. `extraFooterActions()` inserts actions after Cancel or Close and before any submit action:
 
 ```php
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Modal::make()
     ->modifyCancelActionUsing(static fn (Action $action): Action => $action->link())
@@ -170,7 +170,7 @@ Use this example with a primary form and a separate `previewForm` in the same mo
 To keep an editor open for another submission, call `resetFormAfterSubmit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, or `null` to disable the reset. For example, keep the selected role for the next invitation:
 
 ```php
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 
 Action::make('another')
     ->label('Invite and add another')
@@ -182,8 +182,8 @@ Action::make('another')
 To replace the whole footer, pass an array or `Schema` to `footer()`. This skips the default action callbacks and ignores extra footer actions, regardless of call order:
 
 ```php
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Modal::make()
     ->footer([
@@ -210,8 +210,8 @@ An action or group placed directly in the footer uses the modal's primary form. 
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Action::make('editTitle')
     ->schema([TextInput::make('title')->required()])
@@ -241,8 +241,8 @@ Call `cancelParentActions()` on a nested action to close all ancestor action mod
 For example, add a Delete button to an editor for a draft stored in the session. Cancelling the confirmation leaves the editor untouched. Deleting the draft closes both dialogs without running the editor's save handler:
 
 ```php
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 use Illuminate\Http\Request;
 
 Modal::make()
@@ -268,9 +268,9 @@ Both methods accept `true` (the default) for all ancestors, `false` to disable t
 With no operation, `schema()` opens a read-only modal without a submit action:
 
 ```php
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Modal;
+use Filament\Actions\Modal;
 
 $action = Action::make('view-terms')
     ->modal(Modal::make()->heading('Terms'))
@@ -296,8 +296,8 @@ use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Action::make('edit-title')
     ->modal(Modal::make()
@@ -323,9 +323,9 @@ Bindings overlay **browser representations** after normal PHP preparation. They 
 Call `slideOver()` on the modal to present it on the right in left-to-right layouts and on the left in right-to-left layouts:
 
 ```php
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Modal;
+use Filament\Actions\Modal;
 
 Action::make('delivery-details')
     ->label('View delivery details')

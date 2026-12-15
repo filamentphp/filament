@@ -7,7 +7,7 @@ title: Grouping actions
 Use `ActionGroup` to show several actions in a dropdown:
 
 ```rust
-use filament::schemas::{Action, ActionGroup};
+use filament::actions::{Action, ActionGroup};
 
 ActionGroup::new("more")
     .schema([Action::new("home")
@@ -20,7 +20,7 @@ Use `ActionGroup` for a dropdown. Its key prefixes each child's address. Its `sc
 
 ```rust
 use filament::Heroicon;
-use filament::schemas::{Action, ActionGroup, ActionGroupItem, ActionSize, IconPosition};
+use filament::actions::{Action, ActionGroup, ActionGroupItem, ActionSize, IconPosition};
 
 let help = Action::new("help")
     .size(ActionSize::Sm)

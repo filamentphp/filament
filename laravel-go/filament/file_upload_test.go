@@ -18,6 +18,7 @@ import (
 	"go.laravel.com/webtest"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
@@ -341,7 +342,7 @@ func TestFileUploadsStorePathsOrIDsInOrderOnlyWhenSavingTheForm(t *testing.T) {
 			forms.NewFileUpload("empty").Upload(policy),
 			forms.NewFileUpload("unused").Upload(policy).Submitted(false),
 			forms.NewTextInput("title").Required(true),
-			schemas.NewAction("review").ValidateParentForm(true).Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			actions.NewAction("review").ValidateParentForm(true).Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
 				return ctx.ParentData(), nil
 			})),
 		})

@@ -1,5 +1,6 @@
 //! Filament for Laravel Rust applications.
 
+pub mod actions;
 mod alignment;
 mod color;
 mod context;

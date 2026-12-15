@@ -2,11 +2,11 @@
 
 namespace Filament\Schemas;
 
+use Filament\Actions\ActionTrigger;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
-use Filament\Schemas\Components\ActionTrigger;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Subject\SubjectScope;

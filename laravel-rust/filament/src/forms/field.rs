@@ -10,10 +10,8 @@ use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, item_keys, skeleton,
 };
 use crate::props::{Prop, Props, default_label, non_empty};
-use crate::schemas::{
-    Component, Inner, Method, Modal, Node, Responsive, Schema, SchemaLayout, Spacing, Span,
-    Surfaces,
-};
+use crate::schemas::{Component, Inner, Method, Node, Responsive, Schema, SchemaLayout, Spacing, Span, Surfaces};
+use crate::actions::Modal;
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Context, Subject, Upload};
 

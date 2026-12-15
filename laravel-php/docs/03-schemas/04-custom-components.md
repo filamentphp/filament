@@ -65,7 +65,7 @@ Any keyed component can own a named surface. Use `surface()` to register a modal
 
 ```php
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Modal;
+use Filament\Actions\Modal;
 
 app(StatusCard::class)
     ->key('status')

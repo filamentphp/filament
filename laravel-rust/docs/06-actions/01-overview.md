@@ -8,7 +8,7 @@ Use `Action` to name something the user can do. The name is the local schema key
 
 ```rust
 use filament::Heroicon;
-use filament::schemas::Action;
+use filament::actions::Action;
 
 Action::new("viewProjects")
     .link()
@@ -32,7 +32,8 @@ Use a writing method to edit a draft without submitting or validating its surrou
 
 ```rust
 use filament::Context;
-use filament::schemas::{Action, Method};
+use filament::schemas::Method;
+use filament::actions::Action;
 use serde::de::IgnoredAny;
 
 Action::new("resetTitle")
@@ -61,7 +62,8 @@ Use `authorize()` to hide an unavailable action and reject attempts to call or o
 
 ```rust
 use filament::Context;
-use filament::schemas::{Action, Method};
+use filament::schemas::Method;
+use filament::actions::Action;
 use laravel::rate_limit::Limit;
 use serde::de::IgnoredAny;
 
@@ -100,7 +102,7 @@ With the `database` feature and a configured driver, `database_transaction(true)
 Use `requires_confirmation(true)` to ask before running an operation:
 
 ```rust
-use filament::schemas::Action;
+use filament::actions::Action;
 
 Action::new("leaveEditor")
     .url("/admin/projects")
@@ -113,7 +115,7 @@ To customize the dialog, pass a `Modal` to `modal()`. A configured modal opens b
 
 ```rust
 use filament::Color;
-use filament::schemas::{Action, Modal};
+use filament::actions::{Action, Modal};
 
 Action::new("leaveEditor")
     .color(Color::Danger)
@@ -131,7 +133,7 @@ To ask only in certain cases, pass a condition to `requires_confirmation()`. You
 
 ```rust
 use filament::expression::state;
-use filament::schemas::{Action, Modal};
+use filament::actions::{Action, Modal};
 
 Action::new("leaveEditor")
     .url("/admin/projects")
@@ -155,7 +157,8 @@ Place this action inside a form with a `title` field. `fill_form()` copies the c
 use filament::Context;
 use filament::expression::state;
 use filament::forms::TextInput;
-use filament::schemas::{Action, Method};
+use filament::schemas::Method;
+use filament::actions::Action;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -190,7 +193,8 @@ Use `fill_form_using()` when initial values need the normal form fill conversion
 ```rust
 use filament::Context;
 use filament::forms::TextInput;
-use filament::schemas::{Action, Method};
+use filament::schemas::Method;
+use filament::actions::Action;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -221,7 +225,8 @@ Call `context.replace_action()` with a sibling action's local key and a JSON obj
 ```rust
 use filament::{Context, Heroicon};
 use filament::forms::TextInput;
-use filament::schemas::{Action, ActionGroup, Method, Modal, Text};
+use filament::schemas::{Method, Text};
+use filament::actions::{Action, ActionGroup, Modal};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

@@ -7,9 +7,9 @@ use laravel::rate_limit::{self, Limit};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{
-    Component, CustomComponent, Method, MethodMode, Modal, ModalConfiguration, NodeProps,
-    Responsive, Schema, Span,
+use super::{Modal, ModalConfiguration};
+use crate::schemas::{
+    Component, CustomComponent, Method, MethodMode, NodeProps, Responsive, Schema, Span,
 };
 use crate::expression::Operand;
 use crate::forms::Form;
@@ -205,7 +205,7 @@ pub struct Action {
     cancel_parent_actions_on_close: ParentActions,
 }
 
-super::optional_settings!(Action, ActionSettings,
+crate::schemas::optional_settings!(Action, ActionSettings,
     /// Sets the button size.
     size: ActionSize => "size",
     /// Uses an outlined button.
@@ -353,13 +353,13 @@ impl Action {
         self
     }
 
-    pub(super) fn modal_button(key: &'static str, fallback: &'static str) -> Self {
+    pub(crate) fn modal_button(key: &'static str, fallback: &'static str) -> Self {
         let mut action = Self::new(key).label(fallback);
         action.modal_label = Some(key);
         action
     }
 
-    pub(super) fn footer_key(mut self, key: &'static str) -> Self {
+    pub(crate) fn footer_key(mut self, key: &'static str) -> Self {
         self.component.key = Some(key.to_owned());
         self
     }

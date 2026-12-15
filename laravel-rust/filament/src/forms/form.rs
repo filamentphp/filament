@@ -25,10 +25,8 @@ use crate::panel::MethodRequest;
 use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
 use crate::props::{Prop, non_empty};
-use crate::schemas::{
-    Breakpoint, Component, Dispatch, Inner, Method, MethodMode, MethodResponse, Modal, Node,
-    Responsive, ResultSerializationError, Span, Surfaces,
-};
+use crate::schemas::{Breakpoint, Component, Dispatch, Inner, Method, MethodMode, MethodResponse, Node, Responsive, ResultSerializationError, Span, Surfaces};
+use crate::actions::Modal;
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};

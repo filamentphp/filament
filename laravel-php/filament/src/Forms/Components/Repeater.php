@@ -3,13 +3,13 @@
 namespace Filament\Forms\Components;
 
 use Closure;
+use Filament\Actions\Action;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Items;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
-use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasTable;
 use Filament\Schemas\Method;

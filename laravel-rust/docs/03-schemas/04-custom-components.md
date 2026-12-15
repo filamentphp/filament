@@ -139,7 +139,8 @@ CustomComponent::new("notes", ())
 A keyed component can own a [modal](../actions/modals) without an action button. Unlike a slot, a surface has its own lifetime and isolated form drafts:
 
 ```rust
-use filament::schemas::{CustomComponent, Modal, Text};
+use filament::schemas::{CustomComponent, Text};
+use filament::actions::Modal;
 
 CustomComponent::new("history", ())
     .key("history")

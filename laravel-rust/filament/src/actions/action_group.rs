@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
-use super::{Action, Component, CustomComponent, NodeProps, ParentForm, Responsive, Span};
+use super::{Action, ParentForm};
+use crate::schemas::{Component, CustomComponent, NodeProps, Responsive, Span};
 use crate::props::{Prop, Props, default_label};
 use crate::{Color, Context};
 
 /// An action or group in an action group or the default modal footer.
 #[derive(Clone, Debug)]
-pub struct ActionGroupItem(pub(super) Component);
+pub struct ActionGroupItem(pub(crate) Component);
 
 impl From<Action> for ActionGroupItem {
     fn from(action: Action) -> Self {
@@ -27,7 +28,7 @@ pub struct ActionGroup {
     settings: GroupSettings,
 }
 
-super::optional_settings!(ActionGroup, GroupSettings,
+crate::schemas::optional_settings!(ActionGroup, GroupSettings,
     /// Sets the group's accessible label.
     label: String => "label",
     /// Displays adjacent buttons instead of a dropdown.

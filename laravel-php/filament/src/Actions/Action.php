@@ -1,14 +1,14 @@
 <?php
 
-namespace Filament\Schemas\Components;
+namespace Filament\Actions;
 
 use Closure;
+use Filament\Actions\Concerns\RunsActions;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Schema;
-use Filament\Schemas\Concerns\RunsActions;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Method;
-use Filament\Schemas\Modal;
 use LogicException;
 
 class Action extends ActionTrigger

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
@@ -1207,7 +1208,7 @@ func TestAnActionRevealingRelatedRowsDoesNotCopyValuesFromAHiddenRepeaterWithThe
 			helper := hiddenNotesHelper().FillUsing(func(*filament.Context, any) (any, error) {
 				return []any{map[string]any{"body": "42"}, map[string]any{"body": "Template"}}, nil
 			})
-			reveal := schemas.NewAction("reveal").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+			reveal := actions.NewAction("reveal").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
 				ctx.Set("show", "yes")
 				if test.write != nil {
 					ctx.Set("notes.0.body", test.write)

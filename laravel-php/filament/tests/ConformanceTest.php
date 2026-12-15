@@ -1,5 +1,8 @@
 <?php
 
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
+use Filament\Actions\Modal;
 use Filament\Alignment;
 use Filament\Color;
 use Filament\Context;
@@ -23,15 +26,12 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Components\ActionGroup;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
-use Filament\Schemas\Modal;
 use Filament\Schemas\TableColumn;
 use Filament\Upload;
 use Filament\View\SupportIconAlias;

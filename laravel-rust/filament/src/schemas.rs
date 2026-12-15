@@ -1,10 +1,7 @@
 //! Schemas: trees of components that make up a page's content.
 
-mod action;
-mod action_group;
 mod display_items;
 mod layout;
-mod modal;
 mod section;
 mod surface;
 mod table_column;
@@ -23,20 +20,18 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+use crate::actions::{Modal, ParentForm};
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject, Upload};
 
-pub use action::{Action, ActionSize, IconPosition, ParentActions, ParentForm};
-pub use action_group::{ActionGroup, ActionGroupItem};
 pub use display_items::{DisplayItem, DisplayItems};
 pub(crate) use layout::SchemaLayout;
 pub(crate) use layout::Spacing;
 pub use layout::{Breakpoint, Responsive, Span};
-pub use modal::{Modal, ModalConfiguration, ModalWidth, SlideOverPosition};
 pub use section::{HeadingLevel, Section};
-pub(crate) use surface::{Dispatch, Surfaces};
+pub(crate) use surface::{Dispatch, Surface, Surfaces};
 pub use table_column::TableColumn;
 pub use text::Text;
 pub use unordered_list::UnorderedList;
@@ -68,7 +63,7 @@ macro_rules! optional_settings {
         }
     };
 }
-use optional_settings;
+pub(crate) use optional_settings;
 
 /// A reusable collection of components and its presentation, without a key or state scope.
 #[derive(Clone, Debug)]
@@ -318,7 +313,7 @@ macro_rules! component_builders {
             pub fn surface(
                 mut self,
                 name: impl Into<String>,
-                modal: impl Into<Option<$crate::schemas::Modal>>,
+                modal: impl Into<Option<$crate::actions::Modal>>,
             ) -> Self {
                 self.component = self.component.surface(name, modal);
                 self
@@ -481,7 +476,7 @@ pub struct CustomComponent {
     pub(crate) surfaces: Surfaces,
     pub(crate) uses_item_context: bool,
     pub(crate) is_action: bool,
-    parent_form: Option<ParentForm>,
+    pub(crate) parent_form: Option<ParentForm>,
     upload: Option<Arc<Upload>>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
     pub(crate) authorized: Option<Arc<Prop<bool>>>,
@@ -550,7 +545,7 @@ impl CustomComponent {
         self
     }
 
-    fn with_action_behavior(mut self) -> Self {
+    pub(crate) fn with_action_behavior(mut self) -> Self {
         self.is_action = true;
         self.with_item_context()
     }
@@ -875,7 +870,7 @@ pub(crate) type MethodFn =
 
 pub(crate) struct MethodResponse {
     pub(crate) result: Value,
-    replacement: Option<Value>,
+    pub(crate) replacement: Option<Value>,
 }
 
 impl MethodResponse {
@@ -926,7 +921,7 @@ impl Error for ResultSerializationError {}
 /// from [`Field::methods`](crate::forms::Field::methods()).
 #[derive(Clone)]
 pub struct Method {
-    function: MethodFn,
+    pub(crate) function: MethodFn,
     pub(crate) mode: MethodMode,
     pub(crate) validate_parent: bool,
 }

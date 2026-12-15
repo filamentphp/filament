@@ -1,11 +1,11 @@
 <?php
 
-namespace Filament\Schemas\Concerns;
+namespace Filament\Actions\Concerns;
 
 use Closure;
+use Filament\Actions\ActionInterrupted;
+use Filament\Actions\ActionResult;
 use Filament\Context;
-use Filament\Schemas\ActionInterrupted;
-use Filament\Schemas\ActionResult;
 use Filament\Schemas\Method;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Auth\Authenticatable;

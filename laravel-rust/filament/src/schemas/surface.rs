@@ -6,9 +6,9 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::{
-    Component, CustomComponent, Inner, Method, MethodMode, MethodResponse, Modal, ParentForm,
-    Schema, SchemaLayout,
+    Component, CustomComponent, Inner, Method, MethodMode, MethodResponse, Schema, SchemaLayout,
 };
+use crate::actions::{Modal, ParentForm};
 use crate::expression::Operand;
 use crate::panel::MethodRequest;
 use crate::props::Prop;
@@ -28,15 +28,15 @@ impl Surfaces {
         }
     }
 
-    pub(super) fn has_modal(&self) -> bool {
+    pub(crate) fn has_modal(&self) -> bool {
         self.0.contains_key("modal")
     }
 
-    pub(super) fn take_modal(&mut self) -> Option<Modal> {
+    pub(crate) fn take_modal(&mut self) -> Option<Modal> {
         Arc::make_mut(&mut self.0).remove("modal")
     }
 
-    pub(super) fn modal(&mut self) -> &mut Modal {
+    pub(crate) fn modal(&mut self) -> &mut Modal {
         Arc::make_mut(&mut self.0)
             .entry("modal".to_owned())
             .or_default()
@@ -186,18 +186,18 @@ impl Surfaces {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Surface {
-    pub(super) schema: Prop<Schema>,
-    pub(super) footer: Option<Schema>,
-    pub(super) key: Option<String>,
-    pub(super) lazy: Option<bool>,
-    pub(super) close: bool,
-    pub(super) discard: bool,
-    pub(super) apply: Option<(String, Method)>,
-    pub(super) fill: BTreeMap<String, BTreeMap<String, Operand>>,
+    pub(crate) schema: Prop<Schema>,
+    pub(crate) footer: Option<Schema>,
+    pub(crate) key: Option<String>,
+    pub(crate) lazy: Option<bool>,
+    pub(crate) close: bool,
+    pub(crate) discard: bool,
+    pub(crate) apply: Option<(String, Method)>,
+    pub(crate) fill: BTreeMap<String, BTreeMap<String, Operand>>,
 }
 
 impl Surface {
-    pub(super) fn has_body(&self) -> bool {
+    pub(crate) fn has_body(&self) -> bool {
         self.schema
             .value()
             .is_none_or(|schema| !schema.components.is_empty())
@@ -361,7 +361,7 @@ impl Surface {
         Ok((tree, layout))
     }
 
-    pub(super) async fn prepare(&self, owner: &Context, footer: Schema) -> laravel::Result<Value> {
+    pub(crate) async fn prepare(&self, owner: &Context, footer: Schema) -> laravel::Result<Value> {
         let mut mounted = owner.mounted();
         let (tree, layout) = self.resolve(owner, &mut mounted, footer).await?;
         let schema = tree

@@ -7,11 +7,11 @@ title: Modals
 Actions open modals to confirm an operation, show content or collect input. Pass a modal to the action's `Modal()` to change its heading, description or button labels:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go/schemas"
+import "github.com/filamentphp/filament-laravel-go/actions"
 
-schemas.NewAction("leaveEditor").
+actions.NewAction("leaveEditor").
 	URL("/admin/projects").
-	Modal(schemas.NewModal().
+	Modal(actions.NewModal().
 		Heading("Leave the editor?").
 		Description("Your unsaved changes will be lost."))
 ```
@@ -20,9 +20,9 @@ schemas.NewAction("leaveEditor").
 
 Each `Modal()` callback runs once, immediately as you build the action. It receives a copy of the current modal or a default modal if you haven't configured one. Repeated calls run in order and preserve settings you don't change, without affecting other actions sharing the modal.
 
-You can also use `func(modal *schemas.Modal) { modal.SlideOver(true) }` to edit in place. Returning `nil` keeps your edits. Returning a new modal or passing one directly replaces all previous modal settings.
+You can also use `func(modal *actions.Modal) { modal.SlideOver(true) }` to edit in place. Returning `nil` keeps your edits. Returning a new modal or passing one directly replaces all previous modal settings.
 
-Pass `Modal((*schemas.Modal)(nil))` to clear the modal settings. Neither clearing nor replacing the modal changes the action's `RequiresConfirmation()`, `Schema()`, `FillForm()` or operation. For example, if you keep `RequiresConfirmation(true)`, clearing the modal restores the default confirmation.
+Pass `Modal((*actions.Modal)(nil))` to clear the modal settings. Neither clearing nor replacing the modal changes the action's `RequiresConfirmation()`, `Schema()`, `FillForm()` or operation. For example, if you keep `RequiresConfirmation(true)`, clearing the modal restores the default confirmation.
 
 On the modal, set `Width()` to `"sm"`, `"md"`, `"lg"`, `"xl"`, `"2xl"`, `"4xl"` or `"full"`. Use `Alignment()` with `filament.AlignmentStart`, `filament.AlignmentCenter` or `filament.AlignmentEnd`. Add an `Icon()` or `Eyebrow()` to the header. `SlideOver(true)` opens the dialog at the end edge of the screen. `SlideOverPosition("start")` moves it to the start edge.
 
@@ -37,10 +37,11 @@ Pass a fixed component slice or `*filament.Schema` to the action's `Schema()` wi
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
-schemas.NewAction("publishingGuide").
+actions.NewAction("publishingGuide").
 	Schema([]filament.Component{
 		schemas.NewText("Only published articles appear on the site."),
 	})
@@ -55,12 +56,12 @@ The modal's `Schema()` callback reads a copy of the owner draft, without running
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
-schemas.NewAction("edit-title").
-	Modal(schemas.NewModal().
+actions.NewAction("edit-title").
+	Modal(actions.NewModal().
 		Heading("Edit title").
 		Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			title := ctx.String("title")
@@ -99,15 +100,15 @@ Form callbacks use their own state and subject. `ctx.MountArguments()` returns a
 The default footer offers Cancel and Confirm for a confirmation, Cancel and Apply for an editor with a handoff, otherwise Close. Use `ModifyCancelActionUsing()` and `ModifySubmitActionUsing()` to modify the supplied actions. `ExtraFooterActions()` places additional actions and action groups between them. For example, add these settings to the title editor's modal:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go/schemas"
+import "github.com/filamentphp/filament-laravel-go/actions"
 
-schemas.NewModal().
-	ModifyCancelActionUsing(func(action *schemas.Action) *schemas.Action {
+actions.NewModal().
+	ModifyCancelActionUsing(func(action *actions.Action) *actions.Action {
 		return action.Link()
 	}).
-	ExtraFooterActions(schemas.NewAction("preview").
+	ExtraFooterActions(actions.NewAction("preview").
 		URL("/admin/preview")).
-	ModifySubmitActionUsing(func(action *schemas.Action) *schemas.Action {
+	ModifySubmitActionUsing(func(action *actions.Action) *actions.Action {
 		return action.Label("Save changes")
 	})
 ```
@@ -119,9 +120,9 @@ An explicit `Label()` overrides the corresponding modal label; otherwise the lab
 To keep an editor open for another submission, call `ResetFormAfterSubmit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, `[]string{}` to reset every field or `nil` to disable the reset. The submitter's arguments override matching opening arguments on apply, separately from validated form data:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go/schemas"
+import "github.com/filamentphp/filament-laravel-go/actions"
 
-schemas.NewAction("another").
+actions.NewAction("another").
 	Label("Invite and add another").
 	Submit().
 	Arguments(map[string]any{"another": true}).
@@ -133,16 +134,16 @@ schemas.NewAction("another").
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/actions"
 )
 
-schemas.NewModal().
+actions.NewModal().
 	Footer([]filament.Component{
-		schemas.NewAction("submit").
+		actions.NewAction("submit").
 			Label("Use title").
 			RequiresConfirmation(true).
 			Submit("editor"),
-		schemas.NewAction("discard-changes").
+		actions.NewAction("discard-changes").
 			Close(),
 	})
 ```
@@ -162,10 +163,10 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/actions"
 )
 
-schemas.NewAction("capitalize").
+actions.NewAction("capitalize").
 	ValidateParentForm(true).
 	RequiresConfirmation(true).
 	Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (bool, error) {
@@ -219,12 +220,13 @@ Dismissal discards the draft; `UnsavedChangesAlert(true)` prompts before discard
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 schemas.NewSection("History").
 	Key("history").
-	Surface("details", schemas.NewModal().
+	Surface("details", actions.NewModal().
 		Heading("Revision details").
 		Schema([]filament.Component{schemas.NewText("No changes recorded.")}))
 ```

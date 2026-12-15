@@ -3,14 +3,15 @@
 namespace Filament\Schemas;
 
 use Closure;
+use Filament\Actions\Action;
+use Filament\Actions\ActionTrigger;
+use Filament\Actions\FooterAction;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Expression\Operand;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Schema;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Components\ActionTrigger;
 use Filament\Schemas\Components\Component;
 use Illuminate\Support\Facades\Validator;
 use LogicException;

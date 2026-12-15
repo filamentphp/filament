@@ -9,7 +9,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
-// FooterAction is a schemas.Action or schemas.ActionGroup in a modal footer.
+// FooterAction is an actions.Action or actions.ActionGroup in a modal footer.
 type FooterAction interface {
 	baseComponent
 	footerForm(primary string) string

@@ -1,9 +1,8 @@
 <?php
 
-namespace Filament\Schemas;
+namespace Filament\Actions;
 
 use Filament\Context;
-use Filament\Schemas\Components\ActionTrigger;
 use Filament\Schemas\Components\Component;
 
 /** @internal A position in the footer for an action owned by a local form. */

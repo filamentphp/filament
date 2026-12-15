@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Schemas;
+namespace Filament\Actions;
 
 use RuntimeException;
 

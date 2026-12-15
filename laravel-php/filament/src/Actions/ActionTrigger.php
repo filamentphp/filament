@@ -1,12 +1,13 @@
 <?php
 
-namespace Filament\Schemas\Components;
+namespace Filament\Actions;
 
 use BackedEnum;
 use Closure;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasIcon;
 use Illuminate\Support\Str;
 use LogicException;

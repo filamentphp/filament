@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/db"
@@ -90,7 +91,7 @@ func TestAnOpenPersistentEditorReloadsRelatedSelectorsForItsNextSave(t *testing.
 		})).Schema([]filament.Component{
 		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{forms.NewTextInput("body")}),
 	})
-	client := newPage(t, schemas.NewAction("open").Modal(schemas.NewModal().CloseAfterSubmit(false).Schema([]filament.Component{editor})))
+	client := newPage(t, actions.NewAction("open").Modal(actions.NewModal().CloseAfterSubmit(false).Schema([]filament.Component{editor})))
 	if err := model.Create(client.Context(), &article); err != nil {
 		t.Fatal(err)
 	}
@@ -124,10 +125,10 @@ func TestARejectedHandoffAfterCreationReportsTheSaveInsteadOfValidationErrors(t 
 	var invalid validation.Errors
 	invalid.Add("title", "Rejected")
 	rejected := &web.InputError{Fields: invalid}
-	modal := schemas.NewModal().Schema([]filament.Component{editor}).ApplyUsing("editor", func(*filament.Context, map[string]string, any) (any, error) {
+	modal := actions.NewModal().Schema([]filament.Component{editor}).ApplyUsing("editor", func(*filament.Context, map[string]string, any) (any, error) {
 		return nil, rejected
 	})
-	client := newPage(t, schemas.NewAction("create").Modal(modal))
+	client := newPage(t, actions.NewAction("create").Modal(modal))
 	child := call("editor", "submit", map[string]any{}, map[string]any{"title": "Private"})
 	client.PostJSON(methodsURL, call("create", "applySurface", map[string]any{"surface": "modal", "key": "modal", "request": child}, nil)).
 		AssertOK().AssertReported(rejected).AssertExactJSON(map[string]any{"result": map[string]any{"result": nil, "savedWithoutReload": true}})

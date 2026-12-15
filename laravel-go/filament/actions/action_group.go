@@ -1,4 +1,4 @@
-package schemas
+package actions
 
 import "github.com/filamentphp/filament-laravel-go"
 

@@ -8,7 +8,7 @@ Pass a `Modal` to an action's `modal()` method to customize the dialog it opens 
 
 ```rust
 use filament::Color;
-use filament::schemas::{Action, Modal};
+use filament::actions::{Action, Modal};
 
 Action::new("leaveEditor")
     .color(Color::Danger)
@@ -32,7 +32,7 @@ Use `slide_over(true)` on `Modal` to open the dialog at the end edge of the scre
 
 ```rust
 use filament::{Alignment, Heroicon};
-use filament::schemas::{Modal, ModalWidth, SlideOverPosition};
+use filament::actions::{Modal, ModalWidth, SlideOverPosition};
 
 Modal::new()
     .width(ModalWidth::Lg)
@@ -64,7 +64,7 @@ To pass a form's validated data back to the owner, use `Modal::apply_using()` in
 use filament::Context;
 use filament::expression::state;
 use filament::forms::{Form, TextInput};
-use filament::schemas::{Action, Modal};
+use filament::actions::{Action, Modal};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -107,7 +107,8 @@ A nonempty body or schema callback defaults to lazy preparation. The callback re
 Use `lazy(false)` to serialize the baseline with the owner and open without a preparation request. This also works for read-only content:
 
 ```rust
-use filament::schemas::{Action, Modal, Text};
+use filament::schemas::Text;
+use filament::actions::{Action, Modal};
 
 Action::new("viewTerms")
     .modal(Modal::new()
@@ -124,7 +125,7 @@ The default footer offers Cancel and Confirm for confirmation, Cancel and Apply 
 
 ```rust
 use filament::Heroicon;
-use filament::schemas::{Action, Modal};
+use filament::actions::{Action, Modal};
 
 Modal::new()
     .modify_cancel_action_using(|action| Some(action.link()))
@@ -142,7 +143,7 @@ Calling `label()` on a default action overrides its modal label. For labels that
 `footer()` replaces the entire footer with a fixed schema, ignoring extra actions and skipping both customization callbacks regardless of call order:
 
 ```rust
-use filament::schemas::{Action, Modal};
+use filament::actions::{Action, Modal};
 
 Modal::new()
     .footer([
@@ -173,7 +174,8 @@ Actions and groups placed directly in `extra_footer_actions()` or `footer()` sha
 
 ```rust
 use filament::Context;
-use filament::schemas::{Action, Method};
+use filament::schemas::Method;
+use filament::actions::Action;
 use serde::de::IgnoredAny;
 
 Action::new("capitalize")
@@ -197,7 +199,7 @@ To keep an editor open for another submission, call `reset_form_after_submit()` 
 Use `arguments()` on the submit action to pass options to the [form's submit handler](../forms/overview#submitting-a-form). Read them with `context.arguments()`. They override matching opening arguments for that submission and remain separate from validated fields. Treat them as untrusted input.
 
 ```rust
-use filament::schemas::{Action, Modal};
+use filament::actions::{Action, Modal};
 
 Modal::new()
     .extra_footer_actions([Action::new("another")

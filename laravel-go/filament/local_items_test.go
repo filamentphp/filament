@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
@@ -197,7 +198,7 @@ func TestLocalItemsKeepExistingRowsForIndependentBranchesWithoutProbingTheirChil
 			ResolveOptionsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { panic("resolve") })),
 		forms.NewRepeater("deleteGuard").Deletable(guard),
 		forms.NewRepeater("orderGuard").Reorderable(func(*filament.Context) (bool, error) { return true, nil }),
-		forms.NewRepeater("modified").ModifyMoveUpActionUsing(func(*schemas.Action) *schemas.Action { panic("button") }),
+		forms.NewRepeater("modified").ModifyMoveUpActionUsing(func(*actions.Action) *actions.Action { panic("button") }),
 		forms.NewRepeater("ordinary").Live(true).Simple(forms.NewTextInput("name").Default("New")),
 		forms.NewRepeater("callbacks").Simple(forms.NewTextInput("name").Copyable(guard)),
 		forms.NewRepeater("nested").Simple(forms.NewRepeater("teams").FillUsing(func(*filament.Context, any) (any, error) { panic("fill") })),
@@ -246,8 +247,8 @@ func TestLocalItemsDoNotProbeUnsafeSchemasOrExposeProtectedDefaults(t *testing.T
 		"overlap":       forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("teams.count"), forms.NewRepeater("teams")}),
 		"slot":          forms.NewRepeater("rows").Schema([]filament.Component{schemas.NewSection("Info").Header([]filament.Component{forms.NewTextInput("name")})}),
 		"nested limit":  forms.NewRepeater("rows").Simple(forms.NewRepeater("teams").MaxItemsForProcessing(func(*filament.Context) (int, error) { panic("limit") })),
-		"modified":      forms.NewRepeater("rows").ModifyDeleteActionUsing(func(*schemas.Action) *schemas.Action { panic("button") }),
-		"surface":       forms.NewRepeater("rows").Simple(forms.NewTextInput("name").Surface("edit", schemas.NewModal().Heading(func(*filament.Context) (string, error) { panic("surface") }))),
+		"modified":      forms.NewRepeater("rows").ModifyDeleteActionUsing(func(*actions.Action) *actions.Action { panic("button") }),
+		"surface":       forms.NewRepeater("rows").Simple(forms.NewTextInput("name").Surface("edit", actions.NewModal().Heading(func(*filament.Context) (string, error) { panic("surface") }))),
 	} {
 		t.Run(name, func(t *testing.T) {
 			client := newPage(t, forms.NewForm("form").Schema([]filament.Component{repeater}))

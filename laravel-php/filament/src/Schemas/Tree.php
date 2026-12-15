@@ -2,6 +2,10 @@
 
 namespace Filament\Schemas;
 
+use Filament\Actions\Action;
+use Filament\Actions\ActionInterrupted;
+use Filament\Actions\ActionResult;
+use Filament\Actions\ActionTrigger;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
@@ -9,8 +13,6 @@ use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Forms\Items;
 use Filament\Schema;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Components\ActionTrigger;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Subject\SubjectScope;

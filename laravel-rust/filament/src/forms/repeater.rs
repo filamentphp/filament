@@ -13,9 +13,8 @@ use super::{
     ResolvedField, join,
 };
 use crate::props::{Prop, Props};
-use crate::schemas::{
-    Action, Component, ComponentSchema, CustomComponent, Method, Responsive, TableColumn,
-};
+use crate::schemas::{Component, ComponentSchema, CustomComponent, Method, Responsive, TableColumn};
+use crate::actions::Action;
 use crate::{Alignment, Context, Schema};
 
 /// The operations that have customizable repeater buttons.

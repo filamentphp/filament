@@ -4,10 +4,8 @@ mod common;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, RepeaterAction, Select, TextInput};
-use filament::schemas::{
-    Action, ActionGroup, ActionGroupItem, ActionSize, Component, CustomComponent, IconPosition,
-    Method, Modal, ModalWidth, Section, Text,
-};
+use filament::schemas::{Component, CustomComponent, Method, Section, Text};
+use filament::actions::{Action, ActionGroup, ActionGroupItem, ActionSize, IconPosition, Modal, ModalWidth};
 use filament::{Color, Context, Heroicon, Page, Panel, Schema, Subject};
 #[cfg(feature = "database")]
 use laravel::db;

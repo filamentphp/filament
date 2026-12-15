@@ -173,7 +173,7 @@ Each callback receives a fresh [action](../actions/overview) with the repeater o
 ```rust
 use filament::Heroicon;
 use filament::forms::{Repeater, TextInput};
-use filament::schemas::Modal;
+use filament::actions::Modal;
 
 Repeater::new("members")
     .modify_add_action_using(|_, action| async move {

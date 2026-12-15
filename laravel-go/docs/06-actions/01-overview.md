@@ -7,9 +7,9 @@ title: Overview
 Give each action a unique local key. Filament turns `viewProjects` into “View projects” unless you override `Label()`:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go/schemas"
+import "github.com/filamentphp/filament-laravel-go/actions"
 
-schemas.NewAction("viewProjects").
+actions.NewAction("viewProjects").
 	Link().
 	URL("/admin/projects")
 ```
@@ -35,10 +35,10 @@ Place this action inside a form with a `title` field. A writing method runs afte
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/actions"
 )
 
-schemas.NewAction("reset-title").
+actions.NewAction("reset-title").
 	Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (bool, error) {
 		ctx.Set("title", "Untitled")
 
@@ -63,12 +63,12 @@ Use `AuthorizeUsing()` to check access on direct requests and each request to mo
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"go.laravel.com/auth"
 	"go.laravel.com/rate"
 )
 
-schemas.NewAction("validateDraft").
+actions.NewAction("validateDraft").
 	AuthorizeUsing(func(ctx *filament.Context) error {
 		return auth.Allow(auth.ID(ctx.Request()) != "")
 	}).
@@ -97,9 +97,9 @@ If the action opens a confirmation or another modal, Filament first sends pendin
 Use `RequiresConfirmation(true)` to ask before running an operation:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go/schemas"
+import "github.com/filamentphp/filament-laravel-go/actions"
 
-schemas.NewAction("leaveEditor").
+actions.NewAction("leaveEditor").
 	URL("/admin/projects").
 	RequiresConfirmation(true)
 ```
@@ -109,13 +109,13 @@ To change the heading, description or button labels, pass a modal to `Modal()`. 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/actions"
 )
 
-schemas.NewAction("leaveEditor").
+actions.NewAction("leaveEditor").
 	Color(filament.ColorDanger).
 	URL("/admin/projects").
-	Modal(schemas.NewModal().
+	Modal(actions.NewModal().
 		Heading("Leave the editor?").
 		Description("Your unsaved changes will be lost.").
 		SubmitActionLabel("Leave").
@@ -129,13 +129,13 @@ To ask only in certain cases, pass a condition to `RequiresConfirmation()`. Here
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/actions"
 )
 
-schemas.NewAction("leaveEditor").
+actions.NewAction("leaveEditor").
 	URL("/admin/projects").
 	RequiresConfirmation(filament.State("status").Is("draft")).
-	Modal(func(modal *schemas.Modal) *schemas.Modal {
+	Modal(func(modal *actions.Modal) *actions.Modal {
 		return modal.Heading("Leave this draft?")
 	})
 ```
@@ -157,11 +157,11 @@ Place this action inside a form with a `title` field. `FillForm()` copies the cu
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
-schemas.NewAction("editTitle").
+actions.NewAction("editTitle").
 	FillForm(map[string]any{"title": filament.State("title")}).
 	Schema([]filament.Component{
 		forms.NewTextInput("title").
@@ -187,11 +187,11 @@ You can still use `Modal()` to [customize the dialog](modals#configuring-the-dia
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
-schemas.NewAction("copyTitle").
+actions.NewAction("copyTitle").
 	FillForm(func(ctx *filament.Context) (any, error) {
 		return map[string]any{"title": "Copy of " + ctx.String("title")}, nil
 	}).
@@ -219,13 +219,14 @@ Call `ctx.ReplaceAction()` with a sibling action's local key and its opening arg
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
-schemas.NewActionGroup("tools").
+actions.NewActionGroup("tools").
 	Schema([]filament.Component{
-		schemas.NewAction("invite").
+		actions.NewAction("invite").
 			Schema([]filament.Component{
 				forms.NewTextInput("email").
 					Email().
@@ -236,9 +237,9 @@ schemas.NewActionGroup("tools").
 
 				return nil, nil
 			})),
-		schemas.NewAction("review").
+		actions.NewAction("review").
 			HiddenTrigger(true).
-			Modal(schemas.NewModal().
+			Modal(actions.NewModal().
 				Heading("Invitation preview").
 				Icon(filament.HeroiconEnvelope)).
 			Schema([]filament.Component{
@@ -263,12 +264,12 @@ Use `ModifyDeleteActionUsing()` to customize the existing delete button. For exa
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 forms.NewRepeater("members").
-	ModifyDeleteActionUsing(func(action *schemas.Action) *schemas.Action {
+	ModifyDeleteActionUsing(func(action *actions.Action) *actions.Action {
 		return action.RequiresConfirmation(true)
 	}).
 	Schema([]filament.Component{forms.NewTextInput("name")})
@@ -281,20 +282,20 @@ You can also customize the other buttons with `ModifyAddActionUsing()`, `ModifyA
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 forms.NewRepeater("members").
-	ModifyAddActionUsing(func(action *schemas.Action) *schemas.Action {
+	ModifyAddActionUsing(func(action *actions.Action) *actions.Action {
 		return action.
 			Label("Invite member").
 			Icon(filament.HeroiconPlus)
 	}).
-	ModifyDeleteActionUsing(func(ctx *filament.Context, action *schemas.Action) (filament.Component, error) {
+	ModifyDeleteActionUsing(func(ctx *filament.Context, action *actions.Action) (filament.Component, error) {
 		return action.
 			Label("Remove").
-			Modal(schemas.NewModal().
+			Modal(actions.NewModal().
 				Heading("Remove " + ctx.String("name") + "?")), nil
 	}).
 	Schema([]filament.Component{forms.NewTextInput("name")})

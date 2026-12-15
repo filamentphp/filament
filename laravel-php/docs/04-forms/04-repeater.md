@@ -308,8 +308,8 @@ Use `modifyDeleteActionUsing()` to ask before removing an item from the draft. F
 ```php
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Repeater::make('members')
     ->modifyDeleteActionUsing(static fn (Action $action): Action => $action

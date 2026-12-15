@@ -3,6 +3,9 @@
 namespace Filament\Forms\Components;
 
 use Closure;
+use Filament\Actions\Action;
+use Filament\Actions\ActionInterrupted;
+use Filament\Actions\ActionResult;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\FormState;
@@ -14,9 +17,6 @@ use Filament\Http\UploadRequest;
 use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
-use Filament\Schemas\ActionInterrupted;
-use Filament\Schemas\ActionResult;
-use Filament\Schemas\Components\Action;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
 use Filament\Schemas\ResolvedComponent;

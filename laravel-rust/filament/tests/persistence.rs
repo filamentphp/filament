@@ -22,7 +22,8 @@ use filament::forms::{
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::persistence::{ModelPersistence, Operation, Relationship};
 use filament::props::Props;
-use filament::schemas::{Action, Component, Method, Modal, Section};
+use filament::schemas::{Component, Method, Section};
+use filament::actions::{Action, Modal};
 use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::config::database::ConnectionConfig;
 use laravel::db;

@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Schemas\Components;
+namespace Filament\Actions;
 
 use Filament\Context;
 use Filament\Schema;

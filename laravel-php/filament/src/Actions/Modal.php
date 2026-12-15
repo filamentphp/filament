@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Schemas;
+namespace Filament\Actions;
 
 use Closure;
 use Filament\Alignment;
@@ -8,10 +8,10 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Schema;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Components\ActionGroup;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasIcon;
+use Filament\Schemas\Method;
+use Filament\Schemas\Surface;
 use LogicException;
 
 /** Presents separately mounted schema content as a modal. */

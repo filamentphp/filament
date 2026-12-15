@@ -7,8 +7,8 @@ title: Grouping actions
 Use a keyed `ActionGroup` to show several actions together in a dropdown:
 
 ```php
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Components\ActionGroup;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 
 ActionGroup::make('tools')
     ->label('Team tools')
@@ -26,8 +26,8 @@ Use a keyed `ActionGroup` for a dropdown, or call `buttonGroup()` to display the
 
 ```php
 use Filament\Heroicon;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Components\ActionGroup;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 
 ActionGroup::make('tools')
     ->label('Team tools')

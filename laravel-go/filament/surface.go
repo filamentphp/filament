@@ -14,7 +14,7 @@ import (
 	"go.laravel.com/web"
 )
 
-// Surface is separately mounted content built with schemas.NewModal().
+// Surface is separately mounted content built with actions.NewModal().
 type Surface interface {
 	modalBase() *modalSettings
 }

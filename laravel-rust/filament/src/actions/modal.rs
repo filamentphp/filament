@@ -6,8 +6,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::surface::Surface;
-use super::{Action, ActionGroupItem, Component, ComponentSchema, Inner, Method, Schema};
+use crate::schemas::Surface;
+use super::{Action, ActionGroupItem};
+use crate::schemas::{Component, ComponentSchema, Inner, Method, Schema};
 use crate::expression::Operand;
 use crate::props::{Prop, Props, non_empty};
 use crate::{Alignment, Context};
@@ -92,9 +93,9 @@ impl fmt::Debug for Customize {
 /// A separately mounted modal or slideover. Explicit forms each own an isolated draft.
 #[derive(Clone, Debug)]
 pub struct Modal {
-    pub(super) surface: Surface,
-    pub(super) operation: bool,
-    pub(super) heading: Option<Prop<String>>,
+    pub(crate) surface: Surface,
+    pub(crate) operation: bool,
+    pub(crate) heading: Option<Prop<String>>,
     description: Prop<String>,
     submit_action_label: Option<Prop<String>>,
     cancel_action_label: Option<Prop<String>>,
@@ -104,7 +105,7 @@ pub struct Modal {
     settings: Box<ModalSettings>,
 }
 
-super::optional_settings!(Modal, ModalSettings,
+crate::schemas::optional_settings!(Modal, ModalSettings,
     /// Opens a slide-over instead of a centered dialog.
     slide_over: bool => "slideOver",
     /// Sets the dialog width.
@@ -306,7 +307,7 @@ impl Modal {
         if self.has_submit() { "Cancel" } else { "Close" }
     }
 
-    pub(super) fn validate_footer(&self) -> laravel::Result<()> {
+    pub(crate) fn validate_footer(&self) -> laravel::Result<()> {
         if self.surface.footer.is_none()
             && self
                 .extra_footer_actions
@@ -320,7 +321,7 @@ impl Modal {
         Ok(())
     }
 
-    pub(super) fn footer_schema(&self) -> Schema {
+    pub(crate) fn footer_schema(&self) -> Schema {
         if let Some(footer) = &self.surface.footer {
             return footer.clone();
         }
@@ -351,7 +352,7 @@ impl Modal {
         )
     }
 
-    pub(super) async fn definition(&self, name: &str, context: &Context) -> laravel::Result<Value> {
+    pub(crate) async fn definition(&self, name: &str, context: &Context) -> laravel::Result<Value> {
         let surface = &self.surface;
         let heading = if self.operation {
             "Are you sure?"

@@ -1,4 +1,5 @@
-package schemas
+// Package actions provides actions, action groups and the modals they open.
+package actions
 
 import (
 	"cmp"

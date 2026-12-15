@@ -10,7 +10,7 @@ Choose how to present the action independently of what it does. These alternativ
 
 ```php
 use Filament\Heroicon;
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 
 Action::make('viewProjects')
     ->url('/admin/projects');
@@ -41,7 +41,7 @@ A closure passed to `action()` is a writing method. Inside a form, it runs with 
 
 ```php
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 
 Action::make('reset-title')
     ->action(static function (Set $set): void {
@@ -60,7 +60,7 @@ The button prevents repeated execution while a request is pending. A failed writ
 Pass a Laravel Gate ability to `authorize()` to check the bound subject, or supply a boolean or callback returning a boolean or Laravel authorization response. Filament hides denied actions and checks again on requests, including preparation. Check any specific record selected by browser input in your handler, too.
 
 ```php
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 use Illuminate\Http\Request;
 
 Action::make('clearDraft')
@@ -94,7 +94,7 @@ For nested actions, `$context->getAncestorDrafts()` returns snapshots of earlier
 Call `requiresConfirmation()` to ask before running an action. Filament provides the dialog and its Cancel and Confirm buttons:
 
 ```php
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 
 Action::make('leaveEditor')
     ->url('/admin/projects')
@@ -113,7 +113,7 @@ Use `schema()` on the action when the operation needs input. Filament creates th
 use Filament\Expression;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 
 Action::make('editTitle')
     ->fillForm(['title' => Expression::state('title')])
@@ -141,7 +141,7 @@ To prepare values in PHP instead, pass a callback to `fillForm()`. Its result go
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Schemas\Components\Action;
+use Filament\Actions\Action;
 
 Action::make('editTitle')
     ->fillForm(static fn (Get $get): array => ['title' => trim((string) $get('title'))])
@@ -170,10 +170,10 @@ Call `$action->replace()` with a sibling action's local key and optional opening
 ```php
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Components\ActionGroup;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Modal;
+use Filament\Actions\Modal;
 
 ActionGroup::make('tools')
     ->schema([
@@ -211,8 +211,8 @@ Each customization callback receives a fresh `Action` with the repeater operatio
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
-use Filament\Schemas\Components\Action;
-use Filament\Schemas\Modal;
+use Filament\Actions\Action;
+use Filament\Actions\Modal;
 
 Repeater::make('members')
     ->modifyAddActionUsing(static fn (Action $action): Action => $action
