@@ -60,7 +60,11 @@ export { useComponentMethod, useField } from './component-methods'
 export { withInputAttributes } from './input-attributes'
 export type { ItemEdit } from './local-items'
 export { useClipboard } from './clipboard'
-export { type ComponentRenderer, registerComponents } from './components'
+export {
+    type ComponentRenderer,
+    type ComponentRendererContext,
+    registerComponents,
+} from './components'
 export { evaluate } from '../core/expression'
 export { Schema } from './schema'
 export {

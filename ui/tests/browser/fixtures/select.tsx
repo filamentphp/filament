@@ -8,7 +8,7 @@ import { Schema } from '../../../react/schema'
 import { Select } from '../../../react/select'
 
 registerComponents({
-    'custom-layout': (_props, _children, schema, _key, layout) => (
+    'custom-layout': (_props, { schema, layout }) => (
         <Schema schema={schema} layout={layout} />
     ),
 })

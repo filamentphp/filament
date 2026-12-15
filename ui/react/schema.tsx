@@ -21,6 +21,7 @@ import { Action } from './action'
 import { ActionGroup } from './action-group'
 import {
     type ComponentRenderer,
+    type ComponentRendererContext,
     components,
     registerBuiltIns,
 } from './components'
@@ -45,11 +46,14 @@ import { type SurfaceAnchor, SurfaceOwner, SurfaceTrigger } from './use-surface'
 
 registerBuiltIns({
     slot: Object.assign(
-        (_props: SchemaComponentProps['slot'], children: ReactNode) => children,
+        (
+            _props: SchemaComponentProps['slot'],
+            { children }: ComponentRendererContext,
+        ) => children,
         { layoutOnly: true },
     ),
     section: Object.assign(
-        ((props, children, _schema, key, _layout, slots) => (
+        ((props, { children, key, slots }) => (
             <Section {...props} componentKey={key} slots={slots}>
                 {children}
             </Section>
@@ -62,11 +66,7 @@ registerBuiltIns({
     ),
     'text-entry': (
         props: SchemaComponentProps['text-entry'],
-        children,
-        _schema,
-        _key,
-        _layout,
-        slots,
+        { children, slots },
     ) => (
         <TextEntry {...props} slots={slots}>
             {children}
@@ -74,11 +74,7 @@ registerBuiltIns({
     ),
     'repeatable-entry': (
         props: SchemaComponentProps['repeatable-entry'],
-        _children,
-        schema,
-        _key,
-        layout,
-        slots,
+        { schema, layout, slots },
     ) => (
         <RepeatableEntry
             {...props}
@@ -90,23 +86,19 @@ registerBuiltIns({
     'repeatable-item': Object.assign(
         (
             _props: SchemaComponentProps['repeatable-item'],
-            children: ReactNode,
-            schema: SchemaComponent[],
+            { children, schema }: ComponentRendererContext,
         ) => <RepeatableItem schema={schema}>{children}</RepeatableItem>,
         { hideWhenEmpty: true },
     ),
     'unordered-list': Object.assign(
         (
             props: SchemaComponentProps['unordered-list'],
-            _children: ReactNode,
-            schema: SchemaComponent[],
-            _key: string,
-            layout?: SchemaLayout,
+            { schema, layout }: ComponentRendererContext,
         ) => <UnorderedList {...props} schema={schema} layout={layout} />,
         { hideWhenEmpty: true, layoutOnly: true },
     ),
     button: Object.assign(
-        ((props, _children, _schema, key, _layout, _slots, surfaces) => (
+        ((props, { key, surfaces }) => (
             <Action
                 {...props}
                 componentKey={key}
@@ -121,13 +113,14 @@ registerBuiltIns({
         },
     ),
     'action-group': Object.assign(
-        (props: SchemaComponentProps['action-group'], children: ReactNode) => (
-            <ActionGroup {...props}>{children}</ActionGroup>
-        ),
+        (
+            props: SchemaComponentProps['action-group'],
+            { children }: ComponentRendererContext,
+        ) => <ActionGroup {...props}>{children}</ActionGroup>,
         { hideWhenEmpty: true, layoutOnly: true },
     ),
     form: Object.assign(
-        ((props, _children, schema, key, layout, _slots, surfaces) => (
+        ((props, { schema, key, layout, surfaces }) => (
             <Form
                 {...props}
                 componentKey={key}
@@ -139,26 +132,26 @@ registerBuiltIns({
         { ownsSurfaces: true, ownsSlots: true },
     ),
     'text-input': Object.assign(
-        ((props, _children, _schema, _key, _layout, slots) => (
+        ((props, { slots }) => (
             <TextInputField {...props} slots={slots} />
         )) satisfies ComponentRenderer<SchemaComponentProps['text-input']>,
         { convertValue: convertTextInputValue },
     ),
     'file-upload': Object.assign(
-        ((props, _children, _schema, key, _layout, slots) => (
+        ((props, { key, slots }) => (
             <FileUpload {...props} componentKey={key} slots={slots} />
         )) satisfies ComponentRenderer<SchemaComponentProps['file-upload']>,
         { canCloneValue: canCloneFiles },
     ),
     select: Object.assign(
-        ((props, _children, _schema, key, _layout, slots) => (
+        ((props, { key, slots }) => (
             <SelectField {...props} componentKey={key} slots={slots} />
         )) satisfies ComponentRenderer<SchemaComponentProps['select']>,
         { convertValue: convertSelectValue },
     ),
-    'collection-item': (_props, children) => children,
+    'collection-item': (_props, { children }) => children,
     repeater: Object.assign(
-        ((props, children, schema, key, _layout, slots) => (
+        ((props, { children, schema, key, slots }) => (
             <RepeaterField
                 {...props}
                 componentKey={key}
@@ -171,7 +164,7 @@ registerBuiltIns({
         { preserveEmptySlots: true },
     ),
     'repeater-item': Object.assign(
-        ((props, children, schema, _key, _layout, slots) => (
+        ((props, { children, schema, slots }) => (
             <RepeaterItem {...props} schema={schema} slots={slots}>
                 {children}
             </RepeaterItem>
@@ -369,17 +362,16 @@ export function Schema({
                 }
             }
 
-            const content = render(
-                props,
-                (render.hideWhenEmpty || body.some(isVisible)) && (
+            const content = render(props, {
+                children: (render.hideWhenEmpty || body.some(isVisible)) && (
                     <Schema schema={body} layout={component.schemaLayout} />
                 ),
-                body,
-                component.key ?? '',
-                component.schemaLayout,
+                schema: body,
+                key: component.key ?? '',
+                layout: component.schemaLayout,
                 slots,
-                component.surfaces,
-            )
+                surfaces: component.surfaces,
+            })
 
             if (list && (content == null || typeof content === 'boolean')) {
                 return null
@@ -451,15 +443,13 @@ export function Schema({
                             definitions={node.surfaces ?? noSurfaces}
                             anchor={anchor}
                         >
-                            {render?.(
-                                componentProps(node, values),
-                                null,
-                                [],
-                                node.key ?? '',
-                                undefined,
-                                {},
-                                node.surfaces,
-                            )}
+                            {render?.(componentProps(node, values), {
+                                children: null,
+                                schema: [],
+                                key: node.key ?? '',
+                                slots: {},
+                                surfaces: node.surfaces,
+                            })}
                         </SurfaceOwner>
                     </OperationScopeContext.Provider>
                 )

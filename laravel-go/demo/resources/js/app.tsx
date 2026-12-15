@@ -9,7 +9,7 @@ void createInertiaApp({
     // Filament's panel pages come from `@filament-hq/ui`, and the app's own from `./pages`.
     // Custom schema components register by the `type` the backend sends.
     resolve: createPageResolver(async (name) => (await pages[`./pages/${name}.tsx`]()).default, {
-        components: { rating: (props: RatingFieldProps) => <RatingField {...props} /> },
+        components: { rating: (props: RatingFieldProps, { slots }) => <RatingField {...props} slots={slots} /> },
     }),
     serverHead: true,
     progress: {

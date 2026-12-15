@@ -186,7 +186,7 @@ function AttachmentControl({ name, componentKey }: AttachmentProps) {
 }
 
 registerComponents({
-    attachment: (props: { name: string }, _children, _schema, key) => (
+    attachment: (props: { name: string }, { key }) => (
         <Attachment {...props} componentKey={key} />
     ),
 })

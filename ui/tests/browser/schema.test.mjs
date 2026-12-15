@@ -25,6 +25,73 @@ function details(columns) {
     }
 }
 
+test('the demo rating focuses the selected star and sends one update on leaving the group', async (context) => {
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: { state: { rating: 2 }, submitActionLabel: 'Save' },
+                schema: [
+                    {
+                        type: 'rating',
+                        key: 'settings.rating',
+                        props: {
+                            name: 'rating',
+                            label: 'Rating',
+                            stars: 5,
+                            autofocus: true,
+                            helperText: 'Choose a star.',
+                            live: { onBlur: true },
+                        },
+                        schema: [
+                            {
+                                type: 'slot',
+                                props: { slot: 'aboveContent' },
+                                schema: [
+                                    {
+                                        type: 'text',
+                                        props: { content: 'Service quality' },
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+        (request) => {
+            calls.push(request)
+            return request.method === 'submit'
+                ? { result: null, errors: { rating: 'Choose another rating.' } }
+                : { result: null }
+        },
+    )
+    const group = page.getByRole('group', { name: 'Rating' })
+    await expect(group.getByText('Service quality')).toBeVisible()
+    await expect(
+        group.getByRole('radio', { name: '2 of 5 stars' }),
+    ).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    const fourth = group.getByRole('radio', { name: '4 of 5 stars' })
+    await expect(fourth).toBeChecked()
+    expect(calls).toHaveLength(0)
+    await page.keyboard.press('Tab')
+    await expect.poll(() => calls.length).toBe(1)
+    expect(calls[0]).toMatchObject({
+        method: 'afterStateUpdated',
+        state: { rating: 4 },
+    })
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(fourth).toHaveAttribute('aria-invalid', 'true')
+    await expect(fourth).toHaveAccessibleDescription(
+        'Choose a star. Choose another rating.',
+    )
+})
+
 test('affix actions run inside the input wrapper with the current form state', async (context) => {
     const calls = []
     const inputs = ['text', 'password', 'integer'].map((type) => ({

@@ -36,7 +36,7 @@ export function StatusCard({ componentKey, status }: StatusCardProps) {
 }
 
 registerComponents({
-    'status-card': (props: { status: string }, _children, _schema, key) => (
+    'status-card': (props: { status: string }, { key }) => (
         <StatusCard {...props} componentKey={key} />
     ),
 })

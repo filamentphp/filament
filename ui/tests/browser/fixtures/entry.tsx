@@ -23,12 +23,12 @@ function Refresh({ componentKey }: { componentKey: string }) {
 }
 
 registerComponents({
-    office: ({ region }: { region: string }, _children, schema) => (
+    office: ({ region }: { region: string }, { schema }) => (
         <tr aria-label={region}>
             <RepeatableTableCells schema={schema} />
         </tr>
     ),
-    summary: (props: EntryProps, children, _schema, key) => (
+    summary: (props: EntryProps, { children, key }) => (
         <TextEntry {...props}>
             {children}
             <Refresh componentKey={key} />
@@ -36,11 +36,7 @@ registerComponents({
     ),
     score: (
         { maximum, ...props }: EntryProps & { maximum: number },
-        children,
-        _schema,
-        _key,
-        _layout,
-        slots,
+        { children, slots },
     ) => (
         <Entry
             {...props}

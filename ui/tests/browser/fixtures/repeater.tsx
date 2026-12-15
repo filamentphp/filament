@@ -135,17 +135,15 @@ registerComponents({
     ),
     'surface-launcher': (
         props: { ownerKey?: string; argumentFailure?: 'clone' | 'collision' },
-        _children,
-        _schema,
-        key,
+        { key },
     ) => <SurfaceLauncher componentKey={key} {...props} />,
-    'surface-writer': (props: { queued: boolean }, _children, _schema, key) => (
+    'surface-writer': (props: { queued: boolean }, { key }) => (
         <SurfaceWriter componentKey={key} queued={props.queued} />
     ),
-    tasks: (_props, children) => (
+    tasks: (_props, { children }) => (
         <section aria-label="Tasks">{children}</section>
     ),
-    task: (props: { done: boolean }, children) => (
+    task: (props: { done: boolean }, { children }) => (
         <fieldset>
             <legend>{props.done ? 'Done' : 'Pending'}</legend>
             {children}

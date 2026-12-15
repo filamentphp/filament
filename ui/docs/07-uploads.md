@@ -13,8 +13,8 @@ A custom field that sends `FileUploadFieldProps` can render `FileUpload` with a 
 ```tsx
 import { canCloneFiles, type ComponentRenderer, FileUpload, type FileUploadFieldProps } from '@filament-hq/ui/react'
 
-const gallery: ComponentRenderer<FileUploadFieldProps> = (props, _children, _schema, key) => (
-    <FileUpload {...props} componentKey={key} panelLayout="grid" />
+const gallery: ComponentRenderer<FileUploadFieldProps> = (props, { key, slots }) => (
+    <FileUpload {...props} componentKey={key} slots={slots} panelLayout="grid" />
 )
 gallery.canCloneValue = canCloneFiles
 
@@ -30,7 +30,7 @@ export const components = { gallery }
 ```tsx
 import { canCloneFiles, type ComponentRenderer, type FieldProps, useField, useUpload } from '@filament-hq/ui/react'
 
-const receipt: ComponentRenderer<FieldProps> = (props, _children, _schema, key) => (
+const receipt: ComponentRenderer<FieldProps> = (props, { key }) => (
     <ReceiptField key={props.name} {...props} componentKey={key} />
 )
 receipt.canCloneValue = canCloneFiles
