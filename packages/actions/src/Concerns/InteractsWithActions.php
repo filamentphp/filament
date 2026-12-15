@@ -804,8 +804,8 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
     /**
      * The record instance is reused for the rest of the Livewire request, so reload it after a save that did not
      * complete, as it may hold attributes or related records that are not in the database. After a successful save,
-     * it only needs reloading if it or a related model loaded on it is still dirty, such as when a model event cancelled
-     * the update.
+     * or when nothing has been written to its database connection in this request, it only needs reloading if it or a
+     * related model loaded on it is still dirty, such as when a model event cancelled the update.
      *
      * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
      */
@@ -815,7 +815,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             return;
         }
 
-        if ($hasSucceeded && (! $this->hasUnsavedRecordChanges($record))) {
+        if (($hasSucceeded || (! $record->getConnection()->hasModifiedRecords())) && (! $this->hasUnsavedRecordChanges($record))) {
             return;
         }
 
