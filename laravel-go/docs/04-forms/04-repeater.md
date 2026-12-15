@@ -867,6 +867,48 @@ How the field's state is compared depends on its type:
 
 To change the messages, pass the `distinct`, `distinct.only_one_must_be_selected` and `distinct.must_be_selected` keys to `ValidationMessages()`.
 
+#### Automatically fixing indistinct state
+
+If you'd like a [select](select) to fix indistinct state automatically, you can use the `FixIndistinctState()` method:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewRepeater("members").
+	Schema([]filament.Component{
+		forms.NewSelect("role").
+			Options([][2]string{{"owner", "Owner"}, {"billing", "Billing contact"}}).
+			FixIndistinctState(true),
+	})
+```
+
+<DynamicSetting language="go" methods="FixIndistinctState()" expressions="none" />
+
+When a user chooses an option in one item, Filament removes it from the same select in the repeater's other items. A single select there loses its value, and a multiple select loses that option. While it holds, this method also enables `Distinct()` and `Live()` on the select.
+
+#### Disabling options when they are already selected in another item
+
+If you'd like to disable a [select](select)'s options when they are already selected in another item, you can use the `DisableOptionsWhenSelectedInSiblingRepeaterItems()` method:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewRepeater("members").
+	Schema([]filament.Component{
+		forms.NewSelect("role").
+			Options([][2]string{{"owner", "Owner"}, {"billing", "Billing contact"}}).
+			DisableOptionsWhenSelectedInSiblingRepeaterItems(),
+	})
+```
+
+An item's own choices stay enabled. This method also enables `Distinct()` and `Live()` on the select. To [disable more options](select#disabling-specific-options), chain `DisableOptionWhen()`, and both conditions apply.
+
 ## Limiting item processing
 
 Each repeater processes at most 100 items, `filament.DefaultMaxItemsForProcessing`, and the form at most 500 items across all its repeaters, `filament.DefaultFormMaxItemsForProcessing`. You may change a repeater's limit using `MaxItemsForProcessing()`:

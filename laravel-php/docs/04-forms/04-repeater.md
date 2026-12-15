@@ -713,6 +713,50 @@ How the field's state is compared depends on its type:
 
 To change the messages, pass the `distinct`, `distinct.only_one_must_be_selected` and `distinct.must_be_selected` keys to `validationMessages()`.
 
+#### Automatically fixing indistinct state
+
+If you'd like a [select](select) to fix indistinct state automatically, you can use the `fixIndistinctState()` method:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+
+Repeater::make('members')
+    ->schema([
+        Select::make('role')
+            ->options([
+                'owner' => 'Owner',
+                'billing' => 'Billing contact',
+            ])
+            ->fixIndistinctState(),
+    ]);
+```
+
+<DynamicSetting language="php" methods="fixIndistinctState()" expressions="none" />
+
+When a user chooses an option in one item, Filament removes it from the same select in the repeater's other items. A single select there loses its value, and a multiple select loses that option. This method also enables `distinct()` and `live()` on the select.
+
+#### Disabling options when they are already selected in another item
+
+If you'd like to disable a [select](select)'s options when they are already selected in another item, you can use the `disableOptionsWhenSelectedInSiblingRepeaterItems()` method:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+
+Repeater::make('members')
+    ->schema([
+        Select::make('role')
+            ->options([
+                'owner' => 'Owner',
+                'billing' => 'Billing contact',
+            ])
+            ->disableOptionsWhenSelectedInSiblingRepeaterItems(),
+    ]);
+```
+
+An item's own choices stay enabled. This method also enables `distinct()` and `live()` on the select. To [disable more options](select#disabling-specific-options), chain `disableOptionWhen()`, and both conditions apply.
+
 ## Limiting item processing
 
 Each repeater processes at most 100 items, and the form at most 500 items across all its repeaters. You may change a repeater's limit using `maxItemsForProcessing()`:

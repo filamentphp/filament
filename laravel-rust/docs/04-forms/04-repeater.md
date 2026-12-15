@@ -705,6 +705,38 @@ How the field's state is compared depends on its type:
 
 To change the messages, pass the `distinct`, `distinct.only_one_must_be_selected` and `distinct.must_be_selected` keys to `validation_messages()`.
 
+#### Automatically fixing indistinct state
+
+If you'd like a [select](select) to fix indistinct state automatically, you can use the `fix_indistinct_state()` method:
+
+```rust
+use filament::forms::{Repeater, Select};
+
+Repeater::new("members")
+    .schema([Select::new("role")
+        .options([("owner", "Owner"), ("billing", "Billing contact")])
+        .fix_indistinct_state(true)])
+```
+
+<DynamicSetting language="rust" methods="fix_indistinct_state()" expressions="none" />
+
+When a user chooses an option in one item, Filament removes it from the same select in the repeater's other items. A single select there loses its value, and a multiple select loses that option. While it holds, this method also enables `distinct()` and `live()` on the select.
+
+#### Disabling options when they are already selected in another item
+
+If you'd like to disable a [select](select)'s options when they are already selected in another item, you can use the `disable_options_when_selected_in_sibling_repeater_items()` method:
+
+```rust
+use filament::forms::{Repeater, Select};
+
+Repeater::new("members")
+    .schema([Select::new("role")
+        .options([("owner", "Owner"), ("billing", "Billing contact")])
+        .disable_options_when_selected_in_sibling_repeater_items()])
+```
+
+An item's own choices stay enabled. This method also enables `distinct()` and `live()` on the select. To [disable more options](select#disabling-specific-options), chain `disable_option_when()`, and both conditions apply.
+
 ## Limiting item processing
 
 Each repeater processes at most 100 items, `DEFAULT_MAX_ITEMS_FOR_PROCESSING`, and the form at most 500 items across all its repeaters, `DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING`. You may change a repeater's limit using `max_items_for_processing()`, and the form's using the form's method of the same name:
