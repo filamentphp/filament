@@ -140,7 +140,7 @@ test('entries keep all eight slots in reading order and an accessible placeholde
                 inlineLabel: true,
                 url: '/assign',
                 alignment: 'end',
-                tooltip: 'Choose a manager',
+                emptyTooltip: 'Choose a manager',
             }),
             schema: [
                 text('Details'),
