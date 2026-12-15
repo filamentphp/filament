@@ -134,6 +134,6 @@ Use `WithoutDropdown()` on a nested group to display its actions between divider
 
 Pass a `filament.Width` to `Width()` on the dropdown. `Offset()` sets the gap from the trigger in pixels, and `MaxHeight()` accepts a CSS length such as `20rem`.
 
-Use `ExtraAttributes()` on the dropdown to add HTML attributes to the menu. Use `MergeExtraAttributes()` to keep existing attributes.
+Use `ExtraAttributes()` on the group to add HTML attributes to the trigger or on the dropdown to add them to the menu. These settings also apply to nested dropdowns. Use `MergeExtraAttributes()` to keep existing attributes.
 
 <DynamicSetting language="go" methods="Label() Placement() Width() Icon() Color() Size() Outlined() HiddenLabel() IconSize() IconPosition() LabeledFrom() Tooltip() Badge() BadgeColor() Hidden() Disabled()" expressions="browser" />

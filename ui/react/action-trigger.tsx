@@ -6,6 +6,18 @@ import type { IconAlias } from '../core/icon-aliases'
 import { Badge } from './badge'
 import { hasIcon, Icon } from './icon'
 
+export function actionAttributes(
+    attributes: ActionTriggerProps['extraAttributes'],
+) {
+    return Object.fromEntries(
+        Object.entries(attributes ?? {})
+            .filter(([key]) =>
+                /^(?:id|title|aria-describedby|data-(?!fi-)[\w-]+)$/.test(key),
+            )
+            .map(([key, value]) => [key, value === true ? '' : value]),
+    )
+}
+
 /** Draws the icon, label and badge of an action's or a group's trigger, and the styling of its kind. */
 export function actionTrigger(
     {

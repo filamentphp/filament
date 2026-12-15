@@ -3,8 +3,8 @@ use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
-use filament::schemas::{Button, Method, Modal, ModalWidth, Section, TableColumn, Text};
-use filament::{Color, Context, Heroicon, Page, Schema, Size};
+use filament::schemas::{Button, Method, Modal, Section, TableColumn, Text};
+use filament::{Color, Context, Heroicon, Page, Schema, Size, Width};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
@@ -132,7 +132,7 @@ fn tools() -> ActionGroup {
             Modal::new()
                 .heading("Invite member")
                 .description("Preview an invitation without sending an email.")
-                .width(ModalWidth::Lg)
+                .width(Width::Large)
                 .sticky_footer(true)
                 .close_button(true)
                 .eyebrow("Team access")

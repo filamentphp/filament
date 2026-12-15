@@ -36,6 +36,9 @@ export function ModalSurface({
 }) {
     const fieldset = useRef<HTMLFieldSetElement>(null)
     const preparing = useRef(!content)
+    const width = props.width ?? (definition.action ? 'md' : '4xl')
+    const centered = definition.action || width === 'xs' || width === 'sm'
+    const autofocus = props.autofocus ?? true
 
     useLayoutEffect(() => {
         if (!content || !preparing.current) return
@@ -43,7 +46,7 @@ export function ModalSurface({
 
         // Don't take focus back if the user moved it during preparation.
         const dialog = fieldset.current?.parentElement
-        if (open && props.autofocus && dialog === document.activeElement) {
+        if (open && autofocus && dialog === document.activeElement) {
             dialog
                 ?.querySelector<HTMLElement>(
                     definition.action
@@ -52,7 +55,7 @@ export function ModalSurface({
                 )
                 ?.focus()
         }
-    }, [content, definition.action, open, props.autofocus])
+    }, [content, definition.action, open, autofocus])
 
     const body =
         content?.schema.filter(
@@ -70,6 +73,10 @@ export function ModalSurface({
             }}
             onOpenChange={(next) => next || close()}
             {...props}
+            width={width}
+            alignment={props.alignment ?? (centered ? 'center' : 'start')}
+            closeButton={props.closeButton ?? true}
+            autofocus={autofocus}
             alert={definition.action}
             finalFocus={finalFocus}
         >

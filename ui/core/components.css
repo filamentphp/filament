@@ -14,6 +14,7 @@
 @import './select.css' layer(filament.components);
 @import './repeater.css' layer(filament.components);
 @import './modal.css' layer(filament.components);
+@import './width.css' layer(filament.components);
 @import './badge.css' layer(filament.components);
 @import './form.css' layer(filament.components);
 @import './button.css' layer(filament.components);

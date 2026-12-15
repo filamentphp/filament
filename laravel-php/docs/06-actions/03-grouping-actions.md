@@ -114,6 +114,6 @@ Use `dropdown(false)` on a nested group to display its actions between dividers 
 
 Pass a `Width` to `width()` on the dropdown. `offset()` sets the gap from the trigger in pixels, and `maxHeight()` accepts a CSS length such as `20rem`.
 
-Use `extraAttributes()` on the dropdown to add HTML attributes to the menu.
+Use `extraAttributes()` on the group to add HTML attributes to the trigger or on the dropdown to add them to the menu. These settings also apply to nested dropdowns.
 
 <DynamicSetting language="php" methods="placement() width() size() outlined() hiddenLabel() iconSize() iconPosition() labeledFrom() badge() badgeColor() tooltip() openUrlInNewTab()" expressions="browser" />

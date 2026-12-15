@@ -120,6 +120,6 @@ Use `without_dropdown()` on a nested group to display its actions between divide
 
 Pass a `Width` to `width()` on the dropdown. `offset()` sets the gap from the trigger in pixels, and `max_height()` accepts a CSS length such as `20rem`.
 
-Use `extra_attributes()` on the dropdown to add HTML attributes to the menu. Use `merge_extra_attributes()` to keep existing attributes.
+Use `extra_attributes()` on the group to add HTML attributes to the trigger or on the dropdown to add them to the menu. These settings also apply to nested dropdowns. Use `merge_extra_attributes()` to keep existing attributes.
 
 <DynamicSetting language="rust" methods="placement() width() size() outlined() hidden_label() badge() badge_color() icon_size() icon_position() labeled_from() tooltip() open_url_in_new_tab() post_to_url() key_bindings() extra_attributes()" expressions="browser" />

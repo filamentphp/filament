@@ -82,7 +82,7 @@ func teamShortcuts() *actions.ActionGroup {
 		actions.NewActionGroup("tools").Label("Team tools").Button().Actions([]filament.Component{
 			actions.NewAction("invite").Label("Invite member").Icon(filament.HeroiconPlus).OpenFromURL(true).
 				Schema([]filament.Component{forms.NewTextInput("email").Label("Email").Email().Required(true)}).
-				Modal(schemas.NewModal().Heading("Invite member").Width("lg").StickyFooter(true).CloseButton(true).
+				Modal(schemas.NewModal().Heading("Invite member").Width(filament.WidthLarge).StickyFooter(true).CloseButton(true).
 					Description("Preview an invitation without sending an email.").
 					Eyebrow("Team access").SubmitActionLabel("Invite").ExtraFooterActions(
 					actions.NewAction("another").Label("Invite and add another").Submit().

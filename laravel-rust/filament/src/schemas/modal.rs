@@ -3,43 +3,15 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{Component, ComponentSchema, Inner, Method, Schema, Surface};
 use crate::actions::{Action, ActionGroupItem};
 use crate::expression::Operand;
 use crate::props::{Prop, Props, non_empty};
-use crate::{Alignment, Context, SlideOverPosition};
-
-/// The maximum width of a modal.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ModalWidth {
-    /// Small.
-    Sm,
-    /// Medium.
-    Md,
-    /// Large.
-    Lg,
-    /// Extra large.
-    Xl,
-    /// Double extra large.
-    #[serde(rename = "2xl")]
-    TwoXl,
-    /// Quadruple extra large.
-    #[serde(rename = "4xl")]
-    FourXl,
-    /// Full width.
-    Full,
-}
-
-impl From<ModalWidth> for Prop<ModalWidth> {
-    fn from(width: ModalWidth) -> Self {
-        Self::fixed(width)
-    }
-}
+use crate::{Alignment, Context, SlideOverPosition, Width};
 
 /// A replacement or one-time customization passed to [`Action::modal`].
 pub trait ModalConfiguration {
@@ -137,7 +109,7 @@ crate::schemas::optional_settings!(Modal, ModalSettings,
     /// Opens a slide-over instead of a centered dialog.
     slide_over: bool => "slideOver",
     /// Sets the dialog width.
-    width: ModalWidth => "width",
+    width: Width => "width",
     /// Aligns the dialog content.
     alignment: Alignment => "alignment",
     /// Chooses the slide-over edge.

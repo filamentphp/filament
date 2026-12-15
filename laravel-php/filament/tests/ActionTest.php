@@ -27,6 +27,8 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Trigger;
 use Filament\Schemas\Method;
+use Filament\SlideOverPosition;
+use Filament\Width;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
@@ -51,7 +53,7 @@ it('renders nested action groups and keeps submitter defaults separate from open
                     ->extraAttributes(['data-testid' => 'invite'])->successNotificationTitle('Prepared')
                     ->failureNotificationTitle('Failed')->successRedirectUrl('/')
                     ->schema([TextInput::make('email')])->action(static fn (array $arguments): array => $arguments)
-                    ->modal(Modal::make()->width('lg')->alignment(static fn (): Alignment => Alignment::Center)->slideOverPosition('start')
+                    ->modal(Modal::make()->width(static fn (): Width => Width::FiveExtraLarge)->alignment(static fn (): Alignment => Alignment::Center)->slideOverPosition(static fn (): SlideOverPosition => SlideOverPosition::Start)
                         ->stickyFooter()->stickyHeader()->closeByClickingAway(false)->closeByEscaping(false)
                         ->autofocus(false)->icon('heroicon-plus')->eyebrow('Team access')->closeButton()
                         ->extraFooterActions([Action::make('another')->submit()->arguments(['another' => true])->resetFormAfterSubmit()])),
@@ -73,7 +75,7 @@ it('renders nested action groups and keeps submitter defaults separate from open
             'extraAttributes' => ['data-testid' => 'invite'], 'successNotificationTitle' => 'Prepared',
             'failureNotificationTitle' => 'Failed', 'successRedirectUrl' => '/',
         ])->and($invite['surfaces']['modal']['props'])->toMatchArray([
-            'width' => 'lg', 'alignment' => 'center', 'slideOverPosition' => 'start', 'stickyHeader' => true, 'stickyFooter' => true,
+            'width' => '5xl', 'alignment' => 'center', 'slideOverPosition' => 'start', 'stickyHeader' => true, 'stickyFooter' => true,
             'closeByClickingAway' => false, 'closeByEscaping' => false, 'autofocus' => false, 'icon' => 'heroicon-plus', 'eyebrow' => 'Team access', 'closeButton' => true,
         ]);
 

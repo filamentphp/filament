@@ -161,9 +161,9 @@ func (m *ModalBase[Self, Button]) SlideOver[V bool | func(ctx *Context) (bool, e
 	return m.self
 }
 
-// Width sets the maximum width from sm through full.
-func (m *ModalBase[Self, Button]) Width[V textSetting](width V) Self {
-	m.options.set("width", actionChoice[string]{NewProp[string](width), []string{"sm", "md", "lg", "xl", "2xl", "4xl", "full"}})
+// Width sets the maximum width of the modal.
+func (m *ModalBase[Self, Button]) Width[V Width | func(ctx *Context) (Width, error) | Expression[Width]](width V) Self {
+	m.options.set("width", actionChoice[Width]{NewProp[Width](width), widths})
 	return m.self
 }
 
@@ -174,8 +174,8 @@ func (m *ModalBase[Self, Button]) Alignment[V Alignment | func(ctx *Context) (Al
 }
 
 // SlideOverPosition selects the start or end edge of the screen.
-func (m *ModalBase[Self, Button]) SlideOverPosition[V textSetting](position V) Self {
-	m.options.set("slideOverPosition", actionChoice[string]{NewProp[string](position), []string{"start", "end"}})
+func (m *ModalBase[Self, Button]) SlideOverPosition[V SlideOverPosition | func(ctx *Context) (SlideOverPosition, error) | Expression[SlideOverPosition]](position V) Self {
+	m.options.set("slideOverPosition", actionChoice[SlideOverPosition]{NewProp[SlideOverPosition](position), []SlideOverPosition{SlideOverPositionStart, SlideOverPositionEnd}})
 	return m.self
 }
 

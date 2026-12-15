@@ -369,7 +369,7 @@ export interface PreparedProps<Props> {
 /** The presentation and default footer labels of a modal. */
 export interface ModalProps {
     slideOver?: boolean
-    width?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl' | 'full'
+    width?: Width | null
     alignment?: Alignment
     slideOverPosition?: 'start' | 'end'
     stickyHeader?: boolean
@@ -445,6 +445,7 @@ export type TriggerKind =
 
 export interface ActionTriggerProps {
     label: string
+    extraAttributes?: ExtraAttributes
     trigger?: TriggerKind
     icon?: string | null
     color?: Color | null
@@ -483,7 +484,6 @@ export interface ActionProps extends ActionTriggerProps {
     hiddenTrigger?: true
     arguments?: Record<string, unknown>
     keyBindings?: string[]
-    extraAttributes?: ExtraAttributes
     openUrlInNewTab?: boolean
     postToUrl?: boolean
     /** On successful submission reset to the opening state, retaining these field paths. */

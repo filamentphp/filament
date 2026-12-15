@@ -40,6 +40,7 @@ use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
 use Filament\Schemas\TableColumn;
 use Filament\Size;
+use Filament\SlideOverPosition;
 use Filament\TextSize;
 use Filament\Upload;
 use Filament\Width;
@@ -2013,7 +2014,7 @@ class ConformanceFixture
                 Action::make('editTitle')
                     ->color(Expression::when(Expression::state('title')->is('Draft'), then: 'success', otherwise: 'warning'))
                     ->modal(Modal::make()->slideOver()->lazy(false)->unsavedChangesAlert()->closeAfterSubmit(false)
-                        ->alignment(Alignment::Center)->slideOverPosition('start')
+                        ->alignment(Alignment::Center)->slideOverPosition(Expression::when(Expression::state('title')->is('Draft'), then: SlideOverPosition::Start, otherwise: SlideOverPosition::End))
                         ->stickyHeader()->stickyFooter()->closeButton(false)->closeByClickingAway(false)
                         ->closeByEscaping(false)->autofocus(false)->icon('pencil')->eyebrow('Settings')
                         ->footerActions([
@@ -2051,7 +2052,7 @@ class ConformanceFixture
                             }),
                     ])
                     ->fillForm(['title' => Expression::state('title')])
-                    ->modal(static fn (Modal $modal): Modal => $modal->width('lg'))
+                    ->modal(static fn (Modal $modal): Modal => $modal->width(Expression::when(Expression::state('title')->is('Draft'), then: Width::FiveExtraLarge, otherwise: Width::Large)))
                     ->action($rename),
                 Repeater::make('members')->defaultItems(0)->cloneable()->schema([TextInput::make('name')])
                     ->afterStateUpdated(static function (Context $context): void {

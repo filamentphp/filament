@@ -48,17 +48,33 @@ The browser receives the heading, description and labels even when the modal is 
 
 ### Changing the modal layout
 
-Use `width()` and `alignment()` to set the modal's width and alignment. You may add an icon or text above the heading using `icon()` or `eyebrow()`.
+Confirmations default to `md` and other modals to `4xl`. Confirmations and `xs` or `sm` modals center the heading and footer actions by default.
+
+Use `width()` and `alignment()` to change the width and alignment. You may add an icon or text above the heading using `icon()` or `eyebrow()`.
 
 For long content, use `stickyHeader()` and `stickyFooter()` to keep the header and footer visible while scrolling.
+
+```php
+use Filament\Alignment;
+use Filament\Schemas\Components\Modal;
+use Filament\Width;
+
+Modal::make()
+    ->width(Width::FiveExtraLarge)
+    ->alignment(Alignment::Start)
+    ->stickyHeader()
+    ->stickyFooter();
+```
+
+<DynamicSetting language="php" methods="width() alignment() icon() eyebrow() stickyHeader() stickyFooter()" expressions="browser" />
 
 ### Closing the modal
 
 Use `closeButton(false)`, `closeByClickingAway(false)` or `closeByEscaping(false)` to disable a dismissal method. Always provide a keyboard-accessible way to close the modal.
 
-Use `autofocus(false)` to prevent the modal from focusing the first input.
+By default, the modal focuses the first input or the cancel action in a confirmation. Use `autofocus(false)` to focus the dialog instead.
 
-<DynamicSetting language="php" methods="alignment() icon() eyebrow() stickyHeader() stickyFooter() closeButton() closeByClickingAway() closeByEscaping() autofocus()" expressions="browser" />
+<DynamicSetting language="php" methods="closeButton() closeByClickingAway() closeByEscaping() autofocus()" expressions="browser" />
 
 ### Opening an action from a URL
 
@@ -150,7 +166,38 @@ With model persistence, Filament reloads the saved record and its relationships.
 
 Use `unsavedChangesAlert()` to ask before discarding edits. Closing the modal discards its draft, and changing the modal's `key()` replaces open instances.
 
-### Customizing the footer
+### Initializing from the current owner draft
+
+Use `fill()` on the modal to copy values from the surrounding draft when the modal opens. Specify the form's full local key and map its field paths to expressions or literal values:
+
+```php
+use Filament\Expression;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Set;
+use Filament\Actions\Action;
+use Filament\Schemas\Components\Modal;
+
+Action::make('edit-title')
+    ->modal(Modal::make()
+        ->heading('Edit title')
+        ->lazy(false)
+        ->fill(['editor' => ['title' => Expression::state('title')]])
+        ->schema([
+            Form::make('editor')
+                ->submitActionLabel(null)
+                ->schema([TextInput::make('title')->required()]),
+        ])
+        ->applyUsing(form: 'editor', callback: static function (array $data, Set $set): void {
+            $set('title', $data['title']);
+        }));
+```
+
+Expressions read the surrounding draft once, relative to the action's container. Pass values in the format the fields use in the browser. Filament doesn't rerun server-side fill transformations.
+
+Target existing, editable fields only. Bindings can't create repeater items, replace collections or change item keys. A binding that hides or disables a target prevents the modal from opening.
+
+## Customizing the footer
 
 The default footer shows Cancel and Confirm for a confirmation, Cancel and Submit for a primary form, or Close for read-only content. Use `cancelActionLabel()` and `submitActionLabel()` to change the labels.
 
@@ -263,7 +310,7 @@ To stop at a particular parent, pass its local action key instead. Filament clos
 
 Use `cancelParentActionsOnClose()` to cancel parents only when the user dismisses the nested modal. Set these options on the action that performs the work, rather than a submit, close or URL button.
 
-### Showing read-only content
+## Showing read-only content
 
 Use `schema()` on an action without an operation to open a read-only modal with a Close button:
 
@@ -285,52 +332,25 @@ Use `lazy(false)` to load the content with the page instead of requesting it whe
 
 Keep lazy loading enabled if you need fresh data or opening arguments. Preloading doesn't skip parent validation, live updates or submission requests.
 
-### Initializing from the current owner draft
+## Presenting a slideover
 
-Use `fill()` on the modal to copy values from the surrounding draft when the modal opens. Specify the form's full local key and map its field paths to expressions or literal values:
-
-```php
-use Filament\Expression;
-use Filament\Forms\Components\Form;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Set;
-use Filament\Actions\Action;
-use Filament\Schemas\Components\Modal;
-
-Action::make('edit-title')
-    ->modal(Modal::make()
-        ->heading('Edit title')
-        ->lazy(false)
-        ->fill(['editor' => ['title' => Expression::state('title')]])
-        ->schema([
-            Form::make('editor')
-                ->submitActionLabel(null)
-                ->schema([TextInput::make('title')->required()]),
-        ])
-        ->applyUsing(form: 'editor', callback: static function (array $data, Set $set): void {
-            $set('title', $data['title']);
-        }));
-```
-
-Expressions read the surrounding draft once, relative to the action's container. Pass values in the format the fields use in the browser. Filament doesn't rerun server-side fill transformations.
-
-Target existing, editable fields only. Bindings can't create repeater items, replace collections or change item keys. A binding that hides or disables a target prevents the modal from opening.
-
-### Presenting a slideover
-
-Use `slideOver()` to slide the modal in from the right in left-to-right layouts or the left in right-to-left layouts. Use `slideOverPosition('start')` to open it from the opposite side:
+Use `slideOver()` to slide the modal in from the right in left-to-right layouts or the left in right-to-left layouts. Use `slideOverPosition(SlideOverPosition::Start)` to open it from the opposite side:
 
 ```php
 use Filament\Actions\Action;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Modal;
+use Filament\SlideOverPosition;
 
 Action::make('delivery-details')
     ->label('View delivery details')
-    ->modal(Modal::make()->slideOver()->heading('Delivery details'))
+    ->modal(Modal::make()
+        ->slideOver()
+        ->slideOverPosition(SlideOverPosition::Start)
+        ->heading('Delivery details'))
     ->schema([Text::make('Delivery takes 3–5 working days.')]);
 ```
 
-<DynamicSetting language="php" methods="slideOver()" expressions="browser" />
+<DynamicSetting language="php" methods="slideOver() slideOverPosition()" expressions="browser" />
 
 You may also [open a modal or slideover from a custom component](../schemas/custom-components#owning-separately-mounted-content).

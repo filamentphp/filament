@@ -93,8 +93,8 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 }
 
 func TestActionGroupsNestKeysAndPreserveOptionalSettings(t *testing.T) {
-	modal := schemas.NewModal().Width("lg").StickyHeader(false).StickyFooter(true).CloseButton(true).
-		Alignment(filament.AlignmentCenter).SlideOverPosition("start").CloseByClickingAway(false).
+	modal := schemas.NewModal().Width(filament.WidthLarge).StickyHeader(false).StickyFooter(true).CloseButton(true).
+		Alignment(filament.AlignmentCenter).SlideOverPosition(filament.SlideOverPositionStart).CloseByClickingAway(false).
 		CloseByEscaping(false).Autofocus(false).Icon("heroicon-plus").Eyebrow("Team access").
 		ExtraFooterActions(actions.NewAction("another").Submit().ResetFormAfterSubmit().Arguments(map[string]any{"another": true}))
 	client := newPage(t, actions.NewActionGroup("tools").Color(filament.ColorIndigo).Icon("heroicon-plus").Actions([]filament.Component{
@@ -1009,7 +1009,7 @@ func TestModalCallbacksCustomizeTheCurrentDialogOnceInDeclarationOrder(t *testin
 	leave := actions.NewAction("leave").URL("/home").RequiresConfirmation(true).
 		Modal(func(modal *schemas.Modal) *schemas.Modal {
 			calls++
-			return modal.Heading("Leave?").Width("lg")
+			return modal.Heading("Leave?").Width(filament.WidthLarge)
 		}).
 		Modal(func(modal *schemas.Modal) {
 			calls++
@@ -1021,7 +1021,7 @@ func TestModalCallbacksCustomizeTheCurrentDialogOnceInDeclarationOrder(t *testin
 
 	client := newPage(t, leave,
 		actions.NewAction("replace").URL("/next").RequiresConfirmation(false).
-			Modal(schemas.NewModal().Width("sm")).
+			Modal(schemas.NewModal().Width(filament.WidthSmall)).
 			Modal(func(*schemas.Modal) *schemas.Modal { return schemas.NewModal().Heading("Next?") }).
 			Modal(func(modal *schemas.Modal) *schemas.Modal {
 				modal.Description("Continue to the next page.")

@@ -1593,6 +1593,7 @@ test('three local editors reuse form keys while Escape dismisses only the active
             depth === 1 ? 'settings.edit' : 'editor.edit',
             { label: `Level ${depth}` },
         )
+        button.surfaces.modal.props.autofocus = false
         button.surfaces.modal.unsavedChangesAlert = true
         button.surfaces.modal.content = surfaceContent(
             { name: `Draft ${depth}`, role: 'member' },

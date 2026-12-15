@@ -81,16 +81,16 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         await page.keyboard.press('Escape')
         await expect(preview).toBeHidden()
         await expect(tools).toBeFocused()
-        await button(page, 'Help').hover()
+        await button(page, 'Help New').hover()
         await expect(page.getByRole('tooltip')).toHaveText('View team help')
-        await button(page, 'Help').click()
+        await button(page, 'Help New').click()
         const confirmation = page.getByRole('alertdialog', {
             name: 'View help?',
         })
         await button(confirmation, 'Cancel').click()
         await expect(confirmation).toHaveCount(0)
         expect(page.context().pages()).toHaveLength(1)
-        await button(page, 'Help').click()
+        await button(page, 'Help New').click()
         const opened = page.waitForEvent('popup')
         await button(confirmation, 'Confirm').click()
         const help = await opened
@@ -103,7 +103,7 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         await page.goto(url.href)
         await expect(email).toHaveValue('')
         await expect(another).toBeInViewport({ ratio: 1 })
-        await button(dialog, 'Close').click()
+        await button(dialog, 'Close dialog').click()
         await expect(dialog).toBeHidden()
         expect(errors).toEqual([])
     })
@@ -134,6 +134,7 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         const help = page.getByRole('dialog', {
             name: 'Working with team drafts',
         })
+        await expect(button(help, 'Close dialog')).toBeVisible()
         await button(help, 'Close').click()
         await expect(help).toBeHidden()
         await button(members, 'Edit member').click()
@@ -168,7 +169,7 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         await button(nested, 'Apply name').click()
         await expect(nested).toBeHidden()
         await expect(memberNames(editor)).toHaveValue('Ada')
-        await button(editor, 'Apply').click()
+        await button(editor, 'Submit').click()
         await expectOrder('Ada')
 
         await button(members, 'Add member').click()

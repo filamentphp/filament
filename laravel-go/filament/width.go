@@ -57,3 +57,11 @@ const (
 	// WidthScreen is the `screen` width.
 	WidthScreen Width = "screen"
 )
+
+var widths = []Width{
+	WidthThreeExtraSmall, WidthTwoExtraSmall, WidthExtraSmall, WidthSmall, WidthMedium, WidthLarge,
+	WidthExtraLarge, WidthTwoExtraLarge, WidthThreeExtraLarge, WidthFourExtraLarge, WidthFiveExtraLarge,
+	WidthSixExtraLarge, WidthSevenExtraLarge, WidthNone, WidthFull, WidthMinContent, WidthMaxContent,
+	WidthFitContent, WidthProse, WidthContainer, WidthScreenSmall, WidthScreenMedium, WidthScreenLarge,
+	WidthScreenExtraLarge, WidthScreenTwoExtraLarge, WidthScreen,
+}

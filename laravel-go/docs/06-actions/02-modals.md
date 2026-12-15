@@ -52,17 +52,34 @@ The browser receives the heading, description and labels even when the modal is 
 
 ### Changing the modal layout
 
-Use `Width()` and `Alignment()` to set the modal's width and alignment. You may add an icon or text above the heading using `Icon()` or `Eyebrow()`.
+Confirmations default to `md` and other modals to `4xl`. Confirmations and `xs` or `sm` modals center the heading and footer actions by default.
+
+Use `Width()` and `Alignment()` to change the width and alignment. You may add an icon or text above the heading using `Icon()` or `Eyebrow()`.
 
 For long content, use `StickyHeader(true)` and `StickyFooter(true)` to keep the header and footer visible while scrolling.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewModal().
+	Width(filament.WidthFiveExtraLarge).
+	Alignment(filament.AlignmentStart).
+	StickyHeader(true).
+	StickyFooter(true)
+```
+
+<DynamicSetting language="go" methods="Width() Alignment() Icon() Eyebrow() StickyHeader() StickyFooter()" expressions="browser" />
 
 ### Closing the modal
 
 Use `CloseButton(false)`, `CloseByClickingAway(false)` or `CloseByEscaping(false)` to disable a dismissal method. Always provide a keyboard-accessible way to close the modal.
 
-Use `Autofocus(false)` to prevent the modal from focusing the first input.
+By default, the modal focuses the first input or the cancel action in a confirmation. Use `Autofocus(false)` to focus the dialog instead.
 
-<DynamicSetting language="go" methods="Width() Alignment() SlideOverPosition() Icon() Eyebrow() StickyHeader() StickyFooter() CloseButton() CloseByClickingAway() CloseByEscaping() Autofocus()" expressions="browser" />
+<DynamicSetting language="go" methods="CloseButton() CloseByClickingAway() CloseByEscaping() Autofocus()" expressions="browser" />
 
 ### Opening an action from a URL
 
@@ -165,7 +182,43 @@ With model persistence, Filament reloads the saved record and its relationships.
 
 Use `UnsavedChangesAlert(true)` to ask before discarding edits. Closing the modal discards its draft, and changing the modal's `Key()` replaces open instances.
 
-### Customizing the footer
+### Initializing from the current owner draft
+
+Use `Fill()` on the modal to copy values from the surrounding draft when the modal opens. Specify the form's full local key and map its field paths to expressions or literal values:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+actions.NewAction("edit-title").
+	Modal(schemas.NewModal().
+		Heading("Edit title").
+		Lazy(false).
+		Fill("editor", map[string]any{"title": filament.State("title")}).
+		Schema([]filament.Component{
+			forms.NewForm("editor").
+				SubmitActionLabel("").
+				Schema([]filament.Component{
+					forms.NewTextInput("title").
+						Required(true),
+				}),
+		}).
+		ApplyUsing("editor", func(ctx *filament.Context, data map[string]string, result any) (any, error) {
+			ctx.Set("title", data["title"])
+
+			return result, nil
+		}))
+```
+
+Expressions read the surrounding draft once, relative to the action's container. Pass values in the format the fields use in the browser. Filament doesn't rerun server-side fill transformations.
+
+Target existing, editable fields only. Bindings can't create repeater items, replace collections or change item keys. A binding that hides or disables a target prevents the modal from opening.
+
+## Customizing the footer
 
 The default footer shows Cancel and Confirm for a confirmation, Cancel and Submit for a primary form, or Close for read-only content. Use `CancelActionLabel()` and `SubmitActionLabel()` to change the labels.
 
@@ -267,7 +320,7 @@ To stop at a particular parent, pass its local action key instead. Filament clos
 
 Use `CancelParentActionsOnClose(true)` to cancel parents only when the user dismisses the nested modal. Set these options on the action that performs the work, rather than a submit, close or URL button.
 
-### Showing read-only content
+## Showing read-only content
 
 Use `Schema()` on an action without an operation to open a read-only modal with a Close button:
 
@@ -293,45 +346,9 @@ Use `Lazy(false)` to load the content with the page instead of requesting it whe
 
 Keep lazy loading enabled if you need fresh data or opening arguments. Preloading doesn't skip parent validation, live updates or submission requests.
 
-### Initializing from the current owner draft
+## Presenting a slideover
 
-Use `Fill()` on the modal to copy values from the surrounding draft when the modal opens. Specify the form's full local key and map its field paths to expressions or literal values:
-
-```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/actions"
-	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
-)
-
-actions.NewAction("edit-title").
-	Modal(schemas.NewModal().
-		Heading("Edit title").
-		Lazy(false).
-		Fill("editor", map[string]any{"title": filament.State("title")}).
-		Schema([]filament.Component{
-			forms.NewForm("editor").
-				SubmitActionLabel("").
-				Schema([]filament.Component{
-					forms.NewTextInput("title").
-						Required(true),
-				}),
-		}).
-		ApplyUsing("editor", func(ctx *filament.Context, data map[string]string, result any) (any, error) {
-			ctx.Set("title", data["title"])
-
-			return result, nil
-		}))
-```
-
-Expressions read the surrounding draft once, relative to the action's container. Pass values in the format the fields use in the browser. Filament doesn't rerun server-side fill transformations.
-
-Target existing, editable fields only. Bindings can't create repeater items, replace collections or change item keys. A binding that hides or disables a target prevents the modal from opening.
-
-### Presenting a slideover
-
-Use `SlideOver(true)` to slide the modal in from the right in left-to-right layouts or the left in right-to-left layouts. Use `SlideOverPosition("start")` to open it from the opposite side:
+Use `SlideOver(true)` to slide the modal in from the right in left-to-right layouts or the left in right-to-left layouts. Use `SlideOverPosition(filament.SlideOverPositionStart)` to open it from the opposite side:
 
 ```go
 import (
@@ -344,12 +361,13 @@ actions.NewAction("delivery-details").
 	Label("View delivery details").
 	Modal(schemas.NewModal().
 		SlideOver(true).
+		SlideOverPosition(filament.SlideOverPositionStart).
 		Heading("Delivery details")).
 	Schema([]filament.Component{
 		schemas.NewText("Delivery takes 3–5 working days."),
 	})
 ```
 
-<DynamicSetting language="go" methods="SlideOver()" expressions="browser" />
+<DynamicSetting language="go" methods="SlideOver() SlideOverPosition()" expressions="browser" />
 
 You may also [open a modal or slideover from a custom component](../schemas/custom-components#owning-separately-mounted-content).

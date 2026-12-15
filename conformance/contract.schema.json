@@ -1724,15 +1724,13 @@
                     "type": "boolean"
                 },
                 "width": {
-                    "type": "string",
-                    "enum": [
-                        "sm",
-                        "md",
-                        "lg",
-                        "xl",
-                        "2xl",
-                        "4xl",
-                        "full"
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Width"
+                        },
+                        {
+                            "type": "null"
+                        }
                     ]
                 },
                 "alignment": {
@@ -1799,6 +1797,38 @@
             ],
             "additionalProperties": false,
             "description": "The presentation and default footer labels of a modal."
+        },
+        "Width": {
+            "type": "string",
+            "enum": [
+                "3xs",
+                "2xs",
+                "xs",
+                "sm",
+                "md",
+                "lg",
+                "xl",
+                "2xl",
+                "3xl",
+                "4xl",
+                "5xl",
+                "6xl",
+                "7xl",
+                "none",
+                "full",
+                "min",
+                "max",
+                "fit",
+                "prose",
+                "container",
+                "screen-sm",
+                "screen-md",
+                "screen-lg",
+                "screen-xl",
+                "screen-2xl",
+                "screen"
+            ],
+            "description": "A maximum width on Tailwind's scale."
         },
         "Alignment": {
             "type": "string",
@@ -1981,6 +2011,9 @@
                 "label": {
                     "type": "string"
                 },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
                 "trigger": {
                     "$ref": "#/definitions/TriggerKind"
                 },
@@ -2081,9 +2114,6 @@
                     "items": {
                         "type": "string"
                     }
-                },
-                "extraAttributes": {
-                    "$ref": "#/definitions/ExtraAttributes"
                 },
                 "openUrlInNewTab": {
                     "type": "boolean"
@@ -2271,6 +2301,9 @@
                 "label": {
                     "type": "string"
                 },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
                 "trigger": {
                     "$ref": "#/definitions/TriggerKind"
                 },
@@ -2423,38 +2456,6 @@
                 "left-end",
                 "auto"
             ]
-        },
-        "Width": {
-            "type": "string",
-            "enum": [
-                "3xs",
-                "2xs",
-                "xs",
-                "sm",
-                "md",
-                "lg",
-                "xl",
-                "2xl",
-                "3xl",
-                "4xl",
-                "5xl",
-                "6xl",
-                "7xl",
-                "none",
-                "full",
-                "min",
-                "max",
-                "fit",
-                "prose",
-                "container",
-                "screen-sm",
-                "screen-md",
-                "screen-lg",
-                "screen-xl",
-                "screen-2xl",
-                "screen"
-            ],
-            "description": "A maximum width on Tailwind's scale."
         },
         "TextEntryProps": {
             "type": "object",
@@ -4670,6 +4671,9 @@
             "properties": {
                 "label": {
                     "type": "string"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
                 },
                 "trigger": {
                     "$ref": "#/definitions/TriggerKind"

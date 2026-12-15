@@ -23,7 +23,12 @@ import type {
 import { sameValue } from '../core/expression'
 import { navigate, navigationUrl, NotificationsContext } from './action-effects'
 import { useActionGroup } from './action-group'
-import { actionTrigger, withBadge, withTooltip } from './action-trigger'
+import {
+    actionAttributes,
+    actionTrigger,
+    withBadge,
+    withTooltip,
+} from './action-trigger'
 import { Button, type ButtonProps } from './button'
 import { useComponentMethod } from './component-methods'
 import { FormContext } from './form'
@@ -623,16 +628,7 @@ export function Action({
             ? scope.attributes
             : undefined
     const attributes = {
-        ...Object.fromEntries(
-            Object.entries(extraAttributes ?? {})
-                .filter(([key]) =>
-                    /^(?:id|title|aria-describedby|data-(?!fi-)[\w-]+)$/.test(
-                        key,
-                    ),
-                )
-                // An attribute without a value, as other components render it.
-                .map(([key, value]) => [key, value === true ? '' : value]),
-        ),
+        ...actionAttributes(extraAttributes),
         ...scoped,
         ref: (node: HTMLElement | null) => {
             element.current = node

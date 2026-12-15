@@ -13,6 +13,8 @@ use Filament\Schema;
 use Filament\Schemas\Concerns\HasIcon;
 use Filament\Schemas\Method;
 use Filament\Schemas\Surface;
+use Filament\SlideOverPosition;
+use Filament\Width;
 use LogicException;
 
 /** Presents separately mounted schema content as a modal. */
@@ -22,6 +24,12 @@ class Modal extends Surface
 
     /** @var array<string, mixed> */
     protected array $options = [];
+
+    /** @var Width | string | Expression<Width | string | null> | Closure | null */
+    protected Width | string | Expression | Closure | null $width = null;
+
+    /** @var SlideOverPosition | string | Expression<SlideOverPosition | string> | Closure | null */
+    protected SlideOverPosition | string | Expression | Closure | null $slideOverPosition = null;
 
     /** @var Alignment | Expression<Alignment | string> | Closure(mixed ...): (Alignment | string) | null */
     protected Alignment | Expression | Closure | null $alignment = null;
@@ -60,10 +68,10 @@ class Modal extends Surface
         return app(static::class);
     }
 
-    /** @param 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl' | 'full' | null $width */
-    public function width(?string $width): static
+    /** @param Width | string | Expression<Width | string | null> | Closure | null $width */
+    public function width(Width | string | Expression | Closure | null $width): static
     {
-        $this->options['width'] = $width;
+        $this->width = $width;
 
         return $this;
     }
@@ -76,10 +84,10 @@ class Modal extends Surface
         return $this;
     }
 
-    /** @param 'start' | 'end' | null $position */
-    public function slideOverPosition(?string $position): static
+    /** @param SlideOverPosition | string | Expression<SlideOverPosition | string> | Closure | null $position */
+    public function slideOverPosition(SlideOverPosition | string | Expression | Closure | null $position): static
     {
-        $this->options['slideOverPosition'] = $position;
+        $this->slideOverPosition = $position;
 
         return $this;
     }
@@ -354,6 +362,20 @@ class Modal extends Surface
             'cancelActionLabel' => $context->prop('cancelActionLabel', $this->cancelActionLabel ?? $this->defaultCancelLabel()),
             ...$this->getIconProps($context),
         ];
+
+        if ($this->width !== null) {
+            $props['width'] = Width::resolve($this->width, $context, 'width');
+        }
+
+        if ($this->slideOverPosition !== null) {
+            $normalize = static fn (mixed $position): string => match ($position) {
+                SlideOverPosition::Start, 'start' => 'start',
+                SlideOverPosition::End, 'end' => 'end',
+                default => throw new LogicException('A slide-over position must be start or end.'),
+            };
+            $position = $this->slideOverPosition;
+            $props['slideOverPosition'] = $normalize($context->prop('slideOverPosition', $position instanceof Expression ? $position->mapResults($normalize) : $position));
+        }
 
         if ($this->alignment !== null) {
             $props['alignment'] = Alignment::resolve($this->alignment, $context, 'alignment');

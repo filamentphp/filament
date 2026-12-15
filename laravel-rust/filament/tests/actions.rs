@@ -8,9 +8,9 @@ use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::schemas::{
     Badge, Breakpoint, Button, Component, CustomComponent, Dropdown, DropdownItem, IconButton,
-    Link, Method, Modal, ModalWidth, Section, Text, Trigger,
+    Link, Method, Modal, Section, Text, Trigger,
 };
-use filament::{Color, Context, Heroicon, Page, Panel, Schema, Size, Subject};
+use filament::{Color, Context, Heroicon, Page, Panel, Schema, Size, Subject, Width};
 #[cfg(feature = "database")]
 use laravel::db;
 use laravel::rate_limit::Limit;
@@ -311,7 +311,7 @@ async fn nested_groups_render_optional_settings_and_address_their_actions() {
             Modal::new()
                 .lazy(false)
                 .sticky_footer(true)
-                .width(ModalWidth::TwoXl)
+                .width(Width::TwoExtraLarge)
                 .close_button(false)
                 .extra_footer_actions([Action::new("another")
                     .submit()

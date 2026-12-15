@@ -29,7 +29,7 @@ func actionsConformancePage() *filament.Page {
 	editor := actions.NewAction("editTitle").
 		Color(filament.When(filament.State("title").Is("Draft"), filament.ColorSuccess, filament.ColorWarning)).
 		Modal(schemas.NewModal().SlideOver(true).Lazy(false).UnsavedChangesAlert(true).CloseAfterSubmit(false).
-			Alignment(filament.AlignmentCenter).SlideOverPosition("start").
+			Alignment(filament.AlignmentCenter).SlideOverPosition(filament.When(filament.State("title").Is("Draft"), filament.SlideOverPositionStart, filament.SlideOverPositionEnd)).
 			StickyHeader(true).StickyFooter(true).CloseButton(false).CloseByClickingAway(false).
 			CloseByEscaping(false).Autofocus(false).Icon("pencil").Eyebrow("Settings").
 			FooterActions([]filament.Component{
@@ -81,7 +81,9 @@ func actionsConformancePage() *filament.Page {
 				})),
 		}).
 		FillForm(map[string]any{"title": filament.State("title")}).
-		Modal(func(modal *schemas.Modal) *schemas.Modal { return modal.Width("lg") }).
+		Modal(func(modal *schemas.Modal) *schemas.Modal {
+			return modal.Width(filament.When(filament.State("title").Is("Draft"), filament.WidthFiveExtraLarge, filament.WidthLarge))
+		}).
 		Action(rename)
 	settings := forms.NewForm("settings").Schema([]filament.Component{
 		forms.NewTextInput("title"),

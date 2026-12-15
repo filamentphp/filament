@@ -3,8 +3,7 @@ use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::TextEntry;
 use filament::schemas::{
-    Breakpoint, Button, Component, Dropdown, DropdownPlacement, Method, Modal, ModalWidth, Section,
-    Text,
+    Breakpoint, Button, Component, Dropdown, DropdownPlacement, Method, Modal, Section, Text,
 };
 use filament::{Alignment, Color, Context, Page, Schema};
 use filament::{IconPosition, IconSize, Size, SlideOverPosition, Width};
@@ -36,7 +35,11 @@ fn title_editor() -> Action {
             Modal::new()
                 .slide_over(true)
                 .alignment(Alignment::Center)
-                .slide_over_position(SlideOverPosition::Start)
+                .slide_over_position(when(
+                    state("title").is("Draft"),
+                    SlideOverPosition::Start,
+                    SlideOverPosition::End,
+                ))
                 .sticky_header(true)
                 .sticky_footer(true)
                 .close_button(false)
@@ -105,7 +108,13 @@ fn title_editor() -> Action {
                     Ok(json!({"previous": previous, "mount": context.arguments()}))
                 })),
         ))
-        .modal(|modal: Modal| modal.width(ModalWidth::Lg))
+        .modal(|modal: Modal| {
+            modal.width(when(
+                state("title").is("Draft"),
+                Width::FiveExtraLarge,
+                Width::Large,
+            ))
+        })
         .action(rename)
 }
 

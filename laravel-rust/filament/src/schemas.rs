@@ -49,7 +49,7 @@ pub(crate) use layout::SchemaLayout;
 pub(crate) use layout::Spacing;
 pub use layout::{Breakpoint, Responsive, Span};
 pub use link::Link;
-pub use modal::{FooterAction, Modal, ModalConfiguration, ModalWidth};
+pub use modal::{FooterAction, Modal, ModalConfiguration};
 pub use section::{HeadingLevel, Section};
 pub(crate) use surface::{Dispatch, Surface, Surfaces};
 pub use table_column::{TableColumn, TableColumnWidth};

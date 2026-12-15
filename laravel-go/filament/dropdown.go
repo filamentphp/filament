@@ -13,14 +13,6 @@ var dropdownPlacements = []string{
 	"bottom", "bottom-start", "bottom-end", "left", "left-start", "left-end", "auto",
 }
 
-var widths = []Width{
-	WidthThreeExtraSmall, WidthTwoExtraSmall, WidthExtraSmall, WidthSmall, WidthMedium, WidthLarge,
-	WidthExtraLarge, WidthTwoExtraLarge, WidthThreeExtraLarge, WidthFourExtraLarge, WidthFiveExtraLarge,
-	WidthSixExtraLarge, WidthSevenExtraLarge, WidthNone, WidthFull, WidthMinContent, WidthMaxContent,
-	WidthFitContent, WidthProse, WidthContainer, WidthScreenSmall, WidthScreenMedium, WidthScreenLarge,
-	WidthScreenExtraLarge, WidthScreenTwoExtraLarge, WidthScreen,
-}
-
 // The max height reaches a style property, so only a single CSS length passes.
 var cssLength = regexp.MustCompile(`^\d+(\.\d+)?(px|rem|em|vh|dvh|svh|lvh|%)$`)
 

@@ -167,10 +167,46 @@ test('a customized slideover pins its actions and dismisses only the targeted di
     await expect(trigger).toBeFocused()
 })
 
+test('a slide-over follows the draft width and position and respects physical alignment', async (context) => {
+    const editor = modalButton('settings.edit')
+    const modal = editor.surfaces.modal
+    modal.content = surfaceContent({ name: 'Ada' }, [surfaceField()])
+    Object.assign(modal.props, { slideOver: true, alignment: 'right' })
+    const wide = { eq: [{ state: 'name' }, { value: 'Wide' }] }
+    modal.expressions = {
+        width: { if: [wide, { value: '5xl' }, { value: 'sm' }] },
+        slideOverPosition: { if: [wide, { value: 'start' }, { value: 'end' }] },
+    }
+    const page = await renderRepeater(context, undefined, {
+        state: { name: '' },
+        component: {
+            type: 'section',
+            props: { heading: 'Team' },
+            schema: [surfaceField('settings'), editor],
+        },
+    })
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await addTheme(page)
+    const edit = page.getByRole('button', { name: 'Edit' })
+    const dialog = page.getByRole('dialog')
+    await edit.click()
+    await expect(dialog).toHaveCSS('width', '384px')
+    assert.equal((await dialog.boundingBox()).x, 896)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await page.getByRole('textbox').fill('Wide')
+    await edit.click()
+    await expect(dialog).toHaveCSS('width', '1024px')
+    assert.equal((await dialog.boundingBox()).x, 0)
+    await expect(dialog.locator('.fi-modal-header-content')).toHaveCSS(
+        'justify-items',
+        'right',
+    )
+    await expect(dialog.getByRole('textbox')).toBeFocused()
+})
+
 test('a prepared modal focuses its first field without stealing focus from the close button', async (context) => {
     const component = modalButton('settings.edit')
-    component.surfaces.modal.props.autofocus = true
-    component.surfaces.modal.props.closeButton = true
     const preparing = Promise.withResolvers()
     context.after(() => preparing.resolve())
     let attempts = 0
@@ -192,6 +228,12 @@ test('a prepared modal focuses its first field without stealing focus from the c
     const close = dialog.getByRole('button', { name: 'Close' })
     await trigger.press('Enter')
     await expect(dialog.getByRole('textbox')).toBeFocused()
+    await expect(dialog).toHaveCSS('width', '896px')
+    await expect(dialog.locator('.fi-modal-footer')).toHaveCSS(
+        'justify-content',
+        'start',
+    )
+    await expect(close).toHaveAttribute('tabindex', '-1')
     await close.click()
     await expect(trigger).toBeFocused()
     await expect(dialog).toHaveCount(0)
@@ -225,6 +267,11 @@ test('a blank heading or footer label renders nothing and keeps an accessible na
     await page.getByRole('button', { name: 'Archive' }).click()
     const dialog = page.getByRole('alertdialog', { name: 'Details' })
     await expect(dialog).toBeVisible()
+    await expect(dialog).toHaveCSS('width', '448px')
+    await expect(dialog.locator('.fi-modal-footer')).toHaveCSS(
+        'justify-content',
+        'center',
+    )
     await expect(dialog.locator('.fi-modal-heading')).toHaveCount(0)
     const submit = dialog.getByRole('button', { name: 'Continue' })
     await expect(submit).toHaveText('')

@@ -19,7 +19,12 @@ import {
 } from 'react'
 
 import type { ActionGroupProps } from '../core/contract'
-import { actionTrigger, withBadge, withTooltip } from './action-trigger'
+import {
+    actionAttributes,
+    actionTrigger,
+    withBadge,
+    withTooltip,
+} from './action-trigger'
 import { Button, type ButtonProps } from './button'
 import { Icon } from './icon'
 import { OperationScopeContext } from './operation-scope'
@@ -98,6 +103,7 @@ export function ActionGroup({
     dropdownWidth,
     dropdownOffset,
     dropdownMaxHeight,
+    extraAttributes,
     extraDropdownAttributes,
     children,
     ...look
@@ -137,6 +143,24 @@ export function ActionGroup({
 
     const buttonColor = color ?? 'gray'
     const unavailable = blocked || operation.busy
+    const menuProps = {
+        ...actionAttributes(extraDropdownAttributes),
+        className: [
+            'fi-action-group-menu',
+            dropdownWidth && `fi-width-${dropdownWidth}`,
+            extraDropdownAttributes?.class,
+        ]
+            .filter(Boolean)
+            .join(' '),
+        style: dropdownMaxHeight
+            ? {
+                  maxHeight: `min(${dropdownMaxHeight}, var(--available-height))`,
+              }
+            : undefined,
+        sideOffset: dropdownOffset ?? undefined,
+        ...position(dropdownPlacement),
+        keepMounted: true,
+    }
 
     if (parent) {
         const item = actionTrigger(
@@ -157,7 +181,13 @@ export function ActionGroup({
             <MenuSub>
                 {withTooltip(
                     <MenuSubTrigger
-                        className="fi-action-group-item fi-action-group-subtrigger"
+                        {...actionAttributes(extraAttributes)}
+                        className={[
+                            'fi-action-group-item fi-action-group-subtrigger',
+                            extraAttributes?.class,
+                        ]
+                            .filter(Boolean)
+                            .join(' ')}
                         disabled={unavailable}
                         aria-label={withBadge(label, look.badge)}
                         render={
@@ -169,9 +199,7 @@ export function ActionGroup({
                     tooltip,
                     parent.tooltips,
                 )}
-                <MenuSubContent className="fi-action-group-menu" keepMounted>
-                    {content}
-                </MenuSubContent>
+                <MenuSubContent {...menuProps}>{content}</MenuSubContent>
             </MenuSub>
         )
     }
@@ -190,12 +218,12 @@ export function ActionGroup({
             ),
         },
     )
-    const { class: extraClass, ...extra } = extraDropdownAttributes ?? {}
 
     return (
         <Menu>
             {withTooltip(
                 <MenuTrigger
+                    {...actionAttributes(extraAttributes)}
                     ref={trigger}
                     disabled={unavailable}
                     aria-label={withBadge(
@@ -207,7 +235,12 @@ export function ActionGroup({
                             color={buttonColor}
                             size={button.size}
                             variant={button.variant}
-                            className={button.className}
+                            className={[
+                                button.className,
+                                extraAttributes?.class,
+                            ]
+                                .filter(Boolean)
+                                .join(' ')}
                         />
                     }
                 >
@@ -215,30 +248,7 @@ export function ActionGroup({
                 </MenuTrigger>,
                 tooltip,
             )}
-            <MenuContent
-                {...Object.fromEntries(
-                    Object.entries(extra).filter(([key]) =>
-                        /^(?:id|title|data-(?!fi-)[\w-]+)$/.test(key),
-                    ),
-                )}
-                className={[
-                    'fi-action-group-menu',
-                    dropdownWidth && `fi-width-${dropdownWidth}`,
-                    typeof extraClass === 'string' && extraClass,
-                ]
-                    .filter(Boolean)
-                    .join(' ')}
-                style={
-                    dropdownMaxHeight
-                        ? {
-                              maxHeight: `min(${dropdownMaxHeight}, var(--available-height))`,
-                          }
-                        : undefined
-                }
-                sideOffset={dropdownOffset ?? undefined}
-                {...position(dropdownPlacement)}
-                keepMounted
-            >
+            <MenuContent {...menuProps}>
                 <ActionMenuContext.Provider
                     value={{
                         activity,

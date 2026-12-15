@@ -46,39 +46,38 @@ The browser receives the heading, description and labels even when the modal is 
 
 ### Changing the modal layout
 
-Use `width()` and `alignment()` to set the modal's width and alignment. You may add an icon or text above the heading using `icon()` or `eyebrow()`.
+Confirmations default to `md` and other modals to `4xl`. Confirmations and `xs` or `sm` modals center the heading and footer actions by default.
+
+Use `width()` and `alignment()` to change the width and alignment. You may add an icon or text above the heading using `icon()` or `eyebrow()`.
 
 For long content, use `sticky_header(true)` and `sticky_footer(true)` to keep the header and footer visible while scrolling.
 
 ```rust
-use filament::{Alignment, Heroicon};
-use filament::schemas::{Modal, ModalWidth};
+use filament::{Alignment, Width};
+use filament::schemas::Modal;
 
 Modal::new()
-    .width(ModalWidth::Lg)
+    .width(Width::FiveExtraLarge)
     .alignment(Alignment::Start)
     .sticky_header(true)
     .sticky_footer(true)
-    .icon(Heroicon::Plus)
-    .eyebrow("Team access")
-    .heading("Invite member")
-    .close_button(true)
-    .close_by_clicking_away(false)
-    .close_by_escaping(true)
-    .autofocus(true)
 ```
+
+<DynamicSetting language="rust" methods="width() alignment() sticky_header() sticky_footer() icon() eyebrow()" expressions="browser" />
 
 ### Closing the modal
 
 Use `close_button(false)`, `close_by_clicking_away(false)` or `close_by_escaping(false)` to disable a dismissal method. Always provide a keyboard-accessible way to close the modal.
 
-Use `autofocus(false)` to prevent the modal from focusing the first input.
+By default, the modal focuses the first input or the cancel action in a confirmation. Use `autofocus(false)` to focus the dialog instead.
 
-<DynamicSetting language="rust" methods="width() alignment() sticky_header() sticky_footer() icon() eyebrow() close_button() close_by_clicking_away() close_by_escaping() autofocus() open_from_url()" expressions="browser" />
+<DynamicSetting language="rust" methods="close_button() close_by_clicking_away() close_by_escaping() autofocus()" expressions="browser" />
 
 ### Opening an action from a URL
 
 Use `open_from_url(true)` on the action to open its modal by its full key, such as `?action=tools.invite`. Never put sensitive values in the URL.
+
+<DynamicSetting language="rust" methods="open_from_url()" expressions="browser" />
 
 ## Adding content to a confirmation
 
@@ -164,7 +163,15 @@ With model persistence, Filament reloads the saved record and its relationships.
 
 Use `unsaved_changes_alert(true)` to ask before discarding edits. Closing the modal discards its draft, and changing the modal's `key()` replaces open instances.
 
-### Customizing the footer
+### Initializing from the current owner draft
+
+Use `fill()` on the modal to copy values from the surrounding draft when the modal opens. Specify the form's full local key and map its field paths to expressions or literal values, as in the `editor` example above.
+
+Expressions read the surrounding draft once, relative to the action's container. Pass values in the format the fields use in the browser. Filament doesn't rerun server-side fill transformations.
+
+Target existing, editable fields only. Bindings can't create repeater items, replace collections or change item keys. A binding that hides or disables a target prevents the modal from opening.
+
+## Customizing the footer
 
 The default footer shows Cancel and Confirm for a confirmation, Cancel and Submit for a primary form, or Close for read-only content. Use `cancel_action_label()` and `submit_action_label()` to change the labels.
 
@@ -258,7 +265,7 @@ To stop at a particular parent, pass its local action key instead. Filament clos
 
 Use `cancel_parent_actions_on_close(true)` to cancel parents only when the user dismisses the nested modal. Set these options on the action that performs the work, rather than a submit, close or URL button.
 
-### Showing read-only content
+## Showing read-only content
 
 Use `schema()` on an action without an operation to open a read-only modal with a Close button:
 
@@ -279,15 +286,7 @@ Use `lazy(false)` to load the content with the page instead of requesting it whe
 
 Keep lazy loading enabled if you need fresh data or opening arguments. Preloading doesn't skip parent validation, live updates or submission requests.
 
-### Initializing from the current owner draft
-
-Use `fill()` on the modal to copy values from the surrounding draft when the modal opens. Specify the form's full local key and map its field paths to expressions or literal values, as in the `editor` example above.
-
-Expressions read the surrounding draft once, relative to the action's container. Pass values in the format the fields use in the browser. Filament doesn't rerun server-side fill transformations.
-
-Target existing, editable fields only. Bindings can't create repeater items, replace collections or change item keys. A binding that hides or disables a target prevents the modal from opening.
-
-### Presenting a slideover
+## Presenting a slideover
 
 Use `slide_over(true)` to slide the modal in from the right in left-to-right layouts or the left in right-to-left layouts. Use `slide_over_position(SlideOverPosition::Start)` to open it from the opposite side:
 

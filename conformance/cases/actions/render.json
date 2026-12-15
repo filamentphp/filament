@@ -156,13 +156,55 @@
                                                     "unsavedChangesAlert": true,
                                                     "closeAfterSubmit": false,
                                                     "defaultFooter": false,
+                                                    "expressions": {
+                                                        "width": {
+                                                            "if": [
+                                                                {
+                                                                    "eq": [
+                                                                        {
+                                                                            "state": "title"
+                                                                        },
+                                                                        {
+                                                                            "value": "Draft"
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                {
+                                                                    "value": "5xl"
+                                                                },
+                                                                {
+                                                                    "value": "lg"
+                                                                }
+                                                            ]
+                                                        },
+                                                        "slideOverPosition": {
+                                                            "if": [
+                                                                {
+                                                                    "eq": [
+                                                                        {
+                                                                            "state": "title"
+                                                                        },
+                                                                        {
+                                                                            "value": "Draft"
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                {
+                                                                    "value": "start"
+                                                                },
+                                                                {
+                                                                    "value": "end"
+                                                                }
+                                                            ]
+                                                        }
+                                                    },
                                                     "props": {
                                                         "$etc": true,
                                                         "slideOver": true,
                                                         "heading": "Edit title",
                                                         "width": "lg",
                                                         "alignment": "center",
-                                                        "slideOverPosition": "start",
+                                                        "slideOverPosition": "end",
                                                         "stickyHeader": true,
                                                         "stickyFooter": true,
                                                         "closeButton": false,
