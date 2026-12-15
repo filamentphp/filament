@@ -32,7 +32,8 @@ Use `slide_over(true)` on `Modal` to open the dialog at the end edge of the scre
 
 ```rust
 use filament::{Alignment, Heroicon};
-use filament::actions::{Modal, ModalWidth, SlideOverPosition};
+use filament::actions::{Modal, ModalWidth};
+use filament::SlideOverPosition;
 
 Modal::new()
     .width(ModalWidth::Lg)

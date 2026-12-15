@@ -4,6 +4,6 @@ mod action;
 mod action_group;
 mod modal;
 
-pub use action::{Action, ActionSize, IconPosition, ParentActions, ParentForm};
+pub use action::{Action, ActionSize, ParentActions, ParentForm};
 pub use action_group::{ActionGroup, ActionGroupItem};
-pub use modal::{Modal, ModalConfiguration, ModalWidth, SlideOverPosition};
+pub use modal::{Modal, ModalConfiguration, ModalWidth};

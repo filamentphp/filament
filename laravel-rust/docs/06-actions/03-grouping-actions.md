@@ -20,7 +20,8 @@ Use `ActionGroup` for a dropdown. Its key prefixes each child's address. Its `sc
 
 ```rust
 use filament::Heroicon;
-use filament::actions::{Action, ActionGroup, ActionGroupItem, ActionSize, IconPosition};
+use filament::actions::{Action, ActionGroup, ActionGroupItem, ActionSize};
+use filament::IconPosition;
 
 let help = Action::new("help")
     .size(ActionSize::Sm)

@@ -8,14 +8,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{Modal, ModalConfiguration};
-use crate::schemas::{
-    Component, CustomComponent, Method, MethodMode, NodeProps, Responsive, Schema, Span,
-};
 use crate::expression::Operand;
 use crate::forms::Form;
 use crate::props::{Prop, Props, default_label, non_empty};
+use crate::schemas::{
+    Component, CustomComponent, Method, MethodMode, NodeProps, Responsive, Schema, Span,
+};
 use crate::tree::lock;
-use crate::{Color, Context};
+use crate::{Color, Context, IconPosition};
 
 /// Button size or breakpoint at which a label appears.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -32,22 +32,6 @@ pub enum ActionSize {
 impl From<ActionSize> for Prop<ActionSize> {
     fn from(size: ActionSize) -> Self {
         Self::fixed(size)
-    }
-}
-
-/// Position relative to the action label.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum IconPosition {
-    /// Before the label.
-    Before,
-    /// After the label.
-    After,
-}
-
-impl From<IconPosition> for Prop<IconPosition> {
-    fn from(position: IconPosition) -> Self {
-        Self::fixed(position)
     }
 }
 

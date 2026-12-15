@@ -6,12 +6,12 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::schemas::Surface;
 use super::{Action, ActionGroupItem};
-use crate::schemas::{Component, ComponentSchema, Inner, Method, Schema};
 use crate::expression::Operand;
 use crate::props::{Prop, Props, non_empty};
-use crate::{Alignment, Context};
+use crate::schemas::Surface;
+use crate::schemas::{Component, ComponentSchema, Inner, Method, Schema};
+use crate::{Alignment, Context, SlideOverPosition};
 
 /// The maximum width of a modal.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -38,22 +38,6 @@ pub enum ModalWidth {
 impl From<ModalWidth> for Prop<ModalWidth> {
     fn from(width: ModalWidth) -> Self {
         Self::fixed(width)
-    }
-}
-
-/// Which edge a slide-over opens from.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SlideOverPosition {
-    /// The leading edge.
-    Start,
-    /// The trailing edge.
-    End,
-}
-
-impl From<SlideOverPosition> for Prop<SlideOverPosition> {
-    fn from(position: SlideOverPosition) -> Self {
-        Self::fixed(position)
     }
 }
 
