@@ -109,10 +109,10 @@ test('copy controls write current displayed values without affixes, edits, submi
     assert.equal(await clipboardText(), '')
     await page.getByRole('button', { name: 'Copy Read-only reference' }).click()
     const readOnlyFeedback = page.getByRole('status').nth(1)
-    await expect(readOnlyFeedback).toHaveText('Copied!')
+    await expect(readOnlyFeedback).toHaveText('Copied')
     assert.equal(await clipboardText(), 'READ-42')
     await page.clock.runFor(1999)
-    await expect(readOnlyFeedback).toHaveText('Copied!')
+    await expect(readOnlyFeedback).toHaveText('Copied')
     await page.clock.runFor(1)
     await expect(readOnlyFeedback).toBeEmpty()
 
@@ -256,7 +256,7 @@ test('transition and form action consumers publish repeated clipboard feedback',
             const feedback = consumer.getByRole('status')
             const message =
                 mode === 'success'
-                    ? 'Copied!'
+                    ? 'Copied'
                     : 'Could not copy. Select the text and copy it manually.'
             await copy.click()
             await expect(feedback).toHaveText(message)

@@ -76,7 +76,7 @@ forms.NewTextInput("contact").
 		"Phone number",
 		"Email address",
 	)).
-	InputType(filament.Switch(
+	Type(filament.Switch(
 		filament.State("contact_by"),
 		forms.InputTypeEmail,
 		filament.Case("phone", forms.InputTypeTel),

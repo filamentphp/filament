@@ -5,6 +5,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
@@ -18,6 +19,8 @@ use Illuminate\Http\Request;
  */
 const UNEXERCISED_BOOLEAN_SETTINGS = [
     Field::class . '::relationship' => 'A field rejects any relationship condition, so its condition never holds an expression.',
+    TextInput::class . '::autocomplete' => 'Its expression works out an attribute value such as `email`; `true` and `false` are fixed shortcuts for `on` and `off`.',
+    TextInput::class . '::autocapitalize' => 'Its expression works out an attribute value such as `words`; `true` and `false` are fixed shortcuts for `on` and `off`.',
 ];
 
 function isUnexercisedBooleanSetting(string $class, string $method): bool

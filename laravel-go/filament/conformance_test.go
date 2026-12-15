@@ -157,7 +157,7 @@ func conformanceFixture() *filament.Panel {
 			forms.NewSelect("contact_by").Options([]forms.SelectOption{forms.NewSelectOption("email", "Email"), forms.NewSelectOption("phone", "Phone")}),
 			forms.NewTextInput("contact").
 				Label(filament.When(filament.State("contact_by").Is("phone"), "Phone number", "Email address")).
-				InputType(filament.Switch(filament.State("contact_by"), forms.InputTypeEmail, filament.Case("phone", forms.InputTypeTel))).
+				Type(filament.Switch(filament.State("contact_by"), forms.InputTypeEmail, filament.Case("phone", forms.InputTypeTel))).
 				Required(filament.State("contact_by").IsFilled()),
 			forms.NewTextInput("company"),
 			schemas.NewSection("Company").Key("company_details").
@@ -745,7 +745,7 @@ func conformanceFixture() *filament.Panel {
 					return nil
 				}),
 				forms.NewTextInput("source").
-					InputType(func(ctx *filament.Context) (forms.InputType, error) {
+					Type(func(ctx *filament.Context) (forms.InputType, error) {
 						if ctx.Get("mode") == "review" && ctx.Get("trigger") == json.Number("7") {
 							return forms.InputTypeInteger, nil
 						}
@@ -766,7 +766,7 @@ func conformanceFixture() *filament.Panel {
 					Disabled(func(ctx *filament.Context) (bool, error) { return ctx.Get("mode") == "review", nil }).
 					SubmittedWhenDisabled(true),
 				forms.NewTextInput("trigger").
-					InputType(func(ctx *filament.Context) (forms.InputType, error) {
+					Type(func(ctx *filament.Context) (forms.InputType, error) {
 						if ctx.Get("mode") == "review" {
 							return forms.InputTypeInteger, nil
 						}
@@ -776,7 +776,7 @@ func conformanceFixture() *filament.Panel {
 					Disabled(func(ctx *filament.Context) (bool, error) { return ctx.Get("mode") == "review", nil }).
 					Submitted(false),
 				forms.NewTextInput("reverse").
-					InputType(func(ctx *filament.Context) (forms.InputType, error) {
+					Type(func(ctx *filament.Context) (forms.InputType, error) {
 						if ctx.Get("mode") == "review" {
 							return forms.InputTypeText, nil
 						}
@@ -789,7 +789,7 @@ func conformanceFixture() *filament.Panel {
 					Disabled(func(ctx *filament.Context) (bool, error) { return ctx.Get("mode") == "review", nil }).
 					SubmittedWhenDisabled(true).
 					Schema([]filament.Component{
-						forms.NewTextInput("quantity").InputType(func(ctx *filament.Context) (forms.InputType, error) {
+						forms.NewTextInput("quantity").Type(func(ctx *filament.Context) (forms.InputType, error) {
 							if ctx.Get("../../mode") == "review" {
 								return forms.InputTypeInteger, nil
 							}
@@ -1262,6 +1262,22 @@ func textInputsConformancePage() *filament.Page {
 				Prefix(filament.When(filament.State("mode").Is("on"), "€", "")).
 				InlinePrefix(filament.State("mode").Is("on")),
 		}),
+		recordingConformanceForm("settings",
+			forms.NewTextInput("mode").Live(true),
+			forms.NewTextInput("code").Length(4).InputMode("numeric").Autocomplete("one-time-code").Autocapitalize("off").ReadOnly(true),
+			forms.NewTextInput("name").MinLength(2).MaxLength(5).Trim(true),
+			forms.NewTextInput("phone").Tel().TelRegex(`^[0-9]+$`),
+			forms.NewTextInput("contact").Type(filament.When(filament.State("mode").Is("on"), forms.InputTypeEmail, forms.InputTypeText)),
+			forms.NewTextInput("amount").Type(func(ctx *filament.Context) (forms.InputType, error) {
+				if ctx.String("mode") == "on" {
+					return forms.InputTypeNumeric, nil
+				}
+
+				return forms.InputTypeText, nil
+			}),
+			forms.NewTextInput("plain").Email().Type(forms.InputTypeText),
+			forms.NewTextInput("pin").Numeric().MaxLength(3),
+		),
 		recordingConformanceForm("suggestions",
 			forms.NewTextInput("manufacturer").Datalist([]string{"BMW", "Ford", "Toyota"}).Live(true),
 			models(),

@@ -30,6 +30,8 @@ const iconColors: ColorMap = {
 export interface InputWrapperProps extends Partial<AffixProps> {
     /** The control, such as an `<input>` with `inputClassName()`. */
     children: ReactNode
+    /** A field's own hook class beside `fi-input-wrp`, such as `fi-fo-text-input`. */
+    className?: string
     /** Buttons at the start of the prefix, such as a field's own actions. */
     prefixActions?: ReactNode
     /** Buttons at the end of the suffix, such as copying the value. */
@@ -98,6 +100,7 @@ function focusInput(event: MouseEvent<HTMLElement>) {
 /** The frame around a field's input, with its prefix and suffix. */
 export function InputWrapper({
     children,
+    className,
     prefix,
     suffix,
     prefixIcon,
@@ -116,7 +119,7 @@ export function InputWrapper({
     const hasSuffix = !!suffixActions || hasSuffixIcon || !!suffix
 
     return render({
-        className: 'fi-input-wrp',
+        className: className ? `fi-input-wrp ${className}` : 'fi-input-wrp',
         children: (
             <>
                 {hasPrefix && (

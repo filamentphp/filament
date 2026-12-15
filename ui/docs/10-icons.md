@@ -196,6 +196,7 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.repeater.actions.move-down` | `heroicon-m-arrow-down` | Button to move a repeater item down |
 | `forms::components.repeater.actions.move-up` | `heroicon-m-arrow-up` | Button to move a repeater item up |
 | `forms::components.select.actions.clear` | `heroicon-c-x-mark` | Button to clear a select |
+| `forms::components.text-input.actions.copy` | `heroicon-m-clipboard-document-list` | Button to copy the value of a text input |
 | `forms::components.text-input.actions.hide-password` | `heroicon-m-eye-slash` | Button to hide the password in a text input |
 | `forms::components.text-input.actions.show-password` | `heroicon-m-eye` | Button to show the password in a text input |
 | `modal.close-button` | `heroicon-m-x-mark` | Button to close a modal |

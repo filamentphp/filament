@@ -2582,12 +2582,49 @@
                 "maxLength": {
                     "anyOf": [
                         {
-                            "$ref": "#/definitions/TextInputMaxLength"
+                            "$ref": "#/definitions/TextInputLength"
                         },
                         {
                             "type": "null"
                         }
-                    ]
+                    ],
+                    "description": "The most characters the input takes, or `null` for no limit."
+                },
+                "minLength": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextInputLength"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The fewest characters the input needs, or `null` for no minimum."
+                },
+                "inputMode": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The `inputmode` attribute, such as `decimal`, or `null` for the type's own keyboard."
+                },
+                "autocomplete": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The `autocomplete` attribute, such as `off` or `email`, or `null` to leave it to the browser."
+                },
+                "autocapitalize": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The `autocapitalize` attribute, such as `off` or `words`, or `null` to leave it to the browser."
+                },
+                "readOnly": {
+                    "type": "boolean",
+                    "description": "Whether the user can focus and copy the value but not change it. It's still submitted."
                 },
                 "datalist": {
                     "type": "array",
@@ -2605,11 +2642,8 @@
                     "description": "Enables copying the displayed text, excluding affixes; concealed passwords cannot be copied."
                 },
                 "copyMessage": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "Developer-set success feedback, or `null` for the UI's `Copied!`."
+                    "type": "string",
+                    "description": "The text shown and announced after copying, `Copied` unless the developer sets another."
                 },
                 "copyMessageDuration": {
                     "type": "number",
@@ -2630,27 +2664,38 @@
                     "description": "The highest number a `numeric` or `integer` input accepts, or `null` for none."
                 },
                 "step": {
-                    "type": "number",
-                    "description": "How far a `numeric` or `integer` input steps, counted from `minValue`, or from 0 without one. Its value must land on a step.",
-                    "exclusiveMinimum": 0
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextInputStep"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How far a `numeric` or `integer` input steps, counted from `minValue`, or from 0 without one. Its value must land on a step. `null` for none: an `integer` input then steps by 1, and a `numeric` input takes any decimal and has no step buttons."
                 }
             },
             "required": [
+                "autocapitalize",
+                "autocomplete",
                 "datalist",
                 "disabled",
                 "helperText",
                 "inlinePrefix",
                 "inlineSuffix",
+                "inputMode",
                 "label",
                 "live",
                 "maxLength",
                 "maxValue",
+                "minLength",
                 "minValue",
                 "name",
                 "placeholder",
                 "prefix",
                 "prefixIcon",
                 "prefixIconColor",
+                "readOnly",
                 "required",
                 "revealable",
                 "step",
@@ -2667,9 +2712,13 @@
             "description": "Milliseconds. A configured delay of zero is sent as `null`.",
             "minimum": 1
         },
-        "TextInputMaxLength": {
+        "TextInputLength": {
             "type": "integer",
             "minimum": 1
+        },
+        "TextInputStep": {
+            "type": "number",
+            "exclusiveMinimum": 0
         },
         "FileUploadFieldProps": {
             "type": "object",

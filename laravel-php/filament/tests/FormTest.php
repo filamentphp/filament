@@ -102,7 +102,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
                 ->schema([
                     TextInput::make('contact')->label(Expression::when($condition, then: 'Email', otherwise: 'Phone'))
                         ->helperText(Expression::when($condition, then: 'Work email', otherwise: ''))
-                        ->inputType(Expression::switch(Expression::state('/mode'), cases: [['on', 'email']], otherwise: 'tel'))
+                        ->type(Expression::switch(Expression::state('/mode'), cases: [['on', 'email']], otherwise: 'tel'))
                         ->placeholder(Expression::when($condition, then: 'you@example.com', otherwise: ''))
                         ->prefix(Expression::when($condition, then: '@', otherwise: ''))->suffix(Expression::when($condition, then: '.com', otherwise: ''))
                         ->maxLength(Expression::when($condition, then: 40, otherwise: 0))->required($condition)
@@ -133,9 +133,10 @@ it('renders scoped expressions on built-in and custom props and validates their 
         'name' => 'address.contact', 'label' => 'Email', 'helperText' => 'Work email', 'required' => true, 'disabled' => false,
         'live' => ['onBlur' => false, 'debounce' => null], 'type' => 'email', 'placeholder' => 'you@example.com',
         'prefix' => '@', 'suffix' => '.com', 'prefixIcon' => null, 'suffixIcon' => null, 'prefixIconColor' => 'gray', 'suffixIconColor' => 'gray',
-        'inlinePrefix' => false, 'inlineSuffix' => false, 'maxLength' => 40, 'datalist' => [], 'revealable' => true,
-        'copyable' => false, 'copyMessage' => null, 'copyMessageDuration' => 2000,
-        'minValue' => null, 'maxValue' => null, 'step' => 1,
+        'inlinePrefix' => false, 'inlineSuffix' => false, 'maxLength' => 40, 'minLength' => null, 'inputMode' => null, 'autocomplete' => null,
+        'autocapitalize' => null, 'readOnly' => false, 'datalist' => [], 'revealable' => true,
+        'copyable' => false, 'copyMessage' => 'Copied', 'copyMessageDuration' => 2000,
+        'minValue' => null, 'maxValue' => null, 'step' => null,
     ])->assertJsonPath('schema.1.schema.2.props.message', 'Ready');
 
     $this->postJson('/admin/settings', [
@@ -145,7 +146,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
 
 it('rejects bare operands in typed setters while accepting comparisons and typed branches', function (): void {
     foreach ([Expression::state('flag'), Expression::value(true), Expression::value('Label')] as $operand) {
-        foreach (['hidden', 'visible', 'disabled', 'required', 'submitted', 'submittedWhenHidden', 'submittedWhenDisabled', 'partiallyRenderAfterStateUpdated', 'partiallyRenderComponentsAfterStateUpdated', 'label', 'helperText', 'placeholder', 'prefix', 'suffix', 'prefixIcon', 'suffixIcon', 'prefixIconColor', 'suffixIconColor', 'inlinePrefix', 'inlineSuffix', 'inputType', 'maxLength', 'revealable', 'minValue', 'maxValue', 'step'] as $setting) {
+        foreach (['hidden', 'visible', 'disabled', 'required', 'submitted', 'submittedWhenHidden', 'submittedWhenDisabled', 'partiallyRenderAfterStateUpdated', 'partiallyRenderComponentsAfterStateUpdated', 'label', 'helperText', 'placeholder', 'prefix', 'suffix', 'prefixIcon', 'suffixIcon', 'prefixIconColor', 'suffixIconColor', 'inlinePrefix', 'inlineSuffix', 'type', 'email', 'numeric', 'length', 'maxLength', 'minLength', 'inputMode', 'autocomplete', 'autocapitalize', 'readOnly', 'revealable', 'minValue', 'maxValue', 'step'] as $setting) {
             expect(fn () => TextInput::make('contact')->{$setting}($operand))->toThrow(TypeError::class);
         }
 
@@ -182,10 +183,14 @@ it('rejects non-boolean expression results instead of coercing protected-state f
         expect(fn () => $field->{$getter}($context))->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
     }
 
-    foreach (['required', 'revealable'] as $setting) {
+    foreach (['required', 'revealable', 'copyable', 'readOnly', 'inlinePrefix', 'inlineSuffix'] as $setting) {
         $field = TextInput::make('contact')->{$setting}($expression);
 
         expect(fn () => $field->getProps($context))->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
+    }
+
+    foreach (['email', 'numeric', 'integer', 'password', 'tel', 'url'] as $shortcut) {
+        expect(fn () => TextInput::make('contact')->{$shortcut}($expression))->toThrow(LogicException::class);
     }
 
     foreach (['addable' => 'add', 'addBetween' => 'add', 'reorderable' => 'reorder', 'deletable' => 'delete', 'duplicable' => 'duplicate'] as $setting => $method) {

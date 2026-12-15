@@ -4,11 +4,11 @@ import { flushSync } from 'react-dom'
 /** Local clipboard feedback, without form requests or global notifications. */
 export function useClipboard({
     disabled = false,
-    copyMessage,
+    copyMessage = 'Copied',
     copyMessageDuration = 2000,
 }: {
     disabled?: boolean
-    copyMessage?: string | null
+    copyMessage?: string
     copyMessageDuration?: number
 } = {}) {
     const [feedback, setFeedback] = useState('')
@@ -54,11 +54,8 @@ export function useClipboard({
                 return
             }
 
-            setFeedback(
-                typeof copyMessage === 'string' && copyMessage.trim()
-                    ? copyMessage
-                    : 'Copied!',
-            )
+            // An expression may work out empty text, which the server replaces too.
+            setFeedback(copyMessage || 'Copied')
             const duration =
                 Number.isFinite(copyMessageDuration) &&
                 copyMessageDuration >= 1 &&

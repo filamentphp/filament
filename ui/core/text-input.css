@@ -27,17 +27,17 @@
     }
 }
 
-.fi-input-wrp-copy-btn {
-    @apply text-fi-tight shrink-0;
-
-    font: inherit;
-    font-size: var(--fi-font-size-body);
+.fi-input-wrp-copy-ctn {
+    @apply relative flex shrink-0 self-center;
 }
 
+/* Copy feedback shows as a tooltip above the button and stays a live region while empty. */
 .fi-clipboard-feedback {
-    @apply text-fi-tight text-fi-muted;
+    @apply bg-fi-surface rounded-fi text-fi-tight absolute end-0 bottom-full z-10 mb-2 w-max max-w-xs px-3 py-2 wrap-anywhere;
 
-    overflow-wrap: anywhere;
+    color: var(--fi-text-color);
+    box-shadow: var(--fi-overlay-shadow);
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
 
     &:empty {
         @apply sr-only;

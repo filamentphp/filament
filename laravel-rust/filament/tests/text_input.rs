@@ -61,14 +61,16 @@ async fn a_text_input_sends_its_props() {
                     "required": true,
                     "disabled": false,
                     "maxLength": 255,
+                    "minLength": null, "inputMode": null, "autocomplete": null,
+                    "autocapitalize": null, "readOnly": false,
                     "datalist": ["example.com", "example.org"],
                     "revealable": false,
                     "copyable": false,
-                    "copyMessage": null,
+                    "copyMessage": "Copied",
                     "copyMessageDuration": 2000.0,
                     "minValue": null,
                     "maxValue": null,
-                    "step": 1.0,
+                    "step": null,
                 "live": null,
                 },
             }),
@@ -92,14 +94,16 @@ async fn a_text_input_sends_its_props() {
                 "required": false,
                 "disabled": true,
                 "maxLength": null,
+                "minLength": null, "inputMode": null, "autocomplete": null,
+                "autocapitalize": null, "readOnly": false,
                 "datalist": [],
                 "revealable": false,
                 "copyable": false,
-                "copyMessage": null,
+                "copyMessage": "Copied",
                 "copyMessageDuration": 2000.0,
                 "minValue": null,
                 "maxValue": null,
-                "step": 1.0,
+                "step": null,
                 "live": null,
             }),
         );
@@ -173,6 +177,38 @@ async fn a_text_input_limits_its_length_in_characters() {
             "errors.code",
             "The code field must not be greater than 3 characters.",
         );
+}
+
+#[laravel::test]
+async fn a_number_input_limits_its_length_in_digits() {
+    let app = common::form_app(Form::new("settings").schema([
+        Component::from(TextInput::new("pin").integer().length(4)),
+        TextInput::new("amount").numeric().max_length(3).into(),
+        TextInput::new("count").integer().min_length(2).into(),
+    ]));
+
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "pin": 1234, "amount": 999, "count": 10 }),
+        ))
+        .await
+        .assert_submitted();
+
+    let response = app
+        .post(METHODS)
+        .json(common::submit(
+            json!({ "pin": 123, "amount": 1.5, "count": -12 }),
+        ))
+        .await;
+    response.assert_ok();
+    assert_eq!(
+        response.json()["errors"],
+        json!({
+            "pin": "The pin field must be 4 digits.",
+            "amount": "The amount field must not have more than 3 digits.",
+            "count": "The count field must have at least 2 digits.",
+        }),
+    );
 }
 
 #[laravel::test]

@@ -78,6 +78,11 @@ class NumberValue implements ValidationRule
 
         $step = $this->input->getStep($this->context);
 
+        // Without `step()`, a numeric input takes any decimal and an integer input any integer.
+        if ($step === null) {
+            return;
+        }
+
         // Compare decimal values, so the tolerance cannot grow to accept off-step numbers.
         if (BigDecimal::of(TextInput::formatNumber($value))
             ->minus(TextInput::formatNumber($min ?? 0))

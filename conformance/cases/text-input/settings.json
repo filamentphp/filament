@@ -1,0 +1,181 @@
+{
+    "description": "Text input settings beyond the type: lengths, input mode, autocomplete, autocapitalize, read-only, trimming and a replaced phone pattern. Type shortcuts take a condition, as a fixed value, a callback or a browser expression, and set `text` while it's false. A numeric input without a step takes any decimal, and its length rules count digits.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "settings",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "old": { "mode": "" },
+                    "state": { "mode": "on" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": "$any",
+                    "schema": [
+                        { "$etc": true, "key": "settings.mode" },
+                        {
+                            "$etc": true,
+                            "key": "settings.code",
+                            "props": {
+                                "$etc": true,
+                                "type": "text",
+                                "maxLength": 4,
+                                "minLength": 4,
+                                "inputMode": "numeric",
+                                "autocomplete": "one-time-code",
+                                "autocapitalize": "off",
+                                "readOnly": true
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "settings.name",
+                            "props": {
+                                "$etc": true,
+                                "maxLength": 5,
+                                "minLength": 2,
+                                "inputMode": null,
+                                "autocomplete": null,
+                                "autocapitalize": null,
+                                "readOnly": false
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "settings.phone",
+                            "props": { "$etc": true, "type": "tel" }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "settings.contact",
+                            "props": { "$etc": true, "type": "email" },
+                            "expressions": {
+                                "type": {
+                                    "if": [
+                                        {
+                                            "eq": [
+                                                { "state": "mode" },
+                                                { "value": "on" }
+                                            ]
+                                        },
+                                        { "value": "email" },
+                                        { "value": "text" }
+                                    ]
+                                }
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "settings.amount",
+                            "props": {
+                                "$etc": true,
+                                "type": "numeric",
+                                "step": null
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "settings.plain",
+                            "props": { "$etc": true, "type": "text" }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "settings.pin",
+                            "props": { "$etc": true, "maxLength": 3 }
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "settings",
+                    "method": "submit",
+                    "state": {
+                        "mode": "off",
+                        "code": "12",
+                        "name": "  a  ",
+                        "phone": "12-3",
+                        "contact": "Ada",
+                        "amount": "many",
+                        "plain": "Ada",
+                        "pin": 1.5
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "code": "The code field must be 4 characters.",
+                        "name": "The name field must be at least 2 characters.",
+                        "phone": "The phone field must be a valid phone number.",
+                        "pin": "The pin field must not have more than 3 digits."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "settings",
+                    "method": "submit",
+                    "state": {
+                        "mode": "on",
+                        "code": "1234",
+                        "name": "  Ada  ",
+                        "phone": "123",
+                        "contact": "ada@example.com",
+                        "amount": 19.995,
+                        "plain": "Ada",
+                        "pin": 123
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "settings.received",
+                                "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
+                                    "content": "amount: \"19.995\", code: \"1234\", contact: \"ada@example.com\", mode: \"on\", name: \"Ada\", phone: \"123\", pin: \"123\", plain: \"Ada\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -612,7 +612,12 @@ export type LiveDebounce = number
  * @minimum 1
  * @asType integer
  */
-export type TextInputMaxLength = number
+export type TextInputLength = number
+
+/**
+ * @exclusiveMinimum 0
+ */
+export type TextInputStep = number
 
 /**
  * S3 multipart part size in kilobytes, only for direct uploads.
@@ -714,7 +719,18 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
      */
     type: 'email' | 'integer' | 'numeric' | 'password' | 'tel' | 'text' | 'url'
     placeholder: string | null
-    maxLength: TextInputMaxLength | null
+    /** The most characters the input takes, or `null` for no limit. */
+    maxLength: TextInputLength | null
+    /** The fewest characters the input needs, or `null` for no minimum. */
+    minLength: TextInputLength | null
+    /** The `inputmode` attribute, such as `decimal`, or `null` for the type's own keyboard. */
+    inputMode: string | null
+    /** The `autocomplete` attribute, such as `off` or `email`, or `null` to leave it to the browser. */
+    autocomplete: string | null
+    /** The `autocapitalize` attribute, such as `off` or `words`, or `null` to leave it to the browser. */
+    autocapitalize: string | null
+    /** Whether the user can focus and copy the value but not change it. It's still submitted. */
+    readOnly: boolean
     /**
      * Values the browser suggests as the user types, through a `<datalist>`.
      * The user can still enter any other value, and the server doesn't
@@ -728,8 +744,8 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
     revealable: boolean
     /** Enables copying the displayed text, excluding affixes; concealed passwords cannot be copied. */
     copyable?: boolean
-    /** Developer-set success feedback, or `null` for the UI's `Copied!`. */
-    copyMessage?: string | null
+    /** The text shown and announced after copying, `Copied` unless the developer sets another. */
+    copyMessage?: string
     /** Success feedback duration in milliseconds, 2000 by default; nonpositive values use the default. */
     copyMessageDuration?: number
     /** The lowest number a `numeric` or `integer` input accepts, or `null` for none. */
@@ -738,10 +754,11 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
     maxValue: number | null
     /**
      * How far a `numeric` or `integer` input steps, counted from `minValue`,
-     * or from 0 without one. Its value must land on a step.
-     * @exclusiveMinimum 0
+     * or from 0 without one. Its value must land on a step. `null` for none:
+     * an `integer` input then steps by 1, and a `numeric` input takes any
+     * decimal and has no step buttons.
      */
-    step: number
+    step: TextInputStep | null
 }
 
 /** One option of a select. */

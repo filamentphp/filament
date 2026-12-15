@@ -126,7 +126,7 @@ func Settings() *filament.Page {
 						Options([]forms.SelectOption{forms.NewSelectOption("email", "Email"), forms.NewSelectOption("phone", "Phone")}),
 					forms.NewTextInput("contact").
 						Label(filament.When(filament.State("contact_by").Is("phone"), "Phone number", "Email address")).
-						InputType(filament.Switch(filament.State("contact_by"), forms.InputTypeEmail, filament.Case("phone", forms.InputTypeTel))).
+						Type(filament.Switch(filament.State("contact_by"), forms.InputTypeEmail, filament.Case("phone", forms.InputTypeTel))).
 						Required(filament.State("contact_by").IsFilled()),
 					forms.NewTextInput("agency").Label("Agency").HelperText("Fill in to add its contact."),
 					schemas.NewSection("Agency").
@@ -235,7 +235,7 @@ func Settings() *filament.Page {
 						}),
 					forms.NewTextInput("mail_secret").
 						Label("Secret").
-						InputType(filament.When(filament.State("mail_authentication").Is("token"), forms.InputTypeText, forms.InputTypePassword)).
+						Type(filament.When(filament.State("mail_authentication").Is("token"), forms.InputTypeText, forms.InputTypePassword)).
 						Revealable(true).
 						Disabled(filament.State("mail_authentication").Is("none")),
 				}),

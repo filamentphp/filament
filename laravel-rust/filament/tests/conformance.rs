@@ -1285,6 +1285,48 @@ fn affixes_form() -> Component {
         .into()
 }
 
+/// A text input's settings beyond its type, and types chosen by an expression and a closure.
+fn text_input_settings_form() -> Component {
+    recording(
+        "settings",
+        vec![
+            TextInput::new("mode").live(true).into(),
+            TextInput::new("code")
+                .length(4)
+                .input_mode("numeric")
+                .autocomplete("one-time-code")
+                .autocapitalize("off")
+                .read_only(true)
+                .into(),
+            TextInput::new("name")
+                .min_length(2)
+                .max_length(5)
+                .trim(true)
+                .into(),
+            TextInput::new("phone").tel().tel_regex("^[0-9]+$").into(),
+            TextInput::new("contact")
+                .input_type(when(
+                    state("mode").is("on"),
+                    InputType::Email,
+                    InputType::Text,
+                ))
+                .into(),
+            TextInput::new("amount")
+                .input_type(|context: Context| async move {
+                    Ok(if context.get_string("mode").as_deref() == Some("on") {
+                        InputType::Numeric
+                    } else {
+                        InputType::Text
+                    })
+                })
+                .into(),
+            TextInput::new("plain").input_type(InputType::Text).into(),
+            TextInput::new("pin").numeric().max_length(3).into(),
+        ],
+    )
+    .into()
+}
+
 /// The page for the `text-input` cases, whose models' datalist follows the manufacturer beside
 /// them.
 fn text_inputs() -> Page {
@@ -1361,6 +1403,7 @@ fn text_inputs() -> Page {
             ])
             .into(),
         affixes_form(),
+        text_input_settings_form(),
         Component::from(recording(
             "suggestions",
             vec![

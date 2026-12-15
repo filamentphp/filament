@@ -58,6 +58,7 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 			forms.NewSelect("counts").SearchResultsMessage(map[string]string{"one": ":count result", "plenty": ":count results", "lots": ":count"}),
 			// Forms for every category but other are valid alongside it.
 			forms.NewSelect("totals").SearchResultsMessage(map[string]string{"zero": "None", "few": ":count", "other": ":count"}),
+			forms.NewTextInput("phone").Tel().TelRegex("("),
 			forms.NewTextInput("title").MaxItemsForProcessing(5),
 			forms.NewRepeater("members").MaxItemsForProcessing(5),
 		}),
@@ -76,6 +77,7 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "lots", which isn't one of zero, one, two, few, many, other`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "plenty", which isn't one of zero, one, two, few, many, other`,
 		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has no "other" form, which every language uses`,
+		`panel "admin", page "settings", form "settings", field "phone": its TelRegex isn't a valid RE2 pattern: error parsing regexp: missing closing ): `+"`(`",
 		`panel "admin", page "settings", form "settings", field "title": MaxItemsForProcessing only applies to a field with items, such as a repeater`,
 		`panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another Key`,
 		`panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another Key`,

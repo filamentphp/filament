@@ -375,7 +375,7 @@ class ConformanceFixture
                     TextInput::make('mode')->submitted(false),
                     TextInput::make('phase')->submitted(false)->afterStateUpdated(static fn (Context $context) => $context->set('mode', 'review')),
                     TextInput::make('source')
-                        ->inputType(static fn (Context $context): string => $context->get('mode') === 'review' && $context->get('trigger') === 7 ? 'integer' : 'text')
+                        ->type(static fn (Context $context): string => $context->get('mode') === 'review' && $context->get('trigger') === 7 ? 'integer' : 'text')
                         ->disabled(static fn (Context $context): bool => $context->get('mode') === 'review')
                         ->submittedWhenDisabled()
                         ->fillUsing(static fn (mixed $state): int => ((int) $state) + 1),
@@ -384,11 +384,11 @@ class ConformanceFixture
                         ->disabled(static fn (Context $context): bool => $context->get('mode') === 'review')
                         ->submittedWhenDisabled(),
                     TextInput::make('trigger')
-                        ->inputType(static fn (Context $context): string => $context->get('mode') === 'review' ? 'integer' : 'text')
+                        ->type(static fn (Context $context): string => $context->get('mode') === 'review' ? 'integer' : 'text')
                         ->disabled(static fn (Context $context): bool => $context->get('mode') === 'review')
                         ->submitted(false),
                     TextInput::make('reverse')
-                        ->inputType(static fn (Context $context): string => $context->get('mode') === 'review' ? 'text' : 'integer')
+                        ->type(static fn (Context $context): string => $context->get('mode') === 'review' ? 'text' : 'integer')
                         ->hidden(static fn (Context $context): bool => $context->get('mode') === 'review')
                         ->submittedWhenHidden(),
                     Repeater::make('rows')
@@ -396,7 +396,7 @@ class ConformanceFixture
                         ->submittedWhenDisabled()
                         ->schema([
                             TextInput::make('quantity')
-                                ->inputType(static fn (Context $context): string => $context->get('../../mode') === 'review' ? 'integer' : 'text'),
+                                ->type(static fn (Context $context): string => $context->get('../../mode') === 'review' ? 'integer' : 'text'),
                         ]),
                     Section::make('Details')->schema(static fn (Context $context): array => $context->get('mode') !== 'review' ? [] : [
                         TextInput::make('derived')->default(static fn (Context $context): string => ($context->get('source') === 7 && $context->get('reverse') === '23' && $context->get('rows.0.quantity') === 11) ? 'converted' : 'stale'),
@@ -470,6 +470,16 @@ class ConformanceFixture
                     TextInput::make('fixed')->prefix('https://')->suffix('.com', isInline: true)->prefixIcon(Heroicon::GlobeAlt)->prefixIconColor(Color::Success),
                     TextInput::make('callback')->suffixIcon(static fn (Get $get): ?string => $get('mode') === 'on' ? 'heroicon-check-circle' : null, isInline: true),
                     TextInput::make('expression')->prefix(Expression::when(Expression::state('mode')->is('on'), then: '€', otherwise: ''))->inlinePrefix(Expression::state('mode')->is('on')),
+                ]),
+                static::recordingForm('settings', [
+                    TextInput::make('mode')->live(),
+                    TextInput::make('code')->length(4)->inputMode('numeric')->autocomplete('one-time-code')->autocapitalize(false)->readOnly(),
+                    TextInput::make('name')->minLength(2)->maxLength(5)->trim(),
+                    TextInput::make('phone')->tel()->telRegex('/^[0-9]+$/D'),
+                    TextInput::make('contact')->email(Expression::state('mode')->is('on')),
+                    TextInput::make('amount')->numeric(static fn (Get $get): bool => $get('mode') === 'on'),
+                    TextInput::make('plain')->email()->email(false),
+                    TextInput::make('pin')->numeric()->maxLength(3),
                 ]),
                 static::recordingForm('suggestions', [
                     TextInput::make('manufacturer')->datalist(['BMW', 'Ford', 'Toyota'])->live(),
@@ -879,7 +889,7 @@ class ConformanceFixture
         $forms['expressions'] = Form::make('expressions')->schema([
             Select::make('contact_by')->options(['email' => 'Email', 'phone' => 'Phone']),
             TextInput::make('contact')->label(Expression::when(Expression::state('contact_by')->is('phone'), then: 'Phone number', otherwise: 'Email address'))
-                ->inputType(Expression::switch(Expression::state('contact_by'), otherwise: 'email', cases: [['phone', 'tel']]))
+                ->type(Expression::switch(Expression::state('contact_by'), otherwise: 'email', cases: [['phone', 'tel']]))
                 ->required(Expression::state('contact_by')->isFilled()),
             TextInput::make('company'),
             Section::make('Company')->key('company_details')->visible(Expression::state('company')->isFilled())->schema([TextInput::make('vat')->required()]),

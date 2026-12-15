@@ -61,7 +61,7 @@ class Settings extends Page
                         Select::make('contact_by')->label('Contact by')->options(['email' => 'Email', 'phone' => 'Phone']),
                         TextInput::make('contact')
                             ->label(Expression::when(Expression::state('contact_by')->is('phone'), then: 'Phone number', otherwise: 'Email address'))
-                            ->inputType(Expression::switch(Expression::state('contact_by'), cases: [['phone', 'tel']], otherwise: 'email'))
+                            ->type(Expression::switch(Expression::state('contact_by'), cases: [['phone', 'tel']], otherwise: 'email'))
                             ->required(Expression::state('contact_by')->isFilled()),
                         TextInput::make('agency')->label('Agency')->helperText('Fill in to add its contact.'),
                         Section::make('Agency')
@@ -133,7 +133,7 @@ class Settings extends Page
                         Select::make('mail_authentication')->label('Authentication')
                             ->options(['password' => 'Password', 'token' => 'API token', 'none' => 'None']),
                         TextInput::make('mail_secret')->label('Secret')
-                            ->inputType(Expression::when(Expression::state('mail_authentication')->is('token'), then: 'text', otherwise: 'password'))
+                            ->type(Expression::when(Expression::state('mail_authentication')->is('token'), then: 'text', otherwise: 'password'))
                             ->revealable()
                             ->disabled(Expression::state('mail_authentication')->is('none'))
                             ->submitted(false),

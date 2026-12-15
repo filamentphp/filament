@@ -70,7 +70,7 @@ TextInput::make('contact')
         then: 'Phone number',
         otherwise: 'Email address',
     ))
-    ->inputType(Expression::switch(
+    ->type(Expression::switch(
         Expression::state('contact_by'),
         cases: [
             ['phone', 'tel'],

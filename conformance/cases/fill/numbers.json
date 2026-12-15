@@ -39,7 +39,7 @@
                                                 "type": "integer",
                                                 "minValue": 1,
                                                 "maxValue": 100,
-                                                "step": 1
+                                                "step": null
                                             }
                                         },
                                         {
@@ -61,7 +61,7 @@
                                                 "type": "numeric",
                                                 "minValue": null,
                                                 "maxValue": null,
-                                                "step": 1
+                                                "step": null
                                             }
                                         },
                                         "$any"
@@ -119,8 +119,7 @@
                     "result": null,
                     "errors": {
                         "quantity": "The quantity field must be an integer.",
-                        "price": "The price field must not have more than 15 significant digits.",
-                        "weight": "The weight field must be a multiple of 1."
+                        "price": "The price field must not have more than 15 significant digits."
                     }
                 }
             }
@@ -208,8 +207,7 @@
                 "json": {
                     "result": null,
                     "errors": {
-                        "price": "The price field must be a multiple of 0.01.",
-                        "weight": "The weight field must be a multiple of 1."
+                        "price": "The price field must be a multiple of 0.01."
                     }
                 }
             }
