@@ -1820,9 +1820,9 @@ async fn walk_node(
 
     let mut inherited = entries[index].defaults.clone();
     let mut slots = node.slots.as_slice();
-    if let Some(items) = &node.display_items {
+    if node.display_items.is_some() {
         if let (Mode::Static, Some(schema)) = (mode, node.schema.value()) {
-            items.validate_schema(schema.components.len(), None)?;
+            node.validate_item_schema(schema.components.len(), None)?;
         }
         if !slots.is_empty() {
             let body = Schema::default();

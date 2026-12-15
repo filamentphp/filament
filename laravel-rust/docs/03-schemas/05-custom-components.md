@@ -128,7 +128,9 @@ CustomComponent::new("directory", ())
 
 Give each item a unique, stable key and a subject. Callbacks can read its key using `context.item_key()`, its position using `context.item_index()` and its subject using `context.subject()`. Only the rendered children reach the browser, not the keys or subjects, so authorize the data before returning it.
 
-Item schemas can't contain fields, forms, actions, action groups, surfaces, persistence mappings or component methods, and the component can't have persistence mappings either. Named slots on the component render once, outside the items. `DisplayItems::grid()` arranges the items, and `columns()` and `gap()` on the component arrange each item's children.
+Item schemas can't contain fields, forms, actions, action groups, surfaces, persistence mappings or component methods, and the component can't have persistence mappings either. Named slots on the component render once, outside the items.
+
+Set `items.columns = 2.into()` to arrange the items in a grid. `columns()` and `gap()` on the component arrange each item's children.
 
 You may pass a callback returning `Vec<DisplayItem>` instead. To preview a [collection field](../forms/custom-fields#building-collection-fields), use `DisplayItem::from_state()`:
 
@@ -144,7 +146,7 @@ CustomComponent::new("directory", ())
     .schema([TextEntry::new("name")])
 ```
 
-The last argument limits the number of items. The rows follow the collection as the user changes it, and only fields sent to the browser supply their values. To check each item's number of immediate components against the props, use `DisplayItems::validate_schema_using()`, as in [custom collection fields](../forms/custom-fields#building-collection-fields).
+The last argument limits the number of items. The rows follow the collection as the user changes it, and only fields sent to the browser supply their values. To check each item's number of immediate components against the props, use `validate_item_schema_using()` on the component, as in [custom collection fields](../forms/custom-fields#building-collection-fields).
 
 ### Adding server methods
 

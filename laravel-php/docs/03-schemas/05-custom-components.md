@@ -152,6 +152,8 @@ Give each item a unique, stable integer or string key. Each array or object beco
 
 Item schemas can't contain fields, forms, actions, action groups, surfaces, persistence relationships or component methods. Named slots on the component render once, outside the items.
 
+Set the `columns` property to a breakpoint map, such as `['md' => 2]`, to arrange the items in a grid. `columns()` on the component arranges each item's children.
+
 To [preview](../infolists/repeatable-entry#previewing-a-repeater) a collection field instead, return `DisplayItems::fromState($context, 'members')`. The path is relative to the current form container, so use `../members` for its parent or `/members` for the form root. The rows follow the collection as the user changes it, and only fields sent to the browser supply their values.
 
 Both factories accept a `limit:`, `100` by default, and throw a `LogicException` beyond it. To check each item's number of immediate components against the props, override `validateItemSchema(int $componentCount, array $props)`.

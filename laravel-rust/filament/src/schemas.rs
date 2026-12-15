@@ -653,6 +653,8 @@ pub struct CustomComponent {
     pub(crate) disabled: Prop<bool>,
     /// The checks that `validate_using()` added.
     validators: Validators,
+    /// The check that `validate_item_schema_using()` set.
+    item_schema_validator: ItemSchemaValidator,
 }
 
 /// The settings of an action or action group node.
@@ -677,6 +679,19 @@ impl CustomComponent {
 }
 
 type Validator = Arc<dyn Fn(&CustomComponent) -> Result<(), Vec<String>> + Send + Sync>;
+
+type ItemSchemaCheck =
+    dyn Fn(usize, Option<&Map<String, Value>>) -> laravel::Result<()> + Send + Sync;
+
+/// A custom component's `validate_item_schema_using()` check.
+#[derive(Clone, Default)]
+struct ItemSchemaValidator(Option<Arc<ItemSchemaCheck>>);
+
+impl fmt::Debug for ItemSchemaValidator {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(if self.0.is_some() { "Some(..)" } else { "None" })
+    }
+}
 
 /// A custom component's `validate_using()` checks, in the order they were added.
 #[derive(Clone, Default)]
@@ -747,6 +762,7 @@ impl CustomComponent {
             hidden: Prop::fixed(false),
             disabled: Prop::fixed(false),
             validators: Validators::default(),
+            item_schema_validator: ItemSchemaValidator::default(),
         }
     }
 
@@ -762,6 +778,33 @@ impl CustomComponent {
     ) -> Self {
         self.validators.0.push(Arc::new(validate));
         self
+    }
+
+    /// Checks the immediate child count of each item that [`Self::display_items`] renders,
+    /// including hidden children, as Laravel PHP's `validateItemSchema()` does. A fixed schema is
+    /// checked without props at startup. Rendering supplies the component's resolved props,
+    /// once for a fixed schema or for each item's schema from a callback.
+    #[must_use]
+    pub fn validate_item_schema_using(
+        mut self,
+        validate: impl Fn(usize, Option<&Map<String, Value>>) -> laravel::Result<()>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        self.item_schema_validator = ItemSchemaValidator(Some(Arc::new(validate)));
+        self
+    }
+
+    pub(crate) fn validate_item_schema(
+        &self,
+        count: usize,
+        props: Option<&Map<String, Value>>,
+    ) -> laravel::Result<()> {
+        match &self.item_schema_validator.0 {
+            Some(validate) => validate(count, props),
+            None => Ok(()),
+        }
     }
 
     /// Runs every check that `validate_using()` added.

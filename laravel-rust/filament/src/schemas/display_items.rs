@@ -14,16 +14,19 @@ use crate::props::{Prop, Props};
 use crate::subject::Instance;
 use crate::tree::{self, Children, Entry, Mode};
 
-type Validator = dyn Fn(usize, Option<&Map<String, Value>>) -> laravel::Result<()> + Send + Sync;
-
 /// The read-only items of a [`CustomComponent`]. The component's schema resolves
 /// inside each item, with its own subject or collection field scope.
 #[derive(Clone)]
 pub struct DisplayItems {
     kind: String,
     items: Prop<Vec<DisplayItem>>,
-    grid: Prop<Responsive<usize>>,
-    validator: Option<Arc<Validator>>,
+    /// Arranges the items across columns: a count, breakpoints, or a callback that works them
+    /// out each render from the items in [`Context::entry_state`]: their JSON subjects, `null`
+    /// for other subjects, as a list when their keys are positions and an object otherwise, or
+    /// the item keys of a form state preview. A callback's zero count or empty array fails the
+    /// render. The component's `columns()` and `gap()` still configure the children inside
+    /// each item.
+    pub columns: Prop<Responsive<usize>>,
     pub(crate) preview: Option<(String, usize)>,
 }
 
@@ -35,52 +38,9 @@ impl DisplayItems {
         Self {
             kind: kind.into(),
             items: items.into(),
-            grid: Prop::fixed(Responsive::default()),
-            validator: None,
+            columns: Prop::fixed(Responsive::default()),
             preview: None,
         }
-    }
-
-    /// Arranges the items across columns: a count, breakpoints, or a callback that works them
-    /// out each render from the items in [`Context::entry_state`]: their JSON subjects, `null`
-    /// for other subjects, as a list when their keys are positions and an object otherwise, or
-    /// the item keys of a form state preview. A callback's zero count or empty array fails the
-    /// render. The component's `columns()` and `gap()` still configure the children inside
-    /// each item.
-    ///
-    /// # Panics
-    ///
-    /// Panics for a fixed zero count or an empty array.
-    #[must_use]
-    pub fn grid(mut self, columns: impl Into<Prop<Responsive<usize>>>) -> Self {
-        self.grid = columns.into();
-        self
-    }
-
-    /// Checks the immediate child count, including hidden children. Fixed schemas are
-    /// checked without props at startup. Rendering supplies the owner's resolved
-    /// props, once for a fixed schema or for each dynamically resolved schema.
-    #[must_use]
-    pub fn validate_schema_using(
-        mut self,
-        validate: impl Fn(usize, Option<&Map<String, Value>>) -> laravel::Result<()>
-        + Send
-        + Sync
-        + 'static,
-    ) -> Self {
-        self.validator = Some(Arc::new(validate));
-        self
-    }
-
-    pub(crate) fn validate_schema(
-        &self,
-        count: usize,
-        props: Option<&Map<String, Value>>,
-    ) -> laravel::Result<()> {
-        if let Some(validate) = &self.validator {
-            validate(count, props)?;
-        }
-        Ok(())
     }
 
     pub(crate) async fn render(
@@ -111,22 +71,22 @@ impl DisplayItems {
             return Err(laravel::Error::msg("display item keys must be unique"));
         }
 
-        // The owner's settings and `grid()` read the collection, as in Laravel PHP.
+        // The owner's settings and `columns` read the collection, as in Laravel PHP.
         let mut collection_context = context.clone();
         collection_context.entry_state = Some(Arc::new(collection(&items)));
         let props = component.props.resolve(collection_context.clone()).await?;
 
         if let Some(schema) = component.schema.value() {
-            self.validate_schema(schema.components.len(), Some(&props.values))?;
+            component.validate_item_schema(schema.components.len(), Some(&props.values))?;
         }
 
-        let grid = if let Some(grid) = self.grid.value() {
+        let grid = if let Some(grid) = self.columns.value() {
             grid.clone()
         } else {
-            let grid = self.grid.resolve(&collection_context).await?;
+            let grid = self.columns.resolve(&collection_context).await?;
             if !grid.is_valid() {
                 return Err(laravel::Error::msg(
-                    "a grid() callback must return at least one breakpoint and positive column counts",
+                    "an item grid callback must return at least one breakpoint and positive column counts",
                 ));
             }
             grid
@@ -152,7 +112,7 @@ impl DisplayItems {
             let inside = item.context(context, index);
             let schema = component.schema.resolve(&inside).await?;
             if entry.dynamic {
-                self.validate_schema(schema.components.len(), Some(&props.values))?;
+                component.validate_item_schema(schema.components.len(), Some(&props.values))?;
             }
             let tree = tree::resolve(
                 Children::new(&[], &schema, &inside.entry_scope, false),
@@ -200,7 +160,7 @@ impl fmt::Debug for DisplayItems {
             .debug_struct("DisplayItems")
             .field("kind", &self.kind)
             .field("items", &self.items)
-            .field("grid", &self.grid)
+            .field("columns", &self.columns)
             .finish_non_exhaustive()
     }
 }
@@ -300,7 +260,7 @@ enum Source {
     State(Arc<[String]>),
 }
 
-/// The items as a `grid()` callback reads them from [`Context::entry_state`].
+/// The items as a `columns` callback reads them from [`Context::entry_state`].
 fn collection(items: &[DisplayItem]) -> Value {
     if items
         .iter()
