@@ -531,6 +531,7 @@ function PlainMultipleExample() {
                 defaultValue={['draft']}
                 multiple
                 maxItems={2}
+                extraAttributes={{ 'data-test': 'topics' }}
                 onValueChange={setTopics}
             />
             <output aria-label="Topics value">{JSON.stringify(topics)}</output>

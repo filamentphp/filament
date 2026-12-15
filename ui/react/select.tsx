@@ -46,7 +46,11 @@ import type {
 } from '../core/contract'
 import { ownValue } from '../core/object'
 import { useComponentMethod, useField } from './component-methods'
-import { FieldWrapper } from './field-wrapper'
+import {
+    FieldWrapper,
+    type FieldWrapperSettings,
+    fieldWrapperSettings,
+} from './field-wrapper'
 import { Icon } from './icon'
 import { useFormContext } from './form'
 import { withInputAttributes } from './input-attributes'
@@ -56,10 +60,14 @@ import { InputWrapper, inputClassName } from './input-wrapper'
 export type SelectEntry = SelectOption | SelectOptionGroup
 
 export interface SelectProps extends Partial<AffixProps> {
+    /** The field's hint, slots and other wrapper settings. */
+    wrapper?: FieldWrapperSettings
     name: string
     label: string
     /** HTML attributes for the input element, under its own attributes except `class`, which joins them. */
     extraInputAttributes?: FieldProps['extraInputAttributes']
+    /** HTML attributes for the select's outer element, joined like `extraInputAttributes`. */
+    extraAttributes?: FieldProps['extraAttributes']
     /** The ID of the control that opens the options. */
     id?: string
     /** The ID of the helper text, which describes the control. */
@@ -146,6 +154,8 @@ export function Select({
     searchPrompt,
     searchingMessage,
     extraInputAttributes,
+    extraAttributes,
+    wrapper,
     ...affixes
 }: SelectProps) {
     const results = useAsyncOptions<SelectEntry>(
@@ -364,6 +374,7 @@ export function Select({
 
     return (
         <FieldWrapper
+            {...wrapper}
             name={name}
             label={label}
             helperText={helperText}
@@ -382,10 +393,14 @@ export function Select({
                 >
                     <InputWrapper {...affixes}>
                         <ComboboxChips
-                            className={[
-                                'fi-select-input-value-badges-ctn',
-                                containerClass('fi-select-input-ctn-multiple'),
-                            ].join(' ')}
+                            {...withInputAttributes(extraAttributes, {
+                                className: [
+                                    'fi-select-input-value-badges-ctn',
+                                    containerClass(
+                                        'fi-select-input-ctn-multiple',
+                                    ),
+                                ].join(' '),
+                            })}
                         >
                             <ComboboxValue>
                                 {(state) =>
@@ -506,11 +521,15 @@ export function Select({
                 >
                     <InputWrapper {...affixes}>
                         <div
-                            ref={setBadges}
-                            className={[
-                                'fi-select-input-value-badges-ctn',
-                                containerClass('fi-select-input-ctn-multiple'),
-                            ].join(' ')}
+                            {...withInputAttributes(extraAttributes, {
+                                ref: setBadges,
+                                className: [
+                                    'fi-select-input-value-badges-ctn',
+                                    containerClass(
+                                        'fi-select-input-ctn-multiple',
+                                    ),
+                                ].join(' '),
+                            })}
                         >
                             {choices.map((chosen) => {
                                 const chosenLabel = selectedLabel(
@@ -590,11 +609,13 @@ export function Select({
                 >
                     <InputWrapper {...affixes}>
                         <div
-                            className={containerClass(
-                                selectablePlaceholder
-                                    ? 'fi-select-input-ctn-clearable'
-                                    : undefined,
-                            )}
+                            {...withInputAttributes(extraAttributes, {
+                                className: containerClass(
+                                    selectablePlaceholder
+                                        ? 'fi-select-input-ctn-clearable'
+                                        : undefined,
+                                ),
+                            })}
                         >
                             <SelectTrigger
                                 {...withInputAttributes(extraInputAttributes, {
@@ -806,8 +827,12 @@ export function SelectField({
     searchesServer,
     options,
     live,
+    slots,
     ...props
-}: SelectFieldProps & { componentKey: string }) {
+}: SelectFieldProps & {
+    componentKey: string
+    slots?: Record<string, ReactNode>
+}) {
     const field = useField({ name, live })
     const { applyingChange } = useFormContext()
     const { call } = useComponentMethod(componentKey)
@@ -863,6 +888,7 @@ export function SelectField({
     return (
         <Select
             {...props}
+            wrapper={fieldWrapperSettings(props, slots)}
             name={name}
             id={field.id}
             descriptionId={field.descriptionId}

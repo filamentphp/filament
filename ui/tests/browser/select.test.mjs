@@ -685,6 +685,9 @@ test("a multiple `Select` that isn't searchable chooses from its list and remove
 
     await expect(page.locator('input:not([type=hidden])')).toHaveCount(0)
     await expect(page.locator('.fi-badge')).toHaveText(['Draft'])
+    await expect(
+        page.locator('[data-test=topics].fi-select-input-value-badges-ctn'),
+    ).toHaveCount(1)
 
     await control.click()
     await expect(page.getByRole('searchbox')).toHaveCount(0)
