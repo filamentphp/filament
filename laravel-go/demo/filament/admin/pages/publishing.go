@@ -52,7 +52,7 @@ func Publishing() *filament.Page {
 								return value == "releases" && ctx.String("country") == "fr", nil
 							}),
 						forms.NewSelect("reviewer").Placeholder("Search for a reviewer").
-							SearchOptionsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
+							GetSearchResultsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
 								var matches []forms.SelectOption
 								for _, reviewer := range reviewers {
 									if strings.Contains(strings.ToLower(reviewer.Label), strings.ToLower(search)) {
@@ -62,7 +62,7 @@ func Publishing() *filament.Page {
 
 								return matches, nil
 							}).
-							ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+							GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 								var matches []forms.SelectOption
 								for _, reviewer := range reviewers {
 									if slices.Contains(values, reviewer.Value) {

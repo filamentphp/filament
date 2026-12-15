@@ -42,7 +42,7 @@ func wantStartupError(problems ...string) string {
 func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 	settings := filament.NewPage("settings").Content([]filament.Component{
 		forms.NewForm("settings").Schema([]filament.Component{
-			forms.NewSelect("owner").SearchOptionsUsing(search),
+			forms.NewSelect("owner").GetSearchResultsUsing(search),
 			forms.NewSelect("city").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"country", "region"}),
 			forms.NewTextInput("country"),
 			newPreview().Key("owner"),
@@ -51,13 +51,13 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 			// An empty default chooses nothing, as with no default.
 			forms.NewSelect("labels").Multiple(true).Default(""),
 			forms.NewTextInput("owner"),
-			forms.NewSelect("status").ResolveOptionsUsing(resolveOptions),
-			forms.NewSelect("narrow").OptionsLimit(-1),
+			forms.NewSelect("status").GetOptionLabelsUsing(resolveOptions),
+			forms.NewSelect("narrow").OptionsLimit(0),
+			forms.NewSelect("nested").Options([]forms.SelectOption{
+				forms.NewSelectOptionGroup("Outer", forms.NewSelectOptionGroup("Inner", forms.NewSelectOption("a", "A"))),
+			}),
 			forms.NewSelect("fewest").Multiple(true).MinItems(-1).MaxItems(-1),
 			forms.NewSelect("crossed").Multiple(true).MinItems(3).MaxItems(2),
-			forms.NewSelect("counts").SearchResultsMessage(map[string]string{"one": ":count result", "plenty": ":count results", "lots": ":count"}),
-			// Forms for every category but other are valid alongside it.
-			forms.NewSelect("totals").SearchResultsMessage(map[string]string{"zero": "None", "few": ":count", "other": ":count"}),
 			forms.NewTextInput("phone").Tel().TelRegex("("),
 			forms.NewTextInput("title").MaxItemsForProcessing(5),
 			forms.NewRepeater("members").MaxItemsForProcessing(5),
@@ -67,16 +67,14 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(settings))
 
 	want := wantStartupError(
-		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values`,
+		`panel "admin", page "settings", form "settings", field "owner": it must configure GetSearchResultsUsing and GetOptionLabelsUsing together; the label callback validates chosen values`,
 		`panel "admin", page "settings", form "settings", field "city": PartiallyRenderComponentsAfterStateUpdated names "region", which isn't a component in the form`,
-		`panel "admin", page "settings", form "settings", field "status": it has ResolveOptionsUsing without SearchOptionsUsing, which is the only kind of select that uses it`,
-		`panel "admin", page "settings", form "settings", field "narrow": its OptionsLimit is negative; use 0 to show every match`,
+		`panel "admin", page "settings", form "settings", field "status": it must configure GetSearchResultsUsing and GetOptionLabelsUsing together; the label callback validates chosen values`,
+		`panel "admin", page "settings", form "settings", field "narrow": its OptionsLimit must be a positive integer`,
+		`panel "admin", page "settings", form "settings", field "nested": its Options put a group inside a group; groups cannot contain groups`,
 		`panel "admin", page "settings", form "settings", field "fewest": its MinItems is negative; use 0 for no minimum`,
 		`panel "admin", page "settings", form "settings", field "fewest": its MaxItems is negative; use 0 for no maximum`,
 		`panel "admin", page "settings", form "settings", field "crossed": its MinItems is greater than its MaxItems`,
-		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "lots", which isn't one of zero, one, two, few, many, other`,
-		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has the form "plenty", which isn't one of zero, one, two, few, many, other`,
-		`panel "admin", page "settings", form "settings", field "counts": its SearchResultsMessage has no "other" form, which every language uses`,
 		`panel "admin", page "settings", form "settings", field "phone": its TelRegex isn't a valid RE2 pattern: error parsing regexp: missing closing ): `+"`(`",
 		`panel "admin", page "settings", form "settings", field "title": MaxItemsForProcessing only applies to a field with items, such as a repeater`,
 		`panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another Key`,
@@ -113,12 +111,12 @@ func TestAFieldCantHoldTheStateOfAnother(t *testing.T) {
 func TestASelectsProblemsAreListedInOrder(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Content([]filament.Component{
 		forms.NewForm("settings").Schema([]filament.Component{
-			forms.NewSelect("tags").Multiple(true).Default("news").PartiallyRenderComponentsAfterStateUpdated([]string{"country"}).SearchOptionsUsing(search),
+			forms.NewSelect("tags").Multiple(true).Default("news").PartiallyRenderComponentsAfterStateUpdated([]string{"country"}).GetSearchResultsUsing(search),
 		}),
 	})))
 
 	want := wantStartupError(
-		`panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values`,
+		`panel "admin", page "settings", form "settings", field "tags": it must configure GetSearchResultsUsing and GetOptionLabelsUsing together; the label callback validates chosen values`,
 		`panel "admin", page "settings", form "settings", field "tags": PartiallyRenderComponentsAfterStateUpdated names "country", which isn't a component in the form`,
 	)
 
@@ -155,7 +153,7 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 	// form's, so only the form's is reported.
 	settings := func() *filament.Page {
 		form := func() *forms.Form {
-			return forms.NewForm("settings").Schema([]filament.Component{forms.NewSelect("owner").SearchOptionsUsing(search)})
+			return forms.NewForm("settings").Schema([]filament.Component{forms.NewSelect("owner").GetSearchResultsUsing(search)})
 		}
 
 		return filament.NewPage("settings").Content([]filament.Component{form(), form()})
@@ -164,7 +162,7 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(settings(), settings(), settings()))
 
 	want := wantStartupError(
-		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values`,
+		`panel "admin", page "settings", form "settings", field "owner": it must configure GetSearchResultsUsing and GetOptionLabelsUsing together; the label callback validates chosen values`,
 		`panel "admin", page "settings": more than one component has the key "settings", so give one of them another Key`,
 		`panel "admin", page "settings": another page in the panel has the same slug`,
 	)
@@ -178,7 +176,7 @@ func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
 	panel := filament.NewPanel("admin").Pages(
 		filament.NewPage("settings").Content([]filament.Component{
 			forms.NewForm("settings").Schema([]filament.Component{
-				forms.NewSelect("owner").SearchOptionsUsing(search).ResolveOptionsUsing(resolveOptions),
+				forms.NewSelect("owner").GetSearchResultsUsing(search).GetOptionLabelsUsing(resolveOptions),
 				forms.NewSelect("country").Default("fr").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"city", "greeter"}),
 				forms.NewSelect("city"),
 				newGreeter("greeter"),

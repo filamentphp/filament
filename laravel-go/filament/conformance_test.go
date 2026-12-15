@@ -75,12 +75,12 @@ func conformanceFixture() *filament.Panel {
 			}),
 			forms.NewSelect("tags").Multiple(true).Options([]forms.SelectOption{forms.NewSelectOption("a", "A"), forms.NewSelectOption("b", "B")}),
 			forms.NewSelect("owner").
-				SearchOptionsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
+				GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
 					country := cmp.Or(ctx.State.String("country"), "-")
 
 					return []forms.SelectOption{forms.NewSelectOption("1", search+" in "+country)}, nil
 				}).
-				ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+				GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 					options := make([]forms.SelectOption, 0, len(values))
 					for _, value := range values {
 						options = append(options, forms.NewSelectOption(value, "User "+value))
@@ -89,10 +89,10 @@ func conformanceFixture() *filament.Panel {
 					return options, nil
 				}),
 			forms.NewSelect("reviewers").Multiple(true).
-				SearchOptionsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) {
+				GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) {
 					return []forms.SelectOption{}, nil
 				}).
-				ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+				GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 					options := make([]forms.SelectOption, 0, len(values))
 					for _, value := range values {
 						options = append(options, forms.NewSelectOption(value, "User "+value))
@@ -101,10 +101,10 @@ func conformanceFixture() *filament.Panel {
 					return options, nil
 				}),
 			forms.NewSelect("secret").Hidden(true).
-				SearchOptionsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) {
+				GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) {
 					return []forms.SelectOption{forms.NewSelectOption("1", "One")}, nil
 				}).
-				ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+				GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 					options := make([]forms.SelectOption, 0, len(values))
 					for _, value := range values {
 						options = append(options, forms.NewSelectOption(value, value))
@@ -578,6 +578,7 @@ func conformanceFixture() *filament.Panel {
 		}),
 		persistenceConformancePage(),
 		conformanceSelects(),
+		conformanceSelectGroups(),
 		conformanceSelectCounts(),
 		conformanceSections(),
 		conformanceSectionCollapse(),
@@ -1043,8 +1044,8 @@ func conformanceRegressionsPage() *filament.Page {
 		recordingConformanceForm("identities",
 			forms.NewSelect("single").Options(options).Live(true),
 			forms.NewSelect("multiple").Multiple(true).Options(options),
-			forms.NewSelect("remote").SearchOptionsUsing(search).ResolveOptionsUsing(resolve),
-			forms.NewSelect("remotes").Multiple(true).SearchOptionsUsing(search).ResolveOptionsUsing(resolve),
+			forms.NewSelect("remote").GetSearchResultsUsing(search).GetOptionLabelsUsing(resolve),
+			forms.NewSelect("remotes").Multiple(true).GetSearchResultsUsing(search).GetOptionLabelsUsing(resolve),
 		).FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"single": "0", "multiple": []string{"0", "00", "01", "1"}, "remote": "00", "remotes": []string{"0", "00", "01", "1"}}, nil
 		}),
@@ -1627,8 +1628,8 @@ func conformanceSelectCounts() *filament.Page {
 			Multiple(true).
 			MaxItems(200).
 			ValidationMessages(map[string]string{"max": "Remote allows :max."}).
-			SearchOptionsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return nil, nil }).
-			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return nil, nil }).
+			GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 				resolved := make([]forms.SelectOption, 0, len(values))
 				for _, value := range values {
 					resolved = append(resolved, forms.NewSelectOption(value, value))
@@ -1642,48 +1643,31 @@ func conformanceSelectCounts() *filament.Page {
 // conformanceSelects returns selects with fixed, callback, and expression messages.
 func conformanceSelects() *filament.Page {
 	portuguese := func() filament.Expression[bool] { return filament.State("mode").Is("pt") }
-	plural := func(locale, one, other string) map[string]string {
-		return map[string]string{"locale": locale, "one": one, "other": other}
-	}
 
 	return filament.NewPage("selects").Content([]filament.Component{acceptingConformanceForm("messages",
 		forms.NewTextInput("mode"),
 		forms.NewSelect("plain").Options([]forms.SelectOption{forms.NewSelectOption("a", "A")}),
 		forms.NewSelect("worded").
-			Clearable(false).
+			SelectablePlaceholder(false).
 			NoOptionsMessage("No statuses yet.").
 			NoSearchResultsMessage("No matching statuses.").
 			SearchPrompt("Type a status.").
-			SearchingMessage("Looking for statuses…").
-			SearchFailedMessage("The statuses didn't load.").
-			SearchResultsMessage(plural("en", ":count status", ":count statuses")).
-			SearchPlaceholder("Find a status").
-			SearchInputLabel("Find :label").
-			RemoveOptionActionLabel("Drop :label").
-			ClearActionLabel("Empty :label"),
+			SearchingMessage("Looking for statuses…"),
 		forms.NewSelect("computed").
-			Clearable(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") != "pt", nil }).
+			SelectablePlaceholder(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") != "pt", nil }).
 			NoOptionsMessage(func(ctx *filament.Context) (string, error) {
 				if ctx.String("mode") == "pt" {
 					return "Sem opções.", nil
 				}
 
 				return "No options.", nil
-			}).
-			SearchResultsMessage(func(ctx *filament.Context) (map[string]string, error) {
-				if ctx.String("mode") == "pt" {
-					return plural("pt", ":count resultado", ":count resultados"), nil
-				}
-
-				return plural("en", ":count result", ":count results"), nil
 			}),
 		forms.NewSelect("following").
-			Clearable(portuguese()).
-			NoSearchResultsMessage(filament.When(portuguese(), "Nenhuma opção.", "")).
-			SearchResultsMessage(filament.When(portuguese(), plural("pt", ":count resultado", ":count resultados"), map[string]string{})),
+			SelectablePlaceholder(portuguese()).
+			NoSearchResultsMessage(filament.When(portuguese(), "Nenhuma opção.", "")),
 	), acceptingConformanceForm("tuning",
 		forms.NewSelect("initial").
-			OptionsLimit(filament.When(filament.State("limited").Is("b"), 0, 2)).
+			OptionsLimit(filament.When(filament.State("limited").Is("b"), 5, 2)).
 			SearchDebounce(func(ctx *filament.Context) (time.Duration, error) {
 				ctx.Set("limited", "debounce")
 
@@ -1694,13 +1678,13 @@ func conformanceSelects() *filament.Page {
 
 				return []forms.SelectOption{forms.NewSelectOption("1", "Ada"), forms.NewSelectOption("2", "Grace")}, nil
 			}).
-			Clearable(func(ctx *filament.Context) (bool, error) {
+			SelectablePlaceholder(func(ctx *filament.Context) (bool, error) {
 				return ctx.String("limited") == "b", nil
 			}).
-			SearchOptionsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
+			GetSearchResultsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
 				return []forms.SelectOption{forms.NewSelectOption("3", "Match "+search)}, nil
 			}).
-			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+			GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 				options := make([]forms.SelectOption, 0, len(values))
 				for _, value := range values {
 					options = append(options, forms.NewSelectOption(value, "User "+value))
@@ -1711,11 +1695,34 @@ func conformanceSelects() *filament.Page {
 		forms.NewSelect("limited").
 			Searchable(true).
 			OptionsLimit(1).
-			CaseSensitiveSearch(filament.State("initial").Is("7")).
+			SearchValues(filament.State("initial").Is("7")).
 			Options([]forms.SelectOption{forms.NewSelectOption("a", "Alpha"), forms.NewSelectOption("b", "Beta")}),
 	).FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"initial": "7", "limited": "b"}, nil
 	})})
+}
+
+// conformanceSelectGroups returns selects with option groups in fixed
+// options and server search results.
+func conformanceSelectGroups() *filament.Page {
+	return filament.NewPage("select-groups").Content([]filament.Component{acceptingConformanceForm("groups",
+		forms.NewSelect("nested").
+			Options([]forms.SelectOption{
+				forms.NewSelectOption("top", "Top"),
+				forms.NewSelectOptionGroup("In process", forms.NewSelectOption("draft", "Draft"), forms.NewSelectOption("review", "Review")),
+			}).
+			DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "review", nil }),
+		forms.NewSelect("grouped").Multiple(true).Options([]forms.SelectOption{
+			forms.NewSelectOptionGroup("Reviewed", forms.NewSelectOption("published", "Published"), forms.SelectOption{Value: "rejected", Label: "Rejected", Disabled: true}),
+		}),
+		forms.NewSelect("remote").
+			GetSearchResultsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
+				return []forms.SelectOption{forms.NewSelectOptionGroup("People", forms.NewSelectOption("1", "Ada "+search))}, nil
+			}).
+			GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) {
+				return []forms.SelectOption{forms.NewSelectOptionGroup("People", forms.NewSelectOption("1", "Ada"))}, nil
+			}),
+	)})
 }
 
 func optionPredicatesConformancePage() *filament.Page {
@@ -1735,8 +1742,8 @@ func optionPredicatesConformancePage() *filament.Page {
 	}
 	remote := func(name string) *forms.Select {
 		return forms.NewSelect(name).
-			SearchOptionsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) { return source(ctx) }).
-			ResolveOptionsUsing(func(ctx *filament.Context, _ []string) ([]forms.SelectOption, error) {
+			GetSearchResultsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) { return source(ctx) }).
+			GetOptionLabelsUsing(func(ctx *filament.Context, _ []string) ([]forms.SelectOption, error) {
 				mode := ctx.String("mode")
 				ctx.Set("mode", "mutated")
 				switch mode {
@@ -2322,10 +2329,10 @@ func conformancePaths() *forms.Form {
 			}),
 		}),
 		forms.NewSelect("owner").Key("finder").Live(true).PartiallyRenderAfterStateUpdated(true).
-			SearchOptionsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
+			GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
 				return []forms.SelectOption{forms.NewSelectOption("1", search+" for "+ctx.String("title"))}, nil
 			}).
-			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+			GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 				options := make([]forms.SelectOption, 0, len(values))
 				for _, value := range values {
 					options = append(options, forms.NewSelectOption(value, "Owner "+value))
@@ -2574,10 +2581,10 @@ func conformanceChoices() *forms.Form {
 				return []forms.SelectOption{}, nil
 			}),
 			forms.NewSelect("owner").
-				SearchOptionsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
+				GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
 					return []forms.SelectOption{forms.NewSelectOption("1", search+" in "+cmp.Or(ctx.String("country"), "-"))}, nil
 				}).
-				ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+				GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 					options := make([]forms.SelectOption, 0, len(values))
 					for _, value := range values {
 						options = append(options, forms.NewSelectOption(value, "Owner "+value))
@@ -2587,10 +2594,10 @@ func conformanceChoices() *forms.Form {
 				}),
 		}),
 		forms.NewSelect("people").Multiple(true).
-			SearchOptionsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) {
+			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) {
 				return []forms.SelectOption{}, nil
 			}).
-			ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+			GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 				call := labels.Add(1)
 				options := make([]forms.SelectOption, 0, len(values))
 				for _, value := range values {

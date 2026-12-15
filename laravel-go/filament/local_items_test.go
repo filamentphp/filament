@@ -194,8 +194,8 @@ func TestLocalItemsKeepExistingRowsForIndependentBranchesWithoutProbingTheirChil
 		forms.NewRepeater("wrapped").Simple(&wrappedInput{forms.NewTextInput("name")}),
 		forms.NewRepeater("options").Simple(forms.NewSelect("role").Options(func(*filament.Context) ([]forms.SelectOption, error) { panic("options") })),
 		forms.NewRepeater("search").Simple(forms.NewSelect("city").
-			SearchOptionsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { panic("search") }).
-			ResolveOptionsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { panic("resolve") })),
+			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { panic("search") }).
+			GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { panic("resolve") })),
 		forms.NewRepeater("deleteGuard").Deletable(guard),
 		forms.NewRepeater("orderGuard").Reorderable(func(*filament.Context) (bool, error) { return true, nil }),
 		forms.NewRepeater("modified").ModifyMoveUpActionUsing(func(*actions.Action) *actions.Action { panic("button") }),

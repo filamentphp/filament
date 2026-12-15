@@ -194,10 +194,10 @@ func subjectConformancePage() *filament.Page {
 			label, err := subjectDescription(ctx)
 			return label + "|" + ctx.String("headline"), err
 		}),
-		forms.NewSelect("lookup").SearchOptionsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
+		forms.NewSelect("lookup").GetSearchResultsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
 			label, err := subjectDescription(ctx)
 			return []forms.SelectOption{{Value: "0", Label: label}}, err
-		}).ResolveOptionsUsing(func(ctx *filament.Context, _ []string) ([]forms.SelectOption, error) {
+		}).GetOptionLabelsUsing(func(ctx *filament.Context, _ []string) ([]forms.SelectOption, error) {
 			label, err := subjectDescription(ctx)
 			return []forms.SelectOption{{Value: "0", Label: label}}, err
 		}).DisableOptionWhen(func(ctx *filament.Context, value, label string) (bool, error) {

@@ -108,8 +108,8 @@ func TestAMethodNeedsAComponentAtItsAbsoluteKeyThatHasIt(t *testing.T) {
 		"an unknown form method":       {"component": "form", "method": "nope"},
 		// Only a select that searches the server has a search method, and
 		// options render with the form instead.
-		"a search without SearchOptionsUsing": {"component": "form.city", "method": "search", "arguments": map[string]any{"search": "x"}},
-		"options":                             {"component": "form.city", "method": "options"},
+		"a search without GetSearchResultsUsing": {"component": "form.city", "method": "search", "arguments": map[string]any{"search": "x"}},
+		"options":                                {"component": "form.city", "method": "options"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client.PostJSON(methodsURL, body).AssertNotFound()
@@ -587,14 +587,14 @@ func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead
 		forms.NewTextInput("locked").Disabled(true).AfterStateUpdated(panics),
 		forms.NewTextInput("secret").Hidden(true).AfterStateUpdated(panics),
 		forms.NewSelect("owner").
-			SearchOptionsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
+			GetSearchResultsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
 				path := ctx.State.String("path")
 				// Dropped: a method only reads.
 				ctx.State.Set("title", "changed")
 
 				return []forms.SelectOption{forms.NewSelectOption("1", path)}, nil
 			}).
-			ResolveOptionsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),
+			GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),
 	}))
 
 	assertTitleRuns := func(want int32) {

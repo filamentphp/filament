@@ -109,7 +109,7 @@ Method bodies are limited to 512 KiB, with Laravel Go's native nesting and value
 When your app starts, it rejects duplicate panel IDs, and each panel checks its setup, such as duplicate page slugs and absolute component keys, before adding routes. If anything is wrong, the app stops and lists every problem with its location:
 
 ```
-panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values
+panel "admin", page "settings", form "settings", field "owner": it must configure GetSearchResultsUsing and GetOptionLabelsUsing together; the label callback validates chosen values
 ```
 
 Callbacks are not evaluated at registration. Duplicate keys created by a `Schema()` callback fail the request instead.

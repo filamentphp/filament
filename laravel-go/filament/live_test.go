@@ -540,10 +540,10 @@ func TestAFieldDisabledByAnotherDisabledFieldKeepsItsValue(t *testing.T) {
 			forms.NewSelect("plan").Options([]forms.SelectOption{forms.NewSelectOption("free", "Free"), forms.NewSelectOption("paid", "Paid")}).Disabled(true),
 			forms.NewTextInput("price").Disabled(unpaid),
 			forms.NewSelect("owner").
-				SearchOptionsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
+				GetSearchResultsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
 					return []forms.SelectOption{forms.NewSelectOption("1", ctx.State.String("price"))}, nil
 				}).
-				ResolveOptionsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),
+				GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),
 		}))
 
 	// The request claims the paid plan, which would enable the price, but the

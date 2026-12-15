@@ -158,7 +158,7 @@ func Settings() *filament.Page {
 					forms.NewSelect("owner").
 						Label("Owner").
 						Placeholder("Search for a person").
-						SearchOptionsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
+						GetSearchResultsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
 							var matches []forms.SelectOption
 							for _, person := range people {
 								if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
@@ -168,7 +168,7 @@ func Settings() *filament.Page {
 
 							return matches, nil
 						}).
-						ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+						GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 							var matches []forms.SelectOption
 							for _, person := range people {
 								for _, value := range values {
