@@ -303,8 +303,13 @@ func (s *Section) Render(ctx *filament.Context) (filament.Node, error) {
 		name    string
 		setting filament.Prop[bool]
 	}{
-		{"aside", s.aside}, {"contentBefore", s.contentBefore}, {"collapsed", s.collapsed},
-		{"persistCollapsed", s.persistCollapsed}, {"compact", s.compact}, {"secondary", s.secondary}, {"divided", s.divided},
+		{"aside", s.aside},
+		{"contentBefore", s.contentBefore},
+		{"collapsed", s.collapsed},
+		{"persistCollapsed", s.persistCollapsed},
+		{"compact", s.compact},
+		{"secondary", s.secondary},
+		{"divided", s.divided},
 	} {
 		if value, isFixed := flag.setting.Value(); !isFixed || value {
 			props[flag.name] = flag.setting
