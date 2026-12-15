@@ -21,7 +21,7 @@ forms.NewSelect("status").
 
 Each pair is an option's value and label. For [option groups](#grouping-options) or [disabled options](#disabling-specific-options), pass a `[]forms.SelectOption` instead, made with `forms.NewSelectOption("draft", "Draft")`.
 
-The form submits the chosen value as a string, or `null` when nothing is chosen. It rejects any value that isn't one of the enabled options.
+The form submits the chosen value as a string, or `null` when nothing is chosen.
 
 ## Searching options
 
@@ -41,7 +41,7 @@ forms.NewSelect("author_id").
 
 <DynamicSetting language="go" methods="Searchable()" expressions="browser" />
 
-Search ignores case and accents. By default, it matches option labels. Use `SearchValues(true)` to match option values too, or `SearchLabels(false)` to match only values:
+By default, search matches option labels, ignoring case and accents. Use `SearchValues(true)` to match option values too, or `SearchLabels(false)` to match only values:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -107,7 +107,7 @@ forms.NewSelect("author_id").
 
 <DynamicSetting language="go" methods="GetSearchResultsUsing() GetOptionLabelsUsing()" expressions="none" />
 
-`GetOptionLabelsUsing()` also validates the submission: a value whose option it doesn't return is rejected, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). The search text and the chosen values come from the browser, so apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
+Filament rejects a submitted value whose option `GetOptionLabelsUsing()` doesn't return, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). Apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
 
 To show a list before the user types, such as the newest records, also pass `Options()`. Search results replace it while the search input has text.
 
@@ -336,7 +336,7 @@ forms.NewSelect("status").
 
 ## Setting a placeholder
 
-By default, a select shows "Select an option" when nothing is chosen, or nothing while it's disabled. You may change this text using the `Placeholder()` method:
+By default, a select shows "Select an option" when nothing is chosen. You may change this text using the `Placeholder()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -436,7 +436,7 @@ forms.NewSelect("domain").
 
 ## Limiting the number of options
 
-You can limit the number of options that are displayed in a searchable select or multi-select using the `OptionsLimit()` method. The default is 50, and the limit must be positive:
+You can limit the number of options that are displayed in a searchable select or multi-select using the `OptionsLimit()` method. The default is 50:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -447,8 +447,6 @@ forms.NewSelect("author_id").
 ```
 
 <DynamicSetting language="go" methods="OptionsLimit()" expressions="browser" />
-
-The limit only changes what the list shows. The form still accepts every enabled option.
 
 ## Select validation
 

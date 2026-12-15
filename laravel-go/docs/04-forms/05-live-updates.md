@@ -4,7 +4,7 @@ title: Live updates
 
 ## Introduction
 
-Make a field live to rerender the form's server callbacks and run pending hooks when it changes:
+A live field renders the form again when it changes, and runs its hooks:
 
 ```go
 import (
@@ -22,15 +22,15 @@ forms.NewTextInput("title").
 	})
 ```
 
-The sibling `slug` field must be in the same form. Changes from hooks return to the existing React form without a page visit. Callbacks run on the server; use [expressions](../schemas/expressions) for settings that should also change locally without a request.
+The `slug` field must be in the same form. Callbacks run on the server, so use [expressions](../schemas/expressions) for settings that should change without a request.
 
 ## Making a field live
 
-`Live(true)` sends text changes after a 300 ms typing pause and chosen values, such as select options, immediately. Use `LiveOnBlur(true)` to send text when the field loses focus, or `LiveDebounce(750 * time.Millisecond)` to choose a delay. Either makes the field live. A debounce also delays chosen values. With both options, text sends immediately on blur, while chosen values use the debounce without waiting for blur.
+`Live(true)` sends text after a 300 ms pause in typing, and chosen values, such as select options, immediately. Use `LiveOnBlur(true)` to send text when the field loses focus, or `LiveDebounce(750 * time.Millisecond)` to delay text and chosen values. Either makes the field live.
 
-Use `Live(false)` to disable live updates. `Live()` resets both options, so `LiveOnBlur(true).Live(true)` restores the default timing, and `LiveOnBlur(true).Live(false)` leaves the field not live.
+`Live()` resets both options, and `Live(false)` turns live updates off.
 
-The `Live()`, `LiveOnBlur()` and `LiveDebounce()` methods each accept a server callback, which reads [`ctx`](overview#field-callbacks):
+The `Live()`, `LiveOnBlur()` and `LiveDebounce()` methods each accept a [callback](overview#field-callbacks):
 
 ```go
 import (
@@ -58,19 +58,19 @@ forms.NewTextInput("title").
 
 <DynamicSetting language="go" methods="Live() LiveOnBlur() LiveDebounce()" expressions="none" />
 
-These callbacks run when the server renders the field, not as the user types. Pass a zero debounce to use the default delay.
+They run when the server renders the field, not as the user types. A zero debounce uses the default delay.
 
 ## Running a hook when a field changes
 
-You may run a hook after a field changes using the `AfterStateUpdated()` method. A field that isn't live runs its hook on the next live update, [component method](../schemas/custom-components#adding-server-methods) or submission. Calling it again adds another hook, which runs after the earlier ones. Pass `nil` to remove them all.
+You may run a hook after a field changes using the `AfterStateUpdated()` method. If the field isn't live, the hook runs on the next live update, [component method](../schemas/custom-components#adding-server-methods) or submission.
 
 <DynamicSetting language="go" methods="AfterStateUpdated()" expressions="none" />
 
-Later hooks see the changes earlier hooks made. Hidden and disabled fields' hooks don't run. The browser can replay a change, so keep hooks free of side effects outside the form.
+Calling it again adds another hook, which runs after the earlier ones, and `nil` removes them all. Hidden and disabled fields don't run their hooks. The browser can replay a change, so keep hooks free of side effects outside the form.
 
 ### Reading the value before the change
 
-You may read the field's value before the change with `ctx.Old`. A missing or `null` value gives you `nil`:
+You may read the field's value before the change with `ctx.Old`:
 
 ```go
 import (
@@ -103,7 +103,7 @@ forms.NewTextInput("title").
 	PartiallyRenderComponentsAfterStateUpdated([]string{"preview"})
 ```
 
-Keys are relative to the field's keyed container. Each leading `../` leaves one level, and a leading `/` starts from the form. To render the field itself again, use the `PartiallyRenderAfterStateUpdated()` method, which combines with the other.
+Keys are relative to the field's keyed container. Each leading `../` leaves one level, and a leading `/` starts from the form. To render the field itself too, use the `PartiallyRenderAfterStateUpdated()` method.
 
 <DynamicSetting language="go" methods="PartiallyRenderComponentsAfterStateUpdated() PartiallyRenderAfterStateUpdated()" expressions="server" />
 

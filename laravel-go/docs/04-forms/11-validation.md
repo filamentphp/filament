@@ -756,7 +756,7 @@ forms.NewTextInput("identifier").
 
 ## Comparing with other fields
 
-A rule that names another field, such as `Same()` or `RequiredIf()`, reads it as `ctx.Get()` does: relative to the object holding the field. Inside a [repeater](repeater) item or a section with a `StatePath()`, `Same("email")` reads the item's or section's `email`. Use `../` to go up a level, or a leading `/` to start from the form:
+A rule that names another field, such as `Same()` or `RequiredIf()`, reads it relative to the object holding the field, as `ctx.Get()` does. Use `../` to go up a level, or a leading `/` to start from the form:
 
 ```go
 import (
@@ -777,7 +777,7 @@ schemas.NewSection("Billing").
 
 A `rule.Func` you add with `Rules()` reads plain names with `field.Other()` the same way, but can't reach a field outside that object. Read it with `ctx.Get()` in a `Rules()` callback instead. Laravel Go rules that point at a struct field, such as `rule.Same(&form.Email)`, can't be used, since the form has no struct.
 
-Rules read values after each field's built-in conversion, such as an empty text input to `null`, and before any `SubmitUsing()` callback. They include fields left out of the submission with `Submitted(false)`. A disabled field, or one hidden by a fixed value or callback, holds its protected server value. A repeater holds its items as an object keyed by item key, not as a list.
+Rules read values after each field's conversion, such as an empty text input to `null`, and before any `SubmitUsing()` callback. A disabled field, or one hidden by a fixed value or callback, holds its server value, and a repeater holds its items as an object keyed by item key.
 
 ## Other rules
 
@@ -838,7 +838,7 @@ var slug = forms.NewTextInput("slug").
 	Rules([]validation.Rule{uppercase{}})
 ```
 
-The `Rules()` method also takes a callback, which works out the rules when the form validates. Use one for rules that depend on other fields:
+You may also pass a callback to `Rules()`, which works out the rules when the form validates, such as for rules that depend on other fields:
 
 <DynamicSetting language="go" methods="Rules()" expressions="none" />
 
@@ -950,4 +950,4 @@ forms.NewTextInput("token").
 	Rules([]validation.Rule{rule.Min(10)})
 ```
 
-`Validated(false)` can't skip validation of a submitted value. [Disabled](overview#disabling-a-field) and [hidden](overview#hiding-a-field) fields skip validation by default. A repeater that skips validation skips the fields inside its items too.
+`Validated(false)` only affects fields that aren't submitted, and [disabled](overview#disabling-a-field) and [hidden](overview#hiding-a-field) fields already skip validation. A repeater that skips validation skips its items' fields too.

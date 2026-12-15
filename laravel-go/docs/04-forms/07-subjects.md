@@ -70,9 +70,9 @@ forms.NewForm("post").
 	})
 ```
 
-Open this page with a query such as `/admin/posts?post=123`. The query comes from the browser, so scope the lookup to the user's records and authorize it. A failed lookup keeps its status, such as `404`, and never becomes a creation form.
+Open this page with a query such as `/admin/posts?post=123`. The query comes from the browser, so scope the lookup to the user's records and authorize it. A failed lookup keeps its status, such as `404`.
 
-The callback runs once per request, so keep it free of side effects. It must return an object; returning `nil` without an error is a configuration error, so use a separate form with a type-only subject to create a record.
+The callback may run more than once per request, so keep it free of side effects. It must return an object or an error, not `nil`.
 
 ## Mapping attributes to fields
 
@@ -103,7 +103,7 @@ forms.NewForm("post").
 	})
 ```
 
-Without a record, the fill returns `nil` and the fields use their defaults. Your submit handler maps the submitted values back to the record.
+Without a record, the fields use their defaults. Your submit handler maps the submitted values back to the record.
 
 ## Binding service-backed objects
 
@@ -184,4 +184,4 @@ forms.NewForm("post").
 	})
 ```
 
-The replacement must be a pointer of the subject's type, or a pointer to a map for a map subject. After a successful submission, the form fills from it. It lasts for the current request only, so the next request looks up the record again.
+The replacement must be a pointer of the subject's type, or a pointer to a map for a map subject. After a successful submission, the form fills from it, and the next request looks up the record again.

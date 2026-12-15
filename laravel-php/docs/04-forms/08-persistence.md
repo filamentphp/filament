@@ -4,7 +4,7 @@ title: Model persistence
 
 ## Introduction
 
-Use `persistence()` to load and save Eloquent attributes from your fields and owned relationships. The form's `subject()` supplies its model: a class creates a record, and an existing saved object updates that record. Each form saves independently, even when two forms use the same model. Use a [subject](subjects) with manual handlers for plain PHP objects.
+You may load and save Eloquent attributes from your fields and owned relationships using the `persistence()` method. The form's `subject()` supplies its model: a class creates a record, and an existing saved object updates that record. For plain PHP objects, use a [subject](subjects) with your own handlers.
 
 ```php
 use App\Models\Post;
@@ -34,7 +34,7 @@ Form::make('post')
     ]);
 ```
 
-The root persistence requires `authorizeUsing()`. It grants access by returning `true` or an allowed Laravel authorization `Response`, and denies it otherwise. Filament doesn't call your policies itself. The `Operation` is `Read` when loading, and `Create`, `Update` or `Delete` for each record a submission changes. Root permission covers the record's owned relationships too.
+The root persistence requires `authorizeUsing()`, which grants access by returning `true` or an allowed `Response`, and covers the record's owned relationships too. The `Operation` is `Read` when loading, and `Create`, `Update` or `Delete` for each record a submission changes.
 
 Persistence fills and submits the form, so you can't combine it with the form's `fillUsing()` or `submitUsing()`.
 
@@ -53,11 +53,11 @@ Form::make('post')
     ->subject(static fn (Request $request): Post => $request->user()->posts()->findOrFail($request->query('post')));
 ```
 
-Open this page with a query such as `/admin/posts?post=123`. The lookup and read authorization run on each request, and a missing or denied record keeps its status instead of becoming a creation form. Callbacks receive the record as `$subject`, or `null` when creating.
+Open this page with a query such as `/admin/posts?post=123`. A missing or denied record keeps its status. Callbacks receive the record as `$subject`, or `null` when creating.
 
 ## Mapping allowed attributes
 
-Each field reads and writes the attribute with its name. Use `attribute()` when they differ, such as `TextInput::make('headline')->attribute('title')`. A section's `statePath()` nests the form's state without changing the attribute. Filament writes only mapped fields, never the whole submitted array.
+Each field reads and writes the attribute with its name. Use `attribute()` when they differ, such as `TextInput::make('headline')->attribute('title')`. A section's `statePath()` doesn't change the attribute, and Filament writes only mapped fields.
 
 When a schema callback adds a field, the field starts with the record's stored value, or its default for a new record. Use `submitted(false)` to load a field without writing it.
 
@@ -216,7 +216,7 @@ ModelPersistence::make()
     });
 ```
 
-`$data` holds every submitted value, so write only the attributes you allow.
+`$data` holds every submitted value, so write only the attributes you allow. `saveUsing()` also replaces the `value()` assignments, so apply server-controlled values yourself.
 
 ## Deleting a root record
 

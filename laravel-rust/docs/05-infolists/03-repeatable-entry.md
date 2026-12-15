@@ -4,7 +4,7 @@ title: Repeatable entry
 
 ## Introduction
 
-Use `RepeatableEntry` to display a [schema](../schemas/overview) for each item in a JSON list, keyed object or vector of records. For example, display each team member's name and role:
+`RepeatableEntry` displays a [schema](../schemas/overview) for each item in a JSON list, keyed object or vector of records:
 
 ```rust
 use filament::Schema;
@@ -25,13 +25,13 @@ Schema::new([
     ] } }))
 ```
 
-The entry reads `team.members` from the nearest [subject](../forms/subjects). Each item becomes the subject for its children, and each JSON item must be an object or list. You can nest another `RepeatableEntry` to display a collection on that item. Filament sends the selected display values, not the source records. Authorize access before returning the data. An expression passed to `hidden()` does not withhold it from the browser.
+The entry reads `team.members` from the nearest [subject](../forms/subjects), and each item becomes the subject for its children, which may include another `RepeatableEntry`. Each JSON item must be an object or list. Filament sends only the display values to the browser, so authorize access before returning the data, and don't rely on an expression in `hidden()` to withhold them.
 
-Items are read-only. Use entries, sections, text or custom display components. Items can't contain actions, action groups, surfaces, forms, fields, persistence mappings or component methods. Use a [repeater](../forms/repeater) to edit a collection instead.
+Items are read-only, so they may contain entries, sections, text and custom display components, but not actions, action groups, surfaces, forms, fields, persistence mappings or component methods. To edit a collection, use a [repeater](../forms/repeater).
 
 ## Arranging items in a grid
 
-Use `grid()` to arrange the items and `columns()` and `gap()` to arrange the components **inside** each item. Both column settings accept the usual [responsive breakpoints](../schemas/overview#setting-columns). Each item has a styled container by default. Use `contained(false)` to remove it:
+`grid()` arranges the items, and `columns()` and `gap()` arrange the components **inside** each item, with the usual [responsive breakpoints](../schemas/overview#setting-columns). To remove each item's styled container, use `contained(false)`:
 
 ```rust
 use filament::infolists::{RepeatableEntry, TextEntry};
@@ -50,15 +50,15 @@ RepeatableEntry::new("members")
 
 <DynamicSetting language="rust" methods="grid()" expressions="none" />
 
-The collection's presentation callbacks, including `grid()`, `table()` and `label()`, read the resolved items from `context.entry_state()`: a list, or an object for keyed items, holding each JSON item, with `null` for native records.
+The collection's callbacks, such as `grid()`, `table()` and `label()`, read the items from `context.entry_state()`: a list, or an object for keyed items, with `null` for native records.
 
-Use `label()`, `hidden_label()` and `inline_label()` for the collection's [label](overview#presenting-the-value). The item schema inherits the surrounding schema's `inline_label()` setting. [Named slots](overview#adding-extra-content-to-an-entry) on the collection appear once, not once per item. Fields in those outer slots still belong to the surrounding form.
+`label()`, `hidden_label()` and `inline_label()` set the collection's [label](overview#presenting-the-value), and the item schema inherits the surrounding `inline_label()`. [Named slots](overview#adding-extra-content-to-an-entry) on the collection appear once, not once per item, and fields in them still belong to the surrounding form.
 
 <DynamicSetting language="rust" methods="label() hidden_label() inline_label() placeholder() contained()" expressions="browser" />
 
 ## Displaying items in a table
 
-Pass one `TableColumn` for each direct component in the item schema, in the same order. Keep meaningful entry labels. In narrow containers, rows stack and show each entry's label or, if it has none, its visible column heading.
+To display items in a table, pass `table()` one `TableColumn` for each direct component in the item schema, in the same order. In narrow containers, rows stack and show each entry's label, or its heading if it has none, so keep meaningful entry labels:
 
 ```rust
 use filament::Alignment;
@@ -81,17 +81,19 @@ RepeatableEntry::new("members")
     ])
 ```
 
-Use `hidden_header_label(true)` to hide a heading visually while keeping its accessible name. `wrap_header(true)` lets longer headings wrap. `alignment()` accepts `Alignment::Start` (the default), `Alignment::Center` or `Alignment::End`. Pass a CSS width to `width()` or `""` to clear it. The label in `TableColumn::new()` can also come from a server callback. `mark_as_required(true)` adds a required indicator to the heading, for example to match an [editable table](../forms/repeater#table-repeaters). It does not validate the value.
+`hidden_header_label(true)` hides a heading visually but keeps it for screen readers, and `wrap_header(true)` lets it wrap. `alignment()` takes `Alignment::Start` (the default), `Alignment::Center` or `Alignment::End`, and `width()` takes a CSS width, or `""` to clear it.
+
+A heading's label may come from a server callback. `mark_as_required(true)` adds a required indicator to the heading, such as to match an [editable table](../forms/repeater#table-repeaters), but doesn't validate the value.
 
 <DynamicSetting language="rust" methods="table()" expressions="none" />
 
 <DynamicSetting language="rust" methods="hidden_header_label() wrap_header() alignment() width() mark_as_required()" expressions="server" />
 
-Hidden components still occupy a cell. A different number of headings and components fails. Filament checks fixed declarations at startup. If a callback builds the headings or the item schema, Filament checks when rendering. Pass `[]` to `table()` to return to the list layout.
+Hidden components still occupy a cell. A different number of headings and components fails, at startup for fixed declarations or when rendering for callbacks. Pass `[]` to `table()` to return to the list layout.
 
 ## Reading a relationship
 
-Query the relationship explicitly in a `state()` callback. For example, pass `comments()` a [post subject](../forms/subjects#resolving-and-authorizing-an-existing-record) whose resolver has authorized access to the post and its comments:
+Query the relationship in a `state()` callback. Here `comments()` receives a [post subject](../forms/subjects#resolving-and-authorizing-an-existing-record) whose resolver has authorized access to the post and its comments:
 
 ```rust
 use filament::infolists::{RepeatableEntry, TextEntry};
@@ -127,11 +129,11 @@ pub fn comments(post: Subject) -> RepeatableEntry {
 }
 ```
 
-The item subject is the comment and `context.parent_subject()` is the post. Filament doesn't serialize models or read their attributes by name, so read each value in a `state()` callback. Restrict the query to records the user may see. The same works for your own structs, which don't need to implement `Serialize` or `Clone`.
+Each item's subject is the comment, and `context.parent_subject()` is the post. Filament doesn't read model attributes by name, so read each value in a `state()` callback, and restrict the query to records the user may see. Your own structs work the same way, without `Serialize` or `Clone`.
 
 ## Supplying items and choosing their components
 
-Use `state()` to override the lookup. It accepts a JSON list or keyed object, a vector or array of records, or a server callback returning one of these. Object keys keep the same item identity across reordering; list indices identify positions instead.
+`state()` overrides the lookup with a JSON list or keyed object, a vector or array of records, or a server callback returning one. Object keys keep each item's identity when items are reordered, while list indices identify positions:
 
 ```rust
 use filament::Context;
@@ -160,15 +162,15 @@ RepeatableEntry::new("contacts")
     })
 ```
 
-The `schema()` callback runs once per displayed item and can return a `Vec<Component>` or a `Schema`. `context.item_key()` returns the original key as a string. `context.item_index()` returns its zero-based position.
+The `schema()` callback runs once per item and returns a `Vec<Component>` or a `Schema`. `context.item_key()` returns the item's key as a string and `context.item_index()` its zero-based position.
 
-Use `default()` to supply items when the source is missing, `null` or empty. Even `state(Value::Null)` skips the lookup. `placeholder()` supplies a hint if there are still no items.
+`default()` supplies items when the source is missing or empty, and `placeholder()` displays text when there are still none. Even `state(Value::Null)` skips the lookup.
 
 <DynamicSetting language="rust" methods="state() default() schema()" expressions="none" />
 
 ## Previewing a repeater
 
-Use `from_state(true)` on the preview schema to follow the rows of a repeater in the same form:
+To follow the rows of a repeater in the same form, use `from_state(true)` on the preview schema:
 
 ```rust
 use filament::Schema;
@@ -192,14 +194,14 @@ Form::new("directory")
     ))
 ```
 
-The preview follows the repeater's item keys, including nested repeaters. When you [edit items without a request](../forms/repeater#editing-items-without-a-request), the browser updates the preview rows too. Keep the preview schema fixed and its item limit high enough for the repeater. Otherwise, changing the rows refreshes the preview on the server. Direct [text previews](overview#showing-entries-alongside-fields) follow edits in the browser without `live()`. Only declared fields sent to the browser provide preview values. The preview adds nothing to the submission.
+The preview follows the repeater's items, including nested repeaters, and adds nothing to the submission. When you [edit items without a request](../forms/repeater#editing-items-without-a-request), the browser updates the preview too, if the preview schema is fixed and its item limit covers the repeater. [Text previews](overview#showing-entries-alongside-fields) inside it follow declared fields sent to the browser, without `live()`.
 
-Form input does not become an item subject. A child schema with `from_state(false)` reads the inherited subject at the surrounding layout's path. Use the item key only as a selector, never as proof of access. Explicit `state()` or fallback items come from your application instead of the repeater.
+Form input doesn't become an item subject, so use the item key only as a selector, never as proof of access. A child schema with `from_state(false)` reads the inherited subject at the surrounding layout's path.
 
 ## Limiting processed items
 
-Each repeatable entry accepts up to 100 items by default. Use `max_items_for_processing(200)` to raise the limit. A callback runs without form state.
+Each repeatable entry accepts up to 100 items. `max_items_for_processing(200)` raises the limit, and a callback runs without form state.
 
 <DynamicSetting language="rust" methods="max_items_for_processing()" expressions="none" />
 
-Exceeding the limit fails the request before Filament builds any item schemas. It does not truncate the collection or limit the source query. Nested entries have independent limits. Display rows do not count toward a form's processing limit.
+Exceeding the limit fails the request before any item is built, without truncating the collection or limiting the query. Nested entries have their own limits, and display rows don't count toward a form's limit.

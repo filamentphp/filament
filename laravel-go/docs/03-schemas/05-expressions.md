@@ -4,7 +4,7 @@ title: Expressions
 
 ## Introduction
 
-A `filament.Expression` describes a rule over form state. Supported settings follow the rule in the browser as the user types, without a request. The server evaluates the same rule when needed:
+A `filament.Expression` is a rule over form state. Settings that support it follow it in the browser as the user types, without a request, and the server evaluates the same rule:
 
 ```go
 import (
@@ -24,14 +24,16 @@ schemas.NewSection("Support").
 	})
 ```
 
-Neither field needs `Live()`. The phone field appears when the email is blank, and the server validates it only while it is visible. Use an expression for settings that depend only on form values. Use a callback that reads [`ctx`](../forms/overview#field-callbacks) when a setting needs the request, permissions, database or time; make controlling fields [live](../forms/live-updates) when their changes need a server render.
+The phone field appears when the email is blank, without `Live()`, and the server validates it only while it's visible. For a setting that needs the request, permissions, database or time, use a callback that reads [`ctx`](../forms/overview#field-callbacks), and make the fields it reads [live](../forms/live-updates).
 
 > [!WARNING]
 > The browser receives every value in an expression, including branches that aren't selected, and every component an expression hides, with everything inside it. Never put secrets in an expression or use one to authorize access, as [authorizing users](../security/authorizing-users) explains.
 
 ## Building expressions
 
-`filament.State("path")` reads a field's value relative to the component's container, like `ctx.Get()`. Each leading `../` leaves one level, and a leading `/` starts at the form. A field hidden by a fixed value or a callback reads as `null`. In a repeater item with record identity, such as a relationship repeater's, `filament.State("_record").IsFilled()` tells an existing record from a new item, but the browser can change it, so never use it to authorize access.
+`filament.State("path")` reads a field's value relative to the component's container, like `ctx.Get()`, where each leading `../` leaves one level and a leading `/` starts at the form. A field hidden by a fixed value or a callback reads as `null`.
+
+In a repeater item with record identity, such as a relationship repeater's, `filament.State("_record").IsFilled()` tells an existing record from a new item. The browser can change it, so never use it to authorize access.
 
 `filament.State()` and `filament.Value(value)`, which holds a literal value, are operands. Compare them to build an expression:
 
@@ -62,7 +64,7 @@ Chains group from left to right: `first.Or(second).And(third)` means `(first OR 
 
 ### Working out other values
 
-`filament.When(condition, then, otherwise)` picks one of two literal values. `filament.Switch(subject, otherwise, cases...)` picks the result of the first matching `filament.Case(value, result)`, or the fallback, which comes before the cases. Results must be literal values of the type the setting expects, so a boolean setting needs a boolean in every branch:
+`filament.When(condition, then, otherwise)` picks one of two literal values. `filament.Switch(subject, otherwise, cases...)` picks the result of the first matching `filament.Case(value, result)`, or the fallback, which comes before the cases. Every result must be a literal value of the type the setting expects:
 
 ```go
 import (
@@ -85,6 +87,6 @@ forms.NewTextInput("contact").
 
 ## Following expressions in the browser
 
-The note beside each method says whether the browser follows its expressions, only the server evaluates them, or it doesn't accept them. A server-only setting, such as a field's default, evaluates its expression when the server needs the value. A custom component sends an expression to the browser with a `filament.Prop`, as the [custom components documentation](custom-components#following-expressions) explains.
+The note beside each method says whether the browser follows its expressions, only the server evaluates them, or it doesn't accept them. A custom component sends an expression to the browser with a `filament.Prop`, as the [custom components documentation](custom-components#following-expressions) explains.
 
-A [form](../forms/overview) inside a section that an expression disables doesn't follow that expression in the browser, since its fields read only their own form's values. Disable it with a callback, or put the expression on the inner form's fields.
+A [form](../forms/overview) inside a section that an expression disables doesn't follow that expression in the browser. Disable it with a callback, or put the expression on the inner form's fields.

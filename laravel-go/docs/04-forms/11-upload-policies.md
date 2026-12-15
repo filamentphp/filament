@@ -4,7 +4,7 @@ title: Upload policies
 
 ## Introduction
 
-The [file upload field](file-upload) works without a policy: by default, only signed-in users can upload, and existing files show when the form fills them. An upload policy authorizes every file a component receives differently, and holds the settings shared by the fields that use it:
+Without a policy, only signed-in users can upload to a [file upload field](file-upload). An upload policy changes how every file a component receives is authorized, and holds settings that several fields can share:
 
 ```go
 import (
@@ -16,7 +16,7 @@ forms.NewFileUpload("receipt").
 	Upload(filament.NewUpload("receipts"))
 ```
 
-The browser uploads each file to the page's own URL and receives an opaque reference. Filament checks the reference, the user's access and the file's contents again when the form is submitted. Transfers inside modals and slide-overs aren't supported.
+Each upload returns a reference, and Filament checks the reference, the user's access and the file's contents again when the form is submitted. Transfers inside modals and slide-overs aren't supported.
 
 Settings that a `FileUpload` sets itself, such as `Disk()` or `MaxSize()`, replace its policy's for that field. You can reuse one policy on several fields without sharing temporary references between them.
 
@@ -52,9 +52,9 @@ filament.NewUpload("receipts").
 	})
 ```
 
-By default, the scope is `user:` followed by the signed-in user's ID, and guests are denied. Filament checks the scope again for every upload, lookup and store, and binds each temporary reference to it. Never trust query parameters or form state as proof of access.
+By default, the scope is `user:` followed by the signed-in user's ID, and guests are denied. Filament checks the scope for every upload, lookup and store. Never trust query parameters or form state as proof of access.
 
-A hidden component returns `404` for every operation. A disabled component blocks uploads with `403` but still lets users see its existing files. Inside a repeater, callbacks can call `ctx.ItemKey()` and `ctx.ItemIndex()` for the nearest item; neither proves ownership.
+A disabled component blocks uploads but still shows its existing files. Inside a repeater, callbacks can call `ctx.ItemKey()` and `ctx.ItemIndex()` for the nearest item, but neither proves ownership.
 
 ## Enabling uploads on a custom field
 
@@ -155,7 +155,7 @@ filament.NewUpload("photos").
 	})
 ```
 
-They run for temporary and existing files, only after authorization. Return `""` to omit the URL. Without a preview URL, files show an icon. Serve untrusted files from a separate origin, or force downloads.
+Return `""` to omit the URL, and the file shows an icon instead. Serve untrusted files from a separate origin, or force downloads.
 
 ## Processing temporary files
 

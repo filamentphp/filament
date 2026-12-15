@@ -24,13 +24,13 @@ filament.NewPage("dashboard").
 	})
 ```
 
-You do not need to create a React page for each Go page. Filament renders the content using its shared `filament/Page` frontend page.
+Filament renders every page with its shared `filament/Page` frontend page, so you don't need to write a React page.
 
-`Content()` accepts a `[]filament.Component`, which uses the default one-column layout, or a `*filament.Schema`, such as `filament.NewSchema(components...).Columns(2)`. See [configuring the layout](../schemas/overview#setting-columns).
+To [set the layout](../schemas/overview#setting-columns), pass a `*filament.Schema` to `Content()` instead of a slice, such as `filament.NewSchema(components...).Columns(2)`.
 
 ## Defining a page in its own file
 
-Define a page in its own file with a function that returns it, such as `Settings()` in `filament/admin/pages/settings.go`:
+To define a page in its own file, write a function that returns it, such as `Settings()` in `filament/admin/pages/settings.go`:
 
 ```go
 import (
@@ -50,7 +50,7 @@ func Settings() *filament.Page {
 }
 ```
 
-Call the function in `Pages()`, and chain any setters the panel needs:
+Call the function in `Pages()`, alongside any other pages. You may chain more setters on it there:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -63,11 +63,11 @@ filament.NewPanel("admin").
 	)
 ```
 
-Keep the slug stable and the content independent of the current request: registration resolves it to check component keys, before rendering a page. Use [component callbacks](../forms/overview#field-callbacks) for request-dependent content and visibility.
+Registration reads the slug and content to add routes and check component keys, so keep them independent of the current request. Use [component callbacks](../forms/overview#field-callbacks) for content and visibility that depend on the request.
 
 ## Customizing the page title
 
-By default, the title is the slug as a headline: `site-settings` becomes "Site Settings". Use `Title()` to change it:
+The title shows in the browser tab, and is the default heading and navigation label. It defaults to the slug as a headline, so `site-settings` becomes "Site Settings". To change it, use `Title()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -76,11 +76,9 @@ filament.NewPage("settings").
 	Title("Site settings")
 ```
 
-The title is shown in the browser tab, and is the default heading and navigation label.
-
 ## Customizing the page navigation label
 
-Use `NavigationLabel()` to change the page's label in the navigation without changing its title:
+To change the page's label in the navigation without changing its title, use `NavigationLabel()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -91,7 +89,7 @@ filament.NewPage("settings").
 
 ## Customizing the page URL
 
-The slug is the argument of `NewPage()`. Pass the URL segment you want:
+The slug is the argument of `NewPage()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -101,7 +99,7 @@ filament.NewPage("site-settings")
 
 ## Customizing the page heading
 
-The heading at the top of the page is the title by default. Use `Heading()` to change it:
+The heading at the top of the page defaults to the title. To change it, use `Heading()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -112,7 +110,7 @@ filament.NewPage("dashboard").
 
 ### Adding a page subheading
 
-Use `Subheading()` to add text below the heading:
+To add text below the heading, use `Subheading()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -123,7 +121,7 @@ filament.NewPage("dashboard").
 
 ## Customizing a navigation item's icon
 
-Use `NavigationIcon()` to show an icon beside the page's navigation label. It accepts a Heroicon constant or any [icon name](../../../ui/docs/10-icons.md):
+To show an icon beside the page's navigation label, use `NavigationIcon()`. It accepts a Heroicon constant or any [icon name](../../../ui/docs/10-icons.md):
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -134,7 +132,7 @@ filament.NewPage("dashboard").
 
 ### Switching navigation item icon when it is active
 
-Use `ActiveNavigationIcon()` to show a different icon while the page is open:
+To show a different icon while the page is open, use `ActiveNavigationIcon()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -146,7 +144,7 @@ filament.NewPage("dashboard").
 
 ## Sorting navigation items
 
-Navigation items follow the order of `Pages()`. Use `NavigationSort()` to move a page. Items sort from the lowest number, and pages without a sort count as `-1`:
+To move a page in the navigation, use `NavigationSort()`. Items sort from the lowest number, and pages without a sort count as `-1`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -157,7 +155,7 @@ filament.NewPage("settings").
 
 ## Grouping navigation items
 
-Use `NavigationGroup()` to put pages under a label in the navigation. Each group opens as a dropdown of its pages:
+To put pages under a label in the navigation, use `NavigationGroup()`. Each group opens as a dropdown of its pages:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -192,7 +190,7 @@ filament.NewPanel("admin").
 	)
 ```
 
-In this example, we pass in a custom `Icon()` for the groups. A page's `NavigationGroup()` matches a group by its label. Each `NavigationGroups()` call adds its groups after those of earlier calls.
+In this example, we pass in a custom `Icon()` for the groups. A page's `NavigationGroup()` matches a group by its label.
 
 #### Ordering navigation groups
 
@@ -213,7 +211,7 @@ Groups you don't register come after the registered ones, in the order of their 
 
 ## Disabling page navigation items
 
-Use `RegisterNavigation(false)` to leave a page out of the navigation. It's still served at its URL, so protect it with [middleware](overview#protecting-a-panel) if needed:
+To leave a page out of the navigation, use `RegisterNavigation(false)`. It's still served at its URL, so protect it with [middleware](overview#protecting-a-panel) if needed:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"

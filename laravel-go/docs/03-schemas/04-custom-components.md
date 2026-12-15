@@ -8,7 +8,7 @@ You may build your own schema components with a Go type and a React renderer.
 
 ## Building custom components
 
-Implement `Component`, whose `Node()` returns the frontend type of its React renderer and JSON-compatible props:
+Implement `Component`, and return the type of its React renderer and its JSON-compatible props from `Node()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -22,9 +22,9 @@ func (b Badge) Node() filament.Node {
 }
 ```
 
-Register its React renderer under the same `type`, as the [UI documentation](../../../ui/docs/03-custom-components.md) explains. Each `var _` line asserts the interface the type implements, so the build fails when a method's signature is wrong instead of the type silently losing that ability. Keep each custom component in its own file, named after its type. With several panels, give the ones they share their own package under `filament/`.
+Register its React renderer under the same type, as the [UI documentation](../../../ui/docs/03-custom-components.md) explains. Each `var _` line asserts the interface the type implements, so the build fails when a method's signature is wrong. Keep each custom component in its own file, named after its type, and give the ones several panels share their own package under `filament/`.
 
-You may work out the props each time the page renders by also implementing `Renderer`. Its `Render()` receives the [`Context`](../forms/overview#field-callbacks), with the request and the values of the form around the component, which are empty outside a form:
+You may work out the props each time the page renders by also implementing `Renderer`. Its `Render()` receives the [`Context`](../forms/overview#field-callbacks), with the request and the values of the form around the component:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -42,7 +42,7 @@ func (Greeting) Render(ctx *filament.Context) (filament.Node, error) {
 }
 ```
 
-To share the other components' settings, embed `filament.ComponentBase`, as `schemas.Section` does. Embed it with a pointer to your type, and set it in your constructor with `filament.NewComponentBase()`, so its setters return your type and chain with your own:
+To give your component the other components' settings, embed `filament.ComponentBase` with a pointer to your type, and set it in your constructor with `filament.NewComponentBase()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -65,7 +65,7 @@ func (*Card) Node() filament.Node {
 }
 ```
 
-Its `Schema()` method sets the components inside it, which its React renderer receives already rendered. It also takes a callback that [works out its components](overview#working-out-components-from-the-forms-state) from the form's state. Fields inside it render, validate and submit as part of the form around it:
+You may set the components inside it using `Schema()`, which also takes a callback that [works out its components](overview#working-out-components-from-the-forms-state). Its React renderer receives them already rendered, and fields inside them belong to the form around it:
 
 ```go
 import (
@@ -81,7 +81,7 @@ NewCard().
 
 <DynamicSetting language="go" methods="Schema()" expressions="none" />
 
-`ComponentBase` also provides the settings the [schemas documentation](overview) explains: `Key()`, `StatePath()`, [`Hidden()`, `Visible()` and `Disabled()`](overview#hiding-components), and `AfterStateUpdated()`, which runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside changes:
+It has the other components' settings, which the [schemas documentation](overview) explains: `Key()`, `StatePath()`, [`Hidden()`, `Visible()` and `Disabled()`](overview#hiding-components), and `AfterStateUpdated()`, which runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside changes:
 
 <DynamicSetting language="go" methods="Hidden() Visible() Disabled()" expressions="browser" />
 
@@ -90,11 +90,11 @@ NewCard().
 	Hidden(filament.State("type").Is("company").Not())
 ```
 
-A component that only shows content doesn't need to embed `ComponentBase`. If it needs shared settings such as visibility but can't render children, initialize the base with `filament.NewLeafComponentBase(component, "badge")` instead. Filament then rejects child schemas, named slots and child layout settings when it resolves the component.
+If your component can't render children, initialize the base with `filament.NewLeafComponentBase(component, "badge")` instead, and Filament rejects child schemas, named slots and child layout settings.
 
 ### Following expressions
 
-You may let a prop follow an [expression](expressions), or a callback, by putting a `filament.Prop` in the map of props `Render()` returns. The form replaces it with its value, and sends the browser its expression, which works it out as the user types:
+To let a prop follow an [expression](expressions) in the browser, put a `filament.Prop` in the props that `Render()` returns:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -124,7 +124,7 @@ func (b *Badge) Render(*filament.Context) (filament.Node, error) {
 
 ### Owning separately mounted content
 
-Any keyed component that embeds `ComponentBase` can own a named surface. Use `Surface()` to register a [modal](../actions/modals) without a hidden button. Unlike a slot, a surface has its own lifetime and isolated form drafts:
+You may give a keyed component that embeds `ComponentBase` a named surface, a [modal](../actions/modals) or slideover without a button, using `Surface()`. Unlike a slot, a surface is mounted separately, and its forms have their own drafts:
 
 ```go
 import (
@@ -140,11 +140,15 @@ NewCard().
 		Schema([]filament.Component{schemas.NewText("Only published revisions appear here.")}))
 ```
 
-Its React renderer opens the content with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). Names must start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. `Surface()` replaces the configuration with the same name; pass `nil` to remove it. Owners reserve `prepareSurface`, `readSurface`, `surface` and `applySurface` for transport. Form and field owners use the same API.
+Its React renderer opens the surface with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). A name starts with an ASCII letter and contains only ASCII letters, digits, underscores and hyphens. Pass `nil` to remove a surface. Its owner can't register methods named `prepareSurface`, `readSurface`, `surface` or `applySurface`.
+
+To edit data in a modal, give a [writing action](../actions/overview#collecting-input-before-running-an-action) a `Schema()` instead. For more control, give the surface a `Schema()` with its own forms, as [editing an isolated draft in a modal](../actions/modals#editing-an-isolated-draft-in-a-modal) explains.
+
+Open surfaces stay open when the page renders again. To replace open instances when the content changes, change the surface's `Key()`. `Lazy(false)` sends the content, including its forms' values, with the page instead of loading it when the surface opens.
 
 ### Validating custom configuration
 
-You may reject invalid configuration by implementing `filament.ValidatedComponent`, whose `Validate()` returns an error for each problem as a sentence about the component, joined with `errors.Join()`. A component that embeds `ComponentBase` reads its settings with `GetKey()`, `GetStatePath()`, `GetSchema()` and `HasDynamicSchema()`. Filament reports problems at startup, and fails a request when a component that a `Schema()` callback returns has one. Checks shouldn't run request callbacks:
+You may reject invalid configuration by implementing `filament.ValidatedComponent`, whose `Validate()` returns each problem as an error with a sentence about the component, joined with `errors.Join()`. Filament checks it at startup and when it resolves components, so it shouldn't run request callbacks:
 
 ```go
 import (
@@ -174,7 +178,7 @@ func (b *Banner) Validate() error {
 
 ### Displaying read-only items
 
-Implement `filament.DisplayItemComponent` to repeat a component's `Schema()` without adding fields to a form. `Node()` selects the outer renderer and `ItemType()` selects the wrapper around each item's children. For example, preview a collection field's rows in a directory:
+Implement `filament.DisplayItemComponent` to repeat your component's `Schema()` for each item. Return the type of the wrapper around each item's children from `ItemType()`, and register a [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component) for both types:
 
 ```go
 import (
@@ -207,17 +211,19 @@ func (*Directory) DisplayItems(ctx *filament.Context) (filament.DisplayItems, er
 }
 ```
 
-Register [React renderers](../../../ui/docs/03-custom-components.md#rendering-a-component) for both types. Each wrapper receives the rendered children, not the raw source or its key. Filament scopes the schema callback and child callbacks to each item, including `ctx.ItemKey()` and `ctx.ItemIndex()`. Item schemas can't contain fields, forms, actions, action groups, surfaces, components with server methods or persistence relationships. Named slots on the directory render once outside the items.
+Callbacks can read each item's key using `ctx.ItemKey()` and its position using `ctx.ItemIndex()`. Only the rendered children reach the browser, not the keys or subjects.
 
-`ctx.DisplayItemsFromState()` previews only a declared collection sent to the browser. It follows changes to item order and membership and enables [form state lookups](../infolists/overview#showing-entries-alongside-fields) for child entries. Use `"/members"` for the form root or `"../members"` to leave one container. A dotted path counts as one level when a child reads `"../../"` to reach the collection's siblings. Treat form values and keys as untrusted. In an `MaxItemsForProcessing()` callback, the preview is always empty.
+Item schemas can't contain fields, forms, actions, action groups, surfaces, persistence relationships or components with server methods. Named slots on the component render once, outside the items.
 
-For server-owned data, return `filament.NewDisplayItems(records)` instead. Pass a slice, array or string-keyed map of maps or structs. Each item becomes the subject for its children. Authorize the data you display and bound the number of rows before returning them. Use `items.Len()` to check the count. Set `items.Columns = filament.NewColumns(2)` to arrange the rows in a grid; `Columns()` on the component arranges the children inside each row.
+`ctx.DisplayItemsFromState()` [previews](../infolists/overview#showing-entries-alongside-fields) a collection field. The path is relative to the current form container, so use `"../members"` for its parent or `"/members"` for the form root. The rows follow the collection as the user changes it, and only fields sent to the browser supply their values.
 
-If your renderer requires a particular number of cells, implement `filament.ItemSchemaValidator` with `ValidateItemSchema(componentCount int) error`. Filament counts immediate components, including hidden ones. It checks fixed item schemas at startup when available and when rendering the collection, even if it's empty. If a callback defines each item's schema, Filament checks it when rendering that item. This also works for [custom collection fields](../forms/custom-fields#building-collection-fields).
+For server-owned data, return `filament.NewDisplayItems(records)` instead, passing a slice, array or string-keyed map of maps or structs. Each item becomes the subject of its children. Authorize the data and limit its number of rows, which `items.Len()` counts, before returning it. Set `items.Columns = filament.NewColumns(2)` to arrange the items in a grid, and `Columns()` on the component arranges each item's children.
+
+To check each item's number of immediate components, including hidden ones, implement `filament.ItemSchemaValidator` with `ValidateItemSchema(componentCount int) error`. This also works for [custom collection fields](../forms/custom-fields#building-collection-fields).
 
 ### Adding server methods
 
-Implement `MethodComponent` to expose server methods to your React renderer. Embed `ComponentBase` and set a [key](overview#setting-component-keys) so requests can address it. `Methods()` returns named handlers created with `NewMethod()`, which only reads, or `NewWriteMethod()`, which changes the form's state. Each receives the `Context` and typed JSON arguments, and returns a JSON-compatible result:
+You may add methods that the React renderer calls on the server by implementing `MethodComponent`. The component embeds `ComponentBase` and needs a [key](overview#setting-component-keys). `Methods()` returns named handlers created with `NewMethod()`, which only reads the form's state, or `NewWriteMethod()`, which changes it. Each receives the `Context` and typed JSON arguments, and returns a JSON-compatible result:
 
 ```go
 import (
@@ -260,15 +266,11 @@ func (*MarkdownPreview) Methods() map[string]filament.Method {
 }
 ```
 
-This example uppercases and escapes plain text. To render Markdown, use a parser and sanitize its HTML before sending it to a React component that renders HTML.
+This example only uppercases and escapes the text; a real Markdown preview must return sanitized HTML.
 
-Arguments that don't fit the type fail with a `422`. At any depth, each field is required unless it's a pointer or tagged `omitempty` or `omitzero`. Only a pointer, an interface such as `any`, or a type with its own `UnmarshalJSON` other than `time.Time`, such as `json.RawMessage`, accepts a `null`. A method without arguments takes `struct{}`.
+Arguments that don't fit the type fail with a `422`. Each field is required unless it's a pointer or tagged `omitempty` or `omitzero`. A method without arguments takes `struct{}`.
 
-Field names bind case-insensitively, and unknown members are ignored, as in `encoding/json`. If several member names match one field, each value must independently satisfy its required-field, `null` and shape rules, even when merging those values could produce a valid final object.
-
-Method requests follow the [panel's body limits](../panels/overview#calling-component-methods). Invalid JSON fails with `400`; a component key or method name longer than 1,024 bytes fails with `422`.
-
-Reading methods may run alongside other form requests. They do not apply state changes or render the form again. A writing method runs in turn with the form's other changes: the hooks of the user's pending changes run first, then the method, then the hooks of the components around it. The browser receives the values that changed and the form rendered again. A writing method of a disabled component fails with a `403`. Its React renderer calls it with `useComponentMethod()`'s `write()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method) explains.
+A reading method may run alongside the form's other requests, so it only reads the form's state. A writing method runs after the hooks of the user's pending changes, and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`. Its React renderer calls a writing method with `useComponentMethod()`'s `write()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method) explains.
 
 > [!WARNING]
-> The arguments and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them, as [authorizing users](../security/authorizing-users) explains.
+> The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains.

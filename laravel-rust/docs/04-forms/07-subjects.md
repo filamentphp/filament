@@ -64,9 +64,9 @@ Form::new("post")
         .required(true)])
 ```
 
-Open this page with a query such as `/admin/posts?post=123`. The query comes from the browser, so scope the lookup to the user's records and authorize it. A failed lookup keeps its status, such as `404`, and never becomes a creation form.
+Open this page with a query such as `/admin/posts?post=123`. The query comes from the browser, so scope the lookup to the user's records and authorize it. A failed lookup keeps its status, such as `404`.
 
-The closure runs on each request that needs the subject, and again if the form's state changes within one, so keep it free of side effects. It must return an object of the subject's type.
+The closure may run more than once per request, so keep it free of side effects. It must return an object of the subject's type.
 
 ## Mapping attributes to fields
 
@@ -94,7 +94,7 @@ Form::new("post")
     ])
 ```
 
-Without a record, the fill returns `None` and the fields use their defaults. Your submit handler maps the submitted values back to the record.
+Without a record, the fields use their defaults. Your submit handler maps the submitted values back to the record.
 
 ## Binding service-backed objects
 
@@ -166,4 +166,4 @@ Form::new("post")
     })
 ```
 
-The replacement must be an object of the same type, or a JSON value for a JSON subject. After a successful submission, the form fills from it. It lasts for the current request only, so the next request looks up the record again.
+The replacement must be an object of the same type, or a JSON value for a JSON subject. After a successful submission, the form fills from it, and the next request looks up the record again.

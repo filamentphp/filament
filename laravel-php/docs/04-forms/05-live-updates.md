@@ -4,7 +4,7 @@ title: Live updates
 
 ## Introduction
 
-Make a field live to rerender the form's server callbacks and run pending hooks when it changes:
+A live field renders the form again when it changes, and runs its hooks:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -18,15 +18,15 @@ TextInput::make('title')
     });
 ```
 
-The sibling `slug` field must be in the same form. Changes from hooks return to the existing React form without a page visit. Callbacks run on the server; use [expressions](../schemas/expressions) for settings that should also change locally without a request.
+The `slug` field must be in the same form. Callbacks run on the server, so use [expressions](../schemas/expressions) for settings that should change without a request.
 
 ## Making a field live
 
-`live()` sends text changes after a 300 ms typing pause and chosen values, such as select options, immediately. Use `live(onBlur: true)` to send text when the field loses focus, or `live(debounce: 750)` to choose a delay in milliseconds. A debounce also delays chosen values. With both options, text sends immediately on blur, while chosen values use the debounce without waiting for blur.
+`live()` sends text after a 300 ms pause in typing, and chosen values, such as select options, immediately. Use `live(onBlur: true)` to send text when the field loses focus, or `live(debounce: 750)` to delay text and chosen values by that many milliseconds.
 
-Use `live(false)` to disable live updates. Each call replaces every argument, so `live(onBlur: true)->live()` restores the default timing, and `live(onBlur: true)->live(false)` leaves the field not live.
+Each call replaces every argument, and `live(false)` turns live updates off.
 
-The `condition`, `onBlur` and `debounce` parameters each accept a server callback with [contextual injection](overview#field-callbacks):
+The `condition`, `onBlur` and `debounce` arguments each accept a [callback](overview#field-callbacks):
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -42,19 +42,19 @@ TextInput::make('title')
 
 <DynamicSetting language="php" methods="live()" expressions="none" />
 
-These callbacks run when the server renders the field, not as the user types. Pass `null` or `0` as the debounce to use the default delay.
+They run when the server renders the field, not as the user types. A `null` or `0` debounce uses the default delay.
 
 ## Running a hook when a field changes
 
-You may run a hook after a field changes using the `afterStateUpdated()` method. A field that isn't live runs its hook on the next live update, [component method](../schemas/custom-components#adding-server-methods) or submission. Calling it again adds another hook, which runs after the earlier ones. Pass `null` to remove them all.
+You may run a hook after a field changes using the `afterStateUpdated()` method. If the field isn't live, the hook runs on the next live update, [component method](../schemas/custom-components#adding-server-methods) or submission.
 
 <DynamicSetting language="php" methods="afterStateUpdated()" expressions="none" />
 
-Later hooks see the changes earlier hooks made. Hidden and disabled fields' hooks don't run. The browser can replay a change, so keep hooks free of side effects outside the form.
+Calling it again adds another hook, which runs after the earlier ones, and `null` removes them all. Hidden and disabled fields don't run their hooks. The browser can replay a change, so keep hooks free of side effects outside the form.
 
 ### Reading the value before the change
 
-You may read the field's value before the change by requesting `$old`, or with `$context->old()`. A missing or `null` value gives you `null`:
+You may read the field's value before the change by requesting `$old`, or with `$context->old()`:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -83,7 +83,7 @@ TextInput::make('title')
     ->partiallyRenderComponentsAfterStateUpdated(['preview']);
 ```
 
-Keys are relative to the field's keyed container. Each leading `../` leaves one level, and a leading `/` starts from the form. To render the field itself again, use the `partiallyRenderAfterStateUpdated()` method, which combines with the other.
+Keys are relative to the field's keyed container. Each leading `../` leaves one level, and a leading `/` starts from the form. To render the field itself too, use the `partiallyRenderAfterStateUpdated()` method.
 
 <DynamicSetting language="php" methods="partiallyRenderComponentsAfterStateUpdated() partiallyRenderAfterStateUpdated()" expressions="server" />
 

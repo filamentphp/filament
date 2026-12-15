@@ -8,7 +8,7 @@ You may build your own infolist entries with a Go type and a React renderer.
 
 ## Creating a custom entry
 
-Embed `filament.EntryBase` in a [custom component](../schemas/custom-components) and add your props to the map from `EntryProps(ctx)`. This keeps the resolved value, label and other presentation settings. Call `EntryProps()` once from `Render()`, and read `ctx.EntryState()` afterwards if a new setting needs the value, rather than resolving it again:
+Embed `filament.EntryBase` in a [custom component](../schemas/custom-components) and add your props to the map from `EntryProps(ctx)`, which keeps the resolved value, label and other presentation settings. Call `EntryProps()` once from `Render()`, and if a new setting needs the value, read `ctx.EntryState()` afterwards instead of resolving it again:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -56,4 +56,4 @@ NewScore("rating").
 
 Register the matching [React renderer for `score`](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [component methods](../schemas/custom-components#adding-server-methods) as other schema components. Custom prop callbacks can read `ctx.EntryState()` too.
 
-By default, an entry's state must be a scalar. Implement `filament.EntryStateNormalizer` to convert the state on the server before rendering, such as to accept a list or a `time.Time`. If `DisplaysStateInBrowser()` returns `false`, the value only updates on a server render.
+An entry's state must be a scalar unless you implement `filament.EntryStateNormalizer` to convert it on the server, such as to accept a list or a `time.Time`. If `DisplaysStateInBrowser()` returns `false`, the value only updates on a server render.

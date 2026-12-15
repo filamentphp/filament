@@ -4,7 +4,7 @@ title: Live updates
 
 ## Introduction
 
-Make a field live to rerender the form's server callbacks and run pending hooks when it changes:
+A live field renders the form again when it changes, and runs its hooks:
 
 ```rust
 use filament::forms::TextInput;
@@ -22,15 +22,15 @@ TextInput::new("title")
     })
 ```
 
-The sibling `slug` field must be in the same form. Changes from hooks return to the existing React form without a page visit. Callbacks run on the server; use [expressions](../schemas/expressions) for settings that should also change locally without a request.
+The `slug` field must be in the same form. Callbacks run on the server, so use [expressions](../schemas/expressions) for settings that should change without a request.
 
 ## Making a field live
 
-`live(true)` sends text changes after a 300 ms typing pause and chosen values, such as select options, immediately. Use `live_on_blur(true)` to send text when the field loses focus, or `live_debounce(Duration::from_millis(750))` to choose a delay. Either makes the field live. A debounce also delays chosen values. With both options, text sends immediately on blur, while chosen values use the debounce without waiting for blur.
+`live(true)` sends text after a 300 ms pause in typing, and chosen values, such as select options, immediately. Use `live_on_blur(true)` to send text when the field loses focus, or `live_debounce(Duration::from_millis(750))` to delay text and chosen values. Either makes the field live.
 
-Use `live(false)` to disable live updates. `live()` resets both options, so `live_on_blur(true).live(true)` restores the default timing, and `live_on_blur(true).live(false)` leaves the field not live.
+`live()` resets both options, and `live(false)` turns live updates off.
 
-The `live()`, `live_on_blur()` and `live_debounce()` methods each accept a server closure that reads the [`Context`](overview#field-callbacks):
+The `live()`, `live_on_blur()` and `live_debounce()` methods each accept a [closure](overview#field-callbacks):
 
 ```rust
 use std::time::Duration;
@@ -55,19 +55,19 @@ TextInput::new("title")
 
 <DynamicSetting language="rust" methods="live() live_on_blur() live_debounce()" expressions="none" />
 
-These closures run when the server renders the field, not as the user types. A zero debounce uses the default delay.
+They run when the server renders the field, not as the user types. A zero debounce uses the default delay.
 
 ## Running a hook when a field changes
 
-You may run a hook after a field changes using the `after_state_updated()` method. A field that isn't live runs its hook on the next live update, [component method](../schemas/custom-components#adding-server-methods) or submission. Calling it again adds another hook, which runs after the earlier ones. Hooks can't be removed once added.
+You may run a hook after a field changes using the `after_state_updated()` method. If the field isn't live, the hook runs on the next live update, [component method](../schemas/custom-components#adding-server-methods) or submission.
 
 <DynamicSetting language="rust" methods="after_state_updated()" expressions="none" />
 
-Later hooks see the changes earlier hooks made. Hidden and disabled fields' hooks don't run. The browser can replay a change, so keep hooks free of side effects outside the form.
+Calling it again adds another hook, which runs after the earlier ones, and hooks can't be removed once added. Hidden and disabled fields don't run their hooks. The browser can replay a change, so keep hooks free of side effects outside the form.
 
 ### Reading the value before the change
 
-You may read the field's value before the change with `context.old()`. A missing or `null` value gives you `null`:
+You may read the field's value before the change with `context.old()`:
 
 ```rust
 use filament::forms::TextInput;
@@ -97,7 +97,7 @@ TextInput::new("title")
     .partially_render_components_after_state_updated(["preview"])
 ```
 
-Keys are relative to the field's keyed container. Each leading `../` leaves one level, and a leading `/` starts from the form. To render the field itself again, pass `true` to the `partially_render_after_state_updated()` method, which combines with the other.
+Keys are relative to the field's keyed container. Each leading `../` leaves one level, and a leading `/` starts from the form. To render the field itself too, pass `true` to the `partially_render_after_state_updated()` method.
 
 <DynamicSetting language="rust" methods="partially_render_components_after_state_updated() partially_render_after_state_updated()" expressions="server" />
 

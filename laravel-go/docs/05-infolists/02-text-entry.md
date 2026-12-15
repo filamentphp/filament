@@ -120,7 +120,7 @@ infolists.NewTextEntry("status").
 	})
 ```
 
-Formatting runs on the server. Other callbacks, such as `Color()` and `Tooltip()`, still receive the original state from `ctx.EntryState()`. A formatted entry updates only when the server renders it, not by following a [browser expression](overview#showing-entries-alongside-fields). Each format method replaces any earlier one, and `FormatStateUsing(nil)` removes it.
+Other callbacks, such as `Color()` and `Tooltip()`, still receive the original state from `ctx.EntryState()`. Formatting runs on the server, so a formatted entry doesn't follow a [browser expression](overview#showing-entries-alongside-fields). Each format method replaces any earlier one, and `FormatStateUsing(nil)` removes it.
 
 <DynamicSetting language="go" methods="FormatStateUsing()" expressions="none" />
 
@@ -484,7 +484,7 @@ infolists.NewTextEntry("api_key").
 	CopyMessageDuration(1500)
 ```
 
-Use `CopyableState()` to copy a different value from the one displayed. The message defaults to “Copied”, and a blank message restores it. Copying needs a secure (HTTPS) connection. An entry with a [URL](overview#presenting-the-value) opens the link instead.
+`CopyableState()` copies a different value from the one displayed. Copying needs a secure (HTTPS) connection, and an entry with a [URL](overview#presenting-the-value) opens the link instead.
 
 <DynamicSetting language="go" methods="Copyable() CopyMessage()" expressions="browser" />
 

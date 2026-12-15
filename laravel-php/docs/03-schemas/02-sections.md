@@ -56,7 +56,7 @@ Section::make('Cart')
 
 ## Setting the heading level
 
-Sections use an `h2` heading by default. You may choose `HeadingLevel::H1` through `HeadingLevel::H6` to match the page's document outline:
+You may change the section's heading level using `headingLevel()`, from `HeadingLevel::H1` to `HeadingLevel::H6`. It's `h2` by default:
 
 ```php
 use Filament\Schemas\Components\Section;
@@ -138,11 +138,11 @@ Section::make('Cart')
 
 <DynamicSetting language="php" methods="collapsible() collapsed()" expressions="browser" />
 
-Aside sections don't collapse. Collapsing only hides content. Its fields still fill, validate and submit, so protect sensitive data with authorization instead.
+Aside sections don't collapse. A collapsed section's fields still fill, validate and submit, so collapsing doesn't protect sensitive data.
 
 ### Persisting collapsed sections in the user's browser
 
-You can remember whether the user collapsed a section in local storage using the `persistCollapsed()` method, so it stays that way when they reload the page. The section needs a `key()`, which identifies it within the panel and page:
+You may remember whether the user collapsed a section in local storage using `persistCollapsed()`, so it stays that way when they reload the page. The section needs a `key()`:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -163,7 +163,7 @@ Inside a repeater, the key includes the item's key, so only persist a choice per
 
 ## Compact section styling
 
-When nesting sections, you can use a more compact styling:
+When nesting sections, you may use `compact()` for a more compact styling:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -182,7 +182,7 @@ Section::make('Rate limiting')
 
 ## Secondary section styling
 
-By default, sections have a contrasting background color, which makes them stand out against a gray background. Secondary styling gives the section a less contrasting background, which suits a section nested inside another section:
+You may use `secondary()` to give a section a less contrasting background, which suits a section nested inside another section:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -301,7 +301,7 @@ Section::make()
 
 <DynamicSetting language="php" methods="label()" expressions="browser" />
 
-Each of these positions accepts an array, a `Schema` or a callback returning either. Calling the method again replaces that position. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `afterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
+Each of these positions accepts an array, a `Schema` or a callback returning either. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `afterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
 
 ## Using grid columns within a section
 

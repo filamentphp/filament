@@ -52,7 +52,7 @@ A field's name is its [state path](../schemas/overview#nesting-state) relative t
 
 ## Filling a form
 
-You may load the form's initial values each time the page renders, such as a record's attributes, using the `fillUsing()` method. The callback returns an array nested by state path, or `null`:
+You may load the form's initial values, such as a record's attributes, using the `fillUsing()` method. It runs each time the page renders and returns an array nested by state path, or `null`:
 
 ```php
 use Filament\Forms\Components\Form;
@@ -61,15 +61,13 @@ Form::make('settings')
     ->fillUsing(static fn (): array => ['site_name' => 'Acme Inc.']);
 ```
 
-Fields without a value there use their [default](#setting-the-default-value-of-a-field). A `null` in the fill counts as a value and replaces the default. To use the default, leave the key out.
+Fields missing from the array use their [default](#setting-the-default-value-of-a-field). A `null` value replaces the default.
 
 <DynamicSetting language="php" methods="fillUsing()" expressions="none" />
 
-Each field converts its filled value to the type its React component sends back, so a text input's integer becomes text. When a dynamic section adds a field, [persistence](persistence#mapping-allowed-attributes) checks the record for a stored value before using the default.
-
 ### Changing a field's filled value
 
-You may transform a loaded value or default using the field's `fillUsing()` method. It receives the raw value as `$state`, before the field normalizes it for the browser:
+You may transform a field's loaded value or default using its `fillUsing()` method, which receives the value as `$state`:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -78,11 +76,11 @@ TextInput::make('slug')
     ->fillUsing(static fn (?string $state): string => strtolower(trim($state ?? '')));
 ```
 
-It also runs for defaults filled later, such as the fields of a new repeater item, but not for values from the browser or hooks. Return the transformed value instead of setting it.
+It doesn't run for values from the browser or hooks.
 
 <DynamicSetting language="php" methods="fillUsing()" expressions="none" />
 
-Fields fill in schema order, so a callback that reads a sibling sees its transformed value only if the sibling comes first.
+Fields fill in schema order, so a callback sees a sibling's transformed value only if the sibling comes first.
 
 ## Submitting a form
 
@@ -102,9 +100,9 @@ Form::make('settings')
 > [!WARNING]
 > The submitted values come from the browser, so check what the user may change from the request, as [authorizing users](../security/authorizing-users) explains.
 
-Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler. The form then shows the values that `fillUsing()` loads.
+After the handler runs, the form shows the values that `fillUsing()` loads.
 
-An empty text input or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty array. Map `$data` to your application's types yourself.
+An empty text input or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty array.
 
 You may request `array $arguments` to read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser.
 
@@ -139,7 +137,7 @@ Form::make('settings')
 
 <DynamicSetting language="php" methods="submitActionLabel()" expressions="server" />
 
-The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. Pass `null` to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+A callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass `null` to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
 
 ## Setting a field's label
 
@@ -266,9 +264,7 @@ TextInput::make('site_name')
     ->default('Acme Inc.');
 ```
 
-Fields with items, such as repeaters, don't accept a default yet.
-
-To show an existing [file upload](file-upload), fill the form with an authorized application ID.
+A [repeater](repeater#setting-default-items) takes its starting items. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
 ## Validating fields
 
@@ -283,7 +279,7 @@ TextInput::make('site_name')
     ->required();
 ```
 
-Each field also validates its own value, such as a text input's `maxLength()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
+Each field also validates its own settings, such as a text input's `maxLength()` or a select's options.
 
 The [validation](11-validation.md) page lists every validation rule method, such as `in()`, `unique()` and `requiredIf()`.
 
@@ -314,9 +310,9 @@ TextInput::make('username')
     ->rules(['alpha_dash']);
 ```
 
-Each field shows its first failure and stops checking further rules. Put inexpensive rules before database rules to avoid unnecessary queries. Calling `rules()` again adds to the earlier rules, and `rule()` adds one. Both take a `$condition` as their second argument.
+A field stops at its first failing rule, so put database rules last. Calling `rules()` again adds to the earlier rules, `rule()` adds one, and both take a `$condition` as their second argument.
 
-The `rules()` method also takes a callback, which works out the rules when the form validates. Use one for rules that depend on other fields:
+You may pass a callback to `rules()` for rules that depend on other fields:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -328,18 +324,18 @@ TextInput::make('seats')
 
 <DynamicSetting language="php" methods="rules()" expressions="none" />
 
-A rule that names another field, such as `same:email` or `required_if:plan,team`, reads it relative to the object holding the field, as `Get` does. Inside a [repeater](repeater) item, `same:email` reads the item's `email`, not the form's. Use `../` to go up a level, or a leading `/` to start from the form, as [comparing with other fields](validation#comparing-with-other-fields) explains. Rule objects, such as `Rule::when()`, don't read paths this way; read the field with `Get` in a `rules()` callback instead.
+A rule that names another field, such as `same:email`, reads it relative to the object holding the field, as `Get` does, so inside a [repeater](repeater) item it reads the item's `email`. Use `../` or a leading `/` to read outside it, as [comparing with other fields](validation#comparing-with-other-fields) explains. Rule objects, such as `Rule::when()`, don't read paths this way, so use `Get` in a `rules()` callback instead.
 
-Rules read values after each field's built-in conversion, such as an empty text input to `null`, and before any `submitUsing()` callback. They include fields left out of the submission with `submitted(false)`. A disabled field or one hidden by a fixed value or callback contributes its protected server value. A field hidden by an expression retains the browser's value. A repeater inside the object holds its items as an array keyed by item key, not as a list.
+Rules see each field's converted value, such as `null` for an empty text input, before `submitUsing()` runs. They include fields left out with `submitted(false)`. A disabled field, or one hidden by a fixed value or callback, gives its server value. A repeater gives its items as an array keyed by item key, not as a list.
 
 > [!WARNING]
 > Rules see values from the browser. Scope database rules such as `exists()` and `unique()` to the records the user may access, as [authorizing users](../security/authorizing-users#validating-with-the-database) explains.
 
-Laravel exclusion rules, such as `exclude_if`, run first and omit the field from the submit handler and its submission transform. They don't remove it from the rendered form.
+Exclusion rules, such as `exclude_if`, leave the field out of the submit handler's `$data`, not out of the form.
 
 ### Changing how messages name a field
 
-You may change how validation messages name the field, without changing its label, using the `validationAttribute()` method. It names the field in its built-in messages and its rules' messages:
+You may change how validation messages name the field, without changing its label, using the `validationAttribute()` method:
 
 <DynamicSetting language="php" methods="validationAttribute()" expressions="server" />
 
@@ -388,7 +384,7 @@ TextInput::make('token')
     ->rules(['min:10']);
 ```
 
-`validated(false)` can't skip validation of a submitted browser value. [Disabled](#disabling-a-field) and [hidden](#hiding-a-field) fields skip validation by default. If you opt into submitting them, Filament validates browser values but normally skips protected server values. [File uploads](file-upload) also validate submitted server values because access can change. A repeater that skips validation skips the fields inside its items too.
+`validated(false)` can't skip validating a value the browser submits. [Disabled](#disabling-a-field) and [hidden](#hiding-a-field) fields skip validation, unless they submit the browser's value or are [file uploads](file-upload) that submit their server value.
 
 ## Disabling a field
 
@@ -403,7 +399,7 @@ TextInput::make('site_name')
     ->disabled();
 ```
 
-A disabled field keeps its initial value, or its default when the fill has none. It isn't submitted, its hook doesn't run, and a method can't change it.
+A disabled field keeps its initial value. It isn't submitted, its hook doesn't run, and a method can't change it.
 
 You may submit a disabled field anyway using the `submittedWhenDisabled()` method. The submit handler then receives the value the server has for it, not the browser's:
 
@@ -417,7 +413,7 @@ TextInput::make('slug')
     ->submittedWhenDisabled();
 ```
 
-Don't disable a field based on its own value, since restoring its server value can reverse the decision. Read another field or the request instead.
+Don't disable a field based on its own value. Read another field or the request instead.
 
 ## Hiding a field
 
@@ -433,7 +429,7 @@ TextInput::make('company_name')
     ->visible(Expression::state('type')->is('company'));
 ```
 
-A hidden field isn't validated or submitted, its hook doesn't run, and its methods can't be called. It keeps its place, so it shows there again. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a callback.
+A hidden field isn't validated or submitted, its hook doesn't run, and its methods can't be called. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a callback.
 
 You may submit a hidden field anyway using the `submittedWhenHidden()` method:
 
@@ -448,13 +444,13 @@ TextInput::make('company_name')
     ->submittedWhenHidden();
 ```
 
-A field hidden by a fixed value or a callback submits the value the server has for it, as a disabled field does. A field that an expression hides submits the browser's value, which is validated. A field that is both hidden and disabled needs both methods, and a [repeater](repeater) that opts in submits the fields inside its items too.
+A field hidden by a fixed value or a callback submits the value the server has for it, and one that an expression hides submits the browser's value. A field that is both hidden and disabled needs both methods.
 
 ## Changing a field's submitted value
 
 <DynamicSetting language="php" methods="submitUsing()" expressions="none" />
 
-You may transform a field's value before the submit handler receives it using the `submitUsing()` method, such as to hash a password. It runs only when the form saves, after validation and the field's built-in submitted-value conversion. Calling it again replaces the previous callback:
+You may transform a field's value before the submit handler receives it using the `submitUsing()` method, such as to hash a password. It runs after validation, including when an action validates the form without saving it, so keep it free of side effects:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -534,11 +530,11 @@ TextInput::make('name')
 
 <DynamicSetting language="php" methods="aboveLabel() belowContent()" expressions="none" />
 
-The `aboveErrorMessage()` and `belowErrorMessage()` slots show only while the field has a validation error. With an [inline label](#displaying-a-fields-label-inline), `belowLabel()` sits under the label, and `aboveContent()` sits above the input.
+The `aboveErrorMessage()` and `belowErrorMessage()` slots show only while the field has a validation error.
 
 ## Adding extra HTML attributes to a field
 
-You may pass extra HTML attributes to the field's outer element using the `extraAttributes()` method, such as a text input's wrapper around its input. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored:
+You may pass extra HTML attributes to the field's outer element using the `extraAttributes()` method. The component's own attributes take precedence, except `class`, which is merged, and event handler attributes are ignored:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -581,17 +577,17 @@ Both methods take `merge: true`, as `extraAttributes()` does.
 
 ## Field callbacks
 
-Every callback, whether it works out a [setting](../schemas/expressions) or is a callback such as `fillUsing()` or a hook, requests only the arguments it needs, by name or type, in any order:
+Every callback, whether it works out a [setting](../schemas/expressions) or is a callback such as `fillUsing()` or a hook, may request these arguments by name or type, in any order:
 
 - `Context $context` is the scoped context.
 - `Request $request` is the current request. Use `#[CurrentUser]` to inject the logged-in user.
-- `$subjectType`, `$subject` and `$parentSubject`, or the [subject's](subjects) class type, expose the nearest subject separately from unvalidated state.
+- `$subjectType`, `$subject` and `$parentSubject`, or the [subject's](subjects) class type, are the nearest subject.
 - `Get $get` and `Set $set`, from `Filament\Forms`, read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.
 - `FormState $formState`, from `Filament\Forms`, is the whole form's state, read and written by absolute state path.
 - `$state` is the current field's value, and `$old`, in a [hook](live-updates#running-a-hook-when-a-field-changes), is its value before the change.
 - `$component`, or the component's class type, is the current component.
 
-Other parameters resolve through Laravel's container, including contextual attributes such as `#[Config]`. A parameter with a default may be left unresolved; an unresolved required parameter fails clearly.
+Other parameters resolve through Laravel's container, including contextual attributes such as `#[Config]`.
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -601,4 +597,4 @@ TextInput::make('slug')
     ->helperText(static fn (Get $get): string => 'Address: /' . $get('slug'));
 ```
 
-Callbacks may run several times per request, so keep them free of side effects. Only [hooks](live-updates#running-a-hook-when-a-field-changes) and component methods change the form's state; other callbacks get their own copy of it.
+Callbacks may run several times per request, so keep them free of side effects. Only [hooks](live-updates#running-a-hook-when-a-field-changes) and component methods change the form's state.

@@ -18,9 +18,9 @@ Page::new("dashboard")
         .schema([Text::new("Choose a page from the navigation to get started.")])])
 ```
 
-You do not need to create a React page for each Rust page. Filament renders the content using its shared `filament/Page` frontend page.
+Filament renders every page with its shared `filament/Page` frontend page, so you don't need to write a React page.
 
-`content()` accepts a list, which uses the default one-column layout, or a `Schema`, such as `Schema::new([...]).columns(2)`. See [configuring the layout](../schemas/overview#setting-columns). Components of different types, such as a text and a [form](../forms/overview), [share it as a tuple](../schemas/overview#sharing-a-state-path-between-fields):
+To [set the layout](../schemas/overview#setting-columns), pass a `Schema` to `content()` instead of a list, such as `Schema::new([...]).columns(2)`. Components of different types, such as a text and a [form](../forms/overview), [share a list as a tuple](../schemas/overview#sharing-a-state-path-between-fields):
 
 ```rust
 use filament::Page;
@@ -35,11 +35,9 @@ Page::new("settings")
     ))
 ```
 
-The page has no component key or methods. Its content is the root for its components' [keys](../schemas/overview#setting-component-keys).
-
 ## Defining a page in its own file
 
-Define a page in its own module with a function that returns it, such as `src/filament/pages/settings.rs`:
+To define a page in its own module, write a function that returns it, such as in `src/filament/pages/settings.rs`:
 
 ```rust
 use filament::Page;
@@ -53,7 +51,7 @@ pub fn page() -> Page {
 }
 ```
 
-Pass its result to `pages()`. You can still chain setters on it there, such as to place it in the navigation:
+Pass its result to `pages()`, alongside any other pages. You may chain more setters on it there:
 
 ```rust
 use filament::{Page, Panel};
@@ -66,11 +64,11 @@ Panel::new("admin")
     ])
 ```
 
-The panel builds the page once, when the app starts, and checks its component keys then. Keep its content independent of the current request, and use [component callbacks](../forms/overview#field-callbacks) for request-dependent content and visibility.
+The panel reads the slug and content when the app starts, to add routes and check component keys, so keep them independent of the current request. Use [component callbacks](../forms/overview#field-callbacks) for content and visibility that depend on the request.
 
 ## Customizing the page title
 
-By default, the title is the slug as a headline: `site-settings` becomes "Site Settings". Use `title()` to change it:
+The title shows in the browser tab, and is the default heading and navigation label. It defaults to the slug as a headline, so `site-settings` becomes "Site Settings". To change it, use `title()`:
 
 ```rust
 use filament::Page;
@@ -79,11 +77,9 @@ Page::new("settings")
     .title("Site settings")
 ```
 
-The title is shown in the browser tab, and is the default heading and navigation label.
-
 ## Customizing the page navigation label
 
-Use `navigation_label()` to change the page's label in the navigation without changing its title:
+To change the page's label in the navigation without changing its title, use `navigation_label()`:
 
 ```rust
 use filament::Page;
@@ -104,7 +100,7 @@ Page::new("site-settings")
 
 ## Customizing the page heading
 
-The heading at the top of the page is the title by default. Use `heading()` to change it:
+The heading at the top of the page defaults to the title. To change it, use `heading()`:
 
 ```rust
 use filament::Page;
@@ -115,7 +111,7 @@ Page::new("dashboard")
 
 ### Adding a page subheading
 
-Use `subheading()` to add text below the heading:
+To add text below the heading, use `subheading()`:
 
 ```rust
 use filament::Page;
@@ -126,7 +122,7 @@ Page::new("dashboard")
 
 ## Customizing a navigation item's icon
 
-Use `navigation_icon()` to show an icon beside the page's navigation label. It accepts a `Heroicon` or any [icon name](../../../ui/docs/10-icons.md):
+To show an icon beside the page's navigation label, use `navigation_icon()`. It accepts a `Heroicon` or any [icon name](../../../ui/docs/10-icons.md):
 
 ```rust
 use filament::{Heroicon, Page};
@@ -137,7 +133,7 @@ Page::new("dashboard")
 
 ### Switching navigation item icon when it is active
 
-Use `active_navigation_icon()` to show a different icon while the page is open:
+To show a different icon while the page is open, use `active_navigation_icon()`:
 
 ```rust
 use filament::{Heroicon, Page};
@@ -149,7 +145,7 @@ Page::new("dashboard")
 
 ## Sorting navigation items
 
-Navigation items follow the order of `pages()`. Use `navigation_sort()` to move a page. Items sort from the lowest number, and pages without a sort count as `-1`:
+To move a page in the navigation, use `navigation_sort()`. Items sort from the lowest number, and pages without a sort count as `-1`:
 
 ```rust
 use filament::Page;
@@ -160,7 +156,7 @@ Page::new("settings")
 
 ## Grouping navigation items
 
-Use `navigation_group()` to put pages under a label in the navigation. Each group opens as a dropdown of its pages:
+To put pages under a label in the navigation, use `navigation_group()`. Each group opens as a dropdown of its pages:
 
 ```rust
 use filament::{Page, Panel};
@@ -196,7 +192,7 @@ Panel::new("admin")
     ])
 ```
 
-In this example, we pass in a custom `icon()` for the groups. A page's `navigation_group()` matches a group by its label. Each `navigation_groups()` call adds its groups after those of earlier calls.
+In this example, we pass in a custom `icon()` for the groups. A page's `navigation_group()` matches a group by its label.
 
 #### Ordering navigation groups
 
@@ -239,7 +235,7 @@ Panel::new("admin")
 
 ## Disabling page navigation items
 
-Use `register_navigation(false)` to leave a page out of the navigation. It's still served at its URL, so protect it with [middleware](overview#protecting-a-panel) if needed:
+To leave a page out of the navigation, use `register_navigation(false)`. It's still served at its URL, so protect it with [middleware](overview#protecting-a-panel) if needed:
 
 ```rust
 use filament::Page;

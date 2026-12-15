@@ -63,7 +63,7 @@ Pass an empty value, such as `""`, to clear these settings.
 
 ## Setting the heading level
 
-Sections use an `h2` heading by default. You may choose `schemas.HeadingLevelH1` through `schemas.HeadingLevelH6` to match the page's document outline:
+You may change the section's heading level using `HeadingLevel()`, from `schemas.HeadingLevelH1` to `schemas.HeadingLevelH6`. It's `h2` by default:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/schemas"
@@ -154,11 +154,11 @@ schemas.NewSection("Cart").
 
 <DynamicSetting language="go" methods="Collapsible() Collapsed()" expressions="browser" />
 
-Aside sections don't collapse. Collapsing only hides content. Its fields still fill, validate and submit, so protect sensitive data with authorization instead.
+Aside sections don't collapse. A collapsed section's fields still fill, validate and submit, so collapsing doesn't protect sensitive data.
 
 ### Persisting collapsed sections in the user's browser
 
-You can remember whether the user collapsed a section in local storage using the `PersistCollapsed()` method, so it stays that way when they reload the page. The section needs a `Key()`, which identifies it within the panel and page:
+You may remember whether the user collapsed a section in local storage using `PersistCollapsed()`, so it stays that way when they reload the page. The section needs a `Key()`:
 
 ```go
 import (
@@ -182,7 +182,7 @@ Inside a repeater, the key includes the item's key, so only persist a choice per
 
 ## Compact section styling
 
-When nesting sections, you can use a more compact styling:
+When nesting sections, you may use `Compact()` for a more compact styling:
 
 ```go
 import (
@@ -203,7 +203,7 @@ schemas.NewSection("Rate limiting").
 
 ## Secondary section styling
 
-By default, sections have a contrasting background color, which makes them stand out against a gray background. Secondary styling gives the section a less contrasting background, which suits a section nested inside another section:
+You may use `Secondary()` to give a section a less contrasting background, which suits a section nested inside another section:
 
 ```go
 import (
@@ -332,7 +332,7 @@ schemas.NewSection("").
 
 <DynamicSetting language="go" methods="Label()" expressions="browser" />
 
-Each of these positions accepts components, a `*filament.Schema` or a callback returning either. Calling the method again replaces that position. Each position has a remover named after it, such as `WithoutAfterLabel()`, which removes it. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `AfterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
+Each of these positions accepts components, a `*filament.Schema` or a callback returning either. Each position has a remover, such as `WithoutAfterLabel()`. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `AfterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
 
 ## Using grid columns within a section
 

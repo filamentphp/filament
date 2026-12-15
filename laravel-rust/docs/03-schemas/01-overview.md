@@ -20,7 +20,7 @@ Filament provides these components:
 - [Sections](sections) group components under a heading.
 - [Actions](../actions/overview) navigate, run server methods or open modal editors.
 - [Infolist entries](../infolists/overview) display labelled, read-only values.
-- [Text](primes) shows a paragraph, with `Text::new("...")`. Change it with `content()`. It has the `key()`, `hidden()` and `visible()` methods a section has.
+- [Text](primes) shows a paragraph.
 - [Unordered lists](primes#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 
@@ -30,7 +30,7 @@ Schema components live in `filament::schemas`; forms and fields live in `filamen
 
 ## Setting columns
 
-Call `columns()` and `gap()` on a section, unordered list, form, repeater or custom component to arrange its immediate children. For example, `columns(2)` puts these fields side by side at viewport widths of 64rem and above. On narrower screens they stack in one column:
+Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `columns()`. With `columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:
 
 ```rust
 use filament::forms::TextInput;
@@ -45,15 +45,15 @@ Section::new("Address")
     ])
 ```
 
-Each schema starts with one column and the usual spacing. Nested schemas and named slots have independent layouts. On a repeater, these methods arrange the fields inside each item, not the list of items. `Text`, `TextInput` and `Select` don't accept a child layout.
+Nested schemas and named slots have their own layouts. On a repeater, `columns()` arranges the fields inside each item, not the items.
 
-You can also set `columns()` and `gap()` on a `filament::Schema` and pass it to `schema()`, such as `Schema::new([...]).columns(2)`. Use this approach for a page's layout or to reuse a layout. A schema doesn't add a key or state path. It inherits its [subject](../forms/subjects) unless you set `subject()` on it. Each form still owns its state and persistence independently.
+To set a page's layout, or reuse one, set `columns()` and `gap()` on a `filament::Schema`, such as `Schema::new([...]).columns(2)`, and pass it to `content()` or `schema()`. A schema doesn't add a key or state path, and it inherits its [subject](../forms/subjects) unless you set `subject()` on it.
 
-Each setting on the component overrides only the matching setting on the `Schema`, even if you call `schema()` later or return the `Schema` from a callback. For example, calling `columns(1)` on a section forces one column but keeps the schema's gap. The last call to each method wins.
+A setting on the component overrides the same setting on its `Schema`, so `columns(1)` on a section forces one column but keeps the schema's gap.
 
 ### Spanning columns at different widths
 
-Use `column_span()` on a component to set how many columns it occupies in its parent schema. You can set both counts and spans at specific breakpoints. This contact form has one column by default, two from 48rem and four from 80rem:
+To set how many columns a component spans in its parent, use `column_span()`. `columns()` and `column_span()` also accept breakpoints, so this form has one column by default, two from 48rem and four from 80rem:
 
 ```rust
 use filament::forms::{Form, TextInput};
@@ -76,21 +76,21 @@ Form::new("contact")
     ])
 ```
 
-At `Md` the email field fills its own row. At `Xl` it shares a row with both names. `column_span_full()` gives the street address a full row at every width. You can also call these methods on the form itself to set its width in the surrounding schema.
+`column_span_full()` spans every column at every width. You may also call these methods on the form itself to set its width in the schema around it.
 
-Each setting starts at one and applies from the specified viewport width until you override it at a larger breakpoint. Use `Breakpoint::Default` for all widths, `Sm` for 40rem, `Md` for 48rem, `Lg` for 64rem, `Xl` for 80rem or `TwoXl` for 96rem. A single number, such as `column_span(2)`, applies from `Lg`. A component never spans more columns than its parent has.
+The breakpoints are `Breakpoint::Default` for all widths, `Sm` for 40rem, `Md` for 48rem, `Lg` for 64rem, `Xl` for 80rem and `TwoXl` for 96rem, and each value applies until a larger breakpoint overrides it. A single number, such as `column_span(2)`, applies from `Lg`, with one column below it.
 
-Each call replaces the previous setting, including all its breakpoints. Use `columns(1)` or `column_span(1)` to reset it, or specify one at a breakpoint to switch back to a single column from that width. Both methods panic for zero counts and empty breakpoint arrays.
+Each call replaces the previous setting, including all its breakpoints.
 
 ### Adjusting the gap
 
-Use `dense(true)` to halve the usual spacing between rows and columns, or `gap(false)` to remove it. `dense(false)` and `gap(true)` undo them. The gap applies even in a single column.
+To halve the spacing between components, use `dense(true)`. To remove it, use `gap(false)`.
 
-Columns, spans and gaps take fixed values. To change the layout with form state, return a `Schema` from a [schema callback](#working-out-components-from-the-forms-state).
+Columns, spans and gaps take fixed values. To change them with the form's state, return a `Schema` from a [schema callback](#working-out-components-from-the-forms-state).
 
 ## Setting component keys
 
-A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:
+The browser uses a component's key to call its [methods](custom-components) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Its absolute key joins the keys of the keyed components around it and its own key with `.`:
 
 ```rust
 use filament::forms::{Form, TextInput};
@@ -108,11 +108,11 @@ Form::new("settings")
 - Components without a key, such as most sections, add nothing to the keys inside them.
 - The page is the root, with no key.
 
-Two components with the same absolute key couldn't be told apart, so Filament rejects them.
+Filament rejects two components with the same absolute key.
 
 ## Nesting state
 
-A field's state path says where its value lives in its form's state. It's the field's name, after the state paths of the components around it, and starts again at each form:
+A field's state path is where its value lives in its form's state. It's the field's name, after the state paths of the components around it:
 
 ```rust
 use filament::forms::{Form, TextInput};
@@ -125,11 +125,11 @@ Form::new("settings")
         .schema([TextInput::new("city")])])
 ```
 
-The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `state_path("address")`, the submit handler receives `{ "address": { "city": "York" } }`. A field's state path is its name, so fields and forms have no `state_path()`.
+The form's values, callbacks and validation errors all use state paths, so with `state_path("address")` the submit handler receives `{ "address": { "city": "York" } }`. Fields and forms have no `state_path()`.
 
-The same section also nests [read-only entries](../infolists/overview#sharing-a-subject-and-nesting-entries). A `city` entry reads `address.city` from an inherited JSON subject, even outside a form. Binding a new subject on the section or its schema makes the entry read `city` from that subject instead, without changing the field's path.
+The section also nests [read-only entries](../infolists/overview#sharing-a-subject-and-nesting-entries), so a `city` entry reads `address.city` from an inherited JSON subject, even outside a form. If you bind a new subject on the section or its schema, the entry reads `city` from that subject instead.
 
-A section can nest its fields' state without changing their keys, or have a key without nesting their state. Keys and state paths take fixed values, not callbacks or expressions.
+Keys and state paths are independent of each other, and take fixed values, not callbacks or expressions.
 
 ### Sharing a state path between fields
 
@@ -167,11 +167,11 @@ Section::new("Advanced")
     .hidden(true)
 ```
 
-A hidden component keeps its place in the schema. Filament doesn't render its content, and you can't call its methods while it's hidden.
+Filament doesn't render a hidden component's content, and you can't call its methods while it's hidden.
 
 <DynamicSetting language="rust" methods="hidden() visible()" expressions="browser" />
 
-For example, choose visibility from the current account type:
+For example, to show a section only for companies:
 
 ```rust
 use filament::Context;
@@ -205,7 +205,7 @@ Its fields keep their values, and their writing methods, such as a repeater's `a
 
 ## Working out components from the form's state
 
-The same `schema()` method on a section, unordered list or custom component accepts an array, a vector, a tuple, a `Schema`, or a closure that returns a `Vec<Component>` or a `Schema`. It doesn't accept expressions. Use a closure to work out the components from the form's state, such as different fields for each type of account:
+To work out the components of a section, unordered list or custom component from the form's state, pass a closure to `schema()`. It returns a `Vec<Component>` or a `Schema`:
 
 ```rust
 use filament::Context;
@@ -241,4 +241,4 @@ Page and form schemas take fixed components only, so put a section inside them f
 
 <DynamicSetting language="rust" methods="schema()" expressions="none" />
 
-A field that appears starts with its [default](../forms/overview#setting-the-default-value-of-a-field), or its stored attribute when editing a [persisted record](../forms/persistence#mapping-allowed-attributes). A field that disappears leaves the form's state, validation and submission. [Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept closures, resolved inside each item.
+A field that appears starts with its [default](../forms/overview#setting-the-default-value-of-a-field), or its stored attribute when editing a [persisted record](../forms/persistence#mapping-allowed-attributes), and a field that disappears leaves the form's state, validation and submission. [Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept closures, resolved inside each item.

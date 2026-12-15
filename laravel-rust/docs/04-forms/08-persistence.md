@@ -4,7 +4,9 @@ title: Model persistence
 
 ## Introduction
 
-Use `persistence()` to load and save a model's attributes from your fields and owned relationships. The `ModelPersistence` you pass names the model, and the form's `subject()` supplies the record: without one it creates a record, and with one that resolves a saved record, it updates that record. Each form saves independently, even when two forms use the same model. Use a [subject](subjects) with manual handlers for plain structs. Model persistence needs Filament's `database` feature and a Laravel database driver, such as `database-sqlite`.
+You may load and save a model's attributes from your fields and owned relationships using the `persistence()` method. The `ModelPersistence` you pass names the model, and the form's `subject()` supplies the record: without one it creates a record, and with one that resolves a saved record, it updates that record. For plain structs, use a [subject](subjects) with your own handlers.
+
+Model persistence needs Filament's `database` feature and a Laravel database driver, such as `database-sqlite`.
 
 ```rust
 use filament::forms::{Form, TextInput};
@@ -19,7 +21,7 @@ Form::new("post")
         .required(true)])
 ```
 
-The root persistence requires `authorize_using()`. Its callback receives the `Context` and an `Operation`, such as your application's `async fn authorize_post(context: Context, operation: Operation) -> laravel::Result<()>`, and grants access by returning `Ok(())` and denies it by returning an error. Filament doesn't call your policies itself. The `Operation` is `Read` when loading, and `Create`, `Update` or `Delete` for each record a submission changes. Root permission covers the record's owned relationships too.
+The root persistence requires `authorize_using()`, whose callback receives the `Context` and an `Operation`, grants access by returning `Ok(())`, and covers the record's owned relationships too. The `Operation` is `Read` when loading, and `Create`, `Update` or `Delete` for each record a submission changes.
 
 Persistence fills and submits the form, so you can't combine it with the form's `fill_using()` or `submit_using()`.
 
@@ -54,11 +56,11 @@ Form::new("post")
     }))
 ```
 
-Open this page with a query such as `/admin/posts?post=123`. The lookup and read authorization run on each request, and a missing or denied record keeps its status instead of becoming a creation form. Callbacks read the record with `context.subject::<Post>()?`, or `None` when creating.
+Open this page with a query such as `/admin/posts?post=123`. A missing or denied record keeps its status. Callbacks read the record with `context.subject::<Post>()?`, or `None` when creating.
 
 ## Mapping allowed attributes
 
-Pass a model column to a field's constructor, such as `TextInput::new(Post::title)`, to read and write that attribute. A field with a string name isn't written, even when it matches a column. Use `attribute()` when the field's name differs, such as `TextInput::new("headline").attribute(Post::title)`. A section's `state_path()` nests the form's state without changing the attribute. Filament writes only mapped fields, never the whole submitted object.
+Pass a model column to a field's constructor, such as `TextInput::new(Post::title)`, to read and write that attribute. A field with a string name isn't written, even when it matches a column. Use `attribute()` when the field's name differs, such as `TextInput::new("headline").attribute(Post::title)`. A section's `state_path()` doesn't change the attribute, and Filament writes only mapped fields.
 
 When a schema callback adds a field, the field starts with the record's stored value, or its default for a new record. Use `submitted(false)` to load a field without writing it.
 
@@ -239,7 +241,7 @@ ModelPersistence::<Post>::new()
     })
 ```
 
-The input holds every submitted value, so write only the attributes you allow.
+The input holds every submitted value, so write only the attributes you allow. `save_using()` also replaces the `value()` assignments, so apply server-controlled values yourself.
 
 ## Deleting a root record
 

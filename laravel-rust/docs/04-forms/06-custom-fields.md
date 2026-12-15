@@ -8,7 +8,7 @@ You may build your own form fields with a Rust type and a React control, includi
 
 ## Building a custom field
 
-A custom field works exactly as Filament's own do: it gets the same builders, such as `label()`, `required()`, `live()` and `after_state_updated()`, and the form handles what they set. Like a [custom component](../schemas/custom-components), it has two halves: a React component that renders it, and a Rust type that implements the `Field` trait:
+A custom field gets the same builders as a built-in field, such as `label()`, `required()` and `live()`. Pair a React component with a Rust type that implements the `Field` trait:
 
 ```rust
 use filament::Context;
@@ -84,7 +84,7 @@ An app then calls `stars(10)`, `stars(|context: Context| async move { Ok(10) })`
 
 <DynamicSetting language="rust" methods="stars()" expressions="browser" />
 
-Send each setting from `props()` with `Props::prop()`, which adds its value for the form's state. For an expression, it also adds the expression, which the browser follows as the user changes the form. Add plain values with `Props::insert()`:
+Send each setting from `props()` with `Props::prop()`, so the browser follows its expression as the user changes the form. Add plain values with `Props::insert()`:
 
 ```rust
 fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
@@ -135,23 +135,23 @@ fn validate_state<'a>(
 }
 ```
 
-Use `field.validation_message()` with a constraint key and default message so applications can customize it with `validation_messages()`. Name keys after the Laravel rule they mirror, such as `between`. `:attribute` uses `validation_attribute()` or the field label; replace other placeholders yourself. `field.required_error()` uses the `required` key.
+Use `field.validation_message()` with a key named after the Laravel rule it mirrors, such as `between`, and a default message, so applications can replace it with `validation_messages()`. Replace placeholders other than `:attribute` yourself. `field.required_error()` uses the `required` key.
 
-The field gets `rules()`, `validation_attribute()`, `validation_messages()` and `validated()` from `field_builders!`. The form runs `rules()` after `validate_state()` passes.
+The form runs the field's `rules()` after `validate_state()` passes.
 
-By default a hidden or disabled field that opts into submission skips validation of its protected server value. To check it before submission too, return `true` from `validates_protected_state()`. Use this for values whose authorization can change, such as [file uploads](file-upload).
+A hidden or disabled field that opts into submission skips validation of its protected server value. To validate it too, such as for [file uploads](file-upload) whose authorization can change, return `true` from `validates_protected_state()`.
 
 To receive files or look up file metadata, return a reference to your [upload policy](upload-policies#enabling-uploads-on-a-custom-field) from `upload_policy(&self) -> Option<&filament::Upload>`. During validation, use `context.current_upload()?` to check references for this field.
 
 ### Converting the value
 
-The `Field` trait's other methods have defaults that suit a field holding one value. You may override them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted. The submitted conversion reads the state as it was validated:
+The `Field` trait's other methods have defaults that suit a field holding one value. You may override them to hold or convert something else, resolving the field's settings from the [`Context`](overview#field-callbacks) each receives:
 
-- `default_state()` returns the value the field starts with when the form fills none, in its browser representation. `null` by default. If an app configures `fill_using()`, `browser_state()` normalizes the callback's result.
-- `browser_state()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds. It also normalizes outgoing browser state. An app's `fill_using()` runs before it for loaded values and defaults, but not for hook-written or old values.
+- `default_state()` returns the value the field starts with when the form fills none, in its browser representation. `null` by default.
+- `browser_state()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds.
 - `submitted_state()` converts the valid value to the one the submit handler receives, such as an empty text to `null`. An app's `submit_using()` runs after it.
 
-Make `browser_state()` idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `fill_using()` instead.
+Make `browser_state()` idempotent, since Filament also runs it on values already in that type.
 
 ### Supporting local repeater edits
 
@@ -176,21 +176,23 @@ fn validate(&self) -> Result<(), Vec<String>> {
 
 ## Building collection fields
 
-A field whose value is a list of items, as a [repeater](repeater)'s is, stores a `Prop<filament::Schema>` and returns a reference from `fn item_schema(&self) -> Option<&Prop<Schema>>`. Use `Prop::fixed(schema)` for fixed components or `Prop::from(|context: Context| async move { Ok(schema) })` for a callback. The callback resolves inside each item with its current values, subject, stable `item_key()` and zero-based `item_index()`. Startup checks inspect only fixed schemas. Return `Some(&self.schema)` even when the schema has no components: a present empty schema still means a collection. `None`, the default, means a scalar field.
+A field whose value is a list of items, as a [repeater](repeater)'s is, stores a `Prop<filament::Schema>` and returns a reference from `fn item_schema(&self) -> Option<&Prop<Schema>>`. `None`, the default, means a scalar field, and `Some` of an empty schema still means a collection, whose [columns](../schemas/overview#setting-columns) apply inside each item.
 
-The schema configures the components and [columns](../schemas/overview#setting-columns) inside each item, not the list of items. It holds no request-local parent or state. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DEFAULT_MAX_ITEMS_FOR_PROCESSING` items. You may change that using the `max_items_for_processing()` method every field has, such as in its constructor. It accepts a fixed number too. Its closure doesn't receive the form's state, so the user can't raise the limit.
+Use `Prop::fixed(schema)` for fixed components or `Prop::from(|context: Context| async move { Ok(schema) })` for a callback, which resolves inside each item with its values, subject, `item_key()` and zero-based `item_index()`. The form gives the items keys and submits them as a list.
+
+A collection holds at most `DEFAULT_MAX_ITEMS_FOR_PROCESSING` items. You may change that using `max_items_for_processing()`, such as in the field's constructor. Its closure doesn't receive the form's state, so the user can't raise the limit.
 
 <DynamicSetting language="rust" methods="max_items_for_processing()" expressions="none" />
 
-Each item renders as a `collection-item` node. To use your own [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component), override `fn item_kind(&self) -> &'static str` with its registered type. Filament supplies the `item` prop with the item's key. Return additional props from `item_props()`, where `context.get()` reads the item's fields. Settings among them follow their expressions in the browser, as a field's own props do.
+Each item renders as a `collection-item` with its key in the `item` prop. To use your own [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component), override `fn item_kind(&self) -> &'static str` with its registered type, and return more props from `item_props()`, where `context.get()` reads the item's fields.
 
-The built-in repeater uses `repeater-item` and supplies its own `deletable` and `cloneable` settings. A custom field with `item_identity()` must enforce its own copying rules in its methods. Neither a browser item key nor a record selector grants access to a record.
+A custom field with `item_identity()` must enforce its own copying rules in its methods, since neither a browser item key nor a record selector grants access to a record.
 
-Override `validate_item_schema()` if your renderer needs a particular number of immediate children. Filament passes the count, including hidden components, and `None` for the props when checking a fixed schema at startup. At render time it supplies the field's resolved props, once for a fixed schema even when the collection is empty, or for each dynamically resolved item schema. Return an error for an invalid configuration.
+Override `validate_item_schema()` to return an error when your renderer needs a different number of immediate children. It receives the count, including hidden components, and the field's resolved props, or `None` when checking a fixed schema at startup.
 
-By default, [targeting an item](live-updates#rendering-only-some-components-again) refreshes only that item unless a `schema()` callback builds the collection field. Return `true` from `should_render_with_item()` to always refresh the whole collection field instead, for example when you need to check the item schema against the field's current props.
+By default, [targeting an item](live-updates#rendering-only-some-components-again) refreshes only that item unless a `schema()` callback builds the collection field. Return `true` from `should_render_with_item()` to always refresh the whole collection field instead.
 
-When each item holds one field and the field's value should be a flat list of that field's values, as a [simple repeater](repeater#simple-repeaters-with-one-field)'s is, return the field's name from `simple_item()` too. The form then fills each item from one value, held under that name, and submits each item as its value.
+If each item holds one field, return its name from `simple_item()`, and the collection fills from and submits a flat list of that field's values, as a [simple repeater](repeater#simple-repeaters-with-one-field) does.
 
 ## Shipping a custom field in a package
 

@@ -23,13 +23,13 @@ Page::make('dashboard')
     ]);
 ```
 
-You do not need to create a React page for each PHP page. Filament renders the content using its shared `filament/Page` frontend page.
+Filament renders every page with its shared `filament/Page` frontend page, so you don't need to write a React page.
 
-`content()` accepts an array, which uses the default one-column layout, or a `Schema`, such as `Schema::make()->columns(2)->components([...])`. See [configuring the layout](../03-schemas/01-overview.md#setting-columns).
+To [set the layout](../03-schemas/01-overview.md#setting-columns), pass a `Schema` to `content()` instead of an array, such as `Schema::make()->columns(2)->components([...])`.
 
 ## Defining a page in its own file
 
-Extend `Page` and override its getters to define a page in its own PHP class. Routing, navigation, validation and rendering use these getters, just as they do for an inline page:
+To define a page in its own class, extend `Page` and override its getters:
 
 ```php
 namespace App\Filament\Pages;
@@ -59,7 +59,7 @@ class Settings extends Page
 }
 ```
 
-Register the class name in `pages()`. You can mix page classes and instances:
+Register the class name in `pages()`, alongside any page instances:
 
 ```php
 use App\Filament\Pages\Settings;
@@ -74,13 +74,13 @@ Panel::make('admin')
     ->register();
 ```
 
-Filament resolves page classes through Laravel's container. You can also pass `Settings::make()` with fluent setters. Overridden getters take precedence over fluent setters, unless the override calls the parent getter.
+Filament resolves page classes through Laravel's container. You may also pass `Settings::make()` with fluent setters.
 
-Keep the slug stable and `getContent()` independent of the current request: registration calls it to validate component keys, before rendering a page. Use [component callbacks](../04-forms/01-overview.md#field-callbacks) for request-dependent content and visibility.
+Registration reads the slug and content to add routes and check component keys, so keep them independent of the current request. Use [component callbacks](../04-forms/01-overview.md#field-callbacks) for content and visibility that depend on the request.
 
 ## Customizing the page title
 
-By default, the title is the slug as a headline: `site-settings` becomes "Site Settings". Use `title()` to change it:
+The title shows in the browser tab, and is the default heading and navigation label. It defaults to the slug as a headline, so `site-settings` becomes "Site Settings". To change it, use `title()`:
 
 ```php
 use Filament\Page;
@@ -89,11 +89,9 @@ Page::make('settings')
     ->title('Site settings');
 ```
 
-The title is shown in the browser tab, and is the default heading and navigation label.
-
 ## Customizing the page navigation label
 
-Use `navigationLabel()` to change the page's label in the navigation without changing its title:
+To change the page's label in the navigation without changing its title, use `navigationLabel()`:
 
 ```php
 use Filament\Page;
@@ -104,7 +102,7 @@ Page::make('settings')
 
 ## Customizing the page URL
 
-The slug is the first argument of `make()`. In a page class without a slug argument, it's the kebab-case class name: `SiteSettings` becomes `site-settings`. Override `getSlug()` to change it:
+The slug is the first argument of `make()`. A page class defaults to its class name in kebab case, so `SiteSettings` becomes `site-settings`. To change it, override `getSlug()`:
 
 ```php
 use Filament\Page;
@@ -120,7 +118,7 @@ class Settings extends Page
 
 ## Customizing the page heading
 
-The heading at the top of the page is the title by default. Use `heading()` to change it:
+The heading at the top of the page defaults to the title. To change it, use `heading()`:
 
 ```php
 use Filament\Page;
@@ -131,7 +129,7 @@ Page::make('dashboard')
 
 ### Adding a page subheading
 
-Use `subheading()` to add text below the heading:
+To add text below the heading, use `subheading()`:
 
 ```php
 use Filament\Page;
@@ -142,7 +140,7 @@ Page::make('dashboard')
 
 ## Customizing a navigation item's icon
 
-Use `navigationIcon()` to show an icon beside the page's navigation label. It accepts a `Heroicon` case or any [icon name](../../../ui/docs/10-icons.md):
+To show an icon beside the page's navigation label, use `navigationIcon()`. It accepts a `Heroicon` case or any [icon name](../../../ui/docs/10-icons.md):
 
 ```php
 use Filament\Heroicon;
@@ -154,7 +152,7 @@ Page::make('dashboard')
 
 ### Switching navigation item icon when it is active
 
-Use `activeNavigationIcon()` to show a different icon while the page is open:
+To show a different icon while the page is open, use `activeNavigationIcon()`:
 
 ```php
 use Filament\Heroicon;
@@ -167,7 +165,7 @@ Page::make('dashboard')
 
 ## Sorting navigation items
 
-Navigation items follow the order of `pages()`. Use `navigationSort()` to move a page. Items sort from the lowest number, and pages without a sort count as `-1`:
+To move a page in the navigation, use `navigationSort()`. Items sort from the lowest number, and pages without a sort count as `-1`:
 
 ```php
 use Filament\Page;
@@ -178,7 +176,7 @@ Page::make('settings')
 
 ## Grouping navigation items
 
-Use `navigationGroup()` to put pages under a label in the navigation. Each group opens as a dropdown of its pages:
+To put pages under a label in the navigation, use `navigationGroup()`. Each group opens as a dropdown of its pages:
 
 ```php
 use Filament\Page;
@@ -334,7 +332,7 @@ enum NavigationGroup implements HasIcon
 }
 ```
 
-If some pages set their group as a string instead, pass the enum class to `navigationGroups()`, so a string that matches a case's name uses that case's label, icon and position:
+If some pages set their group as a string, pass the enum class to `navigationGroups()`. A string that matches a case's name then uses that case's label, icon and position:
 
 ```php
 use Filament\Page;
@@ -358,7 +356,7 @@ Panel::make('admin')
 
 ## Disabling page navigation items
 
-Use `registerNavigation(false)` to leave a page out of the navigation. It's still served at its URL, so protect it with [middleware](01-overview.md#protecting-a-panel) if needed:
+To leave a page out of the navigation, use `registerNavigation(false)`. It's still served at its URL, so protect it with [middleware](01-overview.md#protecting-a-panel) if needed:
 
 ```php
 use Filament\Page;

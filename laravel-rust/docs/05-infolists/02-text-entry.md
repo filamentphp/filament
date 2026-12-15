@@ -107,7 +107,7 @@ TextEntry::new("status")
     })
 ```
 
-Formatting runs on the server. Other callbacks, such as `color()` and `tooltip()`, still read the original state with `context.entry_state()`. A formatted entry updates only when the server renders it, not by following a [browser expression](overview#showing-entries-alongside-fields). Each entry has one format, so `format_state_using()`, the date methods, `numeric()` and `money()` replace each other.
+Other callbacks, such as `color()` and `tooltip()`, still read the original state with `context.entry_state()`. Formatting runs on the server, so a formatted entry doesn't follow a [browser expression](overview#showing-entries-alongside-fields). Each entry has one format, so `format_state_using()`, the date methods, `numeric()` and `money()` replace each other.
 
 <DynamicSetting language="rust" methods="format_state_using()" expressions="none" />
 
@@ -463,7 +463,7 @@ TextEntry::new("api_key")
     .copy_message_duration(1500)
 ```
 
-Use `copyable_state()` to copy a different value from the one displayed. The message defaults to “Copied”, and a blank message restores it. Copying needs a secure (HTTPS) connection. An entry with a [URL](overview#presenting-the-value) opens the link instead.
+`copyable_state()` copies a different value from the one displayed. Copying needs a secure (HTTPS) connection, and an entry with a [URL](overview#presenting-the-value) opens the link instead.
 
 <DynamicSetting language="rust" methods="copyable() copy_message()" expressions="browser" />
 

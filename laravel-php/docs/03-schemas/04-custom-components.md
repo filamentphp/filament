@@ -8,7 +8,7 @@ You may build your own schema components with a PHP class and a React renderer.
 
 ## Building custom components
 
-Extend `Component`, return the frontend type from `getType()`, and return its props from `getProps()`. Filament owns the key, visibility and child schema for built-in and custom components alike:
+Extend `Component`, and return the type of its React renderer from `getType()` and its props from `getProps()`:
 
 ```php
 use Filament\Context;
@@ -28,11 +28,11 @@ class StatusCard extends Component
 }
 ```
 
-Resolve your component through Laravel's container, for example `app(StatusCard::class)->key('status')`, then add it to a schema. Register its React renderer through the [shared frontend component registry](../../../ui/docs/03-custom-components.md).
+Create it with `app(StatusCard::class)` and add it to a schema. It has the other components' settings, such as `key()`, `hidden()` and `schema()`. Register its React renderer under the same type, as the [UI documentation](../../../ui/docs/03-custom-components.md) explains.
 
 ### Following expressions
 
-Use `Context::prop()` in `getProps()` to resolve a setting and register its [expression](05-expressions.md) for the browser. Calling `evaluate()` alone resolves an expression only on the server:
+To let a prop follow an [expression](05-expressions.md) in the browser, resolve it with `$context->prop()` in `getProps()`. `evaluate()` resolves an expression only on the server:
 
 ```php
 use Filament\Context;
@@ -61,7 +61,7 @@ class ContactStatus extends Component
 
 ### Owning separately mounted content
 
-Any keyed component can own a named surface. Use `surface()` to register a modal or slideover without a hidden button:
+You may give a keyed component a named surface, a modal or slideover without a button, using `surface()`. Unlike a slot, a surface is mounted separately, and its forms have their own drafts:
 
 ```php
 use Filament\Schemas\Components\Text;
@@ -74,23 +74,21 @@ app(StatusCard::class)
         ->schema([Text::make('The site is ready to publish.')]));
 ```
 
-This uses the `StatusCard` class above. Its React renderer opens the content with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Calling `surface()` again with the same name replaces its configuration; passing `null` removes it. A surface is not an ordinary child or named slot: it has a separately mounted instance and, if it contains explicit forms, isolated form drafts.
+Its React renderer opens the surface with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). A name starts with an ASCII letter and contains only ASCII letters, digits, underscores and hyphens. Pass `null` to remove a surface. Its owner can't register methods named `prepareSurface`, `readSurface`, `surface` or `applySurface`.
 
-For a modal editor, call `schema()` on a [writing action](../06-actions/01-overview.md#collecting-input-before-running-an-action). Filament creates an isolated form and passes its validated data to the action. Use `fillForm()` to set opening values. Without an operation, the action displays the schema as read-only content.
+To edit data in a modal, give a [writing action](../06-actions/01-overview.md#collecting-input-before-running-an-action) a `schema()` instead. For more control, give the surface a `schema()` with its own forms, as [editing an isolated draft in a modal](../06-actions/02-modals.md#editing-an-isolated-draft-in-a-modal) explains.
 
-For more control, a surface accepts an array, a `Schema` or a read-only callback in the owner's context with captured mount `$arguments`. Place fields inside a form, load values with its fill callback and use `applyUsing()` to pass validated data to the immediate owner. See [editing an isolated draft](../06-actions/02-modals.md#editing-an-isolated-draft-in-a-modal) for callback scopes, footer actions, discard guards and persistence boundaries.
-
-Ordinary rerenders preserve open instances. Change the surface's explicit `key('version')` when replacing it must invalidate existing instances. Removing its owner also disposes its descendants, but browser cancellation cannot roll back server side effects. `lazy(false)` serializes content, including explicit forms: it exposes last-rendered snapshots in the payload and opens without a preparation request, not with a fresh server read. A modal without a body schema prepares during rendering by default; body schemas and callbacks remain lazy unless configured otherwise. Only modal and slideover presentations are implemented, not routed layers, dropdowns or a generic presentation registry.
+Open surfaces stay open when the page renders again. To replace open instances when the content changes, change the surface's `key()`. `lazy(false)` sends the content, including its forms' values, with the page instead of loading it when the surface opens.
 
 ### Validating custom configuration
 
-Override `validate(): void` to reject invalid configuration with a `LogicException`. Filament calls it at startup and when resolving components, including before form defaults are available. Use `validateFixedSchema(): void` for startup-only checks. Neither method should evaluate request callbacks.
+You may reject invalid configuration by overriding `validate()` and throwing a `LogicException`. Filament calls it at startup and when it resolves components, so it shouldn't run request callbacks. Use `validateFixedSchema()` for checks that only run at startup.
 
-`hasDynamicSchema()` tells you whether `schema()` takes its children from a callback. If a check depends on the resolved children, perform it at render time too. For example, override `validateItemSchema(int $componentCount, array $props): void` to check each item's immediate component count against the collection's resolved props.
+`hasDynamicSchema()` tells you whether `schema()` takes its components from a callback. A check of those components must also run when the component renders.
 
 ### Displaying read-only items
 
-Implement `HasDisplayItems` to repeat your component's `schema()` for each subject. Return the frontend type of the wrapper around each item's children from `getItemType()`. Register both types with the [component registry](../../../ui/docs/03-custom-components.md):
+Implement `HasDisplayItems` to repeat your component's `schema()` for each item. Return the type of the wrapper around each item's children from `getItemType()`, and register a [React renderer](../../../ui/docs/03-custom-components.md) for both types:
 
 ```php
 use Filament\Context;
@@ -124,15 +122,17 @@ app(MemberDirectory::class)
     ->schema([TextEntry::make('name')]);
 ```
 
-Use unique, stable integer or string keys. Each array or object becomes the item's `$subject`. The schema callback can read the keyed collection as `$state`, the original key using `$context->getItemKey()` and the zero-based position using `$context->getItemIndex()`. Only the rendered children and an opaque key reach the browser, not the original key or subject. Authorize the source data before returning it.
+Give each item a unique, stable integer or string key. Each array or object becomes its children's `$subject`, and callbacks can read its key using `$context->getItemKey()` and its position using `$context->getItemIndex()`. Only the rendered children reach the browser, not the keys or subjects, so authorize the data before returning it.
 
-To preview a collection field instead, return `DisplayItems::fromState($context, 'members')`. The path is relative to the current form container. Use `../members` for the parent or `/members` for the form root. This enables [previewing](../infolists/repeatable-entry#previewing-a-repeater) inside the items without setting `fromState()` on the surrounding schema. Filament follows the visible collection's keys and order and refreshes the rows after structural changes. Only declared fields sent to the browser supply direct preview values. Browser input does not become the subject.
+Item schemas can't contain fields, forms, actions, action groups, surfaces, persistence relationships or component methods. Named slots on the component render once, outside the items.
 
-Both factories accept `limit:` (default `100`). Exceeding it throws a `LogicException`. Item schemas cannot contain fields, forms, actions, action groups, surfaces, persistence relationships or component methods. Named slots on the collection itself render once outside the items.
+To [preview](../infolists/repeatable-entry#previewing-a-repeater) a collection field instead, return `DisplayItems::fromState($context, 'members')`. The path is relative to the current form container, so use `../members` for its parent or `/members` for the form root. The rows follow the collection as the user changes it, and only fields sent to the browser supply their values.
+
+Both factories accept a `limit:`, `100` by default, and throw a `LogicException` beyond it. To check each item's number of immediate components against the props, override `validateItemSchema(int $componentCount, array $props)`.
 
 ### Adding server methods
 
-Register named methods with `methods()`. Reading methods get an isolated state copy and return only a result. A writing method runs pending field hooks first, sends its state changes back and renders the form again:
+You may add methods that the React renderer calls on the server using `methods()`. A `Method::make()` only reads the form's state and returns a result. A `Method::write()` changes the form's state, after the hooks of the user's pending changes run, and renders the form again:
 
 ```php
 use Filament\Context;
@@ -149,6 +149,7 @@ app(StatusCard::class)
     ]);
 ```
 
-Place this component inside a form with a `name` field to read and update that field. The shared frontend calls its methods through the page's POST methods URL. Hidden components' methods return `404`; disabled components' writing methods return `403`, while reading methods remain available. Methods outside forms have no form state, and writes there do not update other components.
+Inside a form with a `name` field, these methods read and update that field. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`. Its React renderer calls a writing method with `useComponentMethod()`'s `write()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method) explains.
 
-Validate arguments with Laravel validation and authorize every action using the request, not browser state. Only registered names are callable; PHP getters and other public methods are not exposed automatically.
+> [!WARNING]
+> The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../07-security/01-authorizing-users.md) explains. Only the methods you register are callable.

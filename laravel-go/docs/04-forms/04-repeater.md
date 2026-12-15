@@ -69,7 +69,7 @@ forms.NewRepeater("contacts").
 	})
 ```
 
-In the callback, `ctx.Get()` reads fields inside the current item, and `ctx.ItemKey()` and `ctx.ItemIndex()` return the item's key and zero-based position. Return a `*filament.Schema` to vary the columns or gap by item. A newly appearing field uses its default when it has no value. Callbacks don't run during startup checks. Keep the callback read-only, since users can select branches through browser state.
+In the callback, `ctx.Get()` reads fields inside the current item, and `ctx.ItemKey()` and `ctx.ItemIndex()` return the item's key and zero-based position. Return a `*filament.Schema` to vary the columns or gap by item. Keep the callback read-only, since users choose the fields through browser state.
 
 <DynamicSetting language="go" methods="Schema()" expressions="none" />
 
@@ -155,7 +155,7 @@ forms.NewRepeater("members").
 
 <DynamicSetting language="go" methods="Addable()" expressions="browser" />
 
-`Addable()`, `Deletable()`, `Cloneable()` and `Reorderable()` control the repeater's buttons, and the server checks them again when a button sends a request. A disabled repeater refuses every change. These settings don't limit what the form submits, so use [`MinItems()` and `MaxItems()`](#number-of-items-validation) or validate the submitted items when a rule must hold for the saved data.
+`Addable()`, `Deletable()`, `Cloneable()` and `Reorderable()` control the repeater's buttons, not what the form submits. To enforce a rule on the saved items, use [`MinItems()` and `MaxItems()`](#number-of-items-validation) or validation.
 
 ### Adding items between others
 
@@ -202,7 +202,7 @@ forms.NewRepeater("members").
 
 <DynamicSetting language="go" methods="Deletable()" expressions="browser" />
 
-`Deletable()` is worked out for each item, inside it, so `ctx.Get()` reads the item's own fields:
+`Deletable()` is evaluated for each item, so `ctx.Get()` reads that item's fields:
 
 ```go
 import (
@@ -222,7 +222,7 @@ forms.NewRepeater("members").
 
 ## Reordering items
 
-Items can be reordered by dragging their handle. Keyboard users can focus the handle, press Space to pick the item up, move it with the arrow keys and press Space again to drop it. Each item also has visually hidden move buttons for screen readers. To show them, enable [reordering with buttons](#reordering-items-with-buttons).
+Each item has a handle to drag it to a new position, which also works with the keyboard. Each item also has move buttons for screen readers, which [reordering with buttons](#reordering-items-with-buttons) shows.
 
 ### Preventing the user from reordering items
 
@@ -281,7 +281,7 @@ forms.NewRepeater("members").
 
 <DynamicSetting language="go" methods="ReorderableWithDragAndDrop()" expressions="browser" />
 
-This also removes the visually hidden move buttons. Visible move buttons from `ReorderableWithButtons()` remain. Use `Reorderable(false)` to prevent all reordering.
+This also removes the move buttons for screen readers, but not those from `ReorderableWithButtons()`. To prevent all reordering, use `Reorderable(false)`.
 
 ## Collapsing items
 
@@ -300,7 +300,7 @@ forms.NewRepeater("qualifications").
 	Collapsible(true)
 ```
 
-You may also collapse all items by default, which makes them collapsible unless you call `Collapsible()`:
+You may also collapse all items by default, which makes them collapsible too:
 
 ```go
 import (
@@ -317,7 +317,7 @@ forms.NewRepeater("qualifications").
 
 <DynamicSetting language="go" methods="Collapsible() Collapsed()" expressions="browser" />
 
-Collapsing happens in the browser without a request. Collapsed items keep their fields in the form, so they are still validated and submitted.
+Collapsed items are still validated and submitted.
 
 ## Cloning items
 
@@ -338,7 +338,7 @@ forms.NewRepeater("qualifications").
 
 <DynamicSetting language="go" methods="Cloneable()" expressions="browser" />
 
-Like `Deletable()`, `Cloneable()` is worked out for each item. Items of a [relationship](#integrating-with-an-eloquent-relationship) can't be cloned, and direct clone requests for them fail with `403`.
+Like `Deletable()`, `Cloneable()` is evaluated for each item. Items of a [relationship](#integrating-with-an-eloquent-relationship) can't be cloned.
 
 ## Integrating with an Eloquent relationship
 
@@ -360,7 +360,7 @@ forms.NewRepeater("comments").
 	})
 ```
 
-Permission to persist the main record covers its owned relationships. Each item carries its record in `_record`, separately from its browser key. Treat `_record` as untrusted input; Filament resolves it through the relationship. If a hook switches an item to a different record, replace the whole item, since changing only `_record` could save its other values to the wrong record.
+Permission to save the main record covers the relationship. Each item holds its record's key in `_record`, which is untrusted input, so Filament looks it up through the relationship. If a hook switches an item to a different record, replace the whole item, since changing only `_record` could save its other values to the wrong record.
 
 > [!WARNING]
 > Removing an existing item deletes its record when the form is saved. Submitting an empty list deletes all the relationship's records.
@@ -630,7 +630,7 @@ forms.NewRepeater("comments").
 	})
 ```
 
-Unlike `ModifyQueryUsing()`, a record it removes stays in the query, but removing items only deletes the records it returns. Two repeaters can split one relationship this way.
+Saving only deletes removed items whose records this callback returns, so two repeaters can split one relationship between them.
 
 ## Grid layout
 
@@ -713,7 +713,7 @@ forms.NewRepeater("invitations").
 		Required(true))
 ```
 
-Instead of a list of maps, simple repeaters fill and submit a flat list of values, such as `[]any{"dan@example.com", "ryan@example.com"}`, which the submit handler may receive in a `[]string` field. Inside an item, the value is still under the field's name, so `ctx.Get("email")` reads it, errors show at `invitations.<item key>.email`, and a hook sets the items as `[]any{map[string]any{"email": "dan@example.com"}}`.
+Simple repeaters fill and submit a flat list of values, such as `[]any{"dan@example.com", "ryan@example.com"}`, which the submit handler may receive in a `[]string` field. Inside an item, the value keeps the field's name, so `ctx.Get("email")` reads it and a hook sets the items as `[]any{map[string]any{"email": "dan@example.com"}}`.
 
 `Simple()` and `Schema()` replace each other. A simple repeater can't use a relationship.
 
@@ -733,7 +733,9 @@ forms.NewTextInput("name").
 	})
 ```
 
-For example, the `name` field in item `abc` of `members` has the state path `members.abc.name`. In `ctx.State`, a repeater's value is `filament.Items`, which keeps the items in order, since Go maps have none, and browser expressions see its ordered list of keys. Item keys identify items in the browser, not records, so never use them for authorization.
+In `ctx.State`, a repeater's value is `filament.Items`, which holds its items in order, each with its key, such as `abc` in `members.abc.name`. Browser expressions see its ordered list of keys.
+
+Item keys identify items in the browser, not records, so never use them for authorization.
 
 Any component inside an item can read the nearest repeater from `filament.Context`. `ParentRepeater()` returns the repeater, `ParentRepeaterStatePath()` its state path, and `ParentRepeaterItemKey()` and `ParentRepeaterItemIndex()` the item that holds the component. Outside a repeater, they return `nil`, `""`, `""` and `-1`:
 
@@ -911,7 +913,7 @@ An item's own choices stay enabled. This method also enables `Distinct()` and `L
 
 ## Limiting item processing
 
-Each repeater processes at most 100 items, `filament.DefaultMaxItemsForProcessing`, and the form at most 500 items across all its repeaters, `filament.DefaultFormMaxItemsForProcessing`. You may change a repeater's limit using `MaxItemsForProcessing()`:
+Each repeater processes at most 100 items, `filament.DefaultMaxItemsForProcessing`, and the form at most 500 items across all its repeaters, `filament.DefaultFormMaxItemsForProcessing`. You may change a repeater's limit using `MaxItemsForProcessing()`, and the form's using the form's method of the same name:
 
 ```go
 import (
@@ -929,11 +931,11 @@ forms.NewRepeater("members").
 
 <DynamicSetting language="go" methods="MaxItemsForProcessing()" expressions="none" />
 
-Browser state above a limit gets an HTTP 422 response, and adding or cloning past it changes nothing. Its callback receives the request but no form state, so a browser can't choose its own limit. Use `MaxItems()` for business rules. The form's own `MaxItemsForProcessing()` changes the form's limit, and a form filled, or set by a hook, with more items than a limit fails the request, naming the field.
+A request with more items than a limit fails with a `422` response. The callback receives the request but not the form's state, so a browser can't choose its own limit. Use `MaxItems()` for business rules.
 
 ## Editing items without a request
 
-In a fixed form, the browser adds, inserts, clones, deletes and reorders items without a request. Validation and saving still run on the server. Local edits follow the same [hook timing](live-updates#running-a-hook-when-a-field-changes) as other non-live changes, so set `Live(true)` on the repeater if its `AfterStateUpdated()` hook must run immediately.
+In a fixed form, the browser adds, inserts, clones, deletes and reorders items without a request. These edits follow the same [hook timing](live-updates#running-a-hook-when-a-field-changes) as other non-live changes, so set `Live(true)` on the repeater if its `AfterStateUpdated()` hook must run immediately.
 
 Filament falls back to requests for a repeater when an edit depends on the server:
 
@@ -941,7 +943,7 @@ Filament falls back to requests for a repeater when an edit depends on the serve
 - A default callback or `FillUsing()` on a field inside the items makes adding request the server.
 - A [custom field](custom-fields) without reusable rendering, a server search, a relationship or `FillUsing()` on the repeater makes adding and cloning request the server.
 
-The page includes an example of each item even when the repeater starts empty, so keep item defaults and options suitable for the browser.
+The page sends an example item to the browser even when the repeater is empty, so don't put protected information in item defaults or options.
 
 ## Customizing the repeater item actions
 
@@ -1001,7 +1003,7 @@ forms.NewRepeater("members").
 	})
 ```
 
-Confirming removes the item from the draft. It doesn't submit the form or delete a related record until the form is saved. Modal text is sent to the browser with the page, so don't put protected information in it.
+Confirming removes the item from the form, and its related record is deleted only when the form is saved. Modal text is sent to the browser with the page, so don't put protected information in it.
 
 The `CollapseAction()`, `CollapseAllAction()`, `ExpandAction()` and `ExpandAllAction()` methods don't support confirmation modals, as their buttons don't make a request. Completing a drag that changes the order runs `ReorderAction()`, which does.
 
@@ -1040,6 +1042,6 @@ forms.NewRepeater("members").
 	})
 ```
 
-Each action runs in its item. `ctx.ParentRepeaterItemState()` validates that item's fields and returns its submitted data. If the item isn't valid, it returns an error that stops the action with a `422`, and the errors show on the item's fields.
+Each action runs in its item. `ctx.ParentRepeaterItemState()` validates that item's fields and returns its submitted data. If the item isn't valid, it returns an error that stops the action, and the errors show on the item's fields.
 
 To read the item's submitted data without validating it, use `ctx.ParentRepeaterItemStateSnapshot()`. To change the item's fields, use `ctx.Get()` and `ctx.Set()`, which are relative to the item.

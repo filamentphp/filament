@@ -47,7 +47,7 @@ Section::new("Cart")
 
 ## Setting the heading level
 
-Sections use an `h2` heading by default. You may choose `HeadingLevel::H1` through `HeadingLevel::H6` to match the page's document outline:
+You may change the section's heading level using `heading_level()`, from `HeadingLevel::H1` to `HeadingLevel::H6`. It's `h2` by default:
 
 ```rust
 use filament::schemas::{HeadingLevel, Section};
@@ -118,11 +118,11 @@ Section::new("Cart")
 
 <DynamicSetting language="rust" methods="collapsible() collapsed()" expressions="browser" />
 
-Aside sections don't collapse. Collapsing only hides content. Its fields still fill, validate and submit, so protect sensitive data with authorization instead.
+Aside sections don't collapse. A collapsed section's fields still fill, validate and submit, so collapsing doesn't protect sensitive data.
 
 ### Persisting collapsed sections in the user's browser
 
-You can remember whether the user collapsed a section in local storage using the `persist_collapsed()` method, so it stays that way when they reload the page. The section needs a `key()`, which identifies it within the panel and page:
+You may remember whether the user collapsed a section in local storage using `persist_collapsed()`, so it stays that way when they reload the page. The section needs a `key()`:
 
 ```rust
 use filament::forms::TextInput;
@@ -141,7 +141,7 @@ Inside a repeater, the key includes the item's key, so only persist a choice per
 
 ## Compact section styling
 
-When nesting sections, you can use a more compact styling:
+When nesting sections, you may use `compact()` for a more compact styling:
 
 ```rust
 use filament::forms::TextInput;
@@ -157,7 +157,7 @@ Section::new("Rate limiting")
 
 ## Secondary section styling
 
-By default, sections have a contrasting background color, which makes them stand out against a gray background. Secondary styling gives the section a less contrasting background, which suits a section nested inside another section:
+You may use `secondary()` to give a section a less contrasting background, which suits a section nested inside another section:
 
 ```rust
 use filament::forms::TextInput;
@@ -248,7 +248,7 @@ Section::new("")
 
 <DynamicSetting language="rust" methods="label()" expressions="browser" />
 
-Each of these positions accepts components, a `Schema` or a callback returning either. Calling the method again replaces that position. Each position has a remover named after it, such as `without_after_label()`, which removes it. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `after_header()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
+Each of these positions accepts components, a `Schema` or a callback returning either. Each position has a remover, such as `without_after_label()`. The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `after_header()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
 
 ## Using grid columns within a section
 

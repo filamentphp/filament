@@ -32,7 +32,7 @@ FileUpload::make('attachment')
 
 <DynamicSetting language="php" methods="disk() directory() visibility()" expressions="none" />
 
-Filament never deletes stored files. Your application owns cleanup of files that are replaced or removed.
+Filament never deletes stored files, including those that are replaced or removed.
 
 ## Uploading multiple files
 
@@ -97,7 +97,9 @@ Names come from the browser. Escape them when you display them, and never use th
 
 ## Showing existing files
 
-Stored paths the form is filled with, from its record, `fillUsing()` or `default()`, are shown and submitted unchanged without a policy. Filament never trusts file values from the browser, so these callbacks must not copy them from the request. IDs returned by `saveUploadedFileUsing()` are also submitted unchanged, but like any other value, they only show once the policy's [`resolveExistingUsing()` method](11-upload-policies.md#resolving-existing-files) authorizes them.
+The stored paths a form is filled with, from its record, `fillUsing()` or `default()`, are shown and submitted unchanged. Filament never trusts file values from the browser, so don't copy them from the request.
+
+IDs returned by `saveUploadedFileUsing()` are also submitted unchanged, but like any other value, they only show once the policy's [`resolveExistingUsing()` method](11-upload-policies.md#resolving-existing-files) authorizes them.
 
 ## Avatar mode
 
@@ -400,7 +402,7 @@ Existing IDs are submitted unchanged.
 
 ### Storing files inside a repeater
 
-Inside a [repeater](04-repeater.md), each item's files are stored through that item's field before the form handler runs, so `$data` contains stored paths. A temporary reference belongs to the item that uploaded it, so duplicating that item is disabled until the form is saved.
+Inside a [repeater](04-repeater.md), each item's files are stored before the form handler runs, so `$data` contains stored paths. An item with a new upload can't be cloned until the form is saved.
 
 ## Orienting images from their EXIF data
 
@@ -470,13 +472,13 @@ FileUpload::make('attachment')
     ->uploadFailedMessage('The attachment could not be uploaded.');
 ```
 
-The placeholder defaults to "Choose file", or "Choose files" for a field that accepts multiple files. The messages default to "Uploading file..." and "Upload failed.". An empty value from the server uses the default, so a browser expression should return the text itself. Image editing errors and size limits keep their own messages.
+The placeholder defaults to "Choose file", or "Choose files" with `multiple()`, and the messages to "Uploading file..." and "Upload failed.". An empty value from the server uses the default, so a browser expression should return the text itself. Image editing errors and size limits keep their own messages.
 
 <DynamicSetting language="php" methods="placeholder() uploadingMessage() uploadFailedMessage()" expressions="browser" />
 
 ## File upload validation
 
-As well as all rules listed on the [forms](01-overview.md) page, there are additional rules that are specific to file uploads. Filament checks each new file's contents again when the form is submitted, and each existing file that `resolveExistingUsing()` authorizes. Stored paths the form fills are accepted without being read.
+As well as all rules listed on the [forms](01-overview.md) page, there are additional rules that are specific to file uploads. When the form is submitted, Filament checks each new file again, and each existing file that `resolveExistingUsing()` authorizes, but not the stored paths the form is filled with.
 
 ### File type validation
 

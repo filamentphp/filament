@@ -31,7 +31,7 @@ FileUpload::new("attachment")
 
 <DynamicSetting language="rust" methods="disk() directory()" expressions="none" />
 
-Filament never deletes stored files. Your application owns cleanup of files that are replaced or removed.
+Filament never deletes stored files, including those that are replaced or removed.
 
 ## Uploading multiple files
 
@@ -98,7 +98,9 @@ Names come from the browser. Escape them when you display them, and never use th
 
 ## Showing existing files
 
-Stored paths the form is filled with, from its record, `fill_using()` or `default()`, are shown and submitted unchanged without a policy. Filament never trusts file values from the browser, so these callbacks must not copy them from the request. IDs returned by `save_uploaded_file_using()` are also submitted unchanged, but like any other value, they only show once the policy's [`resolve_existing_using()` method](upload-policies#resolving-existing-files) authorizes them.
+The stored paths a form is filled with, from its record, `fill_using()` or `default()`, are shown and submitted unchanged. Filament never trusts file values from the browser, so don't copy them from the request.
+
+IDs returned by `save_uploaded_file_using()` are also submitted unchanged, but like any other value, they only show once the policy's [`resolve_existing_using()` method](upload-policies#resolving-existing-files) authorizes them.
 
 ## Avatar mode
 
@@ -415,7 +417,7 @@ Existing IDs are submitted unchanged.
 
 ### Storing files inside a repeater
 
-Inside a [repeater](repeater), each item's files are stored through that item's field before the form handler runs, so the handler receives stored paths. A temporary reference belongs to the item that uploaded it, so duplicating that item is disabled until the form is saved.
+Inside a [repeater](repeater), each item's files are stored before the form handler runs, so the handler receives stored paths. An item with a new upload can't be cloned until the form is saved.
 
 ## Orienting images from their EXIF data
 
@@ -485,13 +487,13 @@ FileUpload::new("attachment")
     .upload_failed_message("The attachment could not be uploaded.")
 ```
 
-The placeholder defaults to "Choose file", or "Choose files" for a field that accepts multiple files. The messages default to "Uploading file..." and "Upload failed.". An empty value from the server uses the default, so a browser expression should return the text itself. Image editing errors and size limits keep their own messages.
+The placeholder defaults to "Choose file", or "Choose files" with `multiple(true)`, and the messages to "Uploading file..." and "Upload failed.". An empty value from the server uses the default, so a browser expression should return the text itself. Image editing errors and size limits keep their own messages.
 
 <DynamicSetting language="rust" methods="placeholder() uploading_message() upload_failed_message()" expressions="browser" />
 
 ## File upload validation
 
-As well as all rules listed on the [forms](overview) page, there are additional rules that are specific to file uploads. Filament checks each new file's contents again when the form is submitted, and each existing file that `resolve_existing_using()` authorizes. Stored paths the form fills are accepted without being read.
+As well as all rules listed on the [forms](overview) page, there are additional rules that are specific to file uploads. When the form is submitted, Filament checks each new file again, and each existing file that `resolve_existing_using()` authorizes, but not the stored paths the form is filled with.
 
 ### File type validation
 

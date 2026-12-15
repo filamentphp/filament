@@ -692,7 +692,7 @@ TextInput::new("identifier")
 
 ## Comparing with other fields
 
-A rule that names another field, such as `same()` or `required_if()`, reads it as `context.get()` does: relative to the object holding the field. Inside a [repeater](repeater) item or a section with a `state_path()`, `same("email")` reads the item's or section's `email`. Use `../` to go up a level, or a leading `/` to start from the form:
+A rule that names another field, such as `same()` or `required_if()`, reads it relative to the object holding the field, as `context.get()` does. Use `../` to go up a level, or a leading `/` to start from the form:
 
 ```rust
 use filament::forms::TextInput;
@@ -710,7 +710,7 @@ Section::new("Billing")
 
 Rules you add with `rules()`, such as `Rule::same("email")`, read plain names the same way, but can't reach a field outside that object. Read it with `context.get()` in a `rules()` closure instead.
 
-Rules read values after each field's built-in conversion, such as an empty text input to `null`, and before any `submit_using()` closure. They include fields left out of the submission with `submitted(false)`. A disabled field, or one hidden by a fixed value or closure, holds its protected server value. A repeater holds its items as an object keyed by item key, not as a list.
+Rules read values after each field's conversion, such as an empty text input to `null`, and before any `submit_using()` closure. A disabled field, or one hidden by a fixed value or closure, holds its server value, and a repeater holds its items as an object keyed by item key.
 
 ## Other rules
 
@@ -764,7 +764,7 @@ fn slug() -> TextInput {
 }
 ```
 
-The `rules()` method also takes a closure, which works out the rules when the form validates. Use one for rules that depend on other fields:
+You may also pass a closure to `rules()`, which works out the rules when the form validates, such as for rules that depend on other fields:
 
 <DynamicSetting language="rust" methods="rules()" expressions="none" />
 
@@ -877,4 +877,4 @@ TextInput::new("token")
     .rules([Rule::min_length(10)])
 ```
 
-`validated(false)` can't skip validation of a submitted value. [Disabled](overview#disabling-a-field) and [hidden](overview#hiding-a-field) fields skip validation by default. A repeater that skips validation skips the fields inside its items too.
+`validated(false)` only affects fields that aren't submitted, and [disabled](overview#disabling-a-field) and [hidden](overview#hiding-a-field) fields already skip validation. A repeater that skips validation skips its items' fields too.

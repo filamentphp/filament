@@ -4,7 +4,7 @@ title: Model persistence
 
 ## Introduction
 
-Use `Persistence()` to load and save Laravel Go model attributes from your fields and owned relationships. The `filament.NewModelPersistence()` type parameter names its model: without a record, the form creates one, and an existing record from the form's `Subject()` is updated. Each form saves independently, even when two forms use the same model. Use a [subject](subjects) with manual handlers for plain Go values.
+You may load and save Laravel Go model attributes from your fields and owned relationships using the `Persistence()` method. The `filament.NewModelPersistence()` type parameter names its model: without a record, the form creates one, and an existing record from the form's `Subject()` is updated. For plain Go values, use a [subject](subjects) with your own handlers.
 
 ```go
 import (
@@ -37,7 +37,7 @@ forms.NewForm("post").
 	})
 ```
 
-The root persistence requires `AuthorizeUsing()`. It grants access by returning `nil`, and denies it by returning an error, such as `auth.Authorize()`'s. Filament doesn't call your policies itself. The `filament.PersistenceOperation` is `PersistenceOperationRead` when loading, and `PersistenceOperationCreate`, `PersistenceOperationUpdate` or `PersistenceOperationDelete` for each record a submission changes. Root permission covers the record's owned relationships too.
+The root persistence requires `AuthorizeUsing()`, which grants access by returning `nil`, and covers the record's owned relationships too. The `filament.PersistenceOperation` is `PersistenceOperationRead` when loading, and `PersistenceOperationCreate`, `PersistenceOperationUpdate` or `PersistenceOperationDelete` for each record a submission changes.
 
 Persistence fills and submits the form, so you can't combine it with the form's `FillUsing()` or `SubmitUsing()`.
 
@@ -72,11 +72,11 @@ forms.NewForm("post").
 		AuthorizeUsing(models.AuthorizePost))
 ```
 
-Open this page with a query such as `/admin/posts?post=123`. The lookup and read authorization run on each request, and a missing or denied record keeps its status instead of becoming a creation form. Callbacks read the record with `ctx.Subject[models.Post]()`, which is `nil` when creating.
+Open this page with a query such as `/admin/posts?post=123`. A missing or denied record keeps its status. Callbacks read the record with `ctx.Subject[models.Post]()`, which is `nil` when creating.
 
 ## Mapping allowed attributes
 
-Each field reads and writes the attribute with its name. Use `Attribute()` when they differ, such as `forms.NewTextInput("headline").Attribute("title")`. A section's `StatePath()` nests the form's state without changing the attribute. Filament writes only mapped fields, never the whole submitted state.
+Each field reads and writes the attribute with its name. Use `Attribute()` when they differ, such as `forms.NewTextInput("headline").Attribute("title")`. A section's `StatePath()` doesn't change the attribute, and Filament writes only mapped fields.
 
 When a schema callback adds a field, the field starts with the record's stored value, or its default for a new record. Use `Submitted(false)` to load a field without writing it.
 

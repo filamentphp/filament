@@ -97,7 +97,7 @@ TextEntry::make('status')
     ->formatStateUsing(static fn (string $state): string => __("statuses.{$state}"));
 ```
 
-Formatting runs on the server. Other callbacks, such as `color()` and `tooltip()`, still receive the original `$state`. A formatted entry updates only when the server renders it, not by following a [browser expression](overview#showing-entries-alongside-fields).
+Other callbacks, such as `color()` and `tooltip()`, still receive the original `$state`. Formatting runs on the server, so a formatted entry doesn't follow a [browser expression](overview#showing-entries-alongside-fields).
 
 <DynamicSetting language="php" methods="formatStateUsing()" expressions="none" />
 
@@ -263,7 +263,7 @@ TextEntry::make('authors')
     ->listWithLineBreaks();
 ```
 
-The state may be a list or a collection. A keyed array still raises a `LogicException`, so select a value or list from it. Callbacks such as `color()`, `icon()`, `url()` and `tooltip()` run once for each value and receive it as `$state`.
+The state may be a list or a collection, and a keyed array throws a `LogicException`. Callbacks such as `color()`, `icon()`, `url()` and `tooltip()` run once for each value and receive it as `$state`.
 
 ### Adding bullet points to the list
 
@@ -449,7 +449,7 @@ TextEntry::make('api_key')
     ->copyMessageDuration(1500);
 ```
 
-Use `copyableState()` to copy a different value from the one displayed. The message defaults to “Copied”, and a blank message restores it. Copying needs a secure (HTTPS) connection. An entry with a [URL](overview#presenting-the-value) opens the link instead.
+`copyableState()` copies a different value from the one displayed. Copying needs a secure (HTTPS) connection, and an entry with a [URL](overview#presenting-the-value) opens the link instead.
 
 <DynamicSetting language="php" methods="copyable() copyMessage()" expressions="browser" />
 

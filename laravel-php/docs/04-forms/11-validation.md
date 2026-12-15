@@ -718,7 +718,7 @@ TextInput::make('identifier')
 
 ## Comparing with other fields
 
-A rule that names another field, such as `same()` or `requiredIf()`, reads it as `$get()` does: relative to the object holding the field. Inside a [repeater](04-repeater.md) item or a section with a `statePath()`, `same('email')` reads the item's or section's `email`. Use `../` to go up a level, or a leading `/` to start from the form:
+A rule that names another field, such as `same()` or `requiredIf()`, reads it relative to the object holding the field, as `$get()` does. Use `../` to go up a level, or a leading `/` to start from the form:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -736,7 +736,7 @@ Section::make('Billing')
 
 Passing `isStatePathAbsolute: true` reads the path from the form, as a leading `/` does. Rule strings passed to `rules()`, such as `same:../email`, read paths the same way, but rule objects such as `Rule::when()` don't.
 
-Rules read values after each field's built-in conversion, such as an empty text input to `null`, and before any `submitUsing()` callback. They include fields left out of the submission with `submitted(false)`. A disabled field, or one hidden by a fixed value or callback, holds its protected server value. A repeater holds its items as an array keyed by item key, not as a list.
+Rules read values after each field's conversion, such as an empty text input to `null`, and before any `submitUsing()` callback. A disabled field, or one hidden by a fixed value or callback, holds its server value, and a repeater holds its items as an array keyed by item key.
 
 ## Other rules
 
@@ -753,7 +753,7 @@ Calling `rules()` again adds to the earlier rules, and `rule()` adds one. Both t
 
 A full list of validation rules may be found in the [Laravel documentation](https://laravel.com/docs/validation#available-validation-rules).
 
-Laravel exclusion rules, such as `exclude_if`, run first and leave the field out of the submit handler's data and its `submitUsing()` callback. They don't remove it from the rendered form.
+Laravel exclusion rules, such as `exclude_if`, leave the field out of the submitted data and `submitUsing()`, but not out of the rendered form.
 
 ## Custom rules
 
@@ -800,7 +800,7 @@ TextInput::make('slug')
     ]);
 ```
 
-The `rules()` method also takes a callback, which works out the rules when the form validates. Use one for rules that depend on other fields:
+You may also pass a callback to `rules()`, which works out the rules when the form validates, such as for rules that depend on other fields:
 
 <DynamicSetting language="php" methods="rules()" expressions="none" />
 
@@ -894,4 +894,4 @@ TextInput::make('token')
     ->rules(['min:10']);
 ```
 
-`validated(false)` can't skip validation of a submitted value. [Disabled](01-overview.md#disabling-a-field) and [hidden](01-overview.md#hiding-a-field) fields skip validation by default. A repeater that skips validation skips the fields inside its items too.
+`validated(false)` only affects fields that aren't submitted, and [disabled](01-overview.md#disabling-a-field) and [hidden](01-overview.md#hiding-a-field) fields already skip validation. A repeater that skips validation skips its items' fields too.

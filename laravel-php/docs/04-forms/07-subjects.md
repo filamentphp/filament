@@ -48,9 +48,9 @@ Form::make('post')
     ]);
 ```
 
-Open this page with a query such as `/admin/posts?post=123`. The query comes from the browser, so scope the lookup to the user's records and authorize it. A failed lookup keeps its status, such as `404`, and never becomes a creation form.
+Open this page with a query such as `/admin/posts?post=123`. The query comes from the browser, so scope the lookup to the user's records and authorize it. A failed lookup keeps its status, such as `404`.
 
-The callback runs once per request, so keep it free of side effects. It may return a class instead of an object to create a record, but not `null`.
+The callback may run more than once per request, so keep it free of side effects. It may return a class to create a record, but not `null`.
 
 ## Mapping attributes to fields
 
@@ -74,7 +74,7 @@ Form::make('post')
     ]);
 ```
 
-Without a record, the fill returns `null` and the fields use their defaults. Your submit handler maps the submitted values back to the record.
+Without a record, the fields use their defaults. Your submit handler maps the submitted values back to the record.
 
 ## Binding service-backed objects
 
@@ -122,4 +122,4 @@ Form::make('post')
     });
 ```
 
-The replacement must be an object of the same class, or an array for an array subject. After a successful submission, the form fills from it. It lasts for the current request only, so the next request looks up the record again.
+The replacement must be an object of the same class, or an array for an array subject. After a successful submission, the form fills from it, and the next request looks up the record again.

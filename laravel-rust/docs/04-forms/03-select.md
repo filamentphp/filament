@@ -19,7 +19,7 @@ Select::new("status")
 
 <DynamicSetting language="rust" methods="options()" expressions="browser" />
 
-The form submits the chosen value as a string, or `null` when nothing is chosen. It rejects any value that isn't one of the enabled options.
+The form submits the chosen value as a string, or `null` when nothing is chosen.
 
 ## Searching options
 
@@ -46,7 +46,7 @@ Select::new("author_id")
 
 <DynamicSetting language="rust" methods="searchable()" expressions="browser" />
 
-Search ignores case and accents. By default, it matches option labels. Use `search_values(true)` to match option values too, or `search_labels(false)` to match only values:
+By default, search matches option labels, ignoring case and accents. Use `search_values(true)` to match option values too, or `search_labels(false)` to match only values:
 
 ```rust
 use filament::forms::Select;
@@ -100,7 +100,7 @@ Select::new("author_id")
 
 <DynamicSetting language="rust" methods="get_search_results_using() get_option_labels_using()" expressions="none" />
 
-`get_option_labels_using()` also validates the submission: a value whose option it doesn't return is rejected, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). The search text and the chosen values come from the browser, so apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
+Filament rejects a submitted value whose option `get_option_labels_using()` doesn't return, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). Apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
 
 To show a list before the user types, such as the newest records, also pass `options()`. Search results replace it while the search input has text.
 
@@ -334,7 +334,7 @@ Select::new("status")
 
 ## Setting a placeholder
 
-By default, a select shows "Select an option" when nothing is chosen, or nothing while it's disabled. You may change this text using the `placeholder()` method:
+By default, a select shows "Select an option" when nothing is chosen. You may change this text using the `placeholder()` method:
 
 ```rust
 use filament::forms::Select;
@@ -439,8 +439,6 @@ Select::new("author_id")
 ```
 
 <DynamicSetting language="rust" methods="options_limit()" expressions="browser" />
-
-The limit only changes what the list shows. The form still accepts every enabled option.
 
 ## Select validation
 

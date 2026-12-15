@@ -8,7 +8,7 @@ You may build your own schema components with a Rust value and a React renderer.
 
 ## Building custom components
 
-Create a custom component with `CustomComponent::new()`, passing the frontend `type` of its React renderer and its props, a value that serializes to a JSON object, such as a struct, or `()` for none:
+Create a custom component with `CustomComponent::new()`, passing the type of its React renderer and its props, which serialize to a JSON object, such as a struct, or `()` for none:
 
 ```rust
 use filament::schemas::CustomComponent;
@@ -17,9 +17,9 @@ use serde_json::json;
 CustomComponent::new("badge", json!({ "label": "New" }))
 ```
 
-A `CustomComponent` converts into `Component`, so it fits in any schema, as [mixing component types](overview#sharing-a-state-path-between-fields) explains. Register its React renderer under the same `type`, as the [UI documentation](../../../ui/docs/03-custom-components.md) explains. Keep each custom component in its own file. With several panels, keep the ones they share directly in `src/filament/`.
+It fits in any schema, as [mixing component types](overview#sharing-a-state-path-between-fields) explains. Register its React renderer under the same type, as the [UI documentation](../../../ui/docs/03-custom-components.md) explains. Keep each custom component in its own file, and keep the ones several panels share in `src/filament/`.
 
-You may pass a callback instead, to work out the props each time the page renders. It receives the [`Context`](../forms/overview#field-callbacks), with the request and the values of the form around the component, which are empty outside a form:
+You may pass a callback instead, to work out the props each time the page renders. It receives the [`Context`](../forms/overview#field-callbacks), with the request and the values of the form around the component:
 
 ```rust
 use filament::Context;
@@ -31,11 +31,11 @@ CustomComponent::new("greeting", |context: Context| async move {
 })
 ```
 
-The callback may return `Props`, or any value that serializes to a JSON object. A value that serializes to anything else, such as a list, fails the request. You may replace either form using `props()`; the last call wins.
+The callback may return `Props` or any value that serializes to a JSON object. You may replace the props using `props()`.
 
 <DynamicSetting language="rust" methods="props()" expressions="none" />
 
-You may set the components inside a custom component using the `schema()` method. It also takes a closure that [works out its components](overview#working-out-components-from-the-forms-state) from the form's state. Its React renderer receives them already rendered, and fields inside it render, validate and submit as part of the form around it:
+You may set the components inside a custom component using `schema()`, which also takes a closure that [works out its components](overview#working-out-components-from-the-forms-state). Its React renderer receives them already rendered, and fields inside them belong to the form around it:
 
 ```rust
 use filament::schemas::{CustomComponent, Text};
@@ -46,13 +46,13 @@ CustomComponent::new("card", ())
 
 <DynamicSetting language="rust" methods="schema()" expressions="none" />
 
-Custom components share the other components' settings, which the [schemas documentation](overview) explains: `key()`, `state_path()`, [`columns()` and `gap()`](overview#setting-columns), [`hidden()`, `visible()` and `disabled()`](overview#hiding-components), and `after_state_updated()`, which runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside changes. The `component_builders!` macro gives your own component type these methods too.
+It has the other components' settings, which the [schemas documentation](overview) explains: `key()`, `state_path()`, [`columns()` and `gap()`](overview#setting-columns), [`hidden()`, `visible()` and `disabled()`](overview#hiding-components), and `after_state_updated()`, which runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside changes. The `component_builders!` macro gives your own component type these methods too.
 
 <DynamicSetting language="rust" methods="hidden() visible() disabled()" expressions="browser" />
 
 ### Following expressions
 
-You may let a prop follow an [expression](expressions), or a closure, by returning `Props` and adding the setting with `Props::prop()`. It sends the setting's value, and the expression the browser works it out with as the user types. Passing an expression for the whole props object isn't supported:
+To let a prop follow an [expression](expressions) in the browser, return `Props` and add the setting with `Props::prop()`. You can't pass an expression for the whole props:
 
 ```rust
 use filament::Context;
@@ -77,7 +77,7 @@ CustomComponent::new("badge", move |context: Context| {
 
 ### Owning separately mounted content
 
-Any keyed component can own a named surface. Use `surface()` to register a [modal](../actions/modals) without a hidden button. Unlike a slot, a surface has its own lifetime and isolated form drafts:
+You may give a keyed component a named surface, a [modal](../actions/modals) or slideover without a button, using `surface()`. Unlike a slot, a surface is mounted separately, and its forms have their own drafts:
 
 ```rust
 use filament::schemas::{CustomComponent, Text};
@@ -91,11 +91,15 @@ CustomComponent::new("history", ())
         .schema([Text::new("Only published revisions appear here.")]))
 ```
 
-Its React renderer opens the content with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). Names must start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. `surface()` replaces the configuration with the same name; `without_surface()` removes it. Owners reserve `prepareSurface`, `readSurface`, `surface` and `applySurface` for transport. Form and field owners use the same API.
+Its React renderer opens the surface with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). A name starts with an ASCII letter and contains only ASCII letters, digits, underscores and hyphens. Use `without_surface()` to remove a surface. Its owner can't register methods named `prepareSurface`, `readSurface`, `surface` or `applySurface`.
+
+To edit data in a modal, give a [writing action](../actions/overview#collecting-input-before-running-an-action) a `schema()` instead. For more control, give the surface a `schema()` with its own forms, as [editing an isolated draft in a modal](../actions/modals#editing-an-isolated-draft-in-a-modal) explains.
+
+Open surfaces stay open when the page renders again. To replace open instances when the content changes, change the surface's `key()`, as `key("v2")` does. `lazy(false)` sends the content, including its forms' values, with the page instead of loading it when the surface opens.
 
 ### Validating custom configuration
 
-You may reject invalid configuration using the `validate_using()` method. Its callback receives the component, whose settings it reads with getters such as `get_key()`, and returns each problem as a sentence about the component. Filament reports problems at startup, and fails a request when a component that a `schema()` callback returns has one. Checks shouldn't run request callbacks:
+You may reject invalid configuration using `validate_using()`. Its callback reads the component's settings with getters such as `get_key()`, and returns each problem as a sentence about the component. Filament checks it at startup and when it resolves components, so it shouldn't run request callbacks:
 
 ```rust
 use filament::schemas::CustomComponent;
@@ -109,7 +113,7 @@ CustomComponent::new("dismissible-banner", ())
 
 ### Displaying read-only items
 
-Use `display_items()` to render the component's `schema()` once per item. Register a [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component) for the component and one for the item type passed to `DisplayItems::new()`:
+Use `display_items()` to repeat the component's `schema()` for each item. Register a [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component) for the component and for the item type passed to `DisplayItems::new()`:
 
 ```rust
 use filament::infolists::TextEntry;
@@ -124,11 +128,11 @@ CustomComponent::new("directory", ())
     .schema([TextEntry::new("name")])
 ```
 
-Give each item a distinct, stable key and a subject. The schema callback and its children can read `context.item_key()`, `context.item_index()` and `context.subject()`. Filament sends an opaque key and the rendered children, not the raw key or subject. Authorize records before returning them.
+Give each item a unique, stable key and a subject. Callbacks can read its key using `context.item_key()`, its position using `context.item_index()` and its subject using `context.subject()`. Only the rendered children reach the browser, not the keys or subjects, so authorize the data before returning it.
 
-Items can't contain fields, forms, actions, action groups, surfaces or component methods. Neither the owner nor the items can have persistence mappings. Slots on the owner render once, outside the items. `DisplayItems::grid()` arranges the items, while `columns()` and `gap()` on the component arrange each item's children.
+Item schemas can't contain fields, forms, actions, action groups, surfaces, persistence mappings or component methods, and the component can't have persistence mappings either. Named slots on the component render once, outside the items. `DisplayItems::grid()` arranges the items, and `columns()` and `gap()` on the component arrange each item's children.
 
-For a dynamic list, pass a callback returning `Vec<DisplayItem>`. To preview a [collection field](../forms/custom-fields#building-collection-fields) inside a form, use `DisplayItem::from_state()` instead of exposing each item's raw state:
+You may pass a callback returning `Vec<DisplayItem>` instead. To preview a [collection field](../forms/custom-fields#building-collection-fields), use `DisplayItem::from_state()`:
 
 ```rust
 use filament::Context;
@@ -142,11 +146,11 @@ CustomComponent::new("directory", ())
     .schema([TextEntry::new("name")])
 ```
 
-The last argument limits the number of items. Only declared fields sent to the browser can supply direct entry values. Filament refreshes the form after collection methods change its items. Use `DisplayItems::validate_schema_using()` to check the immediate child count against the owner's props, as in [custom collection fields](../forms/custom-fields#building-collection-fields).
+The last argument limits the number of items. The rows follow the collection as the user changes it, and only fields sent to the browser supply their values. To check each item's number of immediate components against the props, use `DisplayItems::validate_schema_using()`, as in [custom collection fields](../forms/custom-fields#building-collection-fields).
 
 ### Adding server methods
 
-You may add a method that the React renderer calls on the server using the `method()` method, such as to load data as the user types. The method needs the component to have a [key](overview#setting-component-keys). It receives the `Context` and the JSON arguments the browser sent, decoded into a type, and returns a result the browser receives as JSON:
+You may add a method that the React renderer calls on the server using `method()`, such as to load data as the user types. The component needs a [key](overview#setting-component-keys). The method receives the `Context` and the browser's JSON arguments, decoded into a type, and returns a JSON result:
 
 ```rust
 use filament::Context;
@@ -166,13 +170,11 @@ CustomComponent::new("markdown-preview", ())
     })
 ```
 
-This example only uppercases the text. A real preview must return sanitized HTML, since its React renderer renders it as HTML.
+This example only uppercases the text; a real preview must return sanitized HTML.
 
-Arguments that don't fit the type fail with a `422`. At any depth, each field is required unless it's an `Option` or has `#[serde(default)]`. Only an `Option`, a `serde_json::Value` or a type whose own `Deserialize` allows it accepts a `null`. A method without arguments takes `serde::de::IgnoredAny`.
+Arguments that don't fit the type fail with a `422`. Each field is required unless it's an `Option` or has `#[serde(default)]`. A method without arguments takes `serde::de::IgnoredAny`.
 
-Method requests follow the panel's [JSON request limits](../panels/overview#calling-component-methods). Invalid JSON fails with `400`; a `component` or `method` longer than 1,024 bytes fails with `422`.
-
-Methods only read: they may run alongside the form's other requests, so changes they make to the form's state are dropped, the user's pending changes stay pending, and nothing renders again. To change the form's state, such as to fill fields from a template, use `write_method()`:
+A method may run alongside the form's other requests, so it only reads the form's state. To change it, such as to fill fields from a template, use `write_method()`:
 
 ```rust
 use filament::Context;
@@ -188,7 +190,7 @@ CustomComponent::new("template-picker", ())
     })
 ```
 
-A writing method runs in turn with the form's other changes: the hooks of the user's pending changes run first, then the method, then the hooks of the components around it. The browser receives the values that changed and the form rendered again. A writing method of a disabled component fails with a `403`. Its React renderer calls it with `useComponentMethod()`'s `write()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method) explains.
+A writing method runs after the hooks of the user's pending changes, and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`. Its React renderer calls a writing method with `useComponentMethod()`'s `write()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method) explains.
 
 > [!WARNING]
-> The arguments and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them, as [authorizing users](../security/authorizing-users) explains.
+> The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains.

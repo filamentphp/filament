@@ -67,7 +67,7 @@ A field's name is its [state path](../schemas/overview#nesting-state) relative t
 
 ## Filling a form
 
-You may load the form's initial values each time the page renders, such as a record's attributes, using the `FillUsing()` method. The callback returns a value that encodes to a JSON object nested by state path, such as a map or a struct, or `nil`:
+You may load the form's initial values, such as a record's attributes, using the `FillUsing()` method. It runs each time the page renders and returns a value that encodes to a JSON object nested by state path, such as a map or a struct, or `nil`:
 
 ```go
 import (
@@ -81,15 +81,13 @@ forms.NewForm("settings").
 	})
 ```
 
-Fields without a value there use their [default](#setting-the-default-value-of-a-field). A `null` in the fill, such as a `nil` pointer, counts as a value and replaces the default. To use the default, leave the key out, such as with the `omitempty` tag option.
+Fields missing from the object use their [default](#setting-the-default-value-of-a-field). A `null` value, such as a `nil` pointer, replaces the default, so leave the key out with the `omitempty` tag option.
 
 <DynamicSetting language="go" methods="FillUsing()" expressions="none" />
 
-Each field converts its filled value to the type its React component sends back, so a text input's integer becomes text. When a dynamic section adds a field, [persistence](persistence#mapping-allowed-attributes) checks the record for a stored value before using the default.
-
 ### Changing a field's filled value
 
-You may transform a loaded value or default using the field's `FillUsing()` method. It receives the raw value, before the field normalizes it for the browser:
+You may transform a field's loaded value or default using its `FillUsing()` method, which receives the value:
 
 ```go
 import (
@@ -107,11 +105,11 @@ forms.NewTextInput("slug").
 	})
 ```
 
-It also runs for defaults filled later, such as the fields of a new repeater item, but not for values from the browser or hooks. Return the transformed value instead of setting it.
+It doesn't run for values from the browser or hooks.
 
 <DynamicSetting language="go" methods="FillUsing()" expressions="none" />
 
-Fields fill in schema order, so a callback that reads a sibling sees its transformed value only if the sibling comes first.
+Fields fill in schema order, so a callback sees a sibling's transformed value only if the sibling comes first.
 
 ## Submitting a form
 
@@ -135,7 +133,7 @@ forms.NewForm("settings").
 > [!WARNING]
 > The submitted values come from the browser, so check what the user may change from the request, as [authorizing users](../security/authorizing-users) explains.
 
-Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler. The form then shows the values that `FillUsing()` loads.
+After the handler runs, the form shows the values that `FillUsing()` loads.
 
 An empty text input or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. In a struct, use a pointer for an optional field, and for a field that may be left out of the submission, such as a hidden one; a value that doesn't fit the type fails the request with a `500`.
 
@@ -181,7 +179,7 @@ forms.NewForm("settings").
 
 <DynamicSetting language="go" methods="SubmitActionLabel()" expressions="server" />
 
-The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. Pass an empty string to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+A callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass an empty string to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
 
 ## Setting a field's label
 
@@ -278,7 +276,7 @@ forms.NewTextInput("password").
 	HintColor(filament.ColorWarning)
 ```
 
-You may add [actions](../actions/overview) to the hint using the `HintAction()` method. Each call adds another action. `HintActions()` adds a slice of actions, or a callback that returns them:
+You may add [actions](../actions/overview) to the hint using the `HintAction()` method. Each call adds another action, and `HintActions()` adds several:
 
 ```go
 import (
@@ -316,9 +314,7 @@ forms.NewTextInput("site_name").
 	Default("Acme Inc.")
 ```
 
-Text inputs and selects take a typed value, such as a `string`. Other fields take any value their state holds. A [repeater](repeater) takes its starting items, or the number of empty items to start with using its `DefaultItems()` method. Custom fields with items don't accept a default yet.
-
-To show an existing [file upload](file-upload), fill the form with an authorized application ID.
+Text inputs and selects take a typed value, such as a `string`, and other fields take any value their state holds. A [repeater](repeater#setting-default-items) takes its starting items, and custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
 ## Validating fields
 
@@ -333,7 +329,7 @@ forms.NewTextInput("site_name").
 	Required(true)
 ```
 
-Each field also validates its own value, such as a text input's `MaxLength()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
+Each field also validates its own settings, such as a text input's `MaxLength()` or a select's options.
 
 The [validation](validation) page lists every validation rule method, such as `In()`, `Unique()` and `RequiredIf()`.
 
@@ -370,9 +366,9 @@ forms.NewTextInput("username").
 	})
 ```
 
-Each field shows its first failure and stops checking further rules. Put inexpensive rules before database rules to avoid unnecessary queries. Calling `Rules()` again adds to the earlier rules, and `Rule()` adds one. Neither takes a condition; use `rule.When()` or a callback instead.
+A field stops at its first failing rule, so put database rules last. Calling `Rules()` again adds to the earlier rules, `Rule()` adds one, and neither takes a condition, so use `rule.When()` or a callback instead.
 
-The `Rules()` method also takes a callback, which works out the rules when the form validates. Use one for rules that depend on other fields:
+You may pass a callback to `Rules()` for rules that depend on other fields:
 
 ```go
 import (
@@ -390,9 +386,9 @@ forms.NewTextInput("seats").
 
 <DynamicSetting language="go" methods="Rules()" expressions="none" />
 
-A `rule.Func` that reads another field with `field.Other("email")` reads it relative to the object holding the field, as `ctx.Get()` does. Inside a [repeater](repeater) item, `field.Other("email")` reads the item's `email`, not the form's. Rules can't reach a field outside that object, such as with `../`. Read it with `ctx.Get()` in a `Rules()` callback instead. Rules that point at a struct field, such as `rule.Same(&form.Email)`, can't be used, since the form has no struct.
+A `rule.Func` that reads another field with `field.Other("email")` reads it relative to the object holding the field, as `ctx.Get()` does, so inside a [repeater](repeater) item it reads the item's `email`. Rules can't read outside that object, such as with `../`. Use `ctx.Get()` in a `Rules()` callback instead. Rules that point at a struct field, such as `rule.Same(&form.Email)`, can't be used, since the form has no struct.
 
-Rules read values after each field's built-in conversion, such as an empty text input to `null`, and before any `SubmitUsing()` callback. They include fields left out of the submission with `Submitted(false)`. A disabled field or one hidden by a fixed value or callback contributes its protected server value. A field hidden by an expression retains the browser's value. A repeater inside the object holds its items as an object keyed by item key, not as a list.
+Rules see each field's converted value, such as `null` for an empty text input, before `SubmitUsing()` runs. They include fields left out with `Submitted(false)`. A disabled field, or one hidden by a fixed value or callback, gives its server value. A repeater gives its items as an object keyed by item key, not as a list.
 
 > [!WARNING]
 > Rules see values from the browser. Scope database rules such as `Exists()` and `Unique()` to the records the user may access, as [authorizing users](../security/authorizing-users#validating-with-the-database) explains.
@@ -401,7 +397,7 @@ Laravel Go has no exclusion rules, such as Laravel's `exclude_if`. Use [`Submitt
 
 ### Changing how messages name a field
 
-You may change how validation messages name the field, without changing its label, using the `ValidationAttribute()` method. It names the field in its built-in messages and its rules' messages:
+You may change how validation messages name the field, without changing its label, using the `ValidationAttribute()` method:
 
 <DynamicSetting language="go" methods="ValidationAttribute()" expressions="server" />
 
@@ -454,7 +450,7 @@ forms.NewTextInput("token").
 	Rules([]validation.Rule{rule.Min(10)})
 ```
 
-`Validated(false)` can't skip validation of a submitted browser value. [Disabled](#disabling-a-field) and [hidden](#hiding-a-field) fields skip validation by default. If you opt into submitting them, Filament validates browser values but normally skips protected server values. [File uploads](file-upload) also validate submitted server values because access can change. A repeater that skips validation skips the fields inside its items too.
+`Validated(false)` can't skip validating a value the browser submits. [Disabled](#disabling-a-field) and [hidden](#hiding-a-field) fields skip validation, unless they submit the browser's value or are [file uploads](file-upload) that submit their server value.
 
 ## Disabling a field
 
@@ -469,7 +465,7 @@ forms.NewTextInput("site_name").
 	Disabled(true)
 ```
 
-A disabled field keeps its initial value, or its default when the fill has none. It isn't submitted, its hook doesn't run, and a method can't change it.
+A disabled field keeps its initial value. It isn't submitted, its hook doesn't run, and a method can't change it.
 
 You may submit a disabled field anyway using the `SubmittedWhenDisabled()` method. The submit handler then receives the value the server has for it, not the browser's:
 
@@ -483,7 +479,7 @@ forms.NewTextInput("slug").
 	SubmittedWhenDisabled(true)
 ```
 
-Don't disable a field based on its own value, since restoring its server value can reverse the decision. Read another field or the request instead.
+Don't disable a field based on its own value. Read another field or the request instead.
 
 ## Hiding a field
 
@@ -501,7 +497,7 @@ forms.NewTextInput("company_name").
 	Visible(filament.State("type").Is("company"))
 ```
 
-A hidden field isn't validated or submitted, its hook doesn't run, and its methods can't be called. It keeps its place, so it shows there again. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a callback.
+A hidden field isn't validated or submitted, its hook doesn't run, and its methods can't be called. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a callback.
 
 You may submit a hidden field anyway using the `SubmittedWhenHidden()` method:
 
@@ -518,13 +514,13 @@ forms.NewTextInput("company_name").
 	SubmittedWhenHidden(true)
 ```
 
-A field hidden by a fixed value or a callback submits the value the server has for it, as a disabled field does. A field that an expression hides submits the browser's value, which is validated. A field that is both hidden and disabled needs both methods, and a [repeater](repeater) that opts in submits the fields inside its items too.
+A field hidden by a fixed value or a callback submits the value the server has for it, and one that an expression hides submits the browser's value. A field that is both hidden and disabled needs both methods.
 
 ## Changing a field's submitted value
 
 <DynamicSetting language="go" methods="SubmitUsing()" expressions="none" />
 
-You may transform a field's value before the submit handler receives it using the `SubmitUsing()` method, such as to hash a password. It runs after validation and the field's built-in submitted-value conversion, including when an action validates the form without saving it, so keep it free of side effects. Calling it again replaces the previous callback:
+You may transform a field's value before the submit handler receives it using the `SubmitUsing()` method, such as to hash a password. It runs after validation, including when an action validates the form without saving it, so keep it free of side effects:
 
 ```go
 import (
@@ -615,13 +611,13 @@ forms.NewTextInput("name").
 
 <DynamicSetting language="go" methods="AboveLabel() BelowContent()" expressions="none" />
 
-Each slot has a remover named after it, such as `WithoutAfterLabel()`, which removes it.
+To empty a slot, use its remover, such as `WithoutAfterLabel()`.
 
-The `AboveErrorMessage()` and `BelowErrorMessage()` slots show only while the field has a validation error. With an [inline label](#displaying-a-fields-label-inline), `BelowLabel()` sits under the label, and `AboveContent()` sits above the input.
+The `AboveErrorMessage()` and `BelowErrorMessage()` slots show only while the field has a validation error.
 
 ## Adding extra HTML attributes to a field
 
-You may pass extra HTML attributes to the field's outer element using the `ExtraAttributes()` method, such as a text input's wrapper around its input. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored. An empty value adds an attribute without a value:
+You may pass extra HTML attributes to the field's outer element using the `ExtraAttributes()` method. The component's own attributes take precedence, except `class`, which is merged, and event handler attributes are ignored. An empty value adds an attribute without a value:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -667,7 +663,7 @@ Use `MergeExtraInputAttributes()` and `MergeExtraFieldWrapperAttributes()` to ad
 Every callback, whether it works out a [setting](../schemas/expressions) or is a callback such as `FillUsing()` or a hook, receives one `*filament.Context` as `ctx`, followed only by its own input, such as a field's value:
 
 - `ctx` is the request's `context.Context`, so pass it to the database, the cache and `auth`, such as `auth.User[User](ctx)` for the signed-in user. `ctx.Request()` is the current request.
-- `ctx.SubjectType()`, `ctx.Subject[Post]()` and `ctx.ParentSubject[Post]()` expose the nearest [subject](subjects) separately from unvalidated state.
+- `ctx.SubjectType()`, `ctx.Subject[Post]()` and `ctx.ParentSubject[Post]()` are the nearest [subject](subjects).
 - `ctx.Get()`, `ctx.String()` and `ctx.Set()` read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.
 - `ctx.State` is the whole form's state, read and written by absolute state path.
 - A field's own value is the callback's input where the method takes one, such as `FillUsing()`, and `ctx.Old`, in a [hook](live-updates#running-a-hook-when-a-field-changes), is its value before the change.
@@ -686,4 +682,4 @@ forms.NewTextInput("slug").
 	})
 ```
 
-Callbacks may run several times per request, so keep them free of side effects. Only [hooks](live-updates#running-a-hook-when-a-field-changes) and component methods change the form's state; other callbacks get their own copy of it.
+Callbacks may run several times per request, so keep them free of side effects. Only [hooks](live-updates#running-a-hook-when-a-field-changes) and component methods change the form's state.
