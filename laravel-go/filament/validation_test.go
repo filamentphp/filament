@@ -653,6 +653,23 @@ func TestInAndNotInPassAnEmptyMultipleSelect(t *testing.T) {
 	assertJSONEqual(t, errors["statuses"], "The selected statuses is invalid.")
 }
 
+func TestDateShortcutsCompareWithADateACallbackWorksOut(t *testing.T) {
+	var submitted map[string]any
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewTextInput("starts_on").After(func(ctx *filament.Context) (date.Date, error) {
+			return date.Today(ctx).AddDays(1), nil
+		}),
+	}))
+
+	tomorrow := date.Today(client.Context()).AddDays(1)
+
+	errors := assertErrors(t, submit(client, map[string]any{"starts_on": tomorrow.String()}), "starts_on")
+	assertJSONEqual(t, errors["starts_on"], "The starts on field must be a date after "+tomorrow.String()+".")
+
+	assertSubmitted(t, submit(client, map[string]any{"starts_on": tomorrow.AddDays(1).String()}))
+}
+
 func TestDateShortcutsCompareWithAFieldOrAFixedDate(t *testing.T) {
 	var submitted map[string]any
 

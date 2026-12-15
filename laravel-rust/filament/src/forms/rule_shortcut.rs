@@ -32,16 +32,20 @@ use crate::props::Prop;
 type BuildFn = Arc<dyn Fn(Context, Target) -> CallbackFuture<Vec<Rule>> + Send + Sync>;
 
 /// What a date shortcut, such as [`after()`](super::TextInput::after), compares the field's date
-/// with: another field, named by its path, or a fixed date or timestamp.
+/// with: another field, named by its path, a fixed date or timestamp, or a closure that works one
+/// out from the [`Context`] each time the form validates, such as for "tomorrow".
 ///
 /// ```no_run
+/// use filament::Context;
 /// use filament::forms::TextInput;
 /// use laravel::time::civil::date;
+/// use laravel::time::Timestamp;
 ///
 /// TextInput::new("ends_on").after("starts_on");
 /// TextInput::new("starts_on").after_or_equal(date(2027, 1, 1));
+/// TextInput::new("sent_at").before(|_context: Context| async move { Ok(Timestamp::now()) });
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub enum DateComparison {
     /// The field at this path, which resolves as [`Context::get`] reads it.
     Field(String),
@@ -50,6 +54,35 @@ pub enum DateComparison {
     /// An instant, which a field's timestamp compares with. A calendar date doesn't compare
     /// with it, so it fails.
     Timestamp(Timestamp),
+    /// A closure that returns a date or timestamp each time the form validates.
+    Using(Arc<dyn Fn(Context) -> CallbackFuture<DateComparison> + Send + Sync>),
+}
+
+impl fmt::Debug for DateComparison {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Field(path) => formatter.debug_tuple("Field").field(path).finish(),
+            Self::Date(date) => formatter.debug_tuple("Date").field(date).finish(),
+            Self::Timestamp(timestamp) => {
+                formatter.debug_tuple("Timestamp").field(timestamp).finish()
+            }
+            Self::Using(_) => formatter.write_str("Using(..)"),
+        }
+    }
+}
+
+impl<F, Fut, T> From<F> for DateComparison
+where
+    F: Fn(Context) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<T>> + Send + 'static,
+    T: Into<Self>,
+{
+    fn from(callback: F) -> Self {
+        Self::Using(Arc::new(move |context| {
+            let date = callback(context);
+            Box::pin(async move { date.await.map(Into::into) })
+        }))
+    }
 }
 
 impl From<&str> for DateComparison {
@@ -176,6 +209,28 @@ impl RuleShortcut {
             DateComparison::Field(path) => return Self::field(name, path, build),
             DateComparison::Date(date) => FixedDate::Date(date),
             DateComparison::Timestamp(timestamp) => FixedDate::Timestamp(timestamp),
+            DateComparison::Using(callback) => {
+                return Self::new(name, Vec::new(), move |context, _| {
+                    let date = callback(context);
+                    async move {
+                        let fixed = match date.await? {
+                            DateComparison::Date(date) => FixedDate::Date(date),
+                            DateComparison::Timestamp(timestamp) => FixedDate::Timestamp(timestamp),
+                            DateComparison::Field(_) | DateComparison::Using(_) => {
+                                return Err(laravel::Error::msg(
+                                    "a date rule's closure must return a date or timestamp",
+                                ));
+                            }
+                        };
+
+                        Ok(vec![Rule::custom(CompareDate {
+                            fixed,
+                            rule: name,
+                            expected,
+                        })])
+                    }
+                });
+            }
         };
         let rule = Rule::custom(CompareDate {
             fixed,

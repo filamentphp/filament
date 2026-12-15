@@ -275,6 +275,39 @@ async fn date_shortcuts_compare_with_a_field_or_a_fixed_date() {
 }
 
 #[laravel::test]
+async fn date_shortcuts_compare_with_a_date_a_closure_works_out() {
+    let form = || {
+        Submitted::default().form().schema([
+            TextInput::new("plan"),
+            TextInput::new("starts_on").after(|context: Context| async move {
+                Ok(if context.get("plan") == "early" {
+                    date(2026, 1, 1)
+                } else {
+                    date(2027, 1, 1)
+                })
+            }),
+        ])
+    };
+
+    assert_eq!(
+        errors(
+            form(),
+            json!({ "plan": "standard", "starts_on": "2026-06-01" })
+        )
+        .await,
+        json!({ "starts_on": "The starts on field must be a date after 2027-01-01." })
+    );
+    assert_eq!(
+        errors(
+            form(),
+            json!({ "plan": "early", "starts_on": "2026-06-01" })
+        )
+        .await,
+        Value::Null
+    );
+}
+
+#[laravel::test]
 async fn one_multiple_of_message_words_the_step_check_and_the_shortcut() {
     let message = [("multiple_of", "Use steps of :value.")];
     let form = Submitted::default().form().schema([

@@ -156,25 +156,26 @@ func (f *FieldBase[Self]) NotRegex(pattern string) Self {
 	return f.Rule(rule.NotRegex(pattern))
 }
 
-// After requires a date after the one in the field at the path other, or a
-// fixed [time.Time] or [date.Date].
-func (f *FieldBase[Self]) After[V string | time.Time | date.Date](other V) Self {
-	return f.Rule(dateRule(any(other), rule.After, func(order int) bool { return order > 0 }))
+// After requires a date after the one in the field at the path other, a
+// fixed [time.Time] or [date.Date], or one a callback works out from ctx each
+// time the form submits, such as date.Today(ctx).AddDays(1) for "tomorrow".
+func (f *FieldBase[Self]) After[V string | time.Time | date.Date | func(ctx *Context) (date.Date, error) | func(ctx *Context) (time.Time, error)](other V) Self {
+	return f.dateRule(any(other), rule.After, func(order int) bool { return order > 0 })
 }
 
 // AfterOrEqual requires a date on or after other, as After takes it.
-func (f *FieldBase[Self]) AfterOrEqual[V string | time.Time | date.Date](other V) Self {
-	return f.Rule(dateRule(any(other), rule.AfterOrEqual, func(order int) bool { return order >= 0 }))
+func (f *FieldBase[Self]) AfterOrEqual[V string | time.Time | date.Date | func(ctx *Context) (date.Date, error) | func(ctx *Context) (time.Time, error)](other V) Self {
+	return f.dateRule(any(other), rule.AfterOrEqual, func(order int) bool { return order >= 0 })
 }
 
 // Before requires a date before other, as After takes it.
-func (f *FieldBase[Self]) Before[V string | time.Time | date.Date](other V) Self {
-	return f.Rule(dateRule(any(other), rule.Before, func(order int) bool { return order < 0 }))
+func (f *FieldBase[Self]) Before[V string | time.Time | date.Date | func(ctx *Context) (date.Date, error) | func(ctx *Context) (time.Time, error)](other V) Self {
+	return f.dateRule(any(other), rule.Before, func(order int) bool { return order < 0 })
 }
 
 // BeforeOrEqual requires a date on or before other, as After takes it.
-func (f *FieldBase[Self]) BeforeOrEqual[V string | time.Time | date.Date](other V) Self {
-	return f.Rule(dateRule(any(other), rule.BeforeOrEqual, func(order int) bool { return order <= 0 }))
+func (f *FieldBase[Self]) BeforeOrEqual[V string | time.Time | date.Date | func(ctx *Context) (date.Date, error) | func(ctx *Context) (time.Time, error)](other V) Self {
+	return f.dateRule(any(other), rule.BeforeOrEqual, func(order int) bool { return order <= 0 })
 }
 
 // Different requires a value that differs from the field at the path other.
@@ -946,6 +947,35 @@ func (r emptyListPasses) Validate(ctx context.Context, field validation.Field) e
 // dateRule returns the rule build makes, comparing with the field at the
 // path other, or a fixed [time.Time], or a rule that compares the value's
 // calendar date with a fixed [date.Date], as passes says of their order.
+// dateRule adds the rule that dateRule returns, working out a callback's
+// date each time the form submits.
+func (f *FieldBase[Self]) dateRule(other any, build func(other any) rule.Check, passes func(order int) bool) Self {
+	resolve := func(ctx *Context) (any, error) { return other, nil }
+	switch other := other.(type) {
+	case func(ctx *Context) (date.Date, error):
+		resolve = func(ctx *Context) (any, error) { return other(ctx) }
+	case func(ctx *Context) (time.Time, error):
+		resolve = func(ctx *Context) (any, error) { return other(ctx) }
+	default:
+		return f.Rule(dateRule(other, build, passes))
+	}
+
+	return f.Rules(func(ctx *Context) ([]validation.Rule, error) {
+		value, err := resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		if value, ok := value.(date.Date); ok {
+			if _, err := date.Parse(value.String()); err != nil {
+				return nil, fmt.Errorf("filament: a date rule's callback returned an invalid date.Date %v", value)
+			}
+		}
+
+		return []validation.Rule{dateRule(value, build, passes)}, nil
+	})
+}
+
 func dateRule(other any, build func(other any) rule.Check, passes func(order int) bool) validation.Rule {
 	switch other := other.(type) {
 	case string:

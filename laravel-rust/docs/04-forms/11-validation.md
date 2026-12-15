@@ -21,12 +21,15 @@ Laravel Rust has no active URL rule, so Filament for Laravel Rust doesn't offer 
 
 The field value must be a date after a given date. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-after)
 
+Pass a date, a timestamp, or a closure that works one out each time the form submits, such as tomorrow:
+
 ```rust
+use filament::Context;
 use filament::forms::TextInput;
-use laravel::time::civil::date;
+use laravel::time::today;
 
 TextInput::new("start_date")
-    .after(date(2027, 1, 1))
+    .after(|_context: Context| async move { Ok(today().tomorrow()?) })
 ```
 
 Alternatively, you may pass the name of another field to compare against:

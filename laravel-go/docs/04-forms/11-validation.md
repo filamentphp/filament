@@ -21,16 +21,19 @@ Laravel Go has no active URL rule, so Filament for Laravel Go doesn't offer one.
 
 The field value must be a date after a given date. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-after)
 
+Pass a `date.Date`, a `time.Time`, or a callback that works one out each time the form submits, such as tomorrow:
+
 ```go
 import (
-	"time"
-
+	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/date"
 )
 
 forms.NewTextInput("start_date").
-	After(date.Date{Year: 2027, Month: time.January, Day: 1})
+	After(func(ctx *filament.Context) (date.Date, error) {
+		return date.Today(ctx).AddDays(1), nil
+	})
 ```
 
 Alternatively, you may pass the name of another field to compare against:
