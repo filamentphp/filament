@@ -91,7 +91,7 @@ CustomComponent::new("history", ())
         .schema([Text::new("Only published revisions appear here.")]))
 ```
 
-Its React renderer opens the content with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). Names must start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. `surface()` replaces the configuration with the same name; pass `None` to remove it. Owners reserve `prepareSurface`, `readSurface`, `surface` and `applySurface` for transport. Form and field owners use the same API.
+Its React renderer opens the content with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). Names must start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. `surface()` replaces the configuration with the same name; `without_surface()` removes it. Owners reserve `prepareSurface`, `readSurface`, `surface` and `applySurface` for transport. Form and field owners use the same API.
 
 ### Validating custom configuration
 
@@ -128,7 +128,7 @@ Give each item a distinct, stable key and a subject. The schema callback and its
 
 Items can't contain fields, forms, actions, action groups, surfaces or component methods. Neither the owner nor the items can have persistence mappings. Slots on the owner render once, outside the items. `DisplayItems::grid()` arranges the items, while `columns()` and `gap()` on the component arrange each item's children.
 
-For a dynamic list, pass a callback returning `Vec<DisplayItem>`. To preview a [collection field](../forms/custom-fields#holding-a-list-of-items) inside a form, use `DisplayItem::from_state()` instead of exposing each item's raw state:
+For a dynamic list, pass a callback returning `Vec<DisplayItem>`. To preview a [collection field](../forms/custom-fields#building-collection-fields) inside a form, use `DisplayItem::from_state()` instead of exposing each item's raw state:
 
 ```rust
 use filament::Context;
@@ -142,7 +142,7 @@ CustomComponent::new("directory", ())
     .schema([TextEntry::new("name")])
 ```
 
-The last argument limits the number of items. Only declared fields sent to the browser can supply direct entry values. Filament refreshes the form after collection methods change its items. Use `DisplayItems::validate_schema_using()` to check the immediate child count against the owner's props, as in [custom collection fields](../forms/custom-fields#holding-a-list-of-items).
+The last argument limits the number of items. Only declared fields sent to the browser can supply direct entry values. Filament refreshes the form after collection methods change its items. Use `DisplayItems::validate_schema_using()` to check the immediate child count against the owner's props, as in [custom collection fields](../forms/custom-fields#building-collection-fields).
 
 ### Adding server methods
 

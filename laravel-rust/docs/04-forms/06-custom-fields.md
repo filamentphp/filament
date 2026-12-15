@@ -4,6 +4,10 @@ title: Custom fields
 
 ## Introduction
 
+You may build your own form fields with a Rust type and a React control, including fields that hold a collection of items.
+
+## Building a custom field
+
 A custom field works exactly as Filament's own do: it gets the same builders, such as `label()`, `required()`, `live()` and `after_state_updated()`, and the form handles what they set. Like a [custom component](../schemas/custom-components), it has two halves: a React component that renders it, and a Rust type that implements the `Field` trait:
 
 ```rust
@@ -53,7 +57,7 @@ Then register the React half under the same `type` and connect it to the form wi
 
 Keep each custom field in its own file. With several panels, keep the ones they share directly in `src/filament/`.
 
-## Adding settings
+### Adding settings
 
 Keep each setting that can depend on the form in a `Prop<T>`, and give it one setter taking `impl Into<Prop<T>>`. `Prop::fixed()` holds a value, and `resolve()` works out the value from the `Context`:
 
@@ -95,15 +99,13 @@ fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<
 
 A setting sent with `insert()`, or resolved and inserted yourself, follows the form only when the form renders again.
 
-### Converting a setting's value
-
 When the React component receives a converted value, add the setting with `Props::prop_map()`. For example, `.prop_map("note", &self.note, context, |note| (!note.is_empty()).then_some(note))` sends an empty text as `null`. The browser receives an expression's result without the conversion, so keep to conversions the React component makes itself.
 
 For a fallback, use `self.note.clone().or_if_blank("No note")`, which applies it in the browser too.
 
 When `props()` already worked out a value from a setting, such as options it loaded, add it with `Props::resolved(name, value, &setting, context)`. The browser then still follows the setting's expression.
 
-## Validating the value
+### Validating the value
 
 Override `validate_state()` in the `Field` implementation to return a validation message, or `None` for a valid value. This replaces the default required check, so call `field.required_error()` yourself. Check the value's type as well as its contents, since it comes from the browser:
 
@@ -139,7 +141,9 @@ The field gets `rules()`, `validation_attribute()`, `validation_messages()` and 
 
 By default a hidden or disabled field that opts into submission skips validation of its protected server value. To check it before submission too, return `true` from `validates_protected_state()`. Use this for values whose authorization can change, such as [file uploads](file-upload).
 
-## Converting the value
+To receive files or look up file metadata, return a reference to your [upload policy](upload-policies#enabling-uploads-on-a-custom-field) from `upload_policy(&self) -> Option<&filament::Upload>`. During validation, use `context.current_upload()?` to check references for this field.
+
+### Converting the value
 
 The `Field` trait's other methods have defaults that suit a field holding one value. You may override them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted. The submitted conversion reads the state as it was validated:
 
@@ -149,13 +153,15 @@ The `Field` trait's other methods have defaults that suit a field holding one va
 
 Make `browser_state()` idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `fill_using()` instead.
 
+### Supporting local repeater edits
+
 By default, a custom field needs the server to [create or duplicate a repeater item](repeater#editing-items-without-a-request). Return `true` from `supports_local_items()` only when the browser can reuse your field's rendering for any item without application callbacks or server-only data. For a scalar field, also return `true` from `has_fixed_default()` only when `default_state()` returns a constant browser value without running application code. Filament can then send that value to the browser even when no items exist.
 
-## Adding methods
+### Adding server methods
 
 You may give the field methods its React component calls by overriding `methods()`, which returns them by name. `Method::new()` makes one that only reads, and `Method::write()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-server-methods) explains.
 
-## Validating custom configuration
+### Validating custom configuration
 
 You may reject invalid configuration of the field by overriding `validate()`, which returns each problem as a sentence about the field. The panel lists them when the app starts, and a request fails when a field that a `schema()` callback returns has one. Read fixed settings with `Prop::value()`, which is `None` for a closure or an expression:
 
@@ -168,9 +174,7 @@ fn validate(&self) -> Result<(), Vec<String>> {
 }
 ```
 
-To receive files or look up file metadata, return a reference to your [upload policy](upload-policies#enabling-uploads-on-a-custom-field) from `upload_policy(&self) -> Option<&filament::Upload>`. During validation, use `context.current_upload()?` to check references for this field.
-
-## Holding a list of items
+## Building collection fields
 
 A field whose value is a list of items, as a [repeater](repeater)'s is, stores a `Prop<filament::Schema>` and returns a reference from `fn item_schema(&self) -> Option<&Prop<Schema>>`. Use `Prop::fixed(schema)` for fixed components or `Prop::from(|context: Context| async move { Ok(schema) })` for a callback. The callback resolves inside each item with its current values, subject, stable `item_key()` and zero-based `item_index()`. Startup checks inspect only fixed schemas. Return `Some(&self.schema)` even when the schema has no components: a present empty schema still means a collection. `None`, the default, means a scalar field.
 

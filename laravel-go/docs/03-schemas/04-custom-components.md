@@ -213,7 +213,7 @@ Register [React renderers](../../../ui/docs/03-custom-components.md#rendering-a-
 
 For server-owned data, return `filament.NewDisplayItems(records)` instead. Pass a slice, array or string-keyed map of maps or structs. Each item becomes the subject for its children. Authorize the data you display and bound the number of rows before returning them. Use `items.Len()` to check the count. Set `items.Columns = filament.NewColumns(2)` to arrange the rows in a grid; `Columns()` on the component arranges the children inside each row.
 
-If your renderer requires a particular number of cells, implement `filament.ItemSchemaValidator` with `ValidateItemSchema(componentCount int) error`. Filament counts immediate components, including hidden ones. It checks fixed item schemas at startup when available and when rendering the collection, even if it's empty. If a callback defines each item's schema, Filament checks it when rendering that item. This also works for [custom collection fields](../forms/custom-fields#holding-a-list-of-items).
+If your renderer requires a particular number of cells, implement `filament.ItemSchemaValidator` with `ValidateItemSchema(componentCount int) error`. Filament counts immediate components, including hidden ones. It checks fixed item schemas at startup when available and when rendering the collection, even if it's empty. If a callback defines each item's schema, Filament checks it when rendering that item. This also works for [custom collection fields](../forms/custom-fields#building-collection-fields).
 
 ### Adding server methods
 

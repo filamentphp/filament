@@ -4,6 +4,10 @@ title: Custom fields
 
 ## Introduction
 
+You may build your own form fields with a Go type and a React control, including fields that hold a collection of items.
+
+## Building a custom field
+
 A custom field uses the same settings as built-in fields, including `Label()`, `Required()` and `Live()`. Pair a React component with a Go type implementing `Field` by embedding `FieldBase`:
 
 ```go
@@ -38,7 +42,7 @@ Register the React component under the same `type` and connect it to the form wi
 
 Keep each custom field in its own file, named after its type. With several panels, give the ones they share their own package under `filament/`.
 
-## Adding settings
+### Adding settings
 
 Keep each setting in a `filament.Prop`. `filament.NewProp()` accepts a fixed value, callback or expression, and panics for anything else. The setter limits what it accepts with a type constraint:
 
@@ -52,7 +56,7 @@ func (r *Rating) Stars[V int | func(ctx *filament.Context) (int, error) | filame
 
 <DynamicSetting language="go" methods="Stars()" expressions="browser" />
 
-Put the `Prop` itself in the map that `Props()` returns, as in the [introduction](#introduction). The form works out its value for the form's state. When the setting is an expression, it also sends the browser the expression, so the prop follows it as the user types:
+Put the `Prop` itself in the map that `Props()` returns, as in the [first example](#building-a-custom-field). The form works out its value for the form's state. When the setting is an expression, it also sends the browser the expression, so the prop follows it as the user types:
 
 ```go
 import (
@@ -67,15 +71,13 @@ rating.New("satisfaction").
 
 Where you need the value yourself, such as to validate, `Resolve()` works it out from the `Context`. It isolates the callback's form state for you. If you call an application callback directly, pass `ctx.Clone()` to give it the same isolation.
 
-### Converting a setting's value
-
 When the React component receives a converted value, wrap the setting with `filament.MapProp()`. For example, `filament.MapProp(r.note, textOrNil)` sends an empty text as `nil`. The browser receives an expression's result without the conversion, so keep to conversions the React component makes itself.
 
 For a fallback, use `filament.OrIfBlank(setting, "No note")`, which applies it in the browser too.
 
 When `Props()` already worked out a value from a setting, such as options it loaded, send it with `filament.ResolvedProp(value, setting)`. The browser then still follows the setting's expression.
 
-## Validating the value
+### Validating the value
 
 You may validate the field's value by implementing `ValidateState()`, which returns the message to show under the field, or `""` when the value is valid. By default, a required field needs a value that isn't blank. Overriding it replaces that check, so call `field.RequiredError()` yourself:
 
@@ -144,7 +146,9 @@ func (r *Rating) IsNumeric(*filament.Context) (bool, error) {
 
 By default, Filament skips validation of protected server values. Return `true` from `ValidatesProtectedState() bool` to check those values too when submitted, for example when a [file reference](file-upload) can expire.
 
-## Converting the value
+For a [custom file picker](upload-policies), implement `filament.UploadComponent` to declare its policy, which Filament also checks when resolving a dynamic schema.
+
+### Converting the value
 
 `FieldBase` gives the `Field` interface's other methods defaults that suit a field holding one value. You may implement them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted. The submitted conversion reads the state as it was validated:
 
@@ -154,13 +158,15 @@ By default, Filament skips validation of protected server values. Return `true` 
 
 Make `BrowserState()` idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `FillUsing()` instead.
 
+### Supporting local repeater edits
+
 By default, a custom field needs the server to [create or duplicate a repeater item](repeater#editing-items-without-a-request). Implement `LocalItemSupport() filament.LocalItemSupport` only if the browser can reuse your rendering for any item. Return the zero value for unsupported settings. Set `Component` to the receiver only when rendering needs no application callbacks or server-only data. Use `filament.HasCallbacks()` to check your props without resolving them. For a scalar field, set `FixedDefault` to `true` only if `DefaultState()` and `BrowserState()` produce a constant default without application callbacks. Filament sends that value to the browser even when the repeater is empty.
 
-## Adding methods
+### Adding server methods
 
 You may give the field methods its React component calls by implementing `Methods()`, which returns them by name. `NewMethod()` makes one that only reads, and `NewWriteMethod()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-server-methods) explains.
 
-## Validating custom configuration
+### Validating custom configuration
 
 You may reject invalid configuration of the field by implementing `Validate()`, which returns an error for each problem as a sentence about the field, joined with `errors.Join()`. The panel lists them when the app starts, and a request fails when a field that a `Schema()` callback returns has one. Read fixed settings with `Prop.Value()`, whose second result is `false` for a callback or an expression:
 
@@ -176,9 +182,7 @@ func (r *Rating) Validate() error {
 }
 ```
 
-For a [custom file picker](upload-policies), implement `filament.UploadComponent` to declare its policy, which Filament also checks when resolving a dynamic schema.
-
-## Holding a list of items
+## Building collection fields
 
 For a field with a schema per item, embed `filament.CollectionBase` instead of `filament.FieldBase`, as the [repeater](repeater) does. Initialize it with `filament.NewCollectionBase(field, "tasks", name)`. It includes `FieldBase` and adds `Schema()`, `Simple()`, `Columns()` and `Gap()`. The layout applies to each item's children.
 
