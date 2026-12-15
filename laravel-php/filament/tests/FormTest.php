@@ -583,7 +583,8 @@ it('uses native text validation and validates fields excluded from submission', 
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('profile')->schema([
             TextInput::make('name')->required()->maxLength(4),
-            TextInput::make('email')->email(),
+            TextInput::make('email')->email()->required()->maxLength(15)
+                ->validationMessages(['email' => 'Enter a valid email address.']),
             TextInput::make('website')->url(),
             TextInput::make('phone')->tel(),
             TextInput::make('confirmation')->required()->submitted(false),
@@ -592,11 +593,14 @@ it('uses native text validation and validates fields excluded from submission', 
 
     $request = ['component' => 'profile', 'method' => 'submit'];
     $this->postJson('/admin/settings', [...$request, 'state' => ['name' => '     ', 'email' => 'invalid', 'website' => 'ftp://example.com', 'phone' => 'letters']])
-        ->assertOk()->assertJsonStructure(['errors' => ['name', 'email', 'website', 'phone', 'confirmation']])->assertJsonMissingPath('submitted');
+        ->assertOk()->assertJsonStructure(['errors' => ['name', 'website', 'phone', 'confirmation']])->assertJsonMissingPath('submitted')
+        ->assertJsonPath('errors.email', 'Enter a valid email address.');
     $this->postJson('/admin/settings', [...$request, 'state' => ['name' => 'café', 'email' => 'dan@example.com', 'website' => 'https://example.com', 'phone' => '+44 20 1234-5678', 'confirmation' => 'yes']])
         ->assertOk()->assertJsonMissingPath('errors')->assertJsonStructure(['submitted']);
-    $this->postJson('/admin/settings', [...$request, 'state' => ['name' => 'cafés', 'confirmation' => 'yes']])
-        ->assertOk()->assertJsonStructure(['errors' => ['name']]);
+    $this->postJson('/admin/settings', [...$request, 'state' => ['name' => 'cafés', 'email' => '', 'confirmation' => 'yes']])
+        ->assertOk()->assertJsonStructure(['errors' => ['name']])->assertJsonPath('errors.email', 'The email field is required.');
+    $this->postJson('/admin/settings', [...$request, 'state' => ['name' => 'Dan', 'email' => 'dana@example.com', 'confirmation' => 'yes']])
+        ->assertOk()->assertJsonPath('errors.email', 'The email field must not be greater than 15 characters.');
 });
 
 it('replaces number input messages by Laravel rule name', function (): void {
