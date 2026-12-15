@@ -326,8 +326,9 @@ impl TextInput {
 
     /// Replaces the pattern a [`tel()`](Self::tel) input's value must match, in the `regex`
     /// crate's syntax, such as `r"^[0-9]+$"`: text, or a closure that works it out from the
-    /// [`Context`]. Only the server checks it. An empty text keeps the default, which accepts an
-    /// optional `+`, an optional bracketed area code, then digits, spaces, `-`, `.` and `/`.
+    /// [`Context`], not an expression. Only the server checks it. An empty text keeps the
+    /// default, which accepts an optional `+`, an optional bracketed area code, then digits,
+    /// spaces, `-`, `.` and `/`.
     #[must_use]
     pub fn tel_regex(mut self, regex: impl Into<Prop<String>>) -> Self {
         self.tel_regex = regex.into();
@@ -336,7 +337,7 @@ impl TextInput {
 
     /// Removes whitespace from the start and end of the text before it's validated and
     /// submitted, so text of only whitespace submits as `null`: a flag, or a closure that works
-    /// it out from the [`Context`].
+    /// it out from the [`Context`], not an expression.
     #[must_use]
     pub fn trim(mut self, trim: impl Into<Prop<bool>>) -> Self {
         self.trim = trim.into();
@@ -389,13 +390,15 @@ impl Field for TextInput {
     }
 
     fn validate(&self) -> Result<(), Vec<String>> {
-        match self
+        let mut problems = Vec::new();
+
+        if let Some(error) = self
             .tel_regex
             .value()
             .and_then(|regex| Rule::regex(tel_pattern(regex.clone())).err())
         {
             // A regex parse error spans several lines; its last one names the problem.
-            Some(error) => Err(vec![format!(
+            problems.push(format!(
                 "its tel_regex() isn't a valid pattern: {}",
                 error
                     .to_string()
@@ -403,8 +406,25 @@ impl Field for TextInput {
                     .last()
                     .unwrap_or_default()
                     .trim_start_matches("error: ")
-            )]),
-            None => Ok(()),
+            ));
+        }
+
+        // Only the server trims and checks the pattern, so neither follows an expression.
+        for (name, is_expression) in [
+            ("tel_regex", self.tel_regex.is_expression()),
+            ("trim", self.trim.is_expression()),
+        ] {
+            if is_expression {
+                problems.push(format!(
+                    "{name}() takes a fixed value or a closure, not an expression"
+                ));
+            }
+        }
+
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems)
         }
     }
 

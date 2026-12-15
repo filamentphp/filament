@@ -103,7 +103,7 @@ TextInput::make('price')
     ->step(0.01);
 ```
 
-With a step, the input has buttons and arrow keys that step the value up and down, a typed number snaps to the nearest step when the user leaves the input, and Filament validates that the value lands on a step, counted from `minValue()`, or from 0 without one. Without a step, a numeric input accepts any decimal and has no step buttons, and an integer input steps by `1`. `null` or a step that isn't positive removes it.
+With a step, the input has buttons and arrow keys that step the value up and down, a typed number snaps to the nearest step when the user leaves the input, and Filament validates that the value lands on a step, counted from `minValue()`, or from 0 without one. Without a step, a numeric input accepts any decimal and has no step buttons, and an integer input steps by `1`. `'any'`, `null` or a step that isn't positive removes it.
 
 <DynamicSetting language="php" methods="step()" expressions="browser" />
 

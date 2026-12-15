@@ -173,6 +173,18 @@ it('rejects bare operands in typed setters while accepting comparisons and typed
     ])->assertOk()->assertJsonStructure(['errors' => ['contact']])->assertJsonMissingPath('submitted');
 });
 
+it('treats Classic\'s `step(\'any\')` as no step and rejects other text', function (): void {
+    $context = new Context(Request::create('/'));
+
+    expect(TextInput::make('price')->numeric()->step(0.01)->step('any')->getStep($context))->toBeNull()
+        ->and(fn () => TextInput::make('price')->numeric()->step('0.01'))->toThrow(LogicException::class);
+});
+
+it('rejects an invalid fixed `telRegex()` at startup', function (): void {
+    expect(fn () => TextInput::make('phone')->tel()->telRegex('/^(/')->validate())->toThrow(LogicException::class, 'telRegex()')
+        ->and(fn () => TextInput::make('phone')->tel()->telRegex('/^[0-9]+$/D')->validate())->not->toThrow(LogicException::class);
+});
+
 it('rejects non-boolean expression results instead of coercing protected-state flags', function (): void {
     $context = new Context(Request::create('/'));
     $expression = Expression::when(Expression::all(), then: 'yes', otherwise: 'no');

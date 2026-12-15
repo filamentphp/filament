@@ -281,7 +281,7 @@ TextInput::new("name")
 
 Trimming applies to validation and the submitted value, without changing the browser value.
 
-<DynamicSetting language="rust" methods="trim()" expressions="server" />
+<DynamicSetting language="rust" methods="trim()" expressions="none" />
 
 ## Making the field read-only
 
@@ -358,4 +358,4 @@ TextInput::new("phone")
     .tel_regex(r"^\+[0-9]{8,15}$")
 ```
 
-<DynamicSetting language="rust" methods="tel_regex()" expressions="server" />
+<DynamicSetting language="rust" methods="tel_regex()" expressions="none" />

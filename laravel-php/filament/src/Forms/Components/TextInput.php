@@ -188,10 +188,14 @@ class TextInput extends Field
         return $this;
     }
 
-    /** @param int | float | Expression<int | float> | Closure | null $interval */
-    public function step(int | float | Expression | Closure | null $interval): static
+    /** @param int | float | string | Expression<int | float> | Closure | null $interval `'any'` or `null` for no step. */
+    public function step(int | float | string | Expression | Closure | null $interval): static
     {
-        $this->step = $interval;
+        if (is_string($interval) && $interval !== 'any') {
+            throw new LogicException("A text input's step() must be a number, 'any' or null, not [{$interval}].");
+        }
+
+        $this->step = $interval === 'any' ? null : $interval;
 
         return $this;
     }
@@ -378,6 +382,13 @@ class TextInput extends Field
         };
 
         return parent::submitValue($context, $value);
+    }
+
+    public function validate(): void
+    {
+        if (is_string($this->telRegex) && (@preg_match($this->telRegex, '') === false)) {
+            throw new LogicException("A text input's telRegex() [{$this->telRegex}] isn't a valid PHP regular expression.");
+        }
     }
 
     protected function getTypeRules(Context $context): array
