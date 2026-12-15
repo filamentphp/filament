@@ -422,8 +422,11 @@ func (f *FieldBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Ex
 // it to the working field value. Its context has an isolated copy of the form's
 // state scoped to the field. It doesn't run on browser or hook-written values.
 // Calling it again replaces the callback.
-func (f *FieldBase[Self]) FillUsing(fillUsing func(ctx *Context, value any) (any, error)) Self {
-	f.fillUsing = fillUsing
+func (f *FieldBase[Self]) FillUsing[T any](fillUsing func(ctx *Context, value any) (T, error)) Self {
+	f.fillUsing = nil
+	if fillUsing != nil {
+		f.fillUsing = func(ctx *Context, value any) (any, error) { return fillUsing(ctx, value) }
+	}
 
 	return f.self
 }

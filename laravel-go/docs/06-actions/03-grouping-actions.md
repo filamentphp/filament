@@ -62,7 +62,7 @@ actions.NewActionGroup("tools").
 
 By default, the dropdown opens from an icon button with a vertical ellipsis. Use `Button()`, `Link()` or `Trigger()` to [change the trigger](overview#choosing-a-trigger-style).
 
-Actions inside a dropdown always use `DropdownItem`. To customize an item, pass a callback to the action's `Trigger()` method:
+Actions inside a dropdown always use `DropdownItem`. To customize an item, pass a callback to the action's `TriggerUsing()` method:
 
 ```go
 import (
@@ -75,7 +75,7 @@ actions.NewActionGroup("more").
 	Actions([]filament.Component{
 		actions.NewAction("invite").
 			Icon(filament.HeroiconPlus).
-			Trigger(func(item *schemas.DropdownItem) *schemas.DropdownItem {
+			TriggerUsing(func(item *schemas.DropdownItem) *schemas.DropdownItem {
 				return item.Badge("New").Tooltip("Invite a member")
 			}).
 			URL("/invite"),

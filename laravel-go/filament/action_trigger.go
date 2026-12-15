@@ -19,80 +19,52 @@ type ActionTriggerBase[Self any] struct {
 	callbacks      []func(Trigger) (Trigger, error)
 }
 
-// triggerSetting is a trigger, or a callback that customizes the trigger an
-// action ends up with: any kind, or one kind only.
-type triggerSetting interface {
-	*Button | *Link | *IconButton | *Badge | *DropdownItem | func(Trigger) Trigger |
-		func(*Button) *Button | func(*Link) *Link | func(*IconButton) *IconButton | func(*Badge) *Badge | func(*DropdownItem) *DropdownItem
+func nilTrigger(trigger Trigger) bool {
+	return trigger == nil || reflect.ValueOf(trigger).IsNil()
 }
 
-// Trigger replaces the trigger, or adds a callback that customizes the
-// trigger the action ends up with when it renders, after shortcuts such as
-// Link() and the default of the slot the action is in. A trigger value also
-// drops the callbacks added before it. A callback that returns nil keeps the
-// trigger it got. A callback for one kind, such as
-// func(*DropdownItem) *DropdownItem, fails the render when the action ends up
-// with another kind.
-func (t *ActionTriggerBase[Self]) Trigger[V triggerSetting](trigger V) Self {
-	if reflect.ValueOf(trigger).IsNil() {
-		panic("filament: a trigger or trigger callback cannot be nil")
+// Trigger replaces the trigger and drops all earlier TriggerUsing callbacks.
+func (t *ActionTriggerBase[Self]) Trigger(trigger Trigger) Self {
+	if nilTrigger(trigger) {
+		panic("filament: a trigger cannot be nil")
 	}
-	var callback func(Trigger) (Trigger, error)
-	switch trigger := any(trigger).(type) {
-	case Trigger:
-		t.trigger, t.callbacks = trigger, nil
-
-		return t.owner
-	case func(Trigger) Trigger:
-		callback = func(current Trigger) (Trigger, error) {
-			if result := trigger(current); result != nil && !reflect.ValueOf(result).IsNil() {
-				return result, nil
-			}
-
-			return current, nil
-		}
-	case func(*Button) *Button:
-		callback = triggerCallbackFor(trigger)
-	case func(*Link) *Link:
-		callback = triggerCallbackFor(trigger)
-	case func(*IconButton) *IconButton:
-		callback = triggerCallbackFor(trigger)
-	case func(*Badge) *Badge:
-		callback = triggerCallbackFor(trigger)
-	case func(*DropdownItem) *DropdownItem:
-		callback = triggerCallbackFor(trigger)
-	}
-	// Clip so copies of the action, such as a footer action's, never share additions.
-	t.callbacks = append(slices.Clip(t.callbacks), callback)
+	t.trigger, t.callbacks = trigger, nil
 
 	return t.owner
 }
 
-// triggerCallbackFor runs a callback for one kind of trigger, and fails when
-// the action ends up with another kind.
-func triggerCallbackFor[T interface {
-	comparable
-	Trigger
-}](callback func(T) T) func(Trigger) (Trigger, error) {
-	return func(current Trigger) (Trigger, error) {
+// TriggerUsing customizes the trigger after shortcuts and slot defaults.
+// Returning nil keeps the current trigger. A callback for one kind fails
+// the render when the action ends up with another kind.
+func (t *ActionTriggerBase[Self]) TriggerUsing[T Trigger](callback func(T) T) Self {
+	if callback == nil {
+		panic("filament: a trigger callback cannot be nil")
+	}
+
+	// Clip so copies of the action, such as a footer action's, never share additions.
+	t.callbacks = append(slices.Clip(t.callbacks), func(current Trigger) (Trigger, error) {
 		typed, ok := current.(T)
 		if !ok {
 			var want T
 
 			return nil, fmt.Errorf("filament: a trigger callback for a %s got a %s trigger", triggerName(want), triggerName(current))
 		}
-		var none T
-		if result := callback(typed); result != none {
+		if result := callback(typed); !nilTrigger(result) {
 			return result, nil
 		}
 
 		return current, nil
-	}
+	})
+
+	return t.owner
 }
 
 // DefaultTrigger sets the trigger a slot gives its actions. An explicit
 // Trigger() or shortcut wins regardless of order.
 func (t *ActionTriggerBase[Self]) DefaultTrigger(trigger Trigger) Self {
+	if nilTrigger(trigger) {
+		panic("filament: a default trigger cannot be nil")
+	}
 	t.defaultTrigger = trigger
 
 	return t.owner

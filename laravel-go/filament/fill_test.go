@@ -19,7 +19,7 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 	var submitted map[string]any
 
 	client := newPage(t, forms.NewForm("form").
-		FillUsing(func(*filament.Context) (any, error) { return project{Owner: 9007199254740993}, nil }).
+		FillUsing(func(*filament.Context) (project, error) { return project{Owner: 9007199254740993}, nil }).
 		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 			state := values
 
@@ -39,6 +39,17 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 	if submitted["owner"] != owner {
 		t.Fatalf("submitted %v, want the owner %s", submitted, owner)
 	}
+}
+
+func TestTypedFillCallbacksCanBeCleared(t *testing.T) {
+	form := forms.NewForm("form").FillUsing(func(*filament.Context) (map[string]string, error) {
+		return map[string]string{"name": "Loaded"}, nil
+	}).FillUsing[map[string]string](nil)
+	transform := func(*filament.Context, any) (string, error) { return "Updated", nil }
+	newPage(t, form.Schema([]filament.Component{
+		forms.NewTextInput("name").Default("Default").FillUsing(transform).FillUsing[string](nil),
+		forms.NewTextInput("code").Default("Original").FillUsing(transform),
+	})).Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{"name": "Default", "code": "Updated"})
 }
 
 func fillForm(fill func(*filament.Context) (any, error)) *forms.Form {

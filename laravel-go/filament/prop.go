@@ -45,8 +45,6 @@ type Prop[T any] struct {
 // It panics for any other value, and for a nil callback.
 func NewProp[T any](value any) Prop[T] {
 	switch value := value.(type) {
-	case T:
-		return fixed(value)
 	case func(ctx *Context) (T, error):
 		if value == nil {
 			var zero T
@@ -57,6 +55,8 @@ func NewProp[T any](value any) Prop[T] {
 		return Prop[T]{using: value}
 	case Expression[T]:
 		return Prop[T]{expr: value.node}
+	case T:
+		return fixed(value)
 	}
 
 	var zero T

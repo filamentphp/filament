@@ -79,11 +79,27 @@ func (p *ModelPersistence[T]) AuthorizeUsing(authorize func(ctx *Context, operat
 }
 
 // Value supplies a server-controlled column value without exposing it in
-// state. It takes a fixed value, a func(*Context) (any, error) or an
+// state. It takes a fixed value, a func(*Context) (V, error) for any V or an
 // [Expression], which the server evaluates against the submitted state when
 // saving, and replaces a mapped value of the same column, if any.
 // Repeated calls for the same column replace the previous value or callback.
 func (p *ModelPersistence[T]) Value(column string, value any) *ModelPersistence[T] {
+	// Unlike a field setting, the column's type isn't known at compile time.
+	if callback := reflect.ValueOf(value); callback.Kind() == reflect.Func {
+		signature := callback.Type()
+		if callback.IsNil() || signature.NumIn() != 1 || signature.In(0) != reflect.TypeFor[*Context]() ||
+			signature.NumOut() != 2 || signature.Out(1) != reflect.TypeFor[error]() {
+			panic(fmt.Sprintf("filament: Value for %q requires a non-nil func(*filament.Context) (V, error)", column))
+		}
+
+		value = func(ctx *Context) (any, error) {
+			results := callback.Call([]reflect.Value{reflect.ValueOf(ctx)})
+			err, _ := results[1].Interface().(error)
+
+			return results[0].Interface(), err
+		}
+	}
+
 	for index, attribute := range p.attributes {
 		if attribute.path == "" && attribute.column == column {
 			p.attributes = slices.Clone(p.attributes)
@@ -679,12 +695,16 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 				if value == nil && destination.Elem().Kind() != reflect.Pointer {
 					return nil, wire.InvalidArguments(attribute.path, "The value has an invalid type.")
 				}
-				raw, err := json.Marshal(value)
-				if err != nil {
-					return nil, err
-				}
-				if err := json.Unmarshal(raw, destination.Interface()); err != nil {
-					return nil, wire.InvalidArguments(attribute.path, "The value has an invalid type.")
+				if serverOnly && value != nil && reflect.TypeOf(value).AssignableTo(destination.Elem().Type()) {
+					destination.Elem().Set(reflect.ValueOf(value))
+				} else {
+					raw, err := json.Marshal(value)
+					if err != nil {
+						return nil, err
+					}
+					if err := json.Unmarshal(raw, destination.Interface()); err != nil {
+						return nil, wire.InvalidArguments(attribute.path, "The value has an invalid type.")
+					}
 				}
 				updates[attribute.column] = destination.Elem().Interface()
 				if record == nil {

@@ -241,16 +241,21 @@ func (a *ActionBase[Self]) FailureRedirectURL[V textSetting](url V) Self {
 }
 
 // Action replaces the operation. Use NewWriteMethod for a draft edit, NewMethod
-// for a read, or the zero Method to clear it. A form requires a write.
+// for a read. A form requires a write.
 func (a *ActionBase[Self]) Action(handler Method) Self {
 	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
 
 	return a.self
 }
 
+// WithoutAction clears the operation, including navigation, submission or dismissal.
+func (a *ActionBase[Self]) WithoutAction() Self {
+	return a.Action(Method{})
+}
+
 // URL replaces the operation with navigation to a trusted destination.
 func (a *ActionBase[Self]) URL[V string | func(ctx *Context) (string, error) | Expression[string]](url V) Self {
-	a.Action(Method{})
+	a.WithoutAction()
 	a.url = NewProp[string](url)
 
 	return a.self
@@ -259,7 +264,7 @@ func (a *ActionBase[Self]) URL[V string | func(ctx *Context) (string, error) | E
 // Submit submits the enclosing form, or the primary form or opening
 // operation in a modal footer.
 func (a *ActionBase[Self]) Submit() Self {
-	a.Action(Method{})
+	a.WithoutAction()
 	a.submit = true
 
 	return a.self
@@ -267,7 +272,7 @@ func (a *ActionBase[Self]) Submit() Self {
 
 // SubmitForm submits the local form with this exact key.
 func (a *ActionBase[Self]) SubmitForm(form string) Self {
-	a.Action(Method{})
+	a.WithoutAction()
 	a.submit = form
 
 	return a.self
@@ -275,7 +280,7 @@ func (a *ActionBase[Self]) SubmitForm(form string) Self {
 
 // Close dismisses the enclosing surface, subject to its discard guard.
 func (a *ActionBase[Self]) Close() Self {
-	a.Action(Method{})
+	a.WithoutAction()
 	a.close = true
 
 	return a.self

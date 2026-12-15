@@ -90,10 +90,12 @@ import (
 )
 
 filament.NewModelPersistence[models.Post]().
-	Value("user_id", func(ctx *filament.Context) (any, error) {
+	Value("user_id", func(ctx *filament.Context) (int64, error) {
 		return models.CurrentUser(ctx).ID, nil
 	})
 ```
+
+When the server value matches the model field's type, Filament assigns it directly. This lets you use values such as `crypt.Encrypted[string]` that can't be encoded as JSON.
 
 <DynamicSetting language="go" methods="Value()" expressions="server" />
 

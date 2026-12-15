@@ -439,12 +439,14 @@ import (
 )
 
 forms.NewForm("settings").
-	FillUsing(func(ctx *filament.Context) (any, error) {
+	FillUsing(func(ctx *filament.Context) (map[string]any, error) {
 		return map[string]any{"site_name": "Acme Inc."}, nil
 	})
 ```
 
 Fields missing from the object use their [default](#setting-the-default-value-of-a-field). A `null` value, such as a `nil` pointer, replaces the default, so leave the key out with the `omitempty` tag option.
+
+To clear a form or field's fill callback, use `FillUsing[any](nil)`. Go can't infer the return type from `nil` alone.
 
 <DynamicSetting language="go" methods="FillUsing()" expressions="none" />
 
@@ -461,7 +463,7 @@ import (
 )
 
 forms.NewTextInput("slug").
-	FillUsing(func(ctx *filament.Context, value any) (any, error) {
+	FillUsing(func(ctx *filament.Context, value any) (string, error) {
 		text, _ := value.(string)
 
 		return strings.ToLower(strings.TrimSpace(text)), nil

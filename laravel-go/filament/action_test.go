@@ -99,7 +99,7 @@ func TestActionGroupsNestKeysAndPreserveOptionalSettings(t *testing.T) {
 		ExtraFooterActions(actions.NewAction("another").Submit().ResetFormAfterSubmit().Arguments(map[string]any{"another": true}))
 	client := newPage(t, actions.NewActionGroup("tools").Color(filament.ColorIndigo).Icon("heroicon-plus").Actions([]filament.Component{
 		actions.NewActionGroup("more").ButtonGroup(true).Actions([]filament.Component{
-			actions.NewAction("help").Trigger(func(item *schemas.DropdownItem) *schemas.DropdownItem {
+			actions.NewAction("help").TriggerUsing(func(item *schemas.DropdownItem) *schemas.DropdownItem {
 				return item.Badge(func(*filament.Context) (string, error) { return "New", nil }).Tooltip("View help")
 			}).KeyBindings("alt+h").
 				ExtraAttributes(map[string]string{"data-topic": "teams"}).OpenURLInNewTab(true).PostToURL(false).
@@ -194,14 +194,16 @@ func TestAnExplicitTriggerWinsOverADefaultRegardlessOfOrderThenCallbacksRunInOrd
 		return func(trigger schemas.Trigger) schemas.Trigger { return trigger.Shared().Tooltip(text) }
 	}
 	// One action shared by a group's dropdown and the page keeps its own trigger outside the menu.
-	shared := action("shared").Link().Trigger(tooltip("Edit it"))
+	shared := action("shared").Link().TriggerUsing(tooltip("Edit it"))
+	var badge schemas.Trigger = schemas.NewBadge()
 	client := newPage(t,
 		action("plain"),
 		action("explicit").Link().DefaultTrigger(schemas.NewIconButton().Size(filament.SizeSmall)),
 		action("fallback").DefaultTrigger(schemas.NewLink().Size(filament.SizeSmall)),
-		action("callbacks").Trigger(tooltip("First")).DefaultTrigger(schemas.NewLink().Size(filament.SizeSmall)).
-			Trigger(func(link *schemas.Link) *schemas.Link { return link.Tooltip("Second").Size(filament.SizeLarge) }),
-		action("dropped").Trigger(tooltip("Dropped")).Badge().Trigger(schemas.NewBadge()),
+		action("callbacks").TriggerUsing(tooltip("First")).DefaultTrigger(schemas.NewLink().Size(filament.SizeSmall)).
+			TriggerUsing(func(link *schemas.Link) *schemas.Link { return link.Tooltip("Second").Size(filament.SizeLarge) }).
+			TriggerUsing(func(schemas.Trigger) schemas.Trigger { return (*schemas.Button)(nil) }),
+		action("dropped").TriggerUsing(tooltip("Dropped")).Badge().Trigger(badge),
 		actions.NewActionGroup("more").Actions([]filament.Component{shared}),
 		actions.NewActionGroup("row").ButtonGroup(true).Actions([]filament.Component{action("inRow").Link()}),
 		shared,
@@ -219,17 +221,39 @@ func TestAnExplicitTriggerWinsOverADefaultRegardlessOfOrderThenCallbacksRunInOrd
 
 	newPage(t, action("item").Trigger(schemas.NewDropdownItem())).Get(editPage).AssertServerError()
 	newPage(t, actions.NewActionGroup("more").Actions([]filament.Component{
-		action("escaped").Trigger(func(schemas.Trigger) schemas.Trigger { return schemas.NewButton() }),
+		action("escaped").TriggerUsing(func(schemas.Trigger) schemas.Trigger { return schemas.NewButton() }),
 	})).Get(editPage).AssertServerError()
 }
 
 func TestATriggerCallbackForOneKindRejectsAnotherKind(t *testing.T) {
 	ctx := &filament.Context{Context: context.Background(), State: filament.NewFormState(nil)}
 	_, err := actions.NewAction("view").Link().
-		Trigger(func(item *schemas.DropdownItem) *schemas.DropdownItem { return item.Tooltip("View") }).Render(ctx)
+		TriggerUsing(func(item *schemas.DropdownItem) *schemas.DropdownItem { return item.Tooltip("View") }).Render(ctx)
 	if err == nil || !strings.Contains(err.Error(), "a trigger callback for a dropdown item got a link trigger") {
 		t.Errorf("got %v, want an error naming both kinds", err)
 	}
+}
+
+func TestTriggersRejectTypedNilWhenConfigured(t *testing.T) {
+	var trigger schemas.Trigger = (*schemas.Button)(nil)
+	for name, configure := range map[string]func(schemas.Trigger) *actions.Action{
+		"explicit": actions.NewAction("edit").Trigger,
+		"default": actions.NewAction("edit").DefaultTrigger,
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("accepted a nil trigger")
+				}
+			}()
+			configure(trigger)
+		})
+	}
+}
+
+func TestWithoutActionClearsTheOperationAndKeepsTheTrigger(t *testing.T) {
+	newPage(t, actions.NewAction("edit").Link().URL("/edit").WithoutAction()).Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.trigger", "link").AssertPropMissing("page.schema.0.props.url")
 }
 
 func TestOnlyAGroupsMenuDrawsItsActionsAsDropdownItems(t *testing.T) {

@@ -22,7 +22,7 @@ Actions appear as buttons by default. You may use `Button()`, `Link()`, `IconBut
 
 Actions in field and entry content slots and hints default to small links. The same applies to section slots before and after the label and above and below the content. Action groups in these slots default to small icon buttons.
 
-To customize the trigger, pass a `Button`, `Link`, `IconButton` or `Badge` to `Trigger()`. You may also pass a callback to customize the current trigger:
+Pass a `schemas.Trigger` such as a `Button`, `Link`, `IconButton` or `Badge` to `Trigger()`. To customize the current trigger, pass a callback to `TriggerUsing()`:
 
 ```go
 import (
@@ -40,17 +40,17 @@ actions.NewAction("delete").
 
 actions.NewAction("archive").
 	Link().
-	Trigger(func(link *schemas.Link) *schemas.Link {
+	TriggerUsing(func(link *schemas.Link) *schemas.Link {
 		return link.Tooltip("Archive this post")
 	})
 
 actions.NewAction("share").
-	Trigger(func(trigger schemas.Trigger) schemas.Trigger {
+	TriggerUsing(func(trigger schemas.Trigger) schemas.Trigger {
 		return trigger.Shared().Tooltip("Share this post")
 	})
 ```
 
-An explicit trigger or shortcut overrides the default set by `DefaultTrigger()`. Passing a new trigger replaces any earlier callbacks.
+An explicit trigger or shortcut overrides the default set by `DefaultTrigger()`. Passing a new trigger to `Trigger()` clears earlier callbacks, while returning `nil` from a callback keeps the current trigger.
 
 In a [dropdown](grouping-actions), the callback always receives a `DropdownItem`. Use `schemas.Trigger` and `Shared()` for settings common to all triggers.
 
@@ -96,7 +96,7 @@ actions.NewAction("reset-title").
 
 Filament runs pending field hooks before a writing action. Use `filament.NewMethod()` for a read-only operation instead.
 
-`Action()`, `URL()`, `Submit()` and `Close()` replace one another. Use `Action(filament.Method{})` to clear the operation.
+`Action()`, `URL()`, `Submit()` and `Close()` replace one another. Use `WithoutAction()` to clear the operation.
 
 ### Passing arguments
 

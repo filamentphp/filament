@@ -256,8 +256,11 @@ func (f *FormBase[Self]) SubmitActionLabel[V string | func(ctx *Context) (string
 // applies its FillUsing callback before converting its value to the type the
 // frontend sends, so a select's numbers, such as integer IDs, become text.
 // Calling it again replaces the callback.
-func (f *FormBase[Self]) FillUsing(fillUsing func(ctx *Context) (any, error)) Self {
-	f.fillUsing = fillUsing
+func (f *FormBase[Self]) FillUsing[T any](fillUsing func(ctx *Context) (T, error)) Self {
+	f.fillUsing = nil
+	if fillUsing != nil {
+		f.fillUsing = func(ctx *Context) (any, error) { return fillUsing(ctx) }
+	}
 
 	return f.self
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/crypt"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/schema"
@@ -433,6 +434,46 @@ func TestASingularRelationshipRejectsQueryAndRecordModifiers(t *testing.T) {
 	}
 }
 
+type encryptedArticle struct {
+	ID    int64
+	Title string
+	Owner crypt.Encrypted[string] `json:"-" db:"owner"`
+}
+
+func (encryptedArticle) TableName() string { return "persisted_articles" }
+
+func TestPersistenceWritesNativeServerValuesWithoutEncodingThemAsJSON(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[encryptedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		Value("owner", func(*filament.Context) (crypt.Encrypted[string], error) { return crypt.NewEncrypted("server"), nil })).
+		Schema([]filament.Component{forms.NewTextInput("title")}))
+	assertSubmitted(t, submit(client, map[string]any{"title": "New", "owner": "browser"}))
+	article, err := model.Query[encryptedArticle]().First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if article.Owner.Value != "server" {
+		t.Fatal("the encrypted column did not round-trip")
+	}
+}
+
+func TestPersistenceRejectsInvalidValueCallbacksWhenConfigured(t *testing.T) {
+	for name, callback := range map[string]any{
+		"nil":    (func(*filament.Context) (int64, error))(nil),
+		"input":  func() (int64, error) { return 0, nil },
+		"output": func(*filament.Context) int64 { return 0 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recovered := recover(); !strings.Contains(fmt.Sprint(recovered), "owner") {
+					t.Fatalf("got %v, want a configuration error naming owner", recovered)
+				}
+			}()
+			filament.NewModelPersistence[persistedArticle]().Value("owner", callback)
+		})
+	}
+}
+
 func TestPersistenceReplacesValuesForTheSameColumnWithoutRunningReplacedCallbacks(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
@@ -441,7 +482,7 @@ func TestPersistenceReplacesValuesForTheSameColumnWithoutRunningReplacedCallback
 		}).
 		Value("title", "Superseded title").
 		Value("owner", "server").
-		Value("title", func(*filament.Context) (any, error) { return "Server title", nil })).
+		Value("title", func(*filament.Context) (string, error) { return "Server title", nil })).
 		Schema([]filament.Component{forms.NewTextInput("headline").Attribute("title")}))
 
 	assertSubmitted(t, submit(client, map[string]any{"headline": "Browser title", "owner": "forged"}))
