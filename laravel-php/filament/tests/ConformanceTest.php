@@ -1276,7 +1276,7 @@ class ConformanceFixture
             Repeater::make('members')->defaultItems(0)->schema([
                 Checkbox::make('lead')->fixIndistinctState(),
             ]),
-        ], ['newsletter' => 1, 'minor' => '0', 'confirmed' => null, 'stacked' => '1'])]);
+        ], ['terms' => 'true', 'newsletter' => 1, 'minor' => '0', 'confirmed' => null, 'stacked' => '1'])]);
     }
 
     protected static function selectsPage(): Page

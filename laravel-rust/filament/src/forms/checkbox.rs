@@ -125,11 +125,11 @@ impl Field for Checkbox {
     }
 
     fn browser_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
-        Box::pin(async move { Ok(to_boolean(value)) })
+        Box::pin(async move { Ok(Value::Bool(loaded_boolean(&value))) })
     }
 
     fn submitted_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
-        Box::pin(async move { Ok(to_boolean(value)) })
+        Box::pin(async move { Ok(submitted_boolean(value)) })
     }
 
     fn validate_state<'a>(
@@ -144,9 +144,22 @@ impl Field for Checkbox {
     }
 }
 
-/// A value Laravel's `boolean` rule accepts, or a blank one, as `true` or `false`. Anything
-/// else stays as it is, so it fails validation.
-pub(super) fn to_boolean(value: Value) -> Value {
+/// Whether a loaded value checks the box: anything but a blank value, `false`, `0` or `"0"`,
+/// as PHP's `boolval()` reads it.
+pub(super) fn loaded_boolean(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(checked) => *checked,
+        Value::Number(number) => number.as_f64().is_some_and(|number| number != 0.0),
+        Value::String(text) => !text.trim().is_empty() && text != "0",
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(entries) => !entries.is_empty(),
+    }
+}
+
+/// A submitted value Laravel's `boolean` rule accepts, or a blank one, as `true` or `false`.
+/// Anything else stays as it is, so it fails validation.
+pub(super) fn submitted_boolean(value: Value) -> Value {
     match &value {
         Value::Null => Value::Bool(false),
         Value::Number(number) => match number.as_i64() {

@@ -906,7 +906,7 @@ fn checkboxes() -> Page {
         let values = filled.lock().expect("lock").clone();
         async move {
             Ok(values.unwrap_or_else(
-                || json!({ "newsletter": 1, "minor": "0", "confirmed": null, "stacked": "1" }),
+                || json!({ "terms": "true", "newsletter": 1, "minor": "0", "confirmed": null, "stacked": "1" }),
             ))
         }
     })])

@@ -2,6 +2,8 @@ package forms
 
 import (
 	"encoding/json"
+	"reflect"
+	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
@@ -112,15 +114,16 @@ func (c *Checkbox) DefaultState(ctx *filament.Context) (any, error) {
 	return c.value.Resolve(ctx)
 }
 
-// BrowserState converts a filled value that Laravel's boolean rule accepts,
-// or a blank one, to true or false.
+// BrowserState checks the box for a loaded value unless it's blank, false, 0
+// or "0", as PHP's boolval reads it.
 func (c *Checkbox) BrowserState(_ *filament.Context, value any) (any, error) {
-	return booleanOf(value), nil
+	return loadedBoolean(value), nil
 }
 
-// SubmittedState converts the browser's value as [Checkbox.BrowserState] does.
+// SubmittedState converts a value that Laravel's boolean rule accepts, or a
+// blank one, to true or false, and leaves anything else to fail validation.
 func (c *Checkbox) SubmittedState(_ *filament.Context, value any) (any, error) {
-	return booleanOf(value), nil
+	return submittedBoolean(value), nil
 }
 
 // ValidateState requires true or false, which [Checkbox.Accepted] and
@@ -134,9 +137,40 @@ func (c *Checkbox) Props(*filament.Context, filament.ResolvedField) (any, error)
 	return map[string]any{"inline": c.inline}, nil
 }
 
-// booleanOf returns a value Laravel's boolean rule accepts, or a blank one,
-// as true or false, and anything else unchanged, so it fails validation.
-func booleanOf(value any) any {
+// loadedBoolean reports whether a loaded value checks the box.
+func loadedBoolean(value any) bool {
+	switch value := value.(type) {
+	case nil:
+		return false
+	case bool:
+		return value
+	case string:
+		return strings.TrimSpace(value) != "" && value != "0"
+	case json.Number:
+		number, err := value.Float64()
+		return err != nil || number != 0
+	case []any:
+		return len(value) > 0
+	case map[string]any:
+		return len(value) > 0
+	}
+
+	number := reflect.ValueOf(value)
+	switch {
+	case number.CanInt():
+		return number.Int() != 0
+	case number.CanUint():
+		return number.Uint() != 0
+	case number.CanFloat():
+		return number.Float() != 0
+	}
+
+	return true
+}
+
+// submittedBoolean returns a value Laravel's boolean rule accepts, or a blank
+// one, as true or false, and anything else unchanged, so it fails validation.
+func submittedBoolean(value any) any {
 	switch value {
 	case nil, false, "", "0", 0, int64(0), float64(0), json.Number("0"):
 		return false

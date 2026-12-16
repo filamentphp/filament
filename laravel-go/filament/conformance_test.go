@@ -1868,7 +1868,7 @@ func conformanceCheckboxes() *filament.Page {
 	strict := filament.State("strict").IsTrue()
 
 	return filament.NewPage("checkboxes").Content([]filament.Component{recordingConformanceFormWithFill("checkboxes",
-		map[string]any{"newsletter": 1, "minor": "0", "confirmed": nil, "stacked": "1"},
+		map[string]any{"terms": "true", "newsletter": 1, "minor": "0", "confirmed": nil, "stacked": "1"},
 		forms.NewCheckbox("terms").Accepted(true),
 		forms.NewCheckbox("newsletter"),
 		forms.NewCheckbox("minor").Declined(true),

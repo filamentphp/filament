@@ -1,5 +1,5 @@
 {
-    "description": "A checkbox renders as `checkbox` with the shared field props and `inline`, which is `true` unless `inline(false)` sets it or an expression works it out. Its state is `true` or `false`: it defaults to `false`, and a loaded `1` or `\"1\"` becomes `true` while `\"0\"` and `null` become `false`.",
+    "description": "A checkbox renders as `checkbox` with the shared field props and `inline`, which is `true` unless `inline(false)` sets it or an expression works it out. Its state is `true` or `false`: it defaults to `false`, and a loaded `1`, `\"1\"` or `\"true\"` becomes `true` while `\"0\"` and `null` become `false`.",
     "steps": [
         {
             "request": {
@@ -25,7 +25,7 @@
                                     "props": {
                                         "$etc": true,
                                         "state": {
-                                            "terms": false,
+                                            "terms": true,
                                             "newsletter": true,
                                             "minor": false,
                                             "confirmed": false,

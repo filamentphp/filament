@@ -21,7 +21,7 @@ struct Settings {
 }
 ```
 
-A loaded `1` or `"1"` checks the box, and `0`, `"0"`, an empty string or `null` leaves it unchecked.
+A loaded value checks the box unless it's blank, `false`, `0` or `"0"`, so `1`, `"1"` and `"true"` check it, and `null`, an empty string or an empty list leaves it unchecked.
 
 See [forms](overview) for filling, submitting, visibility, labels and callbacks.
 

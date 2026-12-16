@@ -1,5 +1,5 @@
 {
-    "description": "An unchecked box is `false`, a value: it passes `required()` and an optional box submits it without an error. `accepted()` fails `false` and `declined()` fails `true`, with Laravel's messages, and an expression can turn `accepted()` on. A value that isn't a boolean fails. A disabled box keeps its server value and isn't submitted.",
+    "description": "An unchecked box is `false`, a value: it passes `required()` and an optional box submits it without an error. `accepted()` fails `false` and `declined()` fails `true`, with Laravel's messages, and an expression can turn `accepted()` on. A value that isn't a boolean fails, and the box shows it as checked or unchecked. A disabled box keeps its server value and isn't submitted.",
     "steps": [
         {
             "request": {
@@ -57,6 +57,9 @@
                 "status": 200,
                 "json": {
                     "result": null,
+                    "state": {
+                        "newsletter": true
+                    },
                     "errors": {
                         "newsletter": "The newsletter field must be true or false."
                     }
