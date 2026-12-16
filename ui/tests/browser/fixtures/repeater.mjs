@@ -14,6 +14,11 @@ export function repeater(
         addBetween = false,
         addBetweenActionLabel = 'Insert between',
         addActionAlignment = 'start',
+        cloneable = true,
+        reorderableWithDragAndDrop = false,
+        reorderableWithButtons = true,
+        collapsible = false,
+        itemLabel,
         simple = false,
         root = 'settings',
         itemProps = () => ({}),
@@ -31,6 +36,18 @@ export function repeater(
             addBetween,
             addBetweenActionLabel,
             addActionAlignment,
+            cloneable,
+            reorderableWithDragAndDrop,
+            reorderableWithButtons,
+            minItems: null,
+            maxItems: null,
+            collapsible,
+            collapsed: false,
+            itemNumbers: false,
+            itemHeaders: true,
+            truncateItemLabel: true,
+            labelBetweenItems: null,
+            compact: false,
             simple,
             disabled,
             required: false,
@@ -40,7 +57,11 @@ export function repeater(
         schema: items.map((item) => ({
             type: 'repeater-item',
             key: `${root}.${name}.${item}`,
-            props: { item, ...itemProps(item) },
+            props: {
+                item,
+                ...(itemLabel ? { label: itemLabel(item) } : {}),
+                ...itemProps(item),
+            },
             schema: [
                 {
                     type: 'text-input',
@@ -149,7 +170,7 @@ export function confirmedRepeater(items) {
                     `${child.key}.@deleteButton.button`,
                     {
                         label: 'Remove',
-                        presentation: 'link',
+                        trigger: 'link',
                         action: {
                             component: 'settings.members',
                             method: 'delete',

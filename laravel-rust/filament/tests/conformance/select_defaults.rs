@@ -77,7 +77,7 @@ fn fill() -> Form {
             Select::new("filled").multiple(true).default(["b"]),
             Select::new("blank").default(["", "b"]),
             Select::new("scalar").multiple(true).default("b"),
-            Repeater::new("rows").schema((
+            Repeater::new("rows").default_items(0).schema((
                 TextInput::new("name").default("b"),
                 Select::new("tags").multiple(true).options(OPTIONS).default(
                     |context: Context| async move {

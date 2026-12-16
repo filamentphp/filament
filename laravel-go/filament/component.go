@@ -20,13 +20,17 @@ type componentSettings struct {
 	schema                Prop[*Schema]
 	childLayout           schemaLayoutOverrides
 	slots                 []*slot
+	slotLabel             *Prop[string]
 	extraAttributes       []Prop[map[string]string]
 	afterUpdated          func(ctx *Context) error
+	afterUpdatedSet       bool
 	hidden                Prop[bool]
 	disabled              Prop[bool]
 	subject               subjectSetting
 	relationship          *relationshipSetting
+	relationshipBinding   relationshipBinding
 	relationshipCondition Prop[bool]
+	triggers              slotTriggers
 }
 
 // ComponentBase holds what components share, such as a key, the components
@@ -46,9 +50,15 @@ func NewComponentBase[Self any](self Self) ComponentBase[Self] {
 	return ComponentBase[Self]{self: self, componentSettings: componentSettings{relationshipCondition: fixed(true)}}
 }
 
-// Surface registers separately mounted content, or removes it with nil.
+// Surface registers separately mounted content.
 func (c *ComponentBase[Self]) Surface(name string, modal Surface) Self {
 	c.surfaces.set(name, modal)
+	return c.self
+}
+
+// WithoutSurface removes a named surface from the component.
+func (c *ComponentBase[Self]) WithoutSurface(name string) Self {
+	c.surfaces.remove(name)
 	return c.self
 }
 
@@ -79,13 +89,22 @@ func (c *ComponentBase[Self]) WithoutSubject() Self {
 // Relationship loads and saves an owned singular relationship at StatePath,
 // which defaults to the relationship's column name, such as `metadata` for
 // "Metadata". Parent is explicit because the native model APIs require its
-// static type. An optional policy adds checks or custom persistence within
-// the form's authorization.
-func (c *ComponentBase[Self]) Relationship[Parent, Related any](name string, policies ...*ModelPersistence[Related]) Self {
-	c.relationship = newRelationship[Parent, Related](name, policies, false)
+// static type. [ComponentBase.RelationshipPersistence] customizes it.
+func (c *ComponentBase[Self]) Relationship[Parent, Related any](name string) Self {
+	c.relationship = bindRelationship[Parent, Related](&c.relationshipBinding, name, false)
 	if !c.statePathSet {
 		c.statePath = db.ColumnName(name)
 	}
+
+	return c.self
+}
+
+// RelationshipPersistence adds checks or custom persistence to the
+// [ComponentBase.Relationship], within the form's authorization, before or
+// after it's set. Its model must be the relationship's related model.
+func (c *ComponentBase[Self]) RelationshipPersistence[Related any](persistence *ModelPersistence[Related]) Self {
+	c.relationshipBinding.persistence, c.relationshipBinding.hasPersistence = persistence, true
+	c.relationship = c.relationshipBinding.setting()
 
 	return c.self
 }
@@ -95,9 +114,15 @@ func (c *ComponentBase[Self]) Relationship[Parent, Related any](name string, pol
 // It does not affect loading, visibility, disabled state or validation.
 func (c *ComponentBase[Self]) RelationshipCondition[V bool | func(ctx *Context) (bool, error) | Expression[bool]](condition V) Self {
 	c.relationshipCondition = NewProp[bool](condition)
+	c.relationshipBinding.hasCondition = true
 
 	return c.self
 }
+
+// Validate reports a [ComponentBase.RelationshipPersistence] that doesn't fit
+// its [ComponentBase.Relationship]. A component that adds its own checks
+// joins these.
+func (c *ComponentBase[Self]) Validate() error { return c.relationshipBinding.validate() }
 
 // Key sets the key that addresses the component on its page, for its
 // methods and for partial renders. Keys nest: a component's absolute key is
@@ -151,16 +176,16 @@ func (c *ComponentBase[Self]) StatePath(path string) Self {
 	return c.self
 }
 
-// ColumnSpan replaces the component's span in its parent schema. An int
-// applies from 64rem, with one restoring the default. [ColumnSpans] sets
+// ColumnSpan updates the component's span in its parent schema. An int
+// sets a default of one and the given span from 64rem. [ColumnSpans] sets
 // individual breakpoints. Invalid spans and empty maps panic.
 func (c *ComponentBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
-	c.columnSpan = columnSpan(span)
+	c.columnSpan = columnSpan(c.columnSpan, span)
 
 	return c.self
 }
 
-// ColumnSpanFull spans every column in the parent schema at all widths.
+// ColumnSpanFull spans every column by default, retaining larger breakpoints.
 func (c *ComponentBase[Self]) ColumnSpanFull() Self {
 	return c.ColumnSpan(ColumnSpans{"default": {Full: true}})
 }
@@ -168,7 +193,7 @@ func (c *ComponentBase[Self]) ColumnSpanFull() Self {
 // Columns overrides [Schema.Columns] for the immediate children, even when
 // Schema is set later or returns a schema from a callback. Slots are independent.
 func (c *ComponentBase[Self]) Columns[V int | Columns](columns V) Self {
-	c.childLayout.columns = new(NewColumns(columns))
+	c.childLayout.columns = new(mergeColumns(c.childLayout.columns, columns))
 
 	return c.self
 }
@@ -238,7 +263,18 @@ func (c *ComponentBase[Self]) withoutSlot(name string) {
 type slotRemover interface{ withoutSlot(name string) }
 
 func init() {
+	slots.BindLabel = func(component, label any) {
+		component.(baseComponent).componentBase().slotLabel = label.(*Prop[string])
+	}
 	slots.Without = func(component any, name string) { component.(slotRemover).withoutSlot(name) }
+	slots.SmallTriggers = func(component any, name string) {
+		for _, child := range component.(baseComponent).componentBase().slots {
+			if child.name == name {
+				child.smallTriggers()
+				return
+			}
+		}
+	}
 }
 
 // ExtraAttributes sets HTML attributes for the component's outer element,
@@ -310,6 +346,14 @@ type slot struct {
 	name string
 }
 
+func (s *slot) smallTriggers() {
+	var action Trigger = (&Link{}).Size(SizeSmall)
+	if s.name == "prefixActions" || s.name == "suffixActions" {
+		action = (&IconButton{}).Size(SizeSmall)
+	}
+	s.defaultTriggers(action, (&IconButton{}).Size(SizeSmall))
+}
+
 func (s *slot) Node() Node {
 	return Node{Type: "slot", Props: map[string]any{"slot": s.name}}
 }
@@ -323,6 +367,15 @@ func (s *slot) Node() Node {
 // nil hook.
 func (c *ComponentBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
 	c.afterUpdated = chainHooks(c.afterUpdated, hook)
+	c.afterUpdatedSet = true
+
+	return c.self
+}
+
+// ClearAfterStateUpdatedHooks removes all hooks added to this component with AfterStateUpdated.
+func (c *ComponentBase[Self]) ClearAfterStateUpdatedHooks() Self {
+	c.afterUpdated = nil
+	c.afterUpdatedSet = true
 
 	return c.self
 }

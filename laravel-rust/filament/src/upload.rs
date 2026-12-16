@@ -690,7 +690,11 @@ impl Context {
         let upload = component.upload_policy().or_abort(404)?;
         // A schema callback can supply a field and policy not seen at startup.
         if let Inner::Field(field) = &*component.0
-            && let Some(problem) = field.validate().err().into_iter().flatten().next()
+            && let Some(problem) = crate::forms::validate_field(&**field)
+                .err()
+                .into_iter()
+                .flatten()
+                .next()
         {
             return Err(laravel::Error::msg(problem));
         }
@@ -797,7 +801,7 @@ impl<'a> UploadRequest<'a> {
     /// # Errors
     /// Fails as [`Self::resolve`] does, or if the copy fails.
     pub async fn store(&self, reference: &str) -> laravel::Result<String> {
-        self.persist(reference, false).await
+        self.persist(reference, Store::Copy).await
     }
 
     /// Like [`Self::store`], but deletes the authorized temporary source after copying it.
@@ -806,10 +810,14 @@ impl<'a> UploadRequest<'a> {
     /// # Errors
     /// Fails as [`Self::store`] does, or if deletion fails after the permanent copy is written.
     pub async fn r#move(&self, reference: &str) -> laravel::Result<String> {
-        self.persist(reference, true).await
+        self.persist(reference, Store::Move).await
     }
 
-    async fn persist(&self, reference: &str, delete_source: bool) -> laravel::Result<String> {
+    pub(crate) async fn persist(
+        &self,
+        reference: &str,
+        mode: Store<'_>,
+    ) -> laravel::Result<String> {
         let (source, stream) = self.open(reference, false).await?;
         if !source.is_temporary() {
             drain(stream).await?;
@@ -817,7 +825,7 @@ impl<'a> UploadRequest<'a> {
         }
 
         let context = self.context.for_upload();
-        let disk = self.permanent_disk(&context).await?;
+        let destination = self.permanent_disk(&context).await?;
         let directory = self
             .storage_setting(&self.upload.directory, &context)
             .await?;
@@ -850,7 +858,7 @@ impl<'a> UploadRequest<'a> {
                 "invalid get_uploaded_file_name_for_storage_using() name",
             ));
         }
-        let disk = storage::disk(&disk).map_err(storage_failure)?;
+        let disk = storage::disk(&destination).map_err(storage_failure)?;
         if disk.exists(&path).await.map_err(storage_failure)? {
             return Err(laravel::abort(500));
         }
@@ -858,12 +866,17 @@ impl<'a> UploadRequest<'a> {
         disk.write_stream(&path, stream)
             .await
             .map_err(storage_failure)?;
-        if delete_source {
-            storage::disk(&source.disk)
+        match mode {
+            Store::Copy => {}
+            Store::Move => storage::disk(&source.disk)
                 .map_err(storage_failure)?
                 .delete(&source.path)
                 .await
-                .map_err(storage_failure)?;
+                .map_err(storage_failure)?,
+            Store::Stage(moves) => moves.push(UploadMove {
+                source: (source.disk, source.path),
+                destination: (destination, path.clone()),
+            }),
         }
         Ok(path)
     }
@@ -1297,6 +1310,26 @@ impl<'a> UploadRequest<'a> {
         Ok(url(self.context.for_upload(), file.clone())
             .await?
             .filter(|url| !url.trim_matches(whitespace).is_empty()))
+    }
+}
+
+pub(crate) enum Store<'a> {
+    Copy,
+    Move,
+    Stage(&'a mut Vec<UploadMove>),
+}
+
+pub(crate) struct UploadMove {
+    source: (String, String),
+    destination: (String, String),
+}
+
+impl UploadMove {
+    pub(crate) async fn finish(self, saved: bool) {
+        let (disk, path) = if saved { self.source } else { self.destination };
+        if let Err(error) = async { storage::disk(&disk)?.delete(&path).await }.await {
+            tracing::warn!(%error, "Could not clean up a file upload.");
+        }
     }
 }
 

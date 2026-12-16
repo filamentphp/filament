@@ -453,19 +453,21 @@ func (b BoundUpload) Temporary(reference string) (UploadFile, error) {
 // It copies a temporary file and leaves the original available until expiry.
 // An existing file stays in place.
 func (b BoundUpload) Store(reference string) (string, error) {
-	return b.store(reference, false)
+	return b.store(reference, false, nil)
 }
 
 // Move works like [BoundUpload.Store] but deletes the authorized temporary file
 // after the copy succeeds. If deletion fails it returns the new path and
 // the error. It never deletes an existing file.
 func (b BoundUpload) Move(reference string) (string, error) {
-	return b.store(reference, true)
+	return b.store(reference, true, nil)
 }
+
+type uploadMoves []func(saved bool)
 
 // Validation has already checked every reference, including existing IDs.
 // Only replace references in the submitted copy, never in the browser draft.
-func (b BoundUpload) storeSubmitted(value any, move bool, custom func(*Context, string) (string, error)) (any, error) {
+func (b BoundUpload) storeSubmitted(value any, move bool, custom func(*Context, string) (string, error), moves *uploadMoves) (any, error) {
 	if value == nil {
 		return nil, nil
 	}
@@ -492,7 +494,7 @@ func (b BoundUpload) storeSubmitted(value any, move bool, custom func(*Context, 
 		var stored string
 		var err error
 		if custom == nil {
-			stored, err = b.store(reference, move)
+			stored, err = b.store(reference, move, moves)
 		} else {
 			if err := b.check("store"); err != nil {
 				return nil, err
@@ -518,7 +520,7 @@ func (b BoundUpload) storeSubmitted(value any, move bool, custom func(*Context, 
 	return items[0], nil
 }
 
-func (b BoundUpload) store(reference string, move bool) (string, error) {
+func (b BoundUpload) store(reference string, move bool, moves *uploadMoves) (string, error) {
 	if err := b.check("store"); err != nil {
 		return "", err
 	}
@@ -591,7 +593,17 @@ func (b BoundUpload) store(reference string, move bool) (string, error) {
 	if err := disk.WriteStream(ctx, destination, source); err != nil {
 		return "", &web.Error{Status: http.StatusInternalServerError, Err: err}
 	}
-	if move {
+	if move && moves != nil {
+		*moves = append(*moves, func(saved bool) {
+			cleanupDisk, cleanupPath := disk, destination
+			if saved {
+				cleanupDisk, cleanupPath = file.Disk, file.Path
+			}
+			if err := cleanupDisk.Delete(context.WithoutCancel(ctx), cleanupPath); err != nil {
+				ctx.Request().Report(err)
+			}
+		})
+	} else if move {
 		if err := file.Disk.Delete(ctx, file.Path); err != nil {
 			return destination, &web.Error{Status: http.StatusInternalServerError, Err: err}
 		}

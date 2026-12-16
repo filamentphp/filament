@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 use crate::Panel;
 use crate::forms::{CallbackFuture, FormState, get_path, item_keys, relative};
 use crate::infolists::EntryScope;
+use crate::schemas::Trigger;
 use crate::subject::{Replacement, Scope};
 use crate::tree::{Memo, lock};
 use crate::upload::UploadTarget;
@@ -44,6 +45,23 @@ pub(crate) struct ParentRepeater {
     pub(crate) path: String,
     pub(crate) item_key: String,
     pub(crate) item_index: usize,
+}
+
+/// Works out the submitted data of the item at a state path, validating it when asked, for an
+/// action running in the item.
+#[derive(Clone)]
+pub(crate) struct ItemStateResolver(pub(crate) Arc<ResolveItemState>);
+
+/// Receives the item's state path and whether to validate it.
+pub(crate) type ResolveItemState =
+    dyn Fn(String, bool) -> CallbackFuture<Map<String, Value>> + Send + Sync;
+
+impl fmt::Debug for ItemStateResolver {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ItemStateResolver")
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -137,6 +155,7 @@ pub struct Context {
     old: Value,
     item: Option<(String, usize)>,
     pub(crate) parent_repeater: Option<Arc<ParentRepeater>>,
+    pub(crate) item_state: Option<ItemStateResolver>,
     /// The levels of the state path of the container around the component, which
     /// [`Context::get`] and [`Context::set`] read relative paths from.
     container: Arc<[String]>,
@@ -149,6 +168,11 @@ pub struct Context {
     /// item keys.
     items: Arc<BTreeSet<String>>,
     paths: Option<Arc<BrowserPaths>>,
+    /// The triggers the slot around an action or an action group gives it, for an action and
+    /// for a group.
+    pub(crate) default_triggers: Option<Arc<(Trigger, Trigger)>>,
+    /// Whether an action or an action group is drawn in its group's dropdown menu.
+    pub(crate) in_menu: bool,
 }
 
 impl Context {
@@ -179,11 +203,14 @@ impl Context {
             old: Value::Null,
             item: None,
             parent_repeater: None,
+            item_state: None,
             container: Arc::from([]),
             memo: Arc::default(),
             disabled: false,
             items: Arc::default(),
             paths: None,
+            default_triggers: None,
+            in_menu: false,
         }
     }
 
@@ -435,6 +462,67 @@ impl Context {
         self.parent_repeater
             .as_deref()
             .map(|repeater| repeater.item_index)
+    }
+
+    /// Validates the parent repeater's item that holds the component, and returns its submitted
+    /// data, after each field's `submit_using()`, as the submit handler would receive it. Only
+    /// the item's fields are validated, and their errors stop the action with a `422` on the
+    /// item's fields.
+    ///
+    /// # Errors
+    ///
+    /// Returns the item's validation errors, or an error when no action inside a repeater item
+    /// is running.
+    pub async fn parent_repeater_item_state(&self) -> laravel::Result<Map<String, Value>> {
+        self.resolve_parent_repeater_item_state(true).await
+    }
+
+    /// Returns the submitted data of the parent repeater's item that holds the component, as
+    /// [`Self::parent_repeater_item_state`] does, without validating it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no action inside a repeater item is running.
+    pub async fn parent_repeater_item_state_snapshot(&self) -> laravel::Result<Map<String, Value>> {
+        self.resolve_parent_repeater_item_state(false).await
+    }
+
+    async fn resolve_parent_repeater_item_state(
+        &self,
+        validate: bool,
+    ) -> laravel::Result<Map<String, Value>> {
+        let (Some(repeater), Some(resolver)) = (self.parent_repeater.as_deref(), &self.item_state)
+        else {
+            return Err(laravel::Error::msg(
+                "a repeater item's state is only available while an action inside the item runs",
+            ));
+        };
+        (resolver.0)(format!("{}.{}", repeater.path, repeater.item_key), validate).await
+    }
+
+    /// The same context for a direct child of a slot that gives its actions `action` and its
+    /// action groups `group` as their default triggers.
+    pub(crate) fn with_default_triggers(&self, action: Trigger, group: Trigger) -> Self {
+        Self {
+            default_triggers: Some(Arc::new((action, group))),
+            ..self.clone()
+        }
+    }
+
+    /// The same context for a component whose parent gives it no default triggers.
+    pub(crate) fn without_default_triggers(&self) -> Self {
+        Self {
+            default_triggers: None,
+            ..self.clone()
+        }
+    }
+
+    /// The same context for a component drawn in a dropdown menu, when `in_menu`.
+    pub(crate) fn in_menu(&self, in_menu: bool) -> Self {
+        Self {
+            in_menu,
+            ..self.clone()
+        }
     }
 
     /// The same context for a form inside a component that's disabled, when `disabled`.

@@ -1,6 +1,11 @@
 package filament
 
-import "errors"
+import (
+	"context"
+	"errors"
+
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
+)
 
 // ItemSchemaValidator checks the number of immediate components, including
 // hidden ones, in a collection or display item. Fixed schemas are checked at
@@ -39,17 +44,36 @@ type CollectionBase[Self any] struct {
 	FieldBase[Self]
 	schema     Prop[*Schema]
 	simpleItem string
+	guards     collectionGuards
+}
+
+// collectionGuards are the checks a collection's own methods make before
+// deleting an item or reordering items. Saving its relationship applies them
+// to the submitted items, so a submission can't do what the methods refuse.
+type collectionGuards struct {
+	canDeleteItem   func(itemContext *Context) (bool, error)
+	canReorderItems func(ctx *Context) (bool, error)
+}
+
+func (r *CollectionBase[Self]) collectionGuards() *collectionGuards { return &r.guards }
+
+func init() {
+	fields.CollectionGuards = func(collection any, canDeleteItem func(context.Context) (bool, error), canReorderItems func(context.Context) (bool, error)) {
+		guards := collection.(interface{ collectionGuards() *collectionGuards }).collectionGuards()
+		guards.canDeleteItem = func(itemContext *Context) (bool, error) { return canDeleteItem(itemContext) }
+		guards.canReorderItems = func(ctx *Context) (bool, error) { return canReorderItems(ctx) }
+	}
 }
 
 // NewCollectionBase creates a collection field with an empty item schema.
 func NewCollectionBase[Self any](self Self, kind, name string) CollectionBase[Self] {
-	return CollectionBase[Self]{FieldBase: NewFieldBase(self, kind, name), schema: fixed(NewSchema(nil))}
+	return CollectionBase[Self]{FieldBase: NewFieldBase(self, kind, name), schema: fixed(NewSchema())}
 }
 
 // Columns overrides [Schema.Columns] inside each item, even when Schema is
 // set later or returns a schema from a callback.
 func (r *CollectionBase[Self]) Columns[V int | Columns](columns V) Self {
-	r.itemLayout.columns = new(NewColumns(columns))
+	r.itemLayout.columns = new(mergeColumns(r.itemLayout.columns, columns))
 
 	return r.self
 }
@@ -91,13 +115,15 @@ func (r *CollectionBase[Self]) OrderColumn(column string) Self {
 	return r.self
 }
 
-// Validate reports an OrderColumn without a Relationship to save it.
+// Validate reports an OrderColumn without a Relationship to save it, and a
+// RelationshipPersistence that doesn't fit the Relationship.
 func (r *CollectionBase[Self]) Validate() error {
+	var orderColumn error
 	if r.orderColumn != "" && r.relationship == nil {
-		return errors.New("it has OrderColumn without Relationship")
+		orderColumn = errors.New("it has OrderColumn without Relationship")
 	}
 
-	return nil
+	return errors.Join(orderColumn, r.FieldBase.Validate())
 }
 
 // Simple makes each item hold one field, so the collection's value is a flat
@@ -107,7 +133,7 @@ func (r *CollectionBase[Self]) Validate() error {
 // as []any{map[string]any{"email": "dan@example.com"}}. It replaces
 // [CollectionBase.Schema].
 func (r *CollectionBase[Self]) Simple(field Field) Self {
-	r.schema = fixed(NewSchema([]Component{field}))
+	r.schema = fixed(NewSchema(field))
 	r.simpleItem = field.base().name
 
 	return r.self

@@ -342,6 +342,9 @@ export type Color = string
 export type Alignment =
     'start' | 'left' | 'center' | 'end' | 'right' | 'justify' | 'between'
 
+/** Where a table column's cells sit vertically. */
+export type VerticalAlignment = 'start' | 'center' | 'end'
+
 /** A text's font size. */
 export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 
@@ -366,7 +369,7 @@ export interface PreparedProps<Props> {
 /** The presentation and default footer labels of a modal. */
 export interface ModalProps {
     slideOver?: boolean
-    width?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl' | 'full'
+    width?: Width | null
     alignment?: Alignment
     slideOverPosition?: 'start' | 'end'
     stickyHeader?: boolean
@@ -407,20 +410,46 @@ export interface ModalSurfaceDefinition extends PreparedProps<ModalProps> {
     content?: SurfaceContent
 }
 
-export interface ActionGroupProps {
+/** A maximum width on Tailwind's scale. */
+export type Width =
+    | '3xs'
+    | '2xs'
+    | 'xs'
+    | 'sm'
+    | 'md'
+    | 'lg'
+    | 'xl'
+    | '2xl'
+    | '3xl'
+    | '4xl'
+    | '5xl'
+    | '6xl'
+    | '7xl'
+    | 'none'
+    | 'full'
+    | 'min'
+    | 'max'
+    | 'fit'
+    | 'prose'
+    | 'container'
+    | 'screen-sm'
+    | 'screen-md'
+    | 'screen-lg'
+    | 'screen-xl'
+    | 'screen-2xl'
+    | 'screen'
+
+/** How an action or an action group is drawn. Inside a group's dropdown, actions are always dropdown items. */
+export type TriggerKind =
+    'button' | 'link' | 'iconButton' | 'badge' | 'dropdownItem'
+
+export interface ActionTriggerProps {
     label: string
-    buttonGroup?: boolean
+    extraAttributes?: ExtraAttributes
+    trigger?: TriggerKind
     icon?: string | null
     color?: Color | null
     disabled?: boolean
-}
-
-/** A schema button, styled independently of whether it navigates or runs a method. */
-export interface ActionProps {
-    label: string
-    /** Register the dialog without rendering a control. */
-    hiddenTrigger?: true
-    arguments?: Record<string, unknown>
     size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
     outlined?: boolean
     hiddenLabel?: boolean
@@ -430,8 +459,31 @@ export interface ActionProps {
     tooltip?: string | null
     badge?: string | number | null
     badgeColor?: Color | null
+}
+
+export type DropdownPlacement =
+    | `${'top' | 'right' | 'bottom' | 'left'}${'' | '-start' | '-end'}`
+    /** The side with more room when the menu opens. */
+    | 'auto'
+
+export interface ActionGroupProps extends ActionTriggerProps {
+    buttonGroup?: boolean
+    /** False puts the actions in the parent menu as a divided section. */
+    dropdown?: boolean
+    dropdownPlacement?: DropdownPlacement | null
+    dropdownWidth?: Width | null
+    dropdownOffset?: number | null
+    /** A single CSS length. */
+    dropdownMaxHeight?: string | null
+    extraDropdownAttributes?: ExtraAttributes
+}
+
+/** A schema button, styled independently of whether it navigates or runs a method. */
+export interface ActionProps extends ActionTriggerProps {
+    /** Register the dialog without rendering a control. */
+    hiddenTrigger?: true
+    arguments?: Record<string, unknown>
     keyBindings?: string[]
-    extraAttributes?: ExtraAttributes
     openUrlInNewTab?: boolean
     postToUrl?: boolean
     /** On successful submission reset to the opening state, retaining these field paths. */
@@ -447,11 +499,7 @@ export interface ActionProps {
     modalLabel?: 'submit' | 'cancel'
     cancelParentActions?: true | string
     cancelParentActionsOnClose?: true | string
-    color?: Color | null
-    presentation?: 'button' | 'link' | 'icon'
-    icon?: string | null
     url?: string | null
-    disabled?: boolean
     action?: {
         component?: string
         method: string
@@ -463,8 +511,13 @@ export interface ActionProps {
             | 'addBetween'
             | 'moveUp'
             | 'moveDown'
+            | 'reorder'
             | 'delete'
-            | 'duplicate'
+            | 'clone'
+            | 'collapse'
+            | 'expand'
+            | 'collapseAll'
+            | 'expandAll'
     } | null
     surface?: string | null
     /** Only simple operations may skip their confirmation. Input schemas always open. */
@@ -558,7 +611,7 @@ export interface TextEntryProps extends EntryProps {
      * @minimum 1
      */
     copyMessageDuration?: number
-    /** Puts each item on its own line. Comes with `bulleted`. */
+    /** Puts each item on its own line even when bullets are off. */
     listWithLineBreaks?: boolean
     bulleted?: boolean
     /**
@@ -601,6 +654,7 @@ export interface TableColumn {
     hiddenHeaderLabel: boolean
     wrapHeader: boolean
     alignment: Alignment
+    verticalAlignment: VerticalAlignment
     width: string | null
 }
 
@@ -613,6 +667,7 @@ export interface UnorderedListProps {
 
 /** The `props` of a `form` component. Its fields are in its `schema`. */
 export interface FormProps {
+    extraAttributes?: ExtraAttributes
     /** Each field's initial value, by state path, such as `address.city`. */
     state: Record<string, FormValue>
     submitActionLabel: string | null
@@ -630,8 +685,10 @@ export interface LocalItems {
         {
             limit: number
             /** Most the browser can do: create from defaults, copy a row,
-             * move/remove existing rows, or just count them toward the limit. */
-            mode: 'create' | 'copy' | 'existing' | 'server'
+             * move/remove existing rows, reorder only, or just count them toward the limit. */
+            mode: 'create' | 'copy' | 'existing' | 'reorder' | 'server'
+            /** How many empty items a new surrounding item starts this collection with. */
+            defaultItems?: number
         }
     >
     /** Hidden nodes retain the corresponding live subtree without templating it. */
@@ -960,7 +1017,7 @@ export type SelectItemCount = number
  * and its `schema` holds a `repeater-item` for each, whose fields' state paths
  * follow the repeater's and the item's key, such as `members.k3f9.name`. Its
  * writing methods change the items: `add` with `{}`, or `{ after }` to add an
- * item right after another, `delete` and `duplicate` with `{ item }`, and
+ * item right after another, `delete` and `clone` with `{ item }`, and
  * `reorder` with `{ items }`, which holds every key once. The server checks
  * button permissions when handling these methods. Non-live repeaters can
  * apply equivalent edits locally when the form supplies `localItems`.
@@ -970,14 +1027,39 @@ export interface RepeaterFieldProps extends FieldProps {
     addActionLabel: string
     /** Whether the user can add items. */
     addable: boolean
+    /** Whether items can be cloned, unless an item's own `cloneable` says otherwise. */
+    cloneable: boolean
     /** Whether the user can reorder the items. */
     reorderable: boolean
+    /** Whether the user can drag items to reorder them, with hidden move buttons for keyboard users. */
+    reorderableWithDragAndDrop: boolean
+    /** Whether each item shows move up and move down buttons. */
+    reorderableWithButtons: boolean
     /** Whether the user can add an item between two others, with `add` and `{ after }`. */
     addBetween: boolean
     /** The label of the buttons that add an item between two others. */
     addBetweenActionLabel: string
     /** Where the add button sits under the items. */
     addActionAlignment: Alignment
+    /** The fewest and most items the form accepts. The add and clone buttons hide at the maximum. */
+    minItems: number | null
+    maxItems: number | null
+    /** Whether the user can collapse and expand items, which stays in the browser. */
+    collapsible: boolean
+    /** Whether items start collapsed. */
+    collapsed: boolean
+    /** Whether each item's header shows its position. */
+    itemNumbers: boolean
+    /** Whether items have a header for their label and actions. */
+    itemHeaders: boolean
+    /** Whether a long item label is cut short on one line. */
+    truncateItemLabel: boolean
+    /** Text shown between items, or null for none. */
+    labelBetweenItems: string | null
+    /** Whether a table repeater uses less padding. */
+    compact: boolean
+    /** Columns of items at each breakpoint, when the items sit in a grid. */
+    grid?: Record<string, number>
     /** Whether each item holds one field, shown beside its actions where space allows, without its label. */
     simple: boolean
     /** One heading per immediate component in the item schema, excluding the actions. */
@@ -992,10 +1074,13 @@ export interface CollectionItemProps {
 
 /**
  * The `props` of a `repeater-item` component: its key in its repeater, and
- * whether the user can delete or duplicate it, which are allowed when left
- * out. Record-backed items send `duplicable: false`.
+ * whether the user can delete it, allowed when left out, whether the user
+ * can clone it, which follows the repeater's `cloneable` when left out, and
+ * its label. Record-backed items send `cloneable: false`.
  */
 export interface RepeaterItemProps extends CollectionItemProps {
     deletable?: boolean
-    duplicable?: boolean
+    cloneable?: boolean
+    /** The item's label from `itemLabel()`, or null when it has none. */
+    label?: string | null
 }

@@ -37,7 +37,7 @@ it('does not discover schemas through request lookups', function (string $method
     'schema action' => ['mountAction', ['touchState', [], ['schemaComponent' => 'restricted']]],
 ]);
 
-it('does not discover schemas or actions through upload property lookup', function (bool $isTraitReused, string $name): void {
+it('does not discover schemas or actions through property lookup', function (bool $isTraitReused, string $name): void {
     $component = livewire($isTraitReused ? ReusedTraitSchemaDiscoveryComponent::class : SchemaDiscoveryComponent::class);
 
     expect(fn () => $component->instance()->getPropertyValue($name))

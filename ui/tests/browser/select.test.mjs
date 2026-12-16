@@ -706,6 +706,36 @@ test("a multiple `Select` that isn't searchable chooses from its list and remove
     await expect(page.locator('.fi-badge')).toHaveText(['Published'])
 })
 
+test('an uncontrolled multiple `Select` keeps edits across searchable changes', async (context) => {
+    const page = await renderSelect(context, undefined, '/plain')
+    const toggle = page.getByRole('button', { name: 'Toggle search' })
+    await page.getByRole('combobox').click()
+    await page.getByRole('option', { name: 'Published' }).click()
+    await page.keyboard.press('Escape')
+    await toggle.click()
+    await expect(page.locator('.fi-badge')).toHaveText(['Draft', 'Published'])
+    await page.getByRole('button', { name: 'Remove Draft' }).click()
+    await toggle.click()
+    await expect(page.locator('.fi-badge')).toHaveText(['Published'])
+})
+
+test('a multiple `Select` can deselect options while still over a lowered `maxItems`', async (context) => {
+    const page = await renderSelect(context, undefined, '/plain')
+    await page.getByRole('button', { name: 'Allow three' }).click()
+    await page.getByRole('combobox').click()
+    await page.getByRole('option', { name: 'Published' }).click()
+    await page.getByRole('option', { name: 'Archived' }).click()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Allow one' }).click()
+    await page.getByRole('combobox').click()
+    const draft = page.getByRole('option', { name: 'Draft' })
+    await draft.click()
+    await expect(page.getByLabel('Topics value')).toHaveText(
+        '["published","archived"]',
+    )
+    await expect(draft).toBeDisabled()
+})
+
 test('a `Select` without options says so instead of reporting no search matches, and uses its own messages', async (context) => {
     const page = await renderSelect(context, undefined, '/messages')
 

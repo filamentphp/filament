@@ -4,7 +4,7 @@ title: Custom components
 
 ## Introduction
 
-A custom component's backend sends a node with its own `type` and props. Register a React renderer for that `type` in the `components` option of `createPageResolver()`. For example, the [Laravel PHP](../../laravel-php/docs/03-schemas/04-custom-components.md#building-custom-components) example sends `status-card` with a `status` prop, and the [Laravel Rust](../../laravel-rust/docs/03-schemas/04-custom-components.md) and [Laravel Go](../../laravel-go/docs/03-schemas/04-custom-components.md) examples send `badge` with a `label` prop:
+A custom component's backend sends a node with its own `type` and props. Register a React renderer for that `type` in the `components` option of `createPageResolver()`. For example, the [Laravel PHP](../../laravel-php/docs/03-schemas/05-custom-components.md#building-custom-components) example sends `status-card` with a `status` prop, and the [Laravel Rust](../../laravel-rust/docs/03-schemas/05-custom-components.md) and [Laravel Go](../../laravel-go/docs/03-schemas/05-custom-components.md) examples send `badge` with a `label` prop:
 
 ```tsx
 import { createPageResolver } from '@filament-hq/ui/pages'
@@ -27,7 +27,7 @@ void createInertiaApp({
 })
 ```
 
-Registering a built-in `type`, such as `text-input`, replaces Filament's component with yours. The replacement doesn't inherit the built-in's [`convertValue`](custom-fields#converting-values-when-props-change), [`canDuplicateValue`](custom-fields#controlling-repeater-duplication) or `hideWhenEmpty`, so attach them yourself, such as `canDuplicateFiles` for `file-upload`.
+Registering a built-in `type`, such as `text-input`, replaces Filament's component with yours. The replacement doesn't inherit the built-in's [`convertValue`](custom-fields#converting-values-when-props-change), [`canCloneValue`](custom-fields#controlling-repeater-cloning) or `hideWhenEmpty`, so attach them yourself, such as `canCloneFiles` for `file-upload`.
 
 An app page that renders a `Schema` itself, outside a panel, calls `registerComponents()` with the same map before it renders.
 
@@ -35,14 +35,14 @@ Filament calls the renderer as a function, so don't call React hooks in it direc
 
 ## Rendering a component
 
-A renderer receives the node's:
+A renderer receives the node's `props` and a `ComponentRendererContext` object. Destructure the properties you need:
 
-1. `props`.
-2. `children`, its rendered child components.
-3. `schema`, its child nodes.
-4. `key`, its absolute key, or `''` when it has none.
-5. `layout`, its child schema's `SchemaLayout`.
-6. `slots`, its rendered [named slots](#rendering-named-slots).
+- `children`, its rendered child components.
+- `schema`, its child nodes.
+- `key`, its absolute key, or `''` when it has none.
+- `layout`, its child schema's `SchemaLayout`.
+- `slots`, its rendered [named slots](#rendering-named-slots).
+- `surfaces`, its [modal definitions](actions-and-modals#opening-a-modal-from-a-custom-component), if any.
 
 Render `children` to show the component's children in their [layout](pages-and-schemas#laying-out-a-schema):
 
@@ -65,7 +65,7 @@ export function Card({ title, children }: CardProps) {
 }
 
 registerComponents({
-    card: (props: { title: string }, children) => (
+    card: (props: { title: string }, { children }) => (
         <Card {...props}>{children}</Card>
     ),
 })
@@ -80,7 +80,7 @@ Set `hideWhenEmpty` on a renderer that only wraps its children. Filament then hi
 ```tsx
 import { type ComponentRenderer, registerComponents, Schema } from '@filament-hq/ui/react'
 
-const steps: ComponentRenderer = (_props, _children, schema, _key, layout) => (
+const steps: ComponentRenderer = (_props, { schema, layout }) => (
     <Schema schema={schema} layout={layout} list="ol" className="app-steps" />
 )
 steps.hideWhenEmpty = true
@@ -98,7 +98,7 @@ The backend adds named slots with `slot()` in Laravel PHP and Laravel Rust, or `
 import { registerComponents } from '@filament-hq/ui/react'
 
 registerComponents({
-    card: (_props, children, _schema, _key, _layout, slots) => (
+    card: (_props, { children, slots }) => (
         <article className="app-card">
             {slots.header}
             {children}
@@ -203,11 +203,9 @@ A Filament package, such as a Composer package, Rust crate or Go module with a c
 ```
 
 ```tsx
-import { RatingField, type RatingFieldProps } from './rating'
+import { rating } from './rating'
 
-export const components = {
-    rating: (props: RatingFieldProps) => <RatingField {...props} />,
-}
+export const components = { rating }
 ```
 
 Apps list the package in the Vite plugin's [`packages` option](overview#copying-filament-packages). `createPageResolver()` registers its components before the app's, so an app may still replace one by registering the same `type`.

@@ -25,14 +25,11 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
+
+	"app/models"
 )
 
-type User struct {
-	ID      int64
-	IsAdmin bool
-}
-
-func AccessAdmin(ctx context.Context, user *User) error {
+func AccessAdmin(ctx context.Context, user *models.User) error {
 	return auth.Allow(user.IsAdmin)
 }
 

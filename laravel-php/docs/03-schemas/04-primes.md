@@ -1,0 +1,223 @@
+---
+title: Prime components
+---
+
+## Introduction
+
+Prime components display simple content. Use `Text` for plain, escaped text and [`UnorderedList`](#showing-an-unordered-list) for a bulleted list of components:
+
+```php
+use Filament\Schemas\Components\Text;
+
+Text::make('Choose a page from the navigation to get started.');
+```
+
+You may change the text's content using `content()`.
+
+<DynamicSetting language="php" methods="content()" expressions="browser" />
+
+## Coloring text
+
+You may set a text's semantic color using `color()`:
+
+```php
+use Filament\Schemas\Components\Text;
+
+Text::make('Published')
+    ->color('success');
+```
+
+Choose `gray` (the default), `primary`, `success`, `info`, `warning` or `danger`. Don't convey a status through color alone.
+
+You may also pass a `Color` case, including Tailwind CSS 4.1 palettes such as `Color::Indigo`:
+
+```php
+use Filament\Color;
+use Filament\Schemas\Components\Text;
+
+Text::make('Featured')
+    ->color(Color::Indigo);
+```
+
+<DynamicSetting language="php" methods="color()" expressions="browser" />
+
+For example, you may change the color when a field's value changes:
+
+```php
+use Filament\Expression;
+use Filament\Schemas\Components\Text;
+
+Text::make('Publication status')
+    ->color(Expression::when(
+        Expression::state('status')->is('published'),
+        then: 'success',
+        otherwise: 'warning',
+    ));
+```
+
+### Using custom colors
+
+[Define a color in your stylesheet](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces), then pass its name, such as `'navy'`, or a case from your own string-backed enum:
+
+```php
+use Filament\Schemas\Components\Text;
+
+enum PlanColor: string
+{
+    case Enterprise = 'navy';
+}
+
+Text::make('Enterprise')
+    ->color(PlanColor::Enterprise)
+    ->badge();
+```
+
+Callbacks and expressions may return names or enum cases too. If your enum customizes its JSON representation, pass the backing value in expressions instead, such as `PlanColor::Enterprise->value`.
+
+A name must start with a lowercase letter and contain only lowercase letters, digits and hyphens. Filament doesn't check that your stylesheet defines it, so check its contrast in light and dark mode.
+
+## Showing text as a badge
+
+You may show text as a badge using `badge()`:
+
+```php
+use Filament\Schemas\Components\Text;
+
+Text::make('Published')
+    ->color('success')
+    ->badge();
+```
+
+A badge isn't interactive and doesn't announce changes to screen readers.
+
+<DynamicSetting language="php" methods="badge()" expressions="browser" />
+
+### Adding an icon to the badge
+
+You may add an [icon](../../../ui/docs/10-icons.md) to the badge using `icon()`, and move it after the text using `iconPosition()`:
+
+```php
+use Filament\Heroicon;
+use Filament\IconPosition;
+use Filament\Schemas\Components\Text;
+
+Text::make('Warning')
+    ->color('warning')
+    ->badge()
+    ->icon(Heroicon::ExclamationTriangle)
+    ->iconPosition(IconPosition::After);
+```
+
+The icon is `IconSize::Small` by default, and you may change it to `IconSize::Medium` or `IconSize::Large` using `iconSize()`. Text that isn't a badge doesn't show the icon.
+
+<DynamicSetting language="php" methods="icon() iconPosition() iconSize()" expressions="browser" />
+
+## Sizing and weighting text
+
+You may set the font size and weight using `size()` and `weight()`:
+
+```php
+use Filament\FontWeight;
+use Filament\Schemas\Components\Text;
+use Filament\TextSize;
+
+Text::make('Publication summary')
+    ->size(TextSize::Large)
+    ->weight(FontWeight::SemiBold);
+```
+
+Sizes are `TextSize::ExtraSmall`, `Small`, `Medium`, `Large` and `ExtraLarge`. Weights are `FontWeight::Thin`, `ExtraLight`, `Light`, `Normal`, `Medium`, `SemiBold`, `Bold`, `ExtraBold` and `Black`. Text uses the theme's body size and normal weight by default, and badges use its caption size and medium weight.
+
+<DynamicSetting language="php" methods="size() weight()" expressions="browser" />
+
+## Changing the font family
+
+You may change the font family to `FontFamily::Sans`, `FontFamily::Serif` or `FontFamily::Mono` using `fontFamily()`. Text uses the panel's font by default:
+
+```php
+use Filament\FontFamily;
+use Filament\Schemas\Components\Text;
+
+Text::make('28o.-AK%D~xh*.:[4"3)zPiC')
+    ->fontFamily(FontFamily::Mono);
+```
+
+<DynamicSetting language="php" methods="fontFamily()" expressions="browser" />
+
+## Adding a tooltip to the text
+
+You may add a tooltip to the text using `tooltip()`:
+
+```php
+use Filament\Schemas\Components\Text;
+
+Text::make('28o.-AK%D~xh*.:[4"3)zPiC')
+    ->tooltip('Your secret recovery code');
+```
+
+Don't put information the user needs only in a tooltip.
+
+<DynamicSetting language="php" methods="tooltip()" expressions="browser" />
+
+## Allowing the text to be copied to the clipboard
+
+You may let the user copy the text to the clipboard by clicking it, using `copyable()`. `copyMessage()` and `copyMessageDuration()` change the confirmation message and how many milliseconds it shows:
+
+```php
+use Filament\FontFamily;
+use Filament\Schemas\Components\Text;
+
+Text::make('28o.-AK%D~xh*.:[4"3)zPiC')
+    ->fontFamily(FontFamily::Mono)
+    ->copyable()
+    ->copyMessage('Code copied')
+    ->copyMessageDuration(1500);
+```
+
+Copying needs a secure (HTTPS) connection.
+
+<DynamicSetting language="php" methods="copyable() copyMessage()" expressions="browser" />
+
+<DynamicSetting language="php" methods="copyMessageDuration()" expressions="none" />
+
+## Showing an unordered list
+
+You may show a bulleted list using `UnorderedList::make()`. Each string becomes a [`Text`](#introduction) component:
+
+```php
+use Filament\Schemas\Components\UnorderedList;
+
+UnorderedList::make([
+    'Tables',
+    'Schemas',
+    'Actions',
+    'Notifications',
+]);
+```
+
+You may pass `Text` components to format each item. Any other component, such as a section, is also one item:
+
+```php
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\UnorderedList;
+use Filament\TextSize;
+
+UnorderedList::make([
+    Text::make('Daily backups'),
+    Text::make('Priority support')
+        ->size(TextSize::Large),
+])
+    ->size(TextSize::Large);
+```
+
+The list's `size()` sets the bullets' size, separately from each item's [text size](#sizing-and-weighting-text).
+
+<DynamicSetting language="php" methods="size()" expressions="browser" />
+
+You may pass a [callback](overview#working-out-components-from-the-forms-state) to work out the items. Give each item a stable [key](overview#setting-component-keys), such as `key('backups')`, so it keeps its identity when items move.
+
+Fields may be items too. The list doesn't display named slots, but fields inside them still validate and submit.
+
+The list isn't shown when every item is hidden. To hide a custom component's item, use [`hidden()`](overview#hiding-components) rather than rendering nothing in React. Only include data the user may see.
+
+<DynamicSetting language="php" methods="make()" expressions="none" />

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::actions::Action;
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, TextInput};
-use filament::infolists::{Entry, TextEntry};
+use filament::infolists::{Entry, RepeatableEntry, TextEntry};
 use filament::props::{Prop, Props};
 use filament::schemas::{Component, CustomComponent, Method, Section, Text};
 use filament::{Alignment, Context, Page, Panel, Schema, Subject};
@@ -18,6 +18,16 @@ use serde::de::IgnoredAny;
 use serde_json::Value;
 
 use common::{METHODS, PAGE};
+
+#[test]
+fn only_custom_entries_accept_custom_slot_positions() {
+    let fields = || [TextInput::new("note").required(true)];
+    assert!(catch_unwind(|| TextEntry::new("name").slot("header", fields())).is_err());
+    assert!(
+        catch_unwind(|| RepeatableEntry::new("teams").slot("prefixActions", fields())).is_err()
+    );
+    let _ = Entry::custom("score", CustomComponent::new("score", ())).slot("header", fields());
+}
 
 struct Company {
     name: &'static str,
@@ -923,8 +933,8 @@ async fn item_guards_use_the_same_schema_subject_when_rendering_and_handling_met
     });
     let members = Repeater::new("members")
         .deletable(allowed)
-        .duplicable(allowed)
-        .modify_delete_action_using(|context, action| async move {
+        .cloneable(allowed)
+        .delete_action(|context: Context, action: Action| async move {
             let name = TextEntry::new("name").resolve_state(&context).await?;
             Ok(action.label(format!("Remove {}", name.as_str().expect("member"))))
         })
@@ -943,14 +953,14 @@ async fn item_guards_use_the_same_schema_subject_when_rendering_and_handling_met
         .assert_ok()
         .assert_inertia()
         .equals("page.schema.0.schema.0.schema.0.props.deletable", false)
-        .equals("page.schema.0.schema.0.schema.0.props.duplicable", false)
+        .equals("page.schema.0.schema.0.schema.0.props.cloneable", false)
         .equals(
             "page.schema.0.schema.0.schema.0.schema.0.schema.0.props.label",
             "Remove Ada Lovelace",
         );
     for (component, method) in [
         ("settings.members", "delete"),
-        ("settings.members", "duplicate"),
+        ("settings.members", "clone"),
         ("settings.members.0.@deleteButton.button", "action"),
     ] {
         let response = app

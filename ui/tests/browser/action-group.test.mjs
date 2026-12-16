@@ -27,7 +27,10 @@ test('inline actions retain their semantics and nested menu actions return focus
                         },
                         {
                             type: 'action-group',
-                            props: { label: 'More' },
+                            props: {
+                                label: 'More',
+                                extraAttributes: { id: 'more', class: 'tools' },
+                            },
                             schema: [
                                 {
                                     type: 'button',
@@ -35,7 +38,21 @@ test('inline actions retain their semantics and nested menu actions return focus
                                 },
                                 {
                                     type: 'action-group',
-                                    props: { label: 'Manage' },
+                                    props: {
+                                        label: 'Manage',
+                                        extraAttributes: {
+                                            'data-manage': true,
+                                            class: 'manage',
+                                        },
+                                        dropdownPlacement: 'bottom-start',
+                                        dropdownWidth: 'xs',
+                                        dropdownOffset: 12,
+                                        dropdownMaxHeight: '10rem',
+                                        extraDropdownAttributes: {
+                                            class: 'options',
+                                            'data-testid': 'options',
+                                        },
+                                    },
                                     schema: [
                                         {
                                             type: 'button',
@@ -83,6 +100,8 @@ test('inline actions retain their semantics and nested menu actions return focus
     const link = page.getByRole('menuitem', { name: 'History' })
     const dialog = page.getByRole('alertdialog', { name: 'Archive project?' })
 
+    await expect(trigger).toHaveId('more')
+    await expect(trigger).toHaveClass(/tools/)
     await page.evaluate(() => window.openAction('archive'))
     await expect(dialog).toBeVisible()
     await page.keyboard.press('Escape')
@@ -93,8 +112,18 @@ test('inline actions retain their semantics and nested menu actions return focus
     await expect(page.getByRole('menuitem', { name: 'Print' })).toBeDisabled()
     await page.keyboard.press('End')
     await expect(submenu).toBeFocused()
+    await expect(submenu).toHaveAttribute('data-manage', '')
+    await expect(submenu).toHaveClass(/manage/)
     await page.keyboard.press('ArrowRight')
     await expect(link).toBeFocused()
+    const options = page.getByTestId('options')
+    await expect(options).toHaveClass(/options/)
+    await expect(options).toHaveCSS('width', '320px')
+    await expect(options).toHaveCSS('max-height', '160px')
+    const anchor = await submenu.boundingBox()
+    await expect
+        .poll(async () => (await options.boundingBox()).y)
+        .toBeCloseTo(anchor.y + anchor.height + 12, 0)
     await assertAccessible(page)
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/#history$/)

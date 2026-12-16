@@ -16,11 +16,11 @@ import {
     useState,
 } from 'react'
 
-import { uploadList } from '../core/upload-list'
+import { reorderList } from '../core/reorder-list'
 import { Icon } from './icon'
 import type { Entry } from './upload-queue'
 
-const { Item } = createParts(uploadList, { root: 'ul', item: 'li' })
+const { Item } = createParts(reorderList, { root: 'ul', item: 'li' })
 
 // Measure before React moves the DOM nodes, including when rows have different heights.
 class FileRow extends Component<{
@@ -183,7 +183,7 @@ export function UploadList({
 }: UploadListProps) {
     const files = new Map(entries.map((entry) => [String(entry.id), entry]))
     const value = [...files.keys()]
-    const list = usePrimitive(uploadList, {
+    const list = usePrimitive(reorderList, {
         value,
         grid,
         onValueChange: onReorder,

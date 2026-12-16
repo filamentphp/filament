@@ -4,7 +4,9 @@ title: Model persistence
 
 ## Introduction
 
-Use `persistence()` to load and save a model's attributes from your fields and owned relationships. The `ModelPersistence` you pass names the model, and the form's `subject()` supplies the record: without one it creates a record, and with one that resolves a saved record, it updates that record. Each form saves independently, even when two forms use the same model. Use a [subject](subjects) with manual handlers for plain structs. Model persistence needs Filament's `database` feature and a Laravel database driver, such as `database-sqlite`.
+You may load and save a model's attributes from your fields and owned relationships using the `persistence()` method. The `ModelPersistence` you pass names the model, and the form's `subject()` supplies the record: without one it creates a record, and with one that resolves a saved record, it updates that record. For plain structs, use a [subject](subjects) with your own handlers.
+
+Model persistence needs Filament's `database` feature and a Laravel database driver, such as `database-sqlite`.
 
 ```rust
 use filament::forms::{Form, TextInput};
@@ -19,7 +21,7 @@ Form::new("post")
         .required(true)])
 ```
 
-The root persistence requires `authorize_using()`. Its callback receives the `Context` and an `Operation`, such as your application's `async fn authorize_post(context: Context, operation: Operation) -> laravel::Result<()>`, and grants access by returning `Ok(())` and denies it by returning an error. Filament doesn't call your policies itself. The `Operation` is `Read` when loading, and `Create`, `Update` or `Delete` for each record a submission changes. Root permission covers the record's owned relationships too.
+The root persistence requires `authorize_using()`, whose callback receives the `Context` and an `Operation`, grants access by returning `Ok(())`, and covers the record's owned relationships too. The `Operation` is `Read` when loading, and `Create`, `Update` or `Delete` for each record a submission changes.
 
 Persistence fills and submits the form, so you can't combine it with the form's `fill_using()` or `submit_using()`.
 
@@ -31,7 +33,7 @@ Use `subject()` to resolve an existing root through a scoped query. For example,
 
 ```rust
 use filament::forms::Form;
-use filament::{Context, Subject};
+use filament::Subject;
 use laravel::OrAbort;
 
 use crate::models::{Post, User};
@@ -42,7 +44,7 @@ struct Selection {
 }
 
 Form::new("post")
-    .subject(Subject::of::<Post>().resolve_using(|context: Context| async move {
+    .subject(Subject::of::<Post>().resolve_using(|context| async move {
         let request = context.request();
         let user = request.user::<User>().await?.or_abort(401)?;
         let selection: Selection = request.query().await?;
@@ -54,11 +56,11 @@ Form::new("post")
     }))
 ```
 
-Open this page with a query such as `/admin/posts?post=123`. The lookup and read authorization run on each request, and a missing or denied record keeps its status instead of becoming a creation form. Callbacks read the record with `context.subject::<Post>()?`, or `None` when creating.
+Open this page with a query such as `/admin/posts?post=123`. A missing or denied record keeps its status. Callbacks read the record with `context.subject::<Post>()?`, or `None` when creating.
 
 ## Mapping allowed attributes
 
-Pass a model column to a field's constructor, such as `TextInput::new(Post::title)`, to read and write that attribute. A field with a string name isn't written, even when it matches a column. Use `attribute()` when the field's name differs, such as `TextInput::new("headline").attribute(Post::title)`. A section's `state_path()` nests the form's state without changing the attribute. Filament writes only mapped fields, never the whole submitted object.
+Pass a model column to a field's constructor, such as `TextInput::new(Post::title)`, to read and write that attribute. A field with a string name isn't written, even when it matches a column. Use `attribute()` when the field's name differs, such as `TextInput::new("headline").attribute(Post::title)`. A section's `state_path()` doesn't change the attribute, and Filament writes only mapped fields.
 
 When a schema callback adds a field, the field starts with the record's stored value, or its default for a new record. Use `submitted(false)` to load a field without writing it.
 
@@ -94,27 +96,29 @@ Repeater::new("comments")
         .required(true)])
 ```
 
-For a has-one relationship, call `relationship(Post::metadata)` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name.
+For a has-one relationship, call `relationship(Post::metadata)` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name. A form has no `relationship()` of its own: it starts a fresh state boundary, so put the relationship on a section inside it.
 
 The relationship must be a `#[has_one]` or `#[has_many]` field of the model. The form around it needs root persistence, or the relationship only gives callbacks the related records without saving them.
 
 > [!WARNING]
 > Submitting an empty repeater deletes all its records.
 
+Permission to save the main record covers the relationship. Each item holds its record's key in `_record`, which is untrusted input, so Filament looks it up through the relationship. If a hook switches an item to a different record, replace the whole item, since changing only `_record` could save its other values to the wrong record.
+
 ### Authorizing related records
 
-You may add authorization for the related records by passing a `Relationship` with its own `ModelPersistence` to `relationship()`. It can only restrict what the root's authorization allows:
+You may add authorization for the related records by passing a `ModelPersistence` to `relationship_persistence()`. It can only restrict what the root's authorization allows:
 
 ```rust
 use filament::forms::Repeater;
-use filament::persistence::{ModelPersistence, Relationship};
+use filament::persistence::ModelPersistence;
 
 use crate::models::{Comment, Post, authorize_comment};
 
 Repeater::new("comments")
-    .relationship(Relationship::new(Post::comments)
-        .persistence(ModelPersistence::<Comment>::new()
-            .authorize_using(authorize_comment)))
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .authorize_using(authorize_comment))
 ```
 
 The same `ModelPersistence` accepts `value()` and `save_using()` for the related records.
@@ -150,7 +154,7 @@ Each deletion is authorized first. Use `submitted(false)` on a repeater to show 
 
 ### Saving related row order
 
-You may save the order of a repeater's records to an integer column using the repeater's [`order_column()`](repeater#reordering-items-in-a-relationship) method:
+You may save the order of a repeater's records to an integer column using the repeater's `order_column()` method:
 
 ```rust
 use filament::forms::{Repeater, TextInput};
@@ -163,7 +167,215 @@ Repeater::new("comments")
     .schema([TextInput::new(Comment::body)])
 ```
 
-Filament writes positions from `1` in the submitted order, and loads the records in that order. Without an order column, the records load by primary key and reordering isn't saved.
+Filament writes positions from `1` in the submitted order, and loads the records in that order. Without an order column, records load in the order of the relationship's query, then by primary key, and reordering isn't saved.
+
+When saving a relationship, Filament checks `deletable()` against each removed item's stored data. With an `order_column()`, it also rejects changes to the relative order of saved items when `reorderable()` returns `false`.
+
+### Editing pivot records
+
+The repeater saves its items to the related model, not to the pivot table, so it can't use a `#[belongs_to_many]` relationship. To edit each row of a pivot table as an item, use a `#[has_many]` relationship to a pivot model, such as an `order_products` relationship on an `Order` model.
+
+The pivot model needs its own primary key column, such as `id`, so Filament can tell which rows to create, update and delete.
+
+Then use that relationship with the repeater:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+
+use crate::models::{Order, OrderProduct};
+
+Repeater::new("order_products")
+    .relationship(Order::order_products)
+    .schema([
+        TextInput::new(OrderProduct::product_id)
+            .integer()
+            .required(true),
+        TextInput::new(OrderProduct::quantity)
+            .integer()
+            .required(true),
+    ])
+```
+
+### Mutating related item data before filling the field
+
+You may mutate the data for a related item before it is filled into the field using the `mutate_data_before_fill_using()` method. It receives the item's data and returns the modified data:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+use serde_json::Value;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .mutate_data_before_fill_using(|_, mut data| async move {
+            let body = data["body"].as_str().unwrap_or_default().trim().to_owned();
+            data.insert("body".to_owned(), Value::String(body));
+
+            Ok(data)
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+### Mutating related item data before creating
+
+You may mutate the data for a new related item before it is created using the `mutate_data_before_create_using()` method. It runs once the creation is authorized, receives the item's data and returns the data to write:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+use serde_json::Value;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .mutate_data_before_create_using(|_, mut data| async move {
+            let body = data["body"].as_str().unwrap_or_default().trim().to_owned();
+            data.insert("body".to_owned(), Value::String(body));
+
+            Ok(data)
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+### Mutating related item data before saving
+
+You may mutate the data for an existing related item before it is saved using the `mutate_data_before_save_using()` method. It runs once the update is authorized, with the record in `context.subject()`, receives the item's data and returns the data to write:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+use serde_json::Value;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .mutate_data_before_save_using(|_, mut data| async move {
+            let body = data["body"].as_str().unwrap_or_default().trim().to_owned();
+            data.insert("body".to_owned(), Value::String(body));
+
+            Ok(data)
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+### Running code after creating a related item
+
+You may run code after a new related item is created using the `after_create()` method. It receives the data that created the record, with the record in `context.subject()`:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .after_create(|context, _data| async move {
+            let _comment = context.subject::<Comment>()?;
+            // ...
+
+            Ok(())
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+`after_create()`, `after_update()` and `after_delete()` run once the save's transaction commits, like [`after_save()`](#continuing-after-a-save).
+
+### Running code after updating a related item
+
+You may run code after an existing related item is updated using the `after_update()` method. It receives the data that updated the record, with the record in `context.subject()`:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .after_update(|context, _data| async move {
+            let _comment = context.subject::<Comment>()?;
+            // ...
+
+            Ok(())
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+### Running code after deleting a related item
+
+You may run code after a related item is deleted using the `after_delete()` method. The deleted record is in `context.subject()`, whose attributes you can still read:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .after_delete(|context| async move {
+            let _comment = context.subject::<Comment>()?;
+            // ...
+
+            Ok(())
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+### Modifying the related records query
+
+You may limit which related records the repeater loads using the `modify_query_using()` method. It receives the relationship's query builder and returns it:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("ranked_comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .modify_query_using(|query| query.filter(Comment::position.gt(0))))
+    .schema([TextInput::new(Comment::body)])
+```
+
+Records outside the query are never loaded, selected or deleted by the repeater.
+
+### Modifying related records after retrieval
+
+You may filter or reorder the related records after they are retrieved using the `modify_records_using()` method. It receives the loaded records and returns the records to fill the repeater with:
+
+```rust
+use std::cmp::Reverse;
+
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::ModelPersistence;
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .relationship_persistence(ModelPersistence::<Comment>::new()
+        .modify_records_using(|mut records: Vec<Comment>| {
+            records.sort_by_key(|comment| Reverse(comment.position));
+
+            records
+        }))
+    .schema([TextInput::new(Comment::body)])
+```
+
+Saving only deletes removed items whose records this callback returns, so two repeaters can split one relationship between them.
 
 ### Keeping writes in one transaction
 
@@ -180,13 +392,12 @@ After a save, the form fills from the saved record. You may run code once the tr
 <DynamicSetting language="rust" methods="after_save()" expressions="none" />
 
 ```rust
-use filament::Context;
 use filament::persistence::ModelPersistence;
 
 use crate::models::Post;
 
 ModelPersistence::<Post>::new()
-    .after_save(|context: Context| async move {
+    .after_save(|context| async move {
         let _post = context.subject::<Post>()?;
         // ...
 
@@ -206,7 +417,6 @@ You may replace how Filament writes a record's attributes using the `save_using(
 <DynamicSetting language="rust" methods="save_using()" expressions="none" />
 
 ```rust
-use filament::Context;
 use filament::persistence::ModelPersistence;
 use laravel::OrAbort;
 use serde::Deserialize;
@@ -220,7 +430,7 @@ struct PostInput {
 }
 
 ModelPersistence::<Post>::new()
-    .save_using(|context: Context, input: PostInput| async move {
+    .save_using(|context, input: PostInput| async move {
         if let Some(post) = context.subject::<Post>()? {
             let mut post = Post::clone(&post);
             post.update().title(input.title).await?;
@@ -239,7 +449,7 @@ ModelPersistence::<Post>::new()
     })
 ```
 
-The input holds every submitted value, so write only the attributes you allow.
+The input holds every submitted value, so write only the attributes you allow. `save_using()` also replaces the `value()` assignments, so apply server-controlled values yourself.
 
 ## Deleting a root record
 

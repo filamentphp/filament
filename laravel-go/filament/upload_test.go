@@ -435,7 +435,7 @@ func TestUploadsUseProtectedStateAndTheResolvedItemWithoutRunningChanges(t *test
 		FillUsing(func(*filament.Context) (any, error) { return map[string]string{"owner": "trusted"}, nil }).
 		Schema([]filament.Component{
 			forms.NewTextInput("owner").Disabled(true),
-			forms.NewRepeater("rows").Schema(func(*filament.Context) ([]filament.Component, error) {
+			forms.NewRepeater("rows").DefaultItems(0).Schema(func(*filament.Context) ([]filament.Component, error) {
 				return []filament.Component{
 					forms.NewTextInput("name").AfterStateUpdated(func(*filament.Context) error {
 						t.Error("unexpected change hook")

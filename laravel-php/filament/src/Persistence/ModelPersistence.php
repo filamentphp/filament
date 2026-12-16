@@ -7,6 +7,7 @@ use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\FormState;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
@@ -18,6 +19,7 @@ use Filament\Subject\SubjectScope;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Arr;
@@ -35,6 +37,22 @@ class ModelPersistence
     protected ?Closure $saveUsing = null;
 
     protected ?Closure $afterSave = null;
+
+    protected ?Closure $afterCreate = null;
+
+    protected ?Closure $afterUpdate = null;
+
+    protected ?Closure $afterDelete = null;
+
+    protected ?Closure $mutateDataBeforeFillUsing = null;
+
+    protected ?Closure $mutateDataBeforeCreateUsing = null;
+
+    protected ?Closure $mutateDataBeforeSaveUsing = null;
+
+    protected ?Closure $modifyQueryUsing = null;
+
+    protected ?Closure $modifyRecordsUsing = null;
 
     protected ?string $orderColumn = null;
 
@@ -143,6 +161,70 @@ class ModelPersistence
     public function afterSave(Closure $callback): static
     {
         $this->afterSave = $callback;
+
+        return $this;
+    }
+
+    /** Runs `$callback` once the transaction that created a record commits. */
+    public function afterCreate(?Closure $callback): static
+    {
+        $this->afterCreate = $callback;
+
+        return $this;
+    }
+
+    /** Runs `$callback` once the transaction that updated a record commits. */
+    public function afterUpdate(?Closure $callback): static
+    {
+        $this->afterUpdate = $callback;
+
+        return $this;
+    }
+
+    /** Runs `$callback` once the transaction that deleted a record commits. */
+    public function afterDelete(?Closure $callback): static
+    {
+        $this->afterDelete = $callback;
+
+        return $this;
+    }
+
+    /** Receives a loaded record's `$data` and returns what fills the form. */
+    public function mutateDataBeforeFillUsing(?Closure $callback): static
+    {
+        $this->mutateDataBeforeFillUsing = $callback;
+
+        return $this;
+    }
+
+    /** Receives a new record's submitted `$data` and returns what to write. */
+    public function mutateDataBeforeCreateUsing(?Closure $callback): static
+    {
+        $this->mutateDataBeforeCreateUsing = $callback;
+
+        return $this;
+    }
+
+    /** Receives an existing record's submitted `$data` and returns what to write. */
+    public function mutateDataBeforeSaveUsing(?Closure $callback): static
+    {
+        $this->mutateDataBeforeSaveUsing = $callback;
+
+        return $this;
+    }
+
+    /** Edits the `$query` that loads, selects and removes a relationship's records. */
+    public function modifyQueryUsing(?Closure $callback): static
+    {
+        $this->modifyQueryUsing = $callback;
+
+        return $this;
+    }
+
+    /** Receives the loaded `$records` and returns the ones to fill the form with. */
+    public function modifyRecordsUsing(?Closure $callback): static
+    {
+        $this->modifyRecordsUsing = $callback;
 
         return $this;
     }
@@ -264,11 +346,7 @@ class ModelPersistence
             $exists = true;
             $items = [];
 
-            if ($mapping->orderColumn !== null) {
-                $relationship->reorder($relationship->getRelated()->qualifyColumn($mapping->orderColumn));
-            }
-
-            foreach ($relationship->orderBy($relationship->getRelated()->getQualifiedKeyName())->get() as $item) {
+            foreach ($mapping->loadedRecords($relationship) as $item) {
                 $item = $mapping->checkedRecord($item);
                 $here = $context->at($context->state, FormState::relative($context->getContainer(), $field->getName() . '.' . count($items)))
                     ->withItem((string) count($items), count($items));
@@ -325,6 +403,7 @@ class ModelPersistence
         $context = $this->recordContext($parent, $record);
         $this->authorize($context, Operation::Read);
         $mapping = $this->mapping($context, $record);
+        $recordContext = $context;
         $context = $context->withoutItem();
         $values = [];
 
@@ -348,11 +427,7 @@ class ModelPersistence
                         ->withSubjectScope($mapping->collectionSubject)->withEntryScope($mapping->entryScope));
                 }
 
-                if ($mapping->orderColumn !== null) {
-                    $relationship->reorder($relationship->getRelated()->qualifyColumn($mapping->orderColumn));
-                }
-
-                foreach ($relationship->orderBy($relationship->getRelated()->getQualifiedKeyName())->get() as $item) {
+                foreach ($mapping->loadedRecords($relationship) as $item) {
                     $item = $mapping->checkedRecord($item);
                     $here = $context->at($context->state, FormState::relative($context->getContainer(), $path . '.' . count($items)))
                         ->withItem((string) count($items), count($items));
@@ -360,13 +435,52 @@ class ModelPersistence
                 }
                 Arr::set($values, $path, $items);
             } else {
-                $item = $relationship->first();
+                $item = $mapping->loadedRecords($relationship)[0] ?? null;
                 $here = $context->at($context->state, FormState::relative($context->getContainer(), $path));
                 Arr::set($values, $path, $item === null ? null : $mapping->loadRecord($here, $item));
             }
         }
 
+        if ($this->mutateDataBeforeFillUsing !== null) {
+            $values = $recordContext->evaluate($this->mutateDataBeforeFillUsing, parameters: ['data' => $values]);
+
+            if (! is_array($values)) {
+                throw new LogicException('`mutateDataBeforeFillUsing()` must return an array.');
+            }
+        }
+
         return $values;
+    }
+
+    /**
+     * @param  HasOne<Model, Model> | HasMany<Model, Model>  $relationship
+     * @return list<Model>
+     */
+    protected function loadedRecords(HasOne | HasMany $relationship): array
+    {
+        if ($relationship instanceof HasOne) {
+            $records = $relationship->limit(1)->get();
+        } else {
+            if ($this->orderColumn !== null) {
+                $relationship->reorder($relationship->getRelated()->qualifyColumn($this->orderColumn));
+            }
+            $records = $relationship->orderBy($relationship->getRelated()->getQualifiedKeyName())->get();
+        }
+
+        if ($this->modifyRecordsUsing !== null) {
+            $records = app()->call($this->modifyRecordsUsing, ['records' => $records]);
+        }
+
+        if (! is_iterable($records)) {
+            throw new LogicException('`modifyRecordsUsing()` must return the records.');
+        }
+        $loaded = [];
+
+        foreach ($records as $record) {
+            $loaded[] = $this->checkedRecord($record);
+        }
+
+        return $loaded;
     }
 
     /**
@@ -378,6 +492,15 @@ class ModelPersistence
     {
         $context = $this->recordContext($parent->at(new FormState($data)), $record);
         $this->authorize($context, $record === null ? Operation::Create : Operation::Update);
+
+        if (($mutate = $record === null ? $this->mutateDataBeforeCreateUsing : $this->mutateDataBeforeSaveUsing) !== null) {
+            $data = $context->evaluate($mutate, parameters: ['data' => $data]);
+
+            if (! is_array($data)) {
+                throw new LogicException('A persistence data mutation must return an array.');
+            }
+            $context = $this->recordContext($parent->at(new FormState($data)), $record);
+        }
         $schemaSource = $source?->withEntryScope($context->getEntryScope()) ?? $context;
         $source = $schemaSource->withoutItem();
         $mapping = $tree === null ? $this->mapping($schemaSource->withSubjectScope($context->getSubjectScope())) : $this->resolvedMapping($tree, $source, $submitted);
@@ -431,11 +554,20 @@ class ModelPersistence
         }
         $context = $this->recordContext($parent->at(new FormState($data)), $saved);
 
+        if (($after = $record === null ? $this->afterCreate : $this->afterUpdate) !== null) {
+            $connection->afterCommit(static fn () => $context->evaluate($after, parameters: ['data' => $data]));
+        }
+
+        // A sibling may create or move a record into another repeater's filter during this save.
+        $pending = [];
+
         foreach ($mapping['relationships'] as $path => $configuration) {
-            if (! Arr::has($data, $path)) {
-                continue;
+            if (Arr::has($data, $path)) {
+                $pending[$path] = [$configuration, $configuration['mapping']->loadedRecords($this->relationship($saved, $configuration))];
             }
-            $relationship = $this->relationship($saved, $configuration);
+        }
+
+        foreach ($pending as $path => [$configuration, $records]) {
             $mapping = $configuration['mapping'];
             $value = Arr::get($data, $path);
 
@@ -443,7 +575,7 @@ class ModelPersistence
                 if (! $conditions[$path]) {
                     $value = null;
                 }
-                $existing = $relationship->first();
+                $existing = $records[0] ?? null;
                 $childSource = $source->at($source->state, FormState::relative($source->getContainer(), $path));
 
                 if ($value === null) {
@@ -451,7 +583,7 @@ class ModelPersistence
                         $mapping->remove($context, $existing, $connection, $childSource);
                     }
                 } elseif (is_array($value)) {
-                    $mapping->write($context, $existing, $value, $connection, $tree, $this->relationship($saved, $configuration), $childSource, $submitted);
+                    $mapping->write($context, $existing, $value, $connection, $tree, $this->relationship($saved, $configuration, modified: false), $childSource, $submitted);
                 } else {
                     throw ValidationException::withMessages([$path => 'The relationship must be an object or null.']);
                 }
@@ -463,6 +595,12 @@ class ModelPersistence
                 throw ValidationException::withMessages([$path => 'The relationship must be a list.']);
             }
             $retained = [];
+            // Only records the form loaded can be updated or deleted, so a forged `_record` can't reach one that `modifyRecordsUsing()` hides.
+            $loaded = [];
+
+            foreach ($records as $existing) {
+                $loaded[$mapping->recordKey($existing)] = $existing;
+            }
             $sources = $source->get($path);
             $sources = is_array($sources) ? $sources : [];
             $newKeys = [];
@@ -485,6 +623,27 @@ class ModelPersistence
                 }
             }
 
+            $component = $configuration['component'];
+            $repeaterPath = FormState::relative($source->getContainer(), $path);
+            $repeaterContext = $source->at($source->state, $repeaterPath);
+            // A submission can't drop or reorder saved items past the repeater's settings, as its own methods can't.
+            $canDelete = $component instanceof Repeater ? static function (Context $itemContext) use ($component, $repeaterPath): void {
+                if (! $component->canDeleteItem($itemContext)) {
+                    throw ValidationException::withMessages([$repeaterPath => 'The items cannot be deleted.']);
+                }
+            } : null;
+
+            if ($component instanceof Repeater && $mapping->orderColumn !== null && ! $component->canReorderItems($repeaterContext)) {
+                $submittedOrder = array_values(array_filter(
+                    array_map(static fn (mixed $item): ?string => is_array($item) && (is_int($item['_record'] ?? null) || is_string($item['_record'] ?? null)) ? (string) $item['_record'] : null, $value),
+                    static fn (?string $selector): bool => $selector !== null && isset($loaded[$selector]),
+                ));
+
+                if ($submittedOrder !== array_values(array_filter(array_map(strval(...), array_keys($loaded)), static fn (string $key): bool => in_array($key, $submittedOrder, true)))) {
+                    throw ValidationException::withMessages([$repeaterPath => 'The items cannot be reordered.']);
+                }
+            }
+
             foreach ($value as $index => $item) {
                 if (! is_array($item)) {
                     throw ValidationException::withMessages([$path => 'The related item must be an object.']);
@@ -497,7 +656,7 @@ class ModelPersistence
                     if ((! is_int($selector) && ! is_string($selector)) || (string) $selector === '') {
                         throw ValidationException::withMessages(['_record' => 'The record identifier is invalid.']);
                     }
-                    $existing = $this->relationship($saved, $configuration)->whereKey($selector)->firstOrFail();
+                    $existing = $loaded[(string) $selector] ?? throw (new ModelNotFoundException)->setModel($mapping->model, [$selector]);
 
                     if (isset($retained[$mapping->recordKey($existing)])) {
                         throw ValidationException::withMessages(['_record' => 'A record may only appear once.']);
@@ -515,11 +674,11 @@ class ModelPersistence
                 if ($sourceKey === null) {
                     $childSource->state->set($childPath, $item);
                 }
-                $child = $mapping->write($context, $existing, $item, $connection, $sourceKey === null ? null : $tree, $this->relationship($saved, $configuration), $childSource, $submitted, $index + 1);
+                $child = $mapping->write($context, $existing, $item, $connection, $sourceKey === null ? null : $tree, $this->relationship($saved, $configuration, modified: false), $childSource, $submitted, $index + 1);
                 $retained[$mapping->recordKey($child)] = true;
             }
 
-            foreach ($this->relationship($saved, $configuration)->get() as $index => $existing) {
+            foreach (array_values($loaded) as $index => $existing) {
                 if (! isset($retained[$mapping->recordKey($existing)])) {
                     $sourceKey = $byRecord[$mapping->recordKey($existing)] ?? null;
                     $itemKey = $sourceKey ?? '_removed_' . $mapping->recordKey($existing);
@@ -529,7 +688,7 @@ class ModelPersistence
                     }
                     $childSource = $source->at($source->state, FormState::relative($source->getContainer(), $path . '.' . $itemKey))
                         ->withItem((string) $itemKey, $sourcePositions[$sourceKey] ?? $index);
-                    $mapping->remove($context, $existing, $connection, $childSource);
+                    $mapping->remove($context, $existing, $connection, $childSource, $canDelete);
                 }
             }
         }
@@ -537,7 +696,10 @@ class ModelPersistence
         return $saved;
     }
 
-    protected function remove(Context $parent, Model $record, Connection $connection, ?Context $source = null): void
+    /**
+     * @param  (Closure(Context): void) | null  $canDelete  Throws when the removed item, refilled from its record, may not be deleted.
+     */
+    protected function remove(Context $parent, Model $record, Connection $connection, ?Context $source = null, ?Closure $canDelete = null): void
     {
         $this->checkedRecord($record, $connection);
         $source ??= $parent;
@@ -558,10 +720,14 @@ class ModelPersistence
             }
         }
 
+        if ($canDelete !== null) {
+            $canDelete($context);
+        }
         $context = $context->withoutItem();
 
         foreach ($mapping['relationships'] as $path => $configuration) {
-            foreach ($this->relationship($record, $configuration)->get() as $index => $child) {
+            // Deleting a record deletes all its children, including those the relationship's query filters out.
+            foreach ($this->relationship($record, $configuration, modified: false)->get() as $index => $child) {
                 $childPath = $path . ($configuration['many'] ? '._removed_' . $configuration['mapping']->recordKey($child) : '');
                 $here = $context->at($context->state, FormState::relative($context->getContainer(), $childPath));
 
@@ -574,6 +740,11 @@ class ModelPersistence
 
         if (! $record->delete()) {
             throw new LogicException('The model rejected the persistence deletion.');
+        }
+
+        if ($this->afterDelete !== null) {
+            $after = $this->afterDelete;
+            $connection->afterCommit(static fn () => $context->evaluate($after));
         }
     }
 
@@ -681,7 +852,7 @@ class ModelPersistence
 
     /**
      * @param  array<string, array<string, list<int>>>  $submitted
-     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, condition: Closure(): bool}>}
+     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>}
      */
     protected function resolvedMapping(Tree $tree, Context $source, array $submitted): array
     {
@@ -703,6 +874,7 @@ class ModelPersistence
                     'name' => $relationship['name'],
                     'many' => $component instanceof Field && $component->getItemSchema() !== null,
                     'mapping' => $mapping,
+                    'component' => $component,
                     'condition' => static fn (): bool => $component->getRelationshipCondition($entry->context($source, $source->state)),
                 ];
             } elseif ($component instanceof Field) {
@@ -721,7 +893,7 @@ class ModelPersistence
     /**
      * @param  list<Component> | Schema | null  $schema
      * @param  list<Component>  $slots
-     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, condition: Closure(): bool}>}
+     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>}
      */
     protected function mapping(?Context $context = null, ?Model $loading = null, array | Schema | null $schema = null, string $container = '', bool $insideAttributeCollection = false, bool $reconstruct = false, bool $hidden = false, bool $disabled = false, bool $schemasHidden = false, array $slots = [], ?SubjectScope $owner = null): array
     {
@@ -827,6 +999,7 @@ class ModelPersistence
                     'name' => $relationship['name'],
                     'many' => $component instanceof Field && $component->getItemSchema() !== null,
                     'mapping' => $mapping,
+                    'component' => $component,
                     'condition' => static fn (): bool => $context === null || $component->getRelationshipCondition($component->bindSubjectContext(
                         $context->withSubjectScope($owner)->at(clone $context->state, FormState::relative($context->getContainer(), $container)),
                         'persistence:' . FormState::relative($context->getContainer(), $path),
@@ -905,7 +1078,7 @@ class ModelPersistence
      * @param  array{name: string, many: bool, mapping: self}  $configuration
      * @return HasOne<Model, Model> | HasMany<Model, Model>
      */
-    protected function relationship(Model $record, array $configuration): HasOne | HasMany
+    protected function relationship(Model $record, array $configuration, bool $modified = true): HasOne | HasMany
     {
         $relationship = static::resolveRelationship($record, $configuration['name']);
 
@@ -918,6 +1091,15 @@ class ModelPersistence
         }
 
         $configuration['mapping']->validate(true, $record->getConnection());
+
+        // A filtered-out record would leave a singular relationship looking empty, so saving would add a second record.
+        if (! $configuration['many'] && ($configuration['mapping']->modifyQueryUsing !== null || $configuration['mapping']->modifyRecordsUsing !== null)) {
+            throw new LogicException('A singular relationship does not support `modifyQueryUsing()` or `modifyRecordsUsing()`.');
+        }
+
+        if ($modified && ($modify = $configuration['mapping']->modifyQueryUsing) !== null) {
+            app()->call($modify, ['query' => $relationship]);
+        }
 
         return $relationship;
     }

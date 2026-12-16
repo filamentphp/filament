@@ -2,6 +2,7 @@ package filament
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 
@@ -34,6 +35,7 @@ type Context struct {
 
 	mount             map[string]any
 	parentData        *FormState
+	itemState         func(path string, validate bool) (map[string]any, error)
 	actionReplacement *actionReplacement
 
 	// Old is, in an after-state-updated hook, the field's value before the
@@ -138,6 +140,30 @@ func (c *Context) ParentRepeaterStatePath() string { return c.repeater.path }
 // that holds the component, or "" outside one.
 func (c *Context) ParentRepeaterItemKey() string { return c.repeater.itemKey }
 
+// ParentRepeaterItemState validates only the fields of the
+// [Context.ParentRepeater] item that holds the component, and returns that
+// item's values as the submit handler would receive them, after their
+// SubmitUsing callbacks. Validation errors stop the action with a 422 on the
+// item's fields. It works only while a writing method inside the item runs,
+// such as an action's.
+func (c *Context) ParentRepeaterItemState() (map[string]any, error) {
+	return c.parentRepeaterItemState(true)
+}
+
+// ParentRepeaterItemStateSnapshot returns the item's values as
+// [Context.ParentRepeaterItemState] does, without validating them.
+func (c *Context) ParentRepeaterItemStateSnapshot() (map[string]any, error) {
+	return c.parentRepeaterItemState(false)
+}
+
+func (c *Context) parentRepeaterItemState(validate bool) (map[string]any, error) {
+	if c.repeater.field == nil || c.itemState == nil {
+		return nil, errors.New("filament: a repeater item's state is only available while an action inside the item runs")
+	}
+
+	return c.itemState(join(c.repeater.path, c.repeater.itemKey), validate)
+}
+
 // ParentRepeaterItemIndex returns the zero-based position of that item, or
 // -1 outside one.
 func (c *Context) ParentRepeaterItemIndex() int {
@@ -174,6 +200,10 @@ type where struct {
 	// tree is the form's components, resolved for the request, whose
 	// withheld values an [Expression] reads as nil, or nil outside a form.
 	tree *tree
+	// inMenu is whether an action group's dropdown menu draws the action, and
+	// triggers the defaults its parent gives the actions directly inside it.
+	inMenu   bool
+	triggers slotTriggers
 }
 
 // Request returns the current HTTP request, or nil outside request execution.
@@ -230,15 +260,17 @@ func at(ctx context.Context, where where, state *FormState) *Context {
 	var itemKey string
 	var itemIndex int
 	var repeater parentRepeater
+	var itemState func(string, bool) (map[string]any, error)
 	if parent, ok := ctx.(*Context); ok {
 		subject = parent.subject
 		mount = parent.mount
 		itemKey, itemIndex = parent.itemKey, parent.itemIndex
 		repeater = parent.repeater
+		itemState = parent.itemState
 		ctx = parent.Context
 	}
 
-	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex, repeater: repeater, mount: mount}
+	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex, repeater: repeater, mount: mount, itemState: itemState}
 }
 
 // whereOf returns where the component that ctx is for is, or nothing when

@@ -492,7 +492,7 @@ async fn a_typed_handlers_list_indexes_follow_nested_simple_items_but_rules_alre
                 )])
                 .submit_using(|_, rows: BTreeMap<String, Vec<Vec<String>>>| async move {
                     assert_eq!(rows["rows"][0][1], "Second");
-                    Err(InvalidInput::new().with("rows.0.1", "Taken.").into())
+                    Err::<(), _>(InvalidInput::new().with("rows.0.1", "Taken.").into())
                 }),
         );
     let mut state = json!({
@@ -538,7 +538,7 @@ async fn two_repeaters_sharing_a_path_submit_the_same_rows_and_keep_their_browse
                         {"name":"Ann", "email":"ann@example.com"}
                     ]})
                 );
-                Err(InvalidInput::new().with("members.0.name", "Taken.").into())
+                Err::<(), _>(InvalidInput::new().with("members.0.name", "Taken.").into())
             }),
     );
     app.post(METHODS)
@@ -561,9 +561,11 @@ async fn excluded_lists_and_noncanonical_positions_never_target_matching_browser
                     .schema([TextInput::new("name")])])
                 .submit_using(move |_, values: Value| async move {
                     assert_eq!(values.get("members").is_some(), submitted);
-                    Err(InvalidInput::new()
-                        .with(format!("members.{position}.name"), "Taken.")
-                        .into())
+                    Err::<(), _>(
+                        InvalidInput::new()
+                            .with(format!("members.{position}.name"), "Taken.")
+                            .into(),
+                    )
                 }),
         );
         app.post(METHODS)
@@ -590,7 +592,7 @@ async fn a_list_transform_that_changes_order_keeps_handler_errors_off_unrelated_
                         Ok(items)
                     })])
                 .submit_using(|_, _: Value| async {
-                    Err(InvalidInput::new().with("members.0.name", "Taken.").into())
+                    Err::<(), _>(InvalidInput::new().with("members.0.name", "Taken.").into())
                 }),
         );
         let body = app

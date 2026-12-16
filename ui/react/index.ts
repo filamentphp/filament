@@ -54,13 +54,17 @@ export type {
 export { UploadError } from '../core/upload'
 export { FileUpload } from './file-upload'
 export { useUpload } from './upload'
-export { canDuplicateFiles } from './upload-queue'
+export { canCloneFiles } from './upload-queue'
 export { Select, type SelectProps } from './select'
 export { useComponentMethod, useField } from './component-methods'
 export { withInputAttributes } from './input-attributes'
 export type { ItemEdit } from './local-items'
 export { useClipboard } from './clipboard'
-export { type ComponentRenderer, registerComponents } from './components'
+export {
+    type ComponentRenderer,
+    type ComponentRendererContext,
+    registerComponents,
+} from './components'
 export { evaluate } from '../core/expression'
 export { Schema } from './schema'
 export {

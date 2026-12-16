@@ -226,6 +226,7 @@ pub fn page() -> Page {
                 Section::new("Team").schema([Repeater::new("members")
                     .label("Members")
                     .add_action_label("Add member")
+                    .default_items(0_usize)
                     .schema((
                         TextInput::new("name").label("Name").required(true),
                         Select::new("role")

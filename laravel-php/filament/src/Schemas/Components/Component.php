@@ -31,11 +31,23 @@ abstract class Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $relationshipCondition = true;
 
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function relationship(string $name, bool | Expression | Closure $condition = true, ?ModelPersistence $persistence = null): static
+    /**
+     * `$persistence` customizes how the related records load and save, as a `ModelPersistence` or a callback that
+     * receives a new one to configure, returning it or nothing.
+     *
+     * @param  bool | Expression<bool> | Closure  $condition
+     * @param  ModelPersistence | Closure(ModelPersistence): (ModelPersistence | null) | null  $persistence
+     */
+    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null): static
     {
         if ($this instanceof Field && $condition !== true) {
             throw new LogicException('Only singular relationship layouts support a relationship condition.');
+        }
+
+        if ($persistence instanceof Closure) {
+            // Each callback configures its own object, which also identifies this relationship.
+            $configured = ModelPersistence::make();
+            $persistence = $persistence($configured) ?? $configured;
         }
 
         $this->relationship = ['name' => $name, 'mapping' => $persistence];
@@ -230,6 +242,11 @@ abstract class Component
         return $this->isDisabled;
     }
 
+    public function clearAfterStateUpdatedHooks(): static
+    {
+        return $this->afterStateUpdated(null);
+    }
+
     public function afterStateUpdated(?Closure $callback): static
     {
         if ($callback === null) {
@@ -317,7 +334,7 @@ abstract class Component
     /** @param array<string, int | 'full'> | int $span */
     public function columnSpan(array | int $span): static
     {
-        $this->columnSpan = Columns::normalize($span, allowFull: true);
+        $this->columnSpan = Columns::merge($this->columnSpan, $span, allowFull: true);
 
         return $this;
     }
@@ -383,10 +400,10 @@ abstract class Component
     }
 
     /** @param array<string, int> | int $columns */
-    public function columns(array | int $columns): static
+    public function columns(array | int $columns = 2): static
     {
         $this->assertCanContainChildren();
-        $this->columns = Columns::normalize($columns);
+        $this->columns = Columns::merge($this->columns ?? [], $columns);
 
         return $this;
     }

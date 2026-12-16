@@ -248,7 +248,7 @@ func TestASubmitErrorReachesTheResponse(t *testing.T) {
 
 func TestAnExcludedRepeaterHasNoSubmittedPositionsEvenWhenAnItemHasANumericKey(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-		forms.NewRepeater("members").Submitted(false).Schema([]filament.Component{forms.NewTextInput("email")}),
+		forms.NewRepeater("members").DefaultItems(0).Submitted(false).Schema([]filament.Component{forms.NewTextInput("email")}),
 	}).SubmitUsing(func(*filament.Context, map[string]any) error {
 		var invalid validation.Errors
 		invalid.Add("members.0.email", "No submitted member.")
@@ -262,8 +262,8 @@ func TestAnExcludedRepeaterHasNoSubmittedPositionsEvenWhenAnItemHasANumericKey(t
 func TestRepeatersSharingAPathSubmitOneListAndMapErrorsOnce(t *testing.T) {
 	var submitted any
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-		forms.NewRepeater("members").Key("names").Schema([]filament.Component{forms.NewTextInput("name")}),
-		forms.NewRepeater("members").Key("emails").Schema([]filament.Component{forms.NewTextInput("email")}),
+		forms.NewRepeater("members").DefaultItems(0).Key("names").Schema([]filament.Component{forms.NewTextInput("name")}),
+		forms.NewRepeater("members").DefaultItems(0).Key("emails").Schema([]filament.Component{forms.NewTextInput("email")}),
 	}).SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 		submitted = values["members"]
 		var invalid validation.Errors
@@ -286,7 +286,7 @@ func TestSubmitErrorsFollowSimpleRepeaterItemsUnlessTheTransformChangedTheList(t
 	for _, reorder := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reorder=%t", reorder), func(t *testing.T) {
 			client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-				forms.NewRepeater("groups").Simple(forms.NewRepeater("members").Simple(forms.NewTextInput("email").Required(true)).
+				forms.NewRepeater("groups").DefaultItems(0).Simple(forms.NewRepeater("members").DefaultItems(0).Simple(forms.NewTextInput("email").Required(true)).
 					SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 						if reorder {
 							slices.Reverse(value.([]any))

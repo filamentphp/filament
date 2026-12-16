@@ -61,6 +61,7 @@ func NewSection[V string | func(ctx *filament.Context) (string, error) | filamen
 		contained:    filament.NewProp[bool](true),
 	}
 	section.ComponentBase = filament.NewComponentBase(section)
+	slots.BindLabel(section, &section.label)
 
 	return section
 }
@@ -195,9 +196,37 @@ func (s *Section) Contained[V bool | func(ctx *filament.Context) (bool, error) |
 	return s
 }
 
-// AfterHeader sets schema content after the heading and description, inside the header.
-func (s *Section) AfterHeader[V []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](schema V) *Section {
-	return s.Slot("afterHeader", schema)
+type slotContent interface {
+	string | []filament.Component | *filament.Schema | func(ctx *filament.Context) (string, error) | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)
+}
+
+func (s *Section) contentSlot[V slotContent](name string, content V) *Section {
+	switch content := any(content).(type) {
+	case string:
+		return s.Slot(name, []filament.Component{NewText(content)})
+	case func(*filament.Context) (string, error):
+		return s.Slot(name, func(ctx *filament.Context) ([]filament.Component, error) {
+			text, err := content(ctx)
+
+			return []filament.Component{NewText(text)}, err
+		})
+	case []filament.Component:
+		return s.Slot(name, content)
+	case *filament.Schema:
+		return s.Slot(name, content)
+	case func(*filament.Context) ([]filament.Component, error):
+		return s.Slot(name, content)
+	case func(*filament.Context) (*filament.Schema, error):
+		return s.Slot(name, content)
+	}
+
+	panic("filament: invalid slot content")
+}
+
+// AfterHeader sets text, components, a schema or a callback returning one of
+// them after the heading and description, inside the header.
+func (s *Section) AfterHeader[V slotContent](content V) *Section {
+	return s.contentSlot("afterHeader", content)
 }
 
 // WithoutAfterHeader removes the content after the heading and description.
@@ -208,8 +237,8 @@ func (s *Section) WithoutAfterHeader() *Section {
 }
 
 // Footer sets schema content below the section body.
-func (s *Section) Footer[V []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](schema V) *Section {
-	return s.Slot("footer", schema)
+func (s *Section) Footer[V slotContent](content V) *Section {
+	return s.contentSlot("footer", content)
 }
 
 // WithoutFooter removes the content below the section body.
@@ -220,8 +249,11 @@ func (s *Section) WithoutFooter() *Section {
 }
 
 // BeforeLabel sets schema content before the label, above the section.
-func (s *Section) BeforeLabel[V []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](schema V) *Section {
-	return s.Slot("beforeLabel", schema)
+func (s *Section) BeforeLabel[V slotContent](content V) *Section {
+	s.contentSlot("beforeLabel", content)
+	slots.SmallTriggers(s, "beforeLabel")
+
+	return s
 }
 
 // WithoutBeforeLabel removes the content before the label.
@@ -232,8 +264,11 @@ func (s *Section) WithoutBeforeLabel() *Section {
 }
 
 // AfterLabel sets schema content after the label, above the section.
-func (s *Section) AfterLabel[V []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](schema V) *Section {
-	return s.Slot("afterLabel", schema)
+func (s *Section) AfterLabel[V slotContent](content V) *Section {
+	s.contentSlot("afterLabel", content)
+	slots.SmallTriggers(s, "afterLabel")
+
+	return s
 }
 
 // WithoutAfterLabel removes the content after the label.
@@ -244,8 +279,11 @@ func (s *Section) WithoutAfterLabel() *Section {
 }
 
 // AboveContent sets schema content above the section.
-func (s *Section) AboveContent[V []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](schema V) *Section {
-	return s.Slot("aboveContent", schema)
+func (s *Section) AboveContent[V slotContent](content V) *Section {
+	s.contentSlot("aboveContent", content)
+	slots.SmallTriggers(s, "aboveContent")
+
+	return s
 }
 
 // WithoutAboveContent removes the content above the section.
@@ -256,8 +294,11 @@ func (s *Section) WithoutAboveContent() *Section {
 }
 
 // BelowContent sets schema content below the section.
-func (s *Section) BelowContent[V []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](schema V) *Section {
-	return s.Slot("belowContent", schema)
+func (s *Section) BelowContent[V slotContent](content V) *Section {
+	s.contentSlot("belowContent", content)
+	slots.SmallTriggers(s, "belowContent")
+
+	return s
 }
 
 // WithoutBelowContent removes the content below the section.
@@ -268,13 +309,13 @@ func (s *Section) WithoutBelowContent() *Section {
 }
 
 // Validate reports a section that persists whether it's collapsed without a
-// Key().
+// Key(), and the relationship problems of [filament.ComponentBase.Validate].
 func (s *Section) Validate() error {
 	if persist, isFixed := s.persistCollapsed.Value(); s.GetKey() != "" || (isFixed && !persist) {
-		return nil
+		return s.ComponentBase.Validate()
 	}
 
-	return errors.New("it persists its collapsed state, so it needs Key()")
+	return errors.Join(errors.New("it persists its collapsed state, so it needs Key()"), s.ComponentBase.Validate())
 }
 
 // LocalItemSupport allows sections whose presentation the browser can resolve.

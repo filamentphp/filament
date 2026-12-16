@@ -38,7 +38,7 @@ test('icon actions select artwork independently of display size and keep missing
                     label: `${icon} ${size}`,
                     icon,
                     size,
-                    presentation: 'icon',
+                    trigger: 'iconButton',
                 },
             })),
         },

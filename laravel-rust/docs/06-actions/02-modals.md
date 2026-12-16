@@ -4,11 +4,12 @@ title: Modals
 
 ## Introduction
 
-Pass a `Modal` to an action's `modal()` method to customize the dialog it opens before running:
+An action can open a modal to ask for confirmation, display content or edit a draft. Pass a `Modal` to `modal()` to customize it:
 
 ```rust
 use filament::Color;
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 
 Action::new("leaveEditor")
     .color(Color::Danger)
@@ -20,50 +21,76 @@ Action::new("leaveEditor")
         .cancel_action_label("Keep editing"))
 ```
 
-A modal can also hold its own forms and [edit an isolated draft](#editing-an-isolated-draft-in-a-modal).
+To edit data in a modal, give a [writing action](overview#collecting-input-before-running-an-action) a `schema()`. For multiple forms or persistence, [define the forms on the modal](#editing-an-isolated-draft-in-a-modal) instead.
 
 ## Customizing a modal
 
-Each `modal()` closure runs once, immediately as you build the action. It receives the current `Modal`, or a default one if none is configured. Repeated calls run in order: return the supplied modal with your changes to preserve other settings, or return a new `Modal` to replace it.
-
-Passing a `Modal` directly also replaces the entire dialog. `without_modal()` clears it. Neither replacement nor clearing changes the action's operation, confirmation condition, schema or initial values. For example, `without_modal()` after `requires_confirmation(true)` restores the default confirmation.
-
-On `Modal`, use `width()`, `alignment()`, `icon()` and `eyebrow()` to customize the presentation. Use `sticky_header()` or `sticky_footer()` for long content. `close_button()`, `close_by_clicking_away()`, `close_by_escaping()` and `autofocus()` control dismissal and initial focus:
+Pass a callback to `modal()` to change the current modal without replacing its other settings. The callback runs when you configure the action:
 
 ```rust
-use filament::{Alignment, Heroicon};
-use filament::actions::{Modal, ModalWidth};
+use filament::expression::state;
+use filament::actions::Action;
+use filament::schemas::Modal;
+
+Action::new("leaveEditor")
+    .url("/admin/projects")
+    .requires_confirmation(state("status").is("draft"))
+    .modal(|modal: Modal| modal.heading("Leave this draft?"))
+```
+
+Passing a new modal replaces the previous one. Use `without_modal()` to clear the customization without removing the action's confirmation condition or form.
+
+The browser receives the heading, description and labels even when the modal is closed. Don't include sensitive information in them.
+
+<DynamicSetting language="rust" methods="requires_confirmation() heading() description() submit_action_label() cancel_action_label()" expressions="browser" />
+
+### Changing the modal layout
+
+Confirmations default to `md` and other modals to `4xl`. Confirmations and `xs` or `sm` modals center the heading and footer actions by default.
+
+Use `width()` and `alignment()` to change the width and alignment. You may add an icon or text above the heading using `icon()` or `eyebrow()`.
+
+For long content, use `sticky_header(true)` and `sticky_footer(true)` to keep the header and footer visible while scrolling.
+
+```rust
+use filament::{Alignment, Width};
+use filament::schemas::Modal;
 
 Modal::new()
-    .width(ModalWidth::Lg)
+    .width(Width::FiveExtraLarge)
     .alignment(Alignment::Start)
     .sticky_header(true)
     .sticky_footer(true)
-    .icon(Heroicon::Plus)
-    .eyebrow("Team access")
-    .heading("Invite member")
-    .close_button(true)
-    .close_by_clicking_away(false)
-    .close_by_escaping(true)
-    .autofocus(true)
 ```
 
-Keep an accessible way to dismiss the dialog if you disable the close button, outside clicks or Escape. To allow a direct link, set `open_from_url(true)` on the opening action and use its absolute key, for example `?action=tools.invite`. Never put sensitive values in the URL.
+<DynamicSetting language="rust" methods="width() alignment() sticky_header() sticky_footer() icon() eyebrow()" expressions="browser" />
 
-<DynamicSetting language="rust" methods="width() alignment() sticky_header() sticky_footer() icon() eyebrow() close_button() close_by_clicking_away() close_by_escaping() autofocus() open_from_url()" expressions="browser" />
+### Closing the modal
+
+Use `close_button(false)`, `close_by_clicking_away(false)` or `close_by_escaping(false)` to disable a dismissal method. Always provide a keyboard-accessible way to close the modal.
+
+By default, the modal focuses the first input or the cancel action in a confirmation. Use `autofocus(false)` to focus the dialog instead.
+
+<DynamicSetting language="rust" methods="close_button() close_by_clicking_away() close_by_escaping() autofocus()" expressions="browser" />
+
+### Opening an action from a URL
+
+Use `open_from_url(true)` on the action to open its modal by its full key, such as `?action=tools.invite`. Never put sensitive values in the URL.
+
+<DynamicSetting language="rust" methods="open_from_url()" expressions="browser" />
 
 ## Adding content to a confirmation
 
-Use `Modal::schema()` to add read-only content before running the original operation. A modal with a body normally loads it when opened. Use `lazy(false)` to [preload the content](#preloading-modal-content) instead. A modal without a body opens without a preparation request unless you set `lazy(true)`.
+Use `schema()` on the modal to display read-only content before running the action. Filament loads the content when the modal opens unless you [preload it](#preloading-modal-content):
 
 ```rust
 use filament::{Alignment, Context};
-use filament::schemas::{Method, Text};
-use filament::actions::{Action, Modal};
+use filament::schemas::{Method, Modal, Text};
+use filament::actions::Action;
 use serde::de::IgnoredAny;
 
 Action::new("resetTitle")
-    .action(Method::write(|context: Context, _: IgnoredAny| async move {
+    .action(Method::write(|context, _: IgnoredAny| async move {
         context.set("title", "Untitled");
         Ok(())
     }))
@@ -80,19 +107,19 @@ Action::new("resetTitle")
         ]))
 ```
 
-In the body of a form, `submit()` submits the enclosing form. In a modal footer, `submit()` confirms the opening operation or submits the primary form created by `Action::schema()` with a writing method or selected by `apply_using()`. It never guesses which of several forms to submit.
+In a confirmation footer, `submit()` runs the original action. In an editor, it submits the primary form.
 
 ## Editing an isolated draft in a modal
 
-Use `Modal::schema()` for a dynamic layout, independent submissions or persistence. Unlike `Action::schema()`, it doesn't create a form for you. Wrap fields in an explicit `Form` and give each form its own key.
+Use `schema()` on the modal to add one or more independent forms. Give each form a unique key and place its fields inside it.
 
-To pass a form's validated data back to the owner, use `Modal::apply_using()` instead of `Action::action()`. You can't configure both on the same action. This example targets the exact local key `editor`:
+To copy a form's validated data back to the surrounding draft, use `apply_using()` with the form's key instead of setting an operation on the opening action:
 
 ```rust
-use filament::Context;
 use filament::expression::state;
 use filament::forms::{Form, TextInput};
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -108,39 +135,52 @@ Action::new("editTitle")
             .submit_action_label("")
             .schema([TextInput::new("title")
                 .required(true)])])
-        .apply_using("editor", |context: Context, data: EditTitle| async move {
+        .apply_using("editor", |context, data: EditTitle| async move {
             context.set("title", data.title);
             Ok(())
         }))
 ```
 
-A nonempty body or schema callback defaults to lazy preparation. The callback receives a read-only owner context, including the opening arguments in `context.arguments()`. Opening doesn't flush pending owner hooks unless you enable `validate_parent_form(true)`. Capture values here for an explicit form's `fill_using()` if you need server-side transformations. Opening arguments are also available in mounted callbacks and the handoff; validate them before use. Keep schema and fill callbacks read-only because requests reconstruct the content.
+Place this action inside a form with a `title` field. The `editor` form has its own state and subject. Its callbacks can't read the surrounding form's fields directly.
 
-`apply_using()` submits that form, including its pending hooks, validation and optional `submit_using()` or persistence, then runs the handoff in the owner. The handoff receives the transformed data. Use `submit_result_using()` instead of `submit_using()` to return a serializable result from a mounted form. `context.submit_result()` gives you that result, or `null` without one. Keep results safe for the browser. The explicit form's own callbacks use its state and subject, not the owner's.
+Keep schema and fill callbacks read-only, since they may run again on later requests. Authorize access before loading records and validate opening arguments from the browser.
 
-Return `laravel::validation::InvalidInput` with [field errors](../forms/overview#returning-validation-errors-from-the-submit-handler) to reject a submission. For repeater items, use submitted positions, not browser keys. If the form only edits a draft, the handoff can return these errors so the user can correct the draft and try again. Filament discards the rejected changes to the owner's draft and any subject replacements.
+### Applying a form's data
 
-There is no transaction spanning the form's save and the handoff. Filament cannot undo database writes, in-place mutations or other side effects. Authorize access before loading or writing records and enforce your application's conflict policy.
+Filament validates the selected form and runs its `submit_using()` callback or [model persistence](../forms/persistence) before calling `apply_using()`. The callback updates only the immediate parent draft, without submitting it.
 
-Once persistence, `submit_using()` or `submit_result_using()` succeeds, a rejected handoff reports the submitted form as saved without reloading. This applies even if the handoff returns `InvalidInput`, `halt()` or `cancel()`. A result that can't be serialized to JSON or an error rendering the owner after a successful write also requires a reload. Reload the page instead of retrying the submission, which could repeat the write.
+You may return a serializable result from `submit_using()` instead of `()`, then read it using `context.submit_result()`. Return only results that are safe to send to the browser.
 
-`close()` dismisses only the current surface. `unsaved_changes_alert(true)` asks before discarding dirty drafts. Validation failures leave the draft open. A successful submission closes the modal unless you set `close_after_submit(false)`. If `apply_using()` selects a primary form, submitting any other form always leaves the modal open.
+To reject a draft with [field errors](../forms/overview#returning-validation-errors-from-the-submit-handler), return `laravel::validation::InvalidInput` before saving it.
 
-Forms using `ModelPersistence` reload saved records, including newly created related records, so another save can update the same rows. Other forms keep the normalized draft as a clean baseline without rerunning `fill_using()`.
+**Saving the form and applying its data are separate operations.** If applying the data fails after a successful save, reload the page instead of repeating the write.
 
-Dismissal discards edits; reopening creates a fresh instance. Changing the modal's `key()` invalidates earlier instances. Dismissing or navigating away cannot undo server side effects.
+### Keeping the modal open
 
-### Customizing the footer
+Use `close_after_submit(false)` to keep the modal open after submission. If you select a primary form using `apply_using()`, submitting another form always leaves the modal open.
 
-The default footer reserves the `submit` key for the primary action, even if you remove it. Give extra actions unique keys so pressing Enter never triggers an alternative submission.
+With model persistence, Filament reloads the saved record and its relationships. Otherwise, it keeps the submitted draft without running `fill_using()` again.
 
-The default footer offers Cancel and Confirm for confirmation, Cancel and Submit for an editor with a primary form, otherwise Close. On `Modal`, `submit_action_label()` and `cancel_action_label()` customize these labels in the opening action's state scope.
+Use `unsaved_changes_alert(true)` to ask before discarding edits. Closing the modal discards its draft, and changing the modal's `key()` replaces open instances.
 
-Use `cancel_action()` and `submit_action()` to customize the default actions. `extra_footer_actions()` replaces the actions between them:
+### Initializing from the current owner draft
+
+Use `fill()` on the modal to copy values from the surrounding draft when the modal opens. Specify the form's full local key and map its field paths to expressions or literal values, as in the `editor` example above.
+
+Expressions read the surrounding draft once, relative to the action's container. Pass values in the format the fields use in the browser. Filament doesn't rerun server-side fill transformations.
+
+Target existing, editable fields only. Bindings can't create repeater items, replace collections or change item keys. A binding that hides or disables a target prevents the modal from opening.
+
+## Customizing the footer
+
+The default footer shows Cancel and Confirm for a confirmation, Cancel and Submit for a primary form, or Close for read-only content. Use `cancel_action_label()` and `submit_action_label()` to change the labels.
+
+Use `cancel_action()` and `submit_action()` to customize the buttons, or pass `false` to remove one. `extra_footer_actions()` inserts actions between them:
 
 ```rust
 use filament::Heroicon;
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 
 Modal::new()
     .cancel_action(|action: Action| action.link())
@@ -151,14 +191,15 @@ Modal::new()
     .submit_action(|action: Action| action.icon(Heroicon::ArrowRight))
 ```
 
-Each callback receives a fresh `Action` and returns it or a replacement `Action`. The keys stay `cancel` and `submit`. Calling `label()` on a default action overrides its modal label. Pass `false` to remove the action. Keep the footer callbacks free of side effects: Filament can build the footer during schema validation and again when mounting it. Without a submit operation, the submit callback doesn't run.
+Each callback receives a fresh action. Setting `label()` on the action overrides the modal's label. The default footer reserves the `submit` key, even if you remove the submit button.
 
-To keep an editor open for another submission, call `reset_form_after_submit()` on a submit action. After success the browser restores the form's opening state. Pass the state paths to retain, or `[]` to reset every field.
+### Resetting the form after submission
 
-Use `arguments()` on the submit action to pass options to the [form's submit handler](../forms/overview#submitting-a-form). Read them with `context.arguments()`. They override matching opening arguments for that submission and remain separate from validated fields. Treat them as untrusted input.
+Use `reset_form_after_submit()` on a submit action to restore the form's initial values after a successful submission. You may specify fields to retain, such as the selected role:
 
 ```rust
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 
 Modal::new()
     .extra_footer_actions([Action::new("another")
@@ -168,10 +209,15 @@ Modal::new()
         .arguments([("another", true)])])
 ```
 
-`footer_actions()` replaces the entire footer with a fixed schema, ignoring extra actions and skipping both customization callbacks regardless of call order:
+The submit action's `arguments()` override matching opening arguments for that submission. Treat them as untrusted input, separate from validated form data.
+
+### Replacing the footer
+
+Use `footer_actions()` to replace the entire footer, including any extra actions. The default action callbacks no longer run:
 
 ```rust
-use filament::actions::{Action, Modal};
+use filament::actions::Action;
+use filament::schemas::Modal;
 
 Modal::new()
     .footer_actions([
@@ -184,18 +230,15 @@ Modal::new()
     ])
 ```
 
-`requires_confirmation(true)` opens a second modal before submitting `editor`. Cancelling the confirmation returns to the untouched draft. Confirming submits the editor and, by default, success closes both modals. A footer action with its own `action()` doesn't submit the editor: success closes its confirmation and leaves the editor open by default.
+`submit_form("editor")` targets the form named `editor` in this modal. Cancelling the confirmation leaves the draft open. `close()` dismisses only the current modal.
 
-Use this footer with the explicit `editor` above. `submit_form()` targets the exact local form key, never an ancestor.
-
-If you hide the form's built-in Save button with `submit_action_label("")`, give a submit action directly in the replacement footer the key `submit` to make it the Enter key target for that form. Filament doesn't infer an Enter target from other action names.
+If you hide the form's Save button with `submit_action_label("")`, give the replacement submit action the key `submit` so pressing Enter submits that form.
 
 ### Working with the parent draft
 
-Actions and groups placed directly in `extra_footer_actions()` or `footer_actions()` share the modal's primary form. This doesn't automatically validate or submit it. For example, add this action to the title editor to validate the draft before asking for confirmation, then capitalize the title without submitting:
+Actions and groups in the footer can edit the primary form's draft without submitting it. Use `validate_parent_form(true)` if the action requires valid input:
 
 ```rust
-use filament::Context;
 use filament::schemas::Method;
 use filament::actions::Action;
 use serde::de::IgnoredAny;
@@ -203,36 +246,32 @@ use serde::de::IgnoredAny;
 Action::new("capitalize")
     .requires_confirmation(true)
     .validate_parent_form(true)
-    .action(Method::write(|context: Context, _: IgnoredAny| async move {
+    .action(Method::write(|context, _: IgnoredAny| async move {
         let title = context.get_string("title").unwrap_or_default();
         context.set("title", title.to_uppercase());
         Ok(())
     }))
 ```
 
-Use `parent_form("details.editor")` to choose a different form by its exact local key, including any layout prefix. Without a primary form, footer actions stay independent unless you name a form, even when the modal contains just one. Use `parent_form(false)` to opt out or `parent_form(true)` to restore inheritance. Set this on the outer `ActionGroup` for the entire group, not on its children. For a mix of actions and groups in `extra_footer_actions()`, use `ActionGroupItem` as in [grouping actions](grouping-actions).
+Use `parent_form("details.editor")` to select another form by its full local key, including any layout prefix. Use `parent_form(false)` to run independently or `parent_form(true)` to restore the default.
 
-`submit()`, `submit_form()` and `close()` don't inherit a draft. Neither do actions placed outside a form in the modal body. Reserve the `modalFooter` key in forms that own footer actions. The action above has the key `editor.modalFooter.capitalize` in the explicit editor but reads and writes `title` without a prefix.
+For a group, select the form on the group itself. Without a primary form, footer actions are independent unless you select one. Reserve the `modalFooter` key in forms with footer actions.
 
 ### Cancelling parent actions
 
-Use `cancel_parent_actions("editTitle")` on a nested action to discard drafts through the nearest ancestor whose **local action key** is `editTitle`, including that ancestor, after the nested action succeeds. If no ancestor matches, all ancestor drafts stay open. Pass `true` to cancel all ancestors or `false` to clear the setting. An empty key is invalid.
+Use `cancel_parent_actions(true)` on a nested action to close all parent modals after it succeeds. **This discards their drafts without asking for confirmation**, even when unsaved changes alerts are enabled.
 
-Put `cancel_parent_actions()` on the independent action that performs the work. You cannot combine it with `submit()`, `submit_form()`, `close()` or `url()`. A submit button delegates to another operation, which may still fail validation.
+To stop at a particular parent, pass its local action key instead. Filament closes parents up to and including the nearest match. If the key doesn't match, all parents stay open.
 
-`cancel_parent_actions_on_close()` accepts the same targets but runs only when the user explicitly dismisses the nested modal, not when it closes after success. You can configure the two settings independently.
+Use `cancel_parent_actions_on_close(true)` to cancel parents only when the user dismisses the nested modal. Set these options on the action that performs the work, rather than a submit, close or URL button.
 
-<Aside variant="danger">
-Both settings discard the affected ancestor drafts without showing their unsaved changes alerts. Use them only when those edits should be lost.
-</Aside>
+## Showing read-only content
 
-### Showing read-only content
-
-With no operation, `schema()` opens a read-only modal without a submit action:
+Use `schema()` on an action without an operation to open a read-only modal with a Close button:
 
 ```rust
-use filament::schemas::Text;
-use filament::actions::{Action, Modal};
+use filament::schemas::{Modal, Text};
+use filament::actions::Action;
 
 Action::new("viewTerms")
     .modal(Modal::new()
@@ -243,24 +282,18 @@ Action::new("viewTerms")
 
 ### Preloading modal content
 
-Use `lazy(false)` to serialize the baseline with the owner and open without a preparation request, as in the example above. This works for read-only content and editors alike.
+Use `lazy(false)` to load the content with the page instead of requesting it when the modal opens. The browser can read preloaded content even while the modal is closed.
 
-Serialized content is exposed while closed and has no opening arguments during rendering. Use `lazy(true)` when arguments select a record or when you need fresh server data. Opening can be request-free; live fields, searches and submissions retain their usual requests.
+Keep lazy loading enabled if you need fresh data or opening arguments. Preloading doesn't skip parent validation, live updates or submission requests.
 
-### Initializing from the current owner draft
+## Presenting a slideover
 
-`Modal::fill()` takes a local form key (including any layout prefix), then its destination field paths. Call it once per form. `Action::fill_form()` takes just the field bindings. Use `state()` relative to the owner's container, or `filament::expression::value()` for literal JSON, including `null`. The browser captures the draft once on opening, including when preparation is pending. Later edits do not refill the editor.
-
-Bindings overlay browser representations after normal preparation. They do not rerun server-side fill conversions, hooks or schema callbacks. Target editable leaf fields only, including existing collection descendants. Bindings cannot create rows, replace collections, change identities or populate hidden or disabled fields. The browser rejects an overlay that protects a target. Treat these values as untrusted: submission still restores protected state and validates the input.
-
-### Presenting a slideover
-
-Use `slide_over(true)` on `Modal` to open the dialog at the end edge of the screen: on the right in left-to-right layouts and on the left in right-to-left layouts. To slide in from the start edge instead, set `slide_over_position()`:
+Use `slide_over(true)` to slide the modal in from the right in left-to-right layouts or the left in right-to-left layouts. Use `slide_over_position(SlideOverPosition::Start)` to open it from the opposite side:
 
 ```rust
 use filament::SlideOverPosition;
-use filament::schemas::Text;
-use filament::actions::{Action, Modal};
+use filament::schemas::{Modal, Text};
+use filament::actions::Action;
 
 Action::new("deliveryDetails")
     .label("View delivery details")
@@ -271,6 +304,6 @@ Action::new("deliveryDetails")
     .schema([Text::new("Delivery takes 3–5 working days.")])
 ```
 
-A slideover works with the same confirmations, action forms and nested actions as a centered modal. Pass `false` to restore the centered presentation.
-
 <DynamicSetting language="rust" methods="slide_over() slide_over_position()" expressions="browser" />
+
+You may also [open a modal or slideover from a custom component](../schemas/custom-components#owning-separately-mounted-content).

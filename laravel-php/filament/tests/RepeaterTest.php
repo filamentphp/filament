@@ -1,7 +1,6 @@
 <?php
 
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
@@ -13,9 +12,13 @@ use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Button;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Trigger;
 use Filament\Schemas\TableColumn;
+use Filament\VerticalAlignment;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
@@ -36,7 +39,7 @@ it('fills transformed item sources and submits nested ordered data through field
                             TextInput::make('secret')->hidden()->default('private'),
                         ]),
                     ]),
-                Repeater::make('empty'),
+                Repeater::make('empty')->defaultItems(0),
             ]),
     ])])->register();
 
@@ -52,6 +55,30 @@ it('fills transformed item sources and submits nested ordered data through field
         ['title' => 'Engineering', 'members' => [['name' => 'ada', 'role' => 'member']]],
         ['title' => 'Support', 'members' => []],
     ]], 'empty' => []]);
+});
+
+it('starts with `defaultItems()` empty items or the `default()` items, filling their field defaults, only when the form has no value', function (): void {
+    $schema = static fn (): array => [TextInput::make('name'), TextInput::make('role')->default('member')];
+    $form = static fn (?array $fill): Form => Form::make('form')->fillUsing(static fn (): array => $fill ?? [])->schema([
+        Repeater::make('members')->schema($schema()),
+        Repeater::make('guests')->defaultItems(2)->schema($schema()),
+        Repeater::make('owners')->defaultItems(2)->default([['name' => 'Ada'], ['name' => 'Grace', 'role' => 'owner']])->schema($schema()),
+        Repeater::make('admins')->default([['name' => 'Ada']])->defaultItems(0)->schema($schema()),
+    ]);
+    Panel::make('admin')->pages([
+        Page::make('new')->content([$form(null)]),
+        Page::make('edit')->content([$form(['members' => [], 'guests' => [['name' => 'Alan']], 'owners' => [], 'admins' => []])]),
+    ])->register();
+
+    expect($this->get('/admin/new', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state'))->toBe([
+        'members' => ['0'], 'members.0.name' => '', 'members.0.role' => 'member',
+        'guests' => ['0', '1'], 'guests.0.name' => '', 'guests.0.role' => 'member', 'guests.1.name' => '', 'guests.1.role' => 'member',
+        'owners' => ['0', '1'], 'owners.0.name' => 'Ada', 'owners.0.role' => 'member', 'owners.1.name' => 'Grace', 'owners.1.role' => 'owner',
+        'admins' => [],
+    ]);
+    expect($this->get('/admin/edit', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state'))->toBe([
+        'members' => [], 'guests' => ['0'], 'guests.0.name' => 'Alan', 'guests.0.role' => 'member', 'owners' => [], 'admins' => [],
+    ]);
 });
 
 it('resolves `table()` once for all rows and counts hidden and grouped components as cells', function (): void {
@@ -78,6 +105,29 @@ it('resolves `table()` once for all rows and counts hidden and grouped component
         ->and($node['props']->table[1])->not->toHaveKey('required')
         ->and($node['schema'][0]['schema'][0]['schema'][0]['props']->required)->toBeFalse()
         ->and($node['schema'][1]['schema'][1]['hidden'])->toBeTrue();
+});
+
+it('applies `TableColumn` alignment shortcuts while their condition holds, and lets the last alignment call win', function (): void {
+    $columns = [
+        TableColumn::make('A')->alignRight()->width(200),
+        TableColumn::make('B')->alignCenter(static fn (array $state): bool => count($state) > 1)->verticallyAlignEnd(),
+        TableColumn::make('C')->alignCenter(static fn (array $state): bool => count($state) > 5)->verticallyAlignCenter(false),
+        TableColumn::make('D')->alignBetween()->alignment(Alignment::End)->verticalAlignment(VerticalAlignment::Center),
+        TableColumn::make('E')->alignEnd(false)->verticallyAlignCenter(),
+    ];
+    $form = Form::make('edit')->fillUsing(static fn (): array => ['members' => [['a' => 1], ['a' => 2]]])->schema([
+        Repeater::make('members')->table($columns)->schema(array_map(TextInput::make(...), ['a', 'b', 'c', 'd', 'e'])),
+    ]);
+
+    $table = Schema::render([$form], new Context(Request::create('/')))[0]['schema'][0]['props']->table;
+
+    expect(array_map(static fn (array $column): array => [$column['alignment'], $column['verticalAlignment'], $column['width']], $table))->toBe([
+        ['right', 'start', '200px'],
+        ['center', 'end', null],
+        ['start', 'start', null],
+        ['end', 'center', null],
+        ['start', 'center', null],
+    ]);
 });
 
 it('lets the last of `simple()` and `table()` choose the layout and submitted item shape', function (): void {
@@ -234,20 +284,43 @@ it('restores protected collection subtrees before descendants without exposing h
     expect($submitted)->toBe(['members' => [['name' => 'Ada']]]);
 });
 
-it('uses the repeater label for the add action and `validationAttribute()` for errors', function (): void {
+it('applies `addActionLabel()` before the `addAction()` customizer and defaults to the repeater label', function (): void {
+    $confirm = static fn (Action $action): Action => $action->requiresConfirmation();
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
-            Repeater::make('keys')->label('API keys')->validationAttribute('credentials')->required()
-                ->modifyAddActionUsing(static fn (Action $action): Action => $action->requiresConfirmation()),
+            Repeater::make('keys')->label('API keys')->validationAttribute('credentials')->required()->addAction($confirm),
+            Repeater::make('tokens')->addActionLabel(static fn (): string => 'Add token')->addAction($confirm),
+            Repeater::make('secrets')->addAction(static fn (Action $action): Action => $action->label('New secret'))->addActionLabel('Add secret'),
         ]),
     ])])->register();
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.label', 'API keys')
         ->assertJsonPath('props.page.schema.0.schema.0.props.addActionLabel', 'Add to API keys')
-        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.label', 'Add to API keys');
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.label', 'Add to API keys')
+        ->assertJsonPath('props.page.schema.0.schema.1.props.addActionLabel', 'Add token')
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.schema.0.props.label', 'Add token')
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.requiresConfirmation', true)
+        ->assertJsonPath('props.page.schema.0.schema.2.schema.0.schema.0.props.label', 'New secret');
 
-    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['keys' => []]])
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['keys' => [], 'tokens' => [], 'secrets' => []]])
         ->assertOk()->assertJsonPath('errors.keys', 'The credentials field is required.');
+});
+
+it('makes items collapsible through `collapsed()` only until `collapsible()` is called', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            Repeater::make('implied')->collapsed(),
+            Repeater::make('before')->collapsible(false)->collapsed(),
+            Repeater::make('after')->collapsed()->collapsible(false),
+            Repeater::make('open')->collapsible()->collapsed(false),
+        ]),
+    ])])->register();
+
+    $schema = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema');
+
+    expect(array_map(static fn (array $node): array => [$node['props']['collapsible'], $node['props']['collapsed']], $schema))
+        ->toBe([[true, true], [false, true], [false, true], [true, false]]);
 });
 
 it('validates inactive `addActionAlignment()` branches before sending them to the browser', function (): void {
@@ -484,15 +557,15 @@ it('counts shared rows once for the form limit on browser input and add', functi
 
 it('respects the stricter item limit when adding or duplicating through a shared repeater', function (bool $strictFirst): void {
     $limit = static fn (array $subject): int => $subject['limit'];
-    $names = Repeater::make('members')->key('names')->subject(['limit' => 4])->maxItemsForProcessing($limit)->schema([TextInput::make('name')]);
-    $roles = Repeater::make('members')->key('roles')->subject(['limit' => 2])->maxItemsForProcessing($limit)->schema([TextInput::make('role')]);
+    $names = Repeater::make('members')->key('names')->subject(['limit' => 4])->maxItemsForProcessing($limit)->cloneable()->schema([TextInput::make('name')]);
+    $roles = Repeater::make('members')->key('roles')->subject(['limit' => 2])->maxItemsForProcessing($limit)->cloneable()->schema([TextInput::make('role')]);
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema(Schema::make()->subject(['limit' => 10])->components($strictFirst ? [$roles, $names] : [$names, $roles])),
     ])])->register();
 
     $state = ['members' => ['a'], 'members.a.name' => 'Ada', 'members.a.role' => 'Admin'];
 
-    foreach (['add', 'duplicate'] as $method) {
+    foreach (['add', 'clone'] as $method) {
         $call = ['component' => 'form.names', 'method' => $method, 'arguments' => ['item' => 'a']];
         $changes = $this->postJson('/admin/settings', [...$call, 'state' => $state])->assertOk()->assertJsonCount(2, 'state.members')->json('state');
         $this->postJson('/admin/settings', [...$call, 'state' => [...$state, ...$changes]])->assertOk()->assertJsonMissingPath('state');
@@ -504,10 +577,10 @@ it('respects the stricter item limit when adding or duplicating through a shared
 
 it('does not add or duplicate beyond the item limit and preserves defaults on new items', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
-        Form::make('form')->schema([Repeater::make('members')->maxItemsForProcessing(1)->schema([TextInput::make('name')->default('New')])]),
+        Form::make('form')->schema([Repeater::make('members')->maxItemsForProcessing(1)->cloneable()->schema([TextInput::make('name')->default('New')])]),
     ])])->register();
 
-    foreach (['add', 'duplicate'] as $method) {
+    foreach (['add', 'clone'] as $method) {
         $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => $method, 'arguments' => ['item' => 'a'], 'state' => ['members' => ['a'], 'members.a.name' => 'Ada']])
             ->assertOk()->assertJsonMissingPath('state');
     }
@@ -533,16 +606,16 @@ it('isolates operation settings from writes made by other setting callbacks', fu
 
                     return true;
                 })
-                ->duplicable(static fn (Get $get, array $state): bool => $get('role') === 'member' && $state[0]['role'] === 'member')
+                ->cloneable(static fn (Get $get, array $state): bool => $get('role') === 'member' && $state[0]['role'] === 'member')
                 ->schema([TextInput::make('role')]),
         ]),
     ])])->register();
     $response = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk();
     $response->assertJsonPath('props.page.schema.0.schema.1.props.reorderable', true)
-        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.duplicable', true);
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.cloneable', true);
     $state = $response->json('props.page.schema.0.props.state');
     expect($state)->toBe(['mode' => 'open', 'members' => ['0'], 'members.0.role' => 'member']);
-    $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => 'duplicate', 'arguments' => ['item' => '0'], 'state' => $state])
+    $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => 'clone', 'arguments' => ['item' => '0'], 'state' => $state])
         ->assertOk()->assertJsonCount(2, 'state.members');
 });
 
@@ -569,24 +642,24 @@ it('injects the whole repeater `$state` while scoping per-item callbacks to the 
     $allowed = static fn (Context $context, array $state): bool => count($state) === 2 && $context->getString('role') !== 'owner';
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['members' => [['role' => 'owner'], ['role' => 'member']]])->schema([
-            Repeater::make('members')->deletable($allowed)->duplicable($allowed)->schema([TextInput::make('role')]),
+            Repeater::make('members')->deletable($allowed)->cloneable($allowed)->schema([TextInput::make('role')]),
         ]),
     ])])->register();
 
     $response = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk();
     $response->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.deletable', false)
         ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.deletable', true)
-        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.duplicable', false)
-        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.duplicable', true);
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.cloneable', false)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.cloneable', true);
     $state = $response->json('props.page.schema.0.props.state');
 
-    foreach (['delete', 'duplicate'] as $method) {
+    foreach (['delete', 'clone'] as $method) {
         $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => $method, 'arguments' => ['item' => '0'], 'state' => $state])
             ->assertOk()->assertJsonMissingPath('state');
     }
     $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => 'delete', 'arguments' => ['item' => '1'], 'state' => $state])
         ->assertOk()->assertJsonPath('state.members', ['0']);
-    $response = $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => 'duplicate', 'arguments' => ['item' => '1'], 'state' => $state])->assertOk();
+    $response = $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => 'clone', 'arguments' => ['item' => '1'], 'state' => $state])->assertOk();
     expect($response->json('state.members'))->toHaveCount(3);
     $item = $response->json('state.members.2');
     expect($response->json('state')['members.' . $item . '.role'])->toBe('member');
@@ -601,13 +674,13 @@ it('rolls back writing methods that exceed the form total including duplicated n
     ])])->register();
     $state = ['teams' => ['a'], 'teams.a.members' => ['b'], 'teams.a.members.b.name' => 'Ada', 'notes' => ['c'], 'notes.c.text' => 'Note'];
 
-    foreach (['add', 'duplicate'] as $method) {
+    foreach (['add', 'clone'] as $method) {
         $this->postJson('/admin/settings', ['component' => 'form.teams', 'method' => $method, 'arguments' => ['item' => 'a'], 'state' => $state])
             ->assertOk()->assertJsonMissingPath('state');
     }
     $state['notes'] = [];
     unset($state['notes.c.text']);
-    $this->postJson('/admin/settings', ['component' => 'form.teams', 'method' => 'duplicate', 'arguments' => ['item' => 'a'], 'state' => $state])
+    $this->postJson('/admin/settings', ['component' => 'form.teams', 'method' => 'clone', 'arguments' => ['item' => 'a'], 'state' => $state])
         ->assertOk()->assertJsonMissingPath('state');
 });
 
@@ -665,7 +738,7 @@ it('checks empty fixed item schemas at startup without running dynamic schemas',
     $repeater = Repeater::make('members')->schema([TextInput::make('name'), TextInput::make('name')]);
     expect(fn () => Schema::validate([$repeater]))->toThrow(LogicException::class, 'members.*.name');
     Schema::validate([Repeater::make('members')->schema(static fn (): never => throw new RuntimeException('Startup ran an item callback'))]);
-    expect(fn () => Schema::validate([Repeater::make('members')->default([['name' => 'Ada']])]))->toThrow(LogicException::class, 'Repeater defaults are not supported');
+    expect(fn () => Schema::validate([Repeater::make('members')->defaultItems(-1)]))->toThrow(LogicException::class, "needs a defaultItems() count that isn't negative");
     expect(fn () => Schema::validate([Repeater::make('emails')->simple(TextInput::make('email'))->recordIdentity()]))->toThrow(LogicException::class, 'has simple() with relationship() or recordIdentity()');
     Schema::validate([Repeater::make('emails')->simple(TextInput::make('email'))->recordIdentity()->schema([TextInput::make('email')])]);
     Schema::validate([Repeater::make('emails')->simple(TextInput::make('email'))->recordIdentity()->schema(static fn (): never => throw new RuntimeException('Startup ran an item callback'))]);
@@ -677,7 +750,7 @@ it('bounds protected default filling across browser input and restoration withou
     $resolutions = 0;
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
-            Repeater::make('members')->schema([
+            Repeater::make('members')->defaultItems(0)->schema([
                 Section::make('Details')->schema(function () use (&$resolutions, &$fills): array {
                     $resolutions++;
 
@@ -726,7 +799,7 @@ it('prepares item-scoped delete confirmations without submitting or replacing re
         })->schema([
             TextInput::make('required')->required(),
             Repeater::make('members')
-                ->modifyDeleteActionUsing(static fn (Action $action, array $subject): Action => $action
+                ->deleteAction(static fn (Action $action, array $subject): Action => $action
                     ->label('Remove ' . $subject['role'])
                     ->modal(Modal::make()
                         ->alignment(Expression::when(Expression::state('name')->is('Ada'), then: Alignment::Center, otherwise: Alignment::Start))
@@ -767,10 +840,10 @@ it('scopes nested add actions to the collection and delete actions to the inner 
         ]]]])
             ->schema([Repeater::make('members')->schema([
                 Repeater::make('tasks')->schema([TextInput::make('name')])
-                    ->modifyAddActionUsing(static fn (Action $action, array $state): Action => $action
-                        ->label($label)->badge((string) count($state)))
-                    ->modifyDeleteActionUsing(static fn (Action $action, array $state, Get $get): Action => $action
-                        ->label($label)->tooltip('Remove ' . $get('name') . ' from ' . count($state) . ' tasks')),
+                    ->addAction(static fn (Action $action, array $state): Action => $action
+                        ->label($label)->trigger(static fn (Button $button): Button => $button->badge((string) count($state))))
+                    ->deleteAction(static fn (Action $action, array $state, Get $get): Action => $action
+                        ->label($label)->trigger(static fn (Trigger $trigger): Trigger => $trigger->tooltip('Remove ' . $get('name') . ' from ' . count($state) . ' tasks'))),
             ])]),
     ])])->register();
 
@@ -786,13 +859,13 @@ it('replaces delete button configuration and can remove its confirmation', funct
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['members' => [['name' => 'Ada']]])->schema([
             Repeater::make('members')
-                ->modifyDeleteActionUsing(static fn (): never => throw new RuntimeException('Replaced callback ran'))
-                ->modifyDeleteActionUsing(static fn (Action $action): Action => $action
+                ->deleteAction(static fn (): never => throw new RuntimeException('Replaced callback ran'))
+                ->deleteAction(static fn (Action $action): Action => $action
                     ->requiresConfirmation()->requiresConfirmation(false)->label('Remove'))
                 ->schema([TextInput::make('name')]),
             Repeater::make('other')->fillUsing(static fn (): array => [['name' => 'Grace']])
-                ->modifyDeleteActionUsing(static fn (): never => throw new RuntimeException('Cleared callback ran'))
-                ->modifyDeleteActionUsing(null)->schema([TextInput::make('name')]),
+                ->deleteAction(static fn (): never => throw new RuntimeException('Cleared callback ran'))
+                ->deleteAction(null)->schema([TextInput::make('name')]),
         ]),
     ])])->register();
 
@@ -822,8 +895,8 @@ it('rejects removal when a pending hook replaces the confirmed record selector',
 });
 
 it('customizes every repeater button as an addressable schema component', function (string $operation, string $item, array $names): void {
-    $repeater = Repeater::make('members')->addBetween()->schema([TextInput::make('name')]);
-    $setter = 'modify' . ucfirst($operation) . 'ActionUsing';
+    $repeater = Repeater::make('members')->addBetween()->cloneable()->schema([TextInput::make('name')]);
+    $setter = $operation . 'Action';
     $repeater->{$setter}(static function (Action $control) use ($operation): void {
         $control->label('Custom ' . $operation)->modal(Modal::make()->heading('Confirm ' . $operation));
     });
@@ -842,7 +915,7 @@ it('customizes every repeater button as an addressable schema component', functi
 })->with([
     'add' => ['add', '', ['Ada', 'Grace', '']],
     'add between' => ['addBetween', 'ada', ['Ada', '', 'Grace']],
-    'duplicate' => ['duplicate', 'ada', ['Ada', 'Ada', 'Grace']],
+    'clone' => ['clone', 'ada', ['Ada', 'Ada', 'Grace']],
     'delete' => ['delete', 'ada', ['Grace']],
     'move up' => ['moveUp', 'grace', ['Grace', 'Ada']],
     'move down' => ['moveDown', 'ada', ['Grace', 'Ada']],
@@ -851,8 +924,8 @@ it('customizes every repeater button as an addressable schema component', functi
 it('omits repeater operations on replacement handlers and buttons with action forms', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
-            Repeater::make('members')->modifyAddActionUsing(static fn (Action $action): Action => $action->action(static fn (): bool => false)),
-            Repeater::make('guests')->modifyAddActionUsing(static fn (Action $action): Action => $action->schema([TextInput::make('reason')])),
+            Repeater::make('members')->addAction(static fn (Action $action): Action => $action->action(static fn (): bool => false)),
+            Repeater::make('guests')->addAction(static fn (Action $action): Action => $action->schema([TextInput::make('reason')])),
         ]),
     ])])->register();
 
@@ -868,8 +941,8 @@ it('preserves inherited repeater label expressions when customizing its buttons'
         Form::make('form')->fillUsing(static fn (): array => ['mode' => 'short', 'members' => ['ada' => ['name' => 'Ada'], 'grace' => ['name' => 'Grace']]])->schema([
             TextInput::make('mode'),
             Repeater::make('members')->validationAttribute('participants')->addBetween()->addActionLabel($label)->addBetweenActionLabel($label)
-                ->modifyAddActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
-                ->modifyAddBetweenActionUsing(static fn (Action $action): Action => $action->requiresConfirmation())
+                ->addAction(static fn (Action $action): Action => $action->requiresConfirmation())
+                ->addBetweenAction(static fn (Action $action): Action => $action->requiresConfirmation())
                 ->schema([TextInput::make('name')]),
         ]),
     ])])->register();
@@ -922,4 +995,68 @@ it('gives components inside items access to their nearest parent repeater and it
         'members|teams.1.members|0|0',
         'members|teams.1.members|1|1',
     ]);
+});
+
+it('renders `extraItemActions()` on each item and runs them with that item\'s state', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->fillUsing(static fn (): array => ['members' => ['ada' => ['name' => 'Ada'], 'grace' => ['name' => 'Grace']]])->schema([
+            Repeater::make('members')
+                ->extraItemActions([
+                    Action::make('shout')
+                        ->label(static fn (Get $get): string => 'Shout ' . $get('name'))
+                        ->action(static fn (Get $get, Set $set) => $set('name', strtoupper($get('name')))),
+                ])
+                ->schema([TextInput::make('name')]),
+        ]),
+    ])])->register();
+
+    $response = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonFragment(['label' => 'Shout Ada'])
+        ->assertJsonFragment(['label' => 'Shout Grace']);
+    $state = $response->json('props.page.schema.0.props.state');
+
+    $this->postJson('/admin/settings', [
+        'component' => 'form.members.grace.@extraItemActions.shout', 'method' => 'action', 'state' => $state,
+    ])->assertOk()->assertJsonPath('state', fn (array $patch): bool => ($patch['members.grace.name'] ?? null) === 'GRACE' && ! array_key_exists('members.ada.name', $patch));
+});
+
+it('validates only the action\'s item for `getParentRepeaterItemState()` and skips validation for its snapshot', function (): void {
+    $captured = [];
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->fillUsing(static fn (): array => ['members' => ['ada' => ['name' => 'Ada', 'email' => ''], 'grace' => ['name' => 'Grace', 'email' => 'grace@example.com']]])->schema([
+            TextInput::make('team')->required(),
+            Repeater::make('members')
+                ->extraItemActions([
+                    Action::make('validated')->action(function (Context $context) use (&$captured): void {
+                        $captured[] = $context->getParentRepeaterItemState();
+                    }),
+                    Action::make('snapshot')->action(function (Context $context) use (&$captured): void {
+                        $captured[] = $context->getParentRepeaterItemStateSnapshot();
+                    }),
+                ])
+                ->schema([
+                    TextInput::make('name')->submitUsing(static fn (string $state): string => strtoupper($state)),
+                    TextInput::make('email')->required(),
+                ]),
+        ]),
+    ])])->register();
+
+    $state = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    $call = fn (string $item, string $action) => $this->postJson('/admin/settings', [
+        'component' => "form.members.{$item}.@extraItemActions.{$action}", 'method' => 'action', 'state' => $state,
+    ]);
+
+    $call('grace', 'validated')->assertOk();
+    $call('ada', 'validated')->assertUnprocessable()->assertJsonValidationErrors(['members.ada.email'])->assertJsonMissingValidationErrors(['team', 'members.grace.email']);
+    $call('ada', 'snapshot')->assertOk();
+
+    expect($captured)->toHaveCount(2)
+        ->and($captured[0])->toBe(['name' => 'GRACE', 'email' => 'grace@example.com'])
+        ->and($captured[1]['name'])->toBe('ADA');
+});
+
+it('rejects fixed item counts no repeater satisfies at startup', function (): void {
+    $repeater = Repeater::make('members')->minItems(3)->maxItems(2)->schema([TextInput::make('name')]);
+
+    expect(static fn () => Schema::validate([$repeater]))->toThrow(LogicException::class, 'minItems() must not be greater than maxItems()');
 });

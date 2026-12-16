@@ -170,52 +170,13 @@ impl Entry {
         self.alignment(Alignment::Between)
     }
 
-    /// Replaces the `aboveLabel` slot.
-    #[must_use]
-    pub fn above_label<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.slot("aboveLabel", components)
-    }
-
-    /// Replaces the `belowLabel` slot.
-    #[must_use]
-    pub fn below_label<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.slot("belowLabel", components)
-    }
-
-    /// Replaces the `beforeLabel` slot.
-    #[must_use]
-    pub fn before_label<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.slot("beforeLabel", components)
-    }
-
-    /// Replaces the `afterLabel` slot.
-    #[must_use]
-    pub fn after_label<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.slot("afterLabel", components)
-    }
-
-    /// Replaces the `aboveContent` slot.
-    #[must_use]
-    pub fn above_content<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.slot("aboveContent", components)
-    }
-
-    /// Replaces the `belowContent` slot.
-    #[must_use]
-    pub fn below_content<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.slot("belowContent", components)
-    }
-
-    /// Replaces the `beforeContent` slot.
-    #[must_use]
-    pub fn before_content<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.slot("beforeContent", components)
-    }
-
-    /// Replaces the `afterContent` slot.
-    #[must_use]
-    pub fn after_content<Kind>(self, components: impl Into<ComponentSchema<Kind>>) -> Self {
-        self.slot("afterContent", components)
+    pub(super) fn small_slot<Kind>(
+        mut self,
+        name: &str,
+        components: impl Into<ComponentSchema<Kind>>,
+    ) -> Self {
+        self.component = self.component.small_slot(name, components);
+        self
     }
 
     /// Sets the tooltip for the displayed value.

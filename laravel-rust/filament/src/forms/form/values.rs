@@ -828,6 +828,7 @@ async fn fill_value(
 ) -> laravel::Result<Value> {
     let value = match value {
         Some(value) => value,
+        None if field.item_schema().is_some() => field.default_items(context, state).await?,
         None => field.default(context, state).await?,
     };
 

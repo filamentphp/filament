@@ -197,18 +197,35 @@ impl LocalItems {
         if !reusable && branch.preview {
             return None;
         }
-        for (path, limit) in branch.collections {
+        let mut copies = Vec::new();
+        for (path, limit, default_items) in branch.collections {
             let mode = if reusable {
                 self.templates.insert(path.clone(), limit);
                 "create"
             } else if branch.server {
                 "server"
+            } else if branch.reorder_only.contains(&path) {
+                "reorder"
             } else {
                 "existing"
             };
             self.has_edits |= !branch.server;
-            self.fields
-                .insert(path, json!({"limit": limit, "mode": mode}));
+            let mut field = json!({"limit": limit, "mode": mode});
+            // A new surrounding item starts a nested collection with its default items, which
+            // only the server can build when their count isn't fixed.
+            if reusable && let Some((owner, _)) = path.rsplit_once(".__fi__.") {
+                match default_items {
+                    Some(0) => {}
+                    Some(count) => field["defaultItems"] = json!(count),
+                    None => copies.push(owner.to_owned()),
+                }
+            }
+            self.fields.insert(path, field);
+        }
+        for owner in copies {
+            if let Some(field) = self.fields.get_mut(&owner) {
+                field["mode"] = json!("copy");
+            }
         }
         Some(reusable)
     }
@@ -240,6 +257,12 @@ impl LocalItems {
             Inner::Field(field) => {
                 let path = self.path(&**field, parent)?;
                 let base = field.base();
+                if field.depends_on_sibling_items()
+                    && let Some((owner, _)) = path.rsplit_once(".__fi__.")
+                {
+                    branch.existing_only = true;
+                    branch.reorder_only.insert(owner.to_owned());
+                }
                 branch.server |=
                     !editable(&base.hidden, &base.disabled) || !base.surfaces.is_empty();
                 branch.existing_only |= !field.supports_local_items()
@@ -259,6 +282,7 @@ impl LocalItems {
                     || !base.wrapper.hint.is_local()
                     // Slots are components the template can't render without the server.
                     || !base.wrapper.content_slots.is_empty()
+                    || !base.wrapper.affix_actions.is_empty()
                     || [
                         &base.extra_input_attributes,
                         &base.wrapper.extra_attributes,
@@ -282,7 +306,10 @@ impl LocalItems {
                 let nested = join(&path, ITEM);
                 // Any edit can change row counts and positions used by another control.
                 branch.server |= !field.supports_local_item_controls();
-                branch.collections.push((path, limit));
+                let default_items = field
+                    .local_default_item_count()
+                    .filter(|count| *count <= limit);
+                branch.collections.push((path, limit, default_items));
                 (schema.value()?, nested)
             }
         };
@@ -302,7 +329,9 @@ impl LocalItems {
 
 #[derive(Default)]
 struct Branch {
-    collections: Vec<(String, usize)>,
+    /// Each collection's path, limit and fixed default item count.
+    collections: Vec<(String, usize, Option<usize>)>,
+    reorder_only: HashSet<String>,
     preview: bool,
     existing_only: bool,
     server: bool,

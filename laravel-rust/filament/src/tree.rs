@@ -123,8 +123,12 @@ impl Entry {
     }
 
     fn context(&self, context: &Context) -> Context {
+        self.context_in(context, &self.container)
+    }
+
+    fn context_in(&self, context: &Context, container: &[String]) -> Context {
         let mut context = context
-            .at(&self.container)
+            .at(container)
             .with_subject(self.subject.clone())
             .with_entry_scope(&self.defaults);
         context.parent_repeater.clone_from(&self.parent_repeater);
@@ -385,7 +389,38 @@ impl Tree {
                 .clone_from(&self.entries[parent].item_scopes[item].subject);
         }
         context.item_scopes = Arc::clone(&entry.item_scopes);
-        context
+        let parent = entry
+            .parent
+            .and_then(|parent| self.entries[parent].component.as_ref())
+            .and_then(|component| match &*component.0 {
+                Inner::Node(node) => Some(node),
+                _ => None,
+            });
+        // Only the components directly inside a slot get its default triggers.
+        context = match parent.and_then(|parent| parent.default_triggers.as_deref()) {
+            Some((action, group)) => context.with_default_triggers(action.clone(), group.clone()),
+            None => context.without_default_triggers(),
+        };
+        context.in_menu(self.in_menu(index))
+    }
+
+    /// Whether the action or action group `index` is drawn in a dropdown menu: its group draws
+    /// its actions in a menu, or is itself drawn in one.
+    fn in_menu(&self, index: usize) -> bool {
+        let Some(parent) = self.entries[index].parent else {
+            return false;
+        };
+        let Some(Inner::Node(node)) = self.entries[parent]
+            .component
+            .as_ref()
+            .map(|component| &*component.0)
+        else {
+            return false;
+        };
+        node.action
+            .as_ref()
+            .and_then(|action| action.menu)
+            .is_some_and(|opens| opens || self.in_menu(parent))
     }
 
     #[cfg(feature = "database")]
@@ -667,8 +702,8 @@ impl Tree {
     }
 
     /// Whether the entry `index` is hidden, and whether it's disabled, by its own settings,
-    /// for `state`: a field's or a component's, worked out once for the values the tree was
-    /// resolved for, or neither for a form or a repeater item.
+    /// for `state`, worked out once for the values the tree was resolved for. A repeater
+    /// item has neither setting.
     pub(crate) async fn own(
         &self,
         index: usize,
@@ -679,7 +714,8 @@ impl Tree {
         let (hidden, disabled) = match entry.component.as_ref().map(|component| &*component.0) {
             Some(Inner::Field(field)) => (&field.base().hidden, &field.base().disabled),
             Some(Inner::Node(node)) => (&node.hidden, &node.disabled),
-            _ => return Ok(OwnFlags::default()),
+            Some(Inner::Form(form)) => (&form.hidden, &form.disabled),
+            None => return Ok(OwnFlags::default()),
         };
 
         let authorized = match entry.component.as_ref().map(|component| &*component.0) {
@@ -1044,9 +1080,7 @@ impl Tree {
             .at(&[entry.container.as_slice(), std::slice::from_ref(&item)].concat())
             .with_item(&item, entry.item_scope.as_ref().expect("item scope").1)
             .with_state(state.snapshot());
-        let mut props = field.item_props(&inside).await?;
-        props.values.insert("item".to_owned(), json!(item));
-        props.expressions.remove("item");
+        let props = field.item_props(&inside).await?.insert("item", item);
 
         Ok(Node {
             kind: field.item_kind().to_owned(),
@@ -1123,12 +1157,24 @@ impl Tree {
                     })
                 }
                 Inner::Form(form) => {
-                    let disabled = self.inherited(index, context, state).await?.disabled;
-                    form.render(
-                        &context.disabled_around(disabled),
-                        entry.key.as_deref().unwrap_or_default(),
-                    )
-                    .await
+                    let own = self.own(index, context, state).await?;
+                    let inherited = self.inherited(index, context, state).await?;
+                    if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
+                        return Ok(Node {
+                            kind: "form".to_owned(),
+                            key: entry.key.clone(),
+                            hidden: true,
+                            ..Node::default()
+                        });
+                    }
+                    let mut node = form
+                        .render(
+                            &context.disabled_around(inherited.disabled || own.disabled),
+                            entry.key.as_deref().unwrap_or_default(),
+                        )
+                        .await?;
+                    node.hidden_when = own.hidden_when;
+                    Ok(node)
                 }
                 Inner::Field(field) => {
                     let resolution = self.resolve_field(index, context, state).await?;
@@ -1579,6 +1625,13 @@ fn walk<'f>(
             // Item actions use the resolved item's subject and defaults, just like its guards.
             let slot = position < children.slots.len()
                 && parent.is_none_or(|parent| entries[parent].item.is_none());
+            // Slot visibility reads the owner's scope. Its schema still reads the child scope.
+            if slot
+                && let Some(parent) = parent
+                && matches!(&*component.0, Inner::Node(node) if node.kind == "slot" && node.hidden.value().is_none())
+            {
+                here.container.clone_from(&entries[parent].container);
+            }
             here.from_dynamic_schema = parent.is_some_and(|parent| {
                 entries[parent].from_dynamic_schema || (!slot && entries[parent].dynamic)
             });
@@ -1776,9 +1829,9 @@ async fn walk_node(
 
     let mut inherited = entries[index].defaults.clone();
     let mut slots = node.slots.as_slice();
-    if let Some(items) = &node.display_items {
+    if node.display_items.is_some() {
         if let (Mode::Static, Some(schema)) = (mode, node.schema.value()) {
-            items.validate_schema(schema.components.len(), None)?;
+            node.validate_item_schema(schema.components.len(), None)?;
         }
         if !slots.is_empty() {
             let body = Schema::default();
@@ -1821,7 +1874,7 @@ async fn walk_node(
             },
         ) => {
             node.schema
-                .resolve_in(&entries[index].context(context), values)
+                .resolve_in(&entries[index].context_in(context, state), values)
                 .await?
         }
     };
@@ -2108,3 +2161,6 @@ impl fmt::Debug for Memo {
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+#[cfg(test)]
+mod tests;

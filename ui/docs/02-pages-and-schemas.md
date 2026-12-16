@@ -34,6 +34,8 @@ void createInertiaApp({
 
 Each panel page loads its panel's [theme](themes) instead of your app's CSS. A visit between your app's pages and a panel's, or between two panels, loads the new page in full.
 
+An Inertia visit with `preserveState: true` keeps a mounted form's draft while `page.methodsUrl` stays the same. Changing the URL, including its query string, resets the page's schema and drafts.
+
 ## Rendering schemas
 
 A page's `schema` is a list of component nodes. Each node has:
@@ -50,7 +52,7 @@ A node hidden on the server keeps its place with `hidden: true`, empty `props` a
 
 ### Laying out a schema
 
-Pass the layout with the nodes when you render a schema yourself:
+Outside a Filament page, use `<Schema>` for display only. Forms, uploads and actions that call server methods need the page's method URL. Pass the layout with the nodes:
 
 ```tsx
 import { Schema, type Page } from '@filament-hq/ui/react'

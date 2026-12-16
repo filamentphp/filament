@@ -8,7 +8,7 @@ You may build your own infolist entries with a PHP class and a React renderer.
 
 ## Creating a custom entry
 
-Extend `Entry` and add your props to `parent::getProps($context)`. This keeps the resolved value, label and other presentation settings. Use `$props['state']` from the parent result if a new setting needs the value, rather than resolving it again:
+Extend `Entry` and add your props to `parent::getProps($context)`, which keeps the resolved value, label and other presentation settings. If a new setting needs the value, read `$props['state']` instead of resolving it again:
 
 ```php
 use Filament\Context;
@@ -45,4 +45,4 @@ Score::make('rating')
 
 Register the matching [React renderer for `score`](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [server methods](../schemas/custom-components#adding-server-methods) as other schema components.
 
-If you override `getState()`, Filament uses your result for rendering and presentation callbacks. The browser can't run your PHP code, so the value only updates on a server render.
+If you override `getState()`, Filament renders your result and passes it to presentation callbacks, but it only updates on a server render.

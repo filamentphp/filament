@@ -25,6 +25,197 @@ function details(columns) {
     }
 }
 
+test('the demo rating focuses the selected star and sends one update on leaving the group', async (context) => {
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: { state: { rating: 2 }, submitActionLabel: 'Save' },
+                schema: [
+                    {
+                        type: 'rating',
+                        key: 'settings.rating',
+                        props: {
+                            name: 'rating',
+                            label: 'Rating',
+                            stars: 5,
+                            autofocus: true,
+                            helperText: 'Choose a star.',
+                            live: { onBlur: true },
+                        },
+                        schema: [
+                            {
+                                type: 'slot',
+                                props: { slot: 'aboveContent' },
+                                schema: [
+                                    {
+                                        type: 'text',
+                                        props: { content: 'Service quality' },
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+        (request) => {
+            calls.push(request)
+            return request.method === 'submit'
+                ? { result: null, errors: { rating: 'Choose another rating.' } }
+                : { result: null }
+        },
+    )
+    const group = page.getByRole('group', { name: 'Rating' })
+    await expect(group.getByText('Service quality')).toBeVisible()
+    await expect(
+        group.getByRole('radio', { name: '2 of 5 stars' }),
+    ).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    const fourth = group.getByRole('radio', { name: '4 of 5 stars' })
+    await expect(fourth).toBeChecked()
+    expect(calls).toHaveLength(0)
+    await page.keyboard.press('Tab')
+    await expect.poll(() => calls.length).toBe(1)
+    expect(calls[0]).toMatchObject({
+        method: 'afterStateUpdated',
+        state: { rating: 4 },
+    })
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(fourth).toHaveAttribute('aria-invalid', 'true')
+    await expect(fourth).toHaveAccessibleDescription(
+        'Choose a star. Choose another rating.',
+    )
+})
+
+test('affix actions run inside the input wrapper with the current form state', async (context) => {
+    const calls = []
+    const inputs = ['text', 'password', 'integer'].map((type) => ({
+        ...field(type, type),
+        props: {
+            name: type,
+            label: type,
+            type,
+            revealable: type === 'password',
+            copyable: true,
+        },
+    }))
+    const choices = ['category', 'tags', 'topics'].map((name) => ({
+        type: 'select',
+        key: `settings.${name}`,
+        props: {
+            name,
+            label: name,
+            multiple: name !== 'category',
+            searchable: name === 'topics',
+            options: [{ value: 'one', label: 'One' }],
+        },
+    }))
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: {
+                        text: 'Ada',
+                        password: 'example',
+                        integer: 2,
+                        category: 'one',
+                        tags: [],
+                        topics: [],
+                    },
+                },
+                schema: [...inputs, ...choices].map((control) => ({
+                    ...control,
+                    schema: ['prefixActions', 'suffixActions'].map((slot) => ({
+                        type: 'slot',
+                        key: `${control.key}.@${slot}`,
+                        props: { slot },
+                        schema: [
+                            {
+                                type: 'button',
+                                key: `${control.key}.@${slot}.inspect`,
+                                props: {
+                                    label: `Inspect ${control.props.name} ${slot}`,
+                                    actionName: 'inspect',
+                                    trigger: 'iconButton',
+                                    size: 'sm',
+                                    icon: 'heroicon-magnifying-glass',
+                                    action: {
+                                        method: 'action',
+                                        writing: false,
+                                    },
+                                },
+                            },
+                            {
+                                type: 'button',
+                                key: `${control.key}.@${slot}.edit`,
+                                props: {
+                                    label: 'Edit',
+                                    trigger: 'iconButton',
+                                    size: 'sm',
+                                    icon: 'heroicon-pencil',
+                                },
+                            },
+                        ],
+                    })),
+                })),
+            },
+        ],
+        (request) => {
+            calls.push(request)
+            return { result: null }
+        },
+    )
+
+    await page.getByRole('textbox', { name: 'text', exact: true }).fill('Grace')
+    for (const control of [...inputs, ...choices]) {
+        const name = control.props.name
+        for (const side of ['prefix', 'suffix']) {
+            const button = page
+                .locator(`.fi-input-wrp-${side}`)
+                .getByRole('button', { name: `Inspect ${name} ${side}Actions` })
+            await button.click()
+            await expect
+                .poll(() => calls.at(-1)?.component)
+                .toBe(`${control.key}.@${side}Actions.inspect`)
+            expect(calls.at(-1).state.text).toBe('Grace')
+            await expect(page.getByRole('listbox')).toHaveCount(0)
+        }
+    }
+
+    await page.getByRole('button', { name: 'Show password' }).click()
+    for (const [name, builtins] of Object.entries({
+        text: ['Copy text'],
+        password: ['Show password', 'Copy password'],
+        integer: ['Decrease integer', 'Increase integer', 'Copy integer'],
+    })) {
+        const buttons = page
+            .locator('.fi-input-wrp-suffix')
+            .filter({
+                has: page.getByRole('button', {
+                    name: `Inspect ${name} suffixActions`,
+                }),
+            })
+            .getByRole('button')
+        const labels = [`Inspect ${name} suffixActions`, 'Edit', ...builtins]
+        await expect(buttons).toHaveCount(labels.length)
+        for (const [index, label] of labels.entries()) {
+            await expect(buttons.nth(index)).toHaveAccessibleName(label)
+        }
+    }
+    await page.getByRole('button', { name: 'Increase integer' }).click()
+    await expect(page.getByRole('textbox', { name: 'integer' })).toHaveValue(
+        '3',
+    )
+})
+
 test('field controls preserve acronyms and internal capitals in their accessible names', async (context) => {
     for (const [label, sentenceLabel] of [
         ['API keys', 'API keys'],
@@ -1036,4 +1227,25 @@ test('`autofocus` focuses a field when the page loads but not when it appears la
         'required',
         '',
     )
+})
+
+test('a form element receives its extra attributes beside its own class', async (context) => {
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: {
+                state: { name: '' },
+                submitActionLabel: 'Save',
+                extraAttributes: { class: 'compact', 'data-step': 'one' },
+            },
+            schema: [field('name', 'Name')],
+        },
+    ])
+    const form = page.locator('form')
+
+    await expect(form).toHaveAttribute('data-step', 'one')
+    await expect(form).toHaveClass(/(^| )fi-fo( |$)/)
+    await expect(form).toHaveClass(/(^| )compact( |$)/)
+    await expect(form.getByRole('textbox', { name: 'Name' })).toBeVisible()
 })

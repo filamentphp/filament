@@ -91,10 +91,15 @@ export function TextEntry({
             copyable={copyable}
             copyMessage={copyMessage}
             copyMessageDuration={copyMessageDuration}
-            action={values.length === 1 ? action : undefined}
+            action={action}
         />
     )
-    const isList = listWithLineBreaks || badge
+    const hasLineBreaks = listWithLineBreaks || bulleted
+    const isList = hasLineBreaks || badge
+    const shown =
+        limitList === undefined || (hasLineBreaks && isExpanded)
+            ? values
+            : values.slice(0, limitList)
     const className = [
         'fi-in-text',
         textSizeClass(size ?? null).trim(),
@@ -102,7 +107,7 @@ export function TextEntry({
         fontFamily && `fi-font-${fontFamily}`,
         wrap && 'fi-wrapped',
         badge && 'fi-in-text-has-badges',
-        listWithLineBreaks && values.length > 1 && 'fi-in-text-has-line-breaks',
+        hasLineBreaks && values.length > 1 && 'fi-in-text-has-line-breaks',
         bulleted && 'fi-bulleted',
         (prose || markdown) && 'fi-prose',
         lineClamp !== undefined && 'fi-in-text-line-clamped',
@@ -113,10 +118,11 @@ export function TextEntry({
         lineClamp === undefined
             ? undefined
             : ({ '--line-clamp': lineClamp } as CSSProperties)
-    // Follows a list the server already shortened, however it's laid out.
-    const moreListItems = moreListItemsCount ? (
+    const hiddenCount =
+        moreListItemsCount ?? (hasLineBreaks ? 0 : values.length - shown.length)
+    const moreListItems = hiddenCount ? (
         <div className="fi-in-text-list-limited-message">
-            and {moreListItemsCount} more
+            and {hiddenCount} more
         </div>
     ) : null
     let value: ReactNode
@@ -140,7 +146,7 @@ export function TextEntry({
     } else if (!isList) {
         value = (
             <div className={className} style={style}>
-                {values.map((value, index) => (
+                {shown.map((value, index) => (
                     <span key={index}>
                         {index > 0 && ', '}
                         {item(value)}
@@ -150,11 +156,6 @@ export function TextEntry({
             </div>
         )
     } else {
-        const shown =
-            limitList === undefined || isExpanded
-                ? values
-                : values.slice(0, limitList)
-
         value = (
             <div className={className} style={style}>
                 <ul id={listId}>
@@ -163,7 +164,7 @@ export function TextEntry({
                     ))}
                 </ul>
                 {moreListItems}
-                {limitList !== undefined && (
+                {hasLineBreaks && limitList !== undefined && (
                     <div className="fi-in-text-list-limited-message">
                         <button
                             type="button"

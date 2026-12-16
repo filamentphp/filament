@@ -1,5 +1,5 @@
 {
-    "description": "Inside a repeater, `fixIndistinctState()` clears a chosen single value from the same select in the other items and removes chosen values from multiple selects there, leaving the updated item and unrelated values alone, and does nothing while its condition is false. `disableOptionsWhenSelectedInSiblingRepeaterItems()` disables options chosen in other items, but never an item's own choices, and makes adding or duplicating an item ask the server so every item renders again.",
+    "description": "Inside a repeater, `fixIndistinctState()` clears a chosen single value from the same select in the other items and removes chosen values from multiple selects there, leaving the updated item and unrelated values alone, and does nothing while its condition is false. `disableOptionsWhenSelectedInSiblingRepeaterItems()` disables options chosen in other items, but never an item's own choices. Deleting an item frees only the choices no other item holds. Reordering stays local.",
     "steps": [
         {
             "request": {
@@ -32,7 +32,7 @@
                                                 },
                                                 "teams": {
                                                     "limit": 100,
-                                                    "mode": "existing"
+                                                    "mode": "reorder"
                                                 }
                                             }
                                         }
@@ -239,6 +239,92 @@
                     "$etc": true,
                     "state": {
                         "members.b.role": null
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-siblings",
+                "json": {
+                    "component": "siblings.teams",
+                    "method": "delete",
+                    "arguments": {
+                        "item": "a"
+                    },
+                    "state": {
+                        "members": [],
+                        "teams": ["a", "b", "c"],
+                        "teams.a.lead": ["1", "2"],
+                        "teams.b.lead": ["2"],
+                        "teams.c.lead": [],
+                        "teams.a.team": null,
+                        "teams.b.team": null,
+                        "teams.c.team": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "teams": ["b", "c"]
+                    },
+                    "nodes": {
+                        "siblings.teams": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "1",
+                                                        "label": "One"
+                                                    },
+                                                    {
+                                                        "value": "2",
+                                                        "label": "Two"
+                                                    },
+                                                    "$any"
+                                                ]
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "1",
+                                                        "label": "One"
+                                                    },
+                                                    {
+                                                        "value": "2",
+                                                        "label": "Two",
+                                                        "disabled": true
+                                                    },
+                                                    "$any"
+                                                ]
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
                     }
                 }
             }

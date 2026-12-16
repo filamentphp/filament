@@ -10,6 +10,22 @@ class Columns
     /**
      * @template T of int | 'full'
      *
+     * @param  array<string, T>  $previous
+     * @param  array<string, T> | int  $columns
+     * @return array<string, T | int>
+     */
+    public static function merge(array $previous, array | int $columns, bool $allowFull = false): array
+    {
+        if (is_int($columns)) {
+            $columns = $allowFull ? ['default' => 1, 'lg' => $columns] : ['lg' => $columns];
+        }
+
+        return [...$previous, ...self::normalize($columns, $allowFull)];
+    }
+
+    /**
+     * @template T of int | 'full'
+     *
      * @param  array<string, T> | int  $columns
      * @return array<string, T | int>
      */

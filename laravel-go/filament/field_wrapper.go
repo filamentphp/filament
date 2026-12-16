@@ -1,6 +1,10 @@
 package filament
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/filamentphp/filament-laravel-go/internal/slots"
+)
 
 // fieldWrapper is what the wrapper around every field's input shows besides
 // its hint: label placement, required mark, attributes and content slots.
@@ -12,6 +16,18 @@ type fieldWrapper struct {
 	autofocus        Prop[bool]
 	markedAsRequired *Prop[bool]
 	contentSlots     []*slot
+	affixActions     map[string][]Prop[[]ActionGroupItem]
+}
+
+func init() {
+	slots.AddActions = func(field any, name string, setting any) {
+		wrapper := &field.(Field).base().fieldWrapper
+		if wrapper.affixActions == nil {
+			wrapper.affixActions = make(map[string][]Prop[[]ActionGroupItem])
+		}
+		wrapper.affixActions[name] = append(wrapper.affixActions[name], setting.(Prop[[]ActionGroupItem]))
+		wrapper.setContentSlot(name, actionsSlot(name, "", wrapper.affixActions[name]))
+	}
 }
 
 // slotContent is what a field's content slot takes: text, components, a
@@ -197,14 +213,17 @@ func (f *FieldBase[Self]) WithoutBelowErrorMessage() Self {
 }
 
 func (f *FieldBase[Self]) contentSlot[V slotContent](name string, content V) Self {
-	child := newOwnedSlot(name, "", contentSchema(content))
+	f.setContentSlot(name, newOwnedSlot(name, "", contentSchema(content)))
+
+	return f.self
+}
+
+func (f *fieldWrapper) setContentSlot(name string, child *slot) {
 	if index := slices.IndexFunc(f.contentSlots, func(existing *slot) bool { return existing.name == name }); index >= 0 {
 		f.contentSlots[index] = child
 	} else {
 		f.contentSlots = append(f.contentSlots, child)
 	}
-
-	return f.self
 }
 
 func (f *FieldBase[Self]) withoutContentSlot(name string) Self {
@@ -216,12 +235,12 @@ func (f *FieldBase[Self]) withoutContentSlot(name string) Self {
 func contentSchema[V slotContent](content V) Prop[*Schema] {
 	switch content := any(content).(type) {
 	case string:
-		return fixed(NewSchema([]Component{contentText{content}}))
+		return fixed(NewSchema(contentText{content}))
 	case func(*Context) (string, error):
 		return Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
 			text, err := content(ctx)
 
-			return NewSchema([]Component{contentText{text}}), err
+			return NewSchema(contentText{text}), err
 		}}
 	case []Component:
 		return schemaSetting(content)

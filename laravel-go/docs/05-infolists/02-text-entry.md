@@ -120,7 +120,7 @@ infolists.NewTextEntry("status").
 	})
 ```
 
-Formatting runs on the server. Other callbacks, such as `Color()` and `Tooltip()`, still receive the original state from `ctx.EntryState()`. A formatted entry updates only when the server renders it, not by following a [browser expression](overview#showing-entries-alongside-fields). Each format method replaces any earlier one, and `FormatStateUsing(nil)` removes it.
+Other callbacks, such as `Color()` and `Tooltip()`, still receive the original state from `ctx.EntryState()`. Formatting runs on the server, so a formatted entry doesn't follow a [browser expression](overview#showing-entries-alongside-fields). Each format method replaces any earlier one, and `FormatStateUsing(nil)` removes it.
 
 <DynamicSetting language="go" methods="FormatStateUsing()" expressions="none" />
 
@@ -329,7 +329,7 @@ infolists.NewTextEntry("authors").
 	ExpandableLimitedList(true)
 ```
 
-This only works with `ListWithLineBreaks(true)` or `Bulleted(true)`, where each item is on its own line. Otherwise, Filament sends only the first items.
+Users can expand the list only when `ListWithLineBreaks()` or `Bulleted()` puts each item on its own line. If an expression controls either setting, Filament sends all items for the expandable list even when it starts inline.
 
 ### Splitting a single value into multiple list items
 
@@ -484,7 +484,7 @@ infolists.NewTextEntry("api_key").
 	CopyMessageDuration(1500)
 ```
 
-Use `CopyableState()` to copy a different value from the one displayed. The message defaults to “Copied”, and a blank message restores it. Copying needs a secure (HTTPS) connection. An entry with a [URL](overview#presenting-the-value) opens the link instead.
+`CopyableState()` copies a different value from the one displayed. Copying needs a secure (HTTPS) connection, and an entry with a [URL](overview#presenting-the-value) opens the link instead.
 
 <DynamicSetting language="go" methods="Copyable() CopyMessage()" expressions="browser" />
 
@@ -492,7 +492,9 @@ Use `CopyableState()` to copy a different value from the one displayed. The mess
 
 ## Adding suffix and prefix actions
 
-You may place [actions](../actions/overview) before and after the entry by passing a list to `PrefixActions()` and `SuffixActions()`:
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
+You may place an [action](../actions/overview) before or after the entry using `PrefixAction()` or `SuffixAction()`:
 
 ```go
 import (
@@ -503,9 +505,7 @@ import (
 
 infolists.NewTextEntry("cost").
 	Prefix("€").
-	SuffixActions([]filament.Component{
-		actions.NewAction("copyCostToPrice"),
-	})
+	SuffixAction(actions.NewAction("copyCostToPrice").Icon(filament.HeroiconDocumentDuplicate))
 ```
 
-There is no single-action shortcut. Each call replaces the earlier list.
+Use `PrefixActions()` and `SuffixActions()` to add several. Each call appends actions in the order you register them.

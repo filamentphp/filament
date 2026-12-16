@@ -40,11 +40,20 @@ type ModelPersistence[T any] struct {
 	related       []persistedRelation[T]
 	save          func(*Context) (*T, error)
 	afterSave     func(*Context) error
+	afterCreate   func(*Context, map[string]any, *T) error
+	afterUpdate   func(*Context, map[string]any, *T) error
+	afterDelete   func(*Context, *T) error
+	mutateFill    func(*Context, map[string]any) (map[string]any, error)
+	mutateCreate  func(*Context, map[string]any) (map[string]any, error)
+	mutateSave    func(*Context, map[string]any) (map[string]any, error)
+	modifyQuery   func(*Context, *model.Builder[T]) *model.Builder[T]
+	modifyRecords func(*Context, []T) ([]T, error)
 	schema        []Component
 	loaded        *FormState
 	itemSchemas   [][]Component
 	itemSelectors []any
 	deleting      bool
+	deletedState  *FormState
 	source        *Context
 	collection    bool
 	reconstruct   bool
@@ -70,11 +79,27 @@ func (p *ModelPersistence[T]) AuthorizeUsing(authorize func(ctx *Context, operat
 }
 
 // Value supplies a server-controlled column value without exposing it in
-// state. It takes a fixed value, a func(*Context) (any, error) or an
+// state. It takes a fixed value, a func(*Context) (V, error) for any V or an
 // [Expression], which the server evaluates against the submitted state when
 // saving, and replaces a mapped value of the same column, if any.
 // Repeated calls for the same column replace the previous value or callback.
 func (p *ModelPersistence[T]) Value(column string, value any) *ModelPersistence[T] {
+	// Unlike a field setting, the column's type isn't known at compile time.
+	if callback := reflect.ValueOf(value); callback.Kind() == reflect.Func {
+		signature := callback.Type()
+		if callback.IsNil() || signature.NumIn() != 1 || signature.In(0) != reflect.TypeFor[*Context]() ||
+			signature.NumOut() != 2 || signature.Out(1) != reflect.TypeFor[error]() {
+			panic(fmt.Sprintf("filament: Value for %q requires a non-nil func(*filament.Context) (V, error)", column))
+		}
+
+		value = func(ctx *Context) (any, error) {
+			results := callback.Call([]reflect.Value{reflect.ValueOf(ctx)})
+			err, _ := results[1].Interface().(error)
+
+			return results[0].Interface(), err
+		}
+	}
+
 	for index, attribute := range p.attributes {
 		if attribute.path == "" && attribute.column == column {
 			p.attributes = slices.Clone(p.attributes)
@@ -88,6 +113,17 @@ func (p *ModelPersistence[T]) Value(column string, value any) *ModelPersistence[
 	return p
 }
 
+func prepareRelatedSave[T, R any](relationship string, mapping *ModelPersistence[R], many bool, save func(*Context, *T, any, []R) error) func(*Context, *T, any) (func() error, error) {
+	return func(ctx *Context, parent *T, value any) (func() error, error) {
+		records, err := mapping.loadedRecords(ctx, model.Related[R](parent, relationship), many)
+		if err != nil {
+			return nil, err
+		}
+
+		return func() error { return save(ctx, parent, value, records) }, nil
+	}
+}
+
 func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], condition bool) persistedRelation[T] {
 	return persistedRelation[T]{
 		path: path,
@@ -99,25 +135,21 @@ func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], c
 			return mapping.checkChild()
 		},
 		load: func(ctx *Context, parent *T) (any, error) {
-			records, err := model.Related[R](parent, relationship).Limit(1).Get(ctx)
+			records, err := mapping.loadedRecords(ctx, model.Related[R](parent, relationship), false)
 			if err != nil || len(records) == 0 {
 				return nil, err
 			}
 
 			return mapping.load(mapping.scoped(ctx, &records[0], 0), &records[0])
 		},
-		save: func(ctx *Context, parent *T, value any) error {
-			records, err := model.Related[R](parent, relationship).Limit(1).Get(ctx)
-			if err != nil {
-				return err
-			}
+		prepare: prepareRelatedSave(relationship, mapping, false, func(ctx *Context, parent *T, value any, records []R) error {
 			var record *R
 			if len(records) > 0 {
 				record = &records[0]
 			}
 			if value == nil || !condition {
 				if record != nil {
-					return mapping.delete(mapping.scoped(ctx, record, 0), record)
+					return mapping.delete(mapping.scoped(ctx, record, 0), record, nil)
 				}
 
 				return nil
@@ -135,19 +167,25 @@ func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], c
 			_, err = model.Related[R](parent, relationship).Find(ctx, model.Keys([]R{*saved})[0])
 
 			return err
-		},
+		}),
 		remove: func(ctx *Context, parent *T) error {
-			records, err := model.Related[R](parent, relationship).Limit(1).Get(ctx)
-			if err != nil || len(records) == 0 {
+			// Deleting a record deletes all its children, including those the relationship's query filters out.
+			records, err := model.Related[R](parent, relationship).Get(ctx)
+			if err != nil {
 				return err
 			}
+			for index := range records {
+				if err := mapping.delete(mapping.scoped(ctx, &records[index], index), &records[index], nil); err != nil {
+					return err
+				}
+			}
 
-			return mapping.delete(mapping.scoped(ctx, &records[0], 0), &records[0])
+			return nil
 		},
 	}
 }
 
-func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) persistedRelation[T] {
+func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], guards collectionGuards) persistedRelation[T] {
 	return persistedRelation[T]{
 		path: path,
 		check: func() error {
@@ -158,16 +196,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) 
 			return mapping.checkChild()
 		},
 		load: func(ctx *Context, parent *T) (any, error) {
-			key, err := model.KeyField(reflect.TypeFor[R]())
-			if err != nil {
-				return nil, err
-			}
-			column := keyColumn[R](key)
-			query := model.Related[R](parent, relationship)
-			if mapping.orderColumn != "" {
-				query = query.OrderBy(mapping.orderColumn)
-			}
-			records, err := query.OrderBy(column).Get(ctx)
+			records, err := mapping.loadedRecords(ctx, model.Related[R](parent, relationship), true)
 			if err != nil {
 				return nil, err
 			}
@@ -183,10 +212,51 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) 
 
 			return values, nil
 		},
-		save: func(ctx *Context, parent *T, value any) error {
+		prepare: prepareRelatedSave(relationship, mapping, true, func(ctx *Context, parent *T, value any, records []R) error {
 			items, ok := value.([]any)
 			if !ok {
 				return errors.New("filament: a collection relationship requires a list")
+			}
+			// Only the records this mapping loads can be updated or deleted, so a forged `_record` can't reach one that
+			// ModifyRecordsUsing hides, and two components can split a relationship.
+			loaded := make(map[string]*R, len(records))
+			for index := range records {
+				loaded[persistenceKey(&records[index])] = &records[index]
+			}
+			// A submission can't drop or reorder saved items past the collection's settings, as its own methods can't.
+			var canDelete func(*Context) error
+			if guards.canDeleteItem != nil {
+				canDelete = func(itemContext *Context) error {
+					if allowed, err := guards.canDeleteItem(itemContext); !allowed || err != nil {
+						return cmp.Or(err, wire.InvalidArguments(mapping.source.where.path, "The items cannot be deleted."))
+					}
+
+					return nil
+				}
+			}
+			if guards.canReorderItems != nil && mapping.orderColumn != "" {
+				allowed, err := guards.canReorderItems(mapping.source)
+				if err != nil {
+					return err
+				}
+				if !allowed {
+					var submitted []string
+					for _, item := range items {
+						values, _ := item.(map[string]any)
+						if selector, err := persistenceSelector[R](values["_record"]); values["_record"] != nil && err == nil && loaded[fmt.Sprint(selector)] != nil {
+							submitted = append(submitted, fmt.Sprint(selector))
+						}
+					}
+					var saved []string
+					for index := range records {
+						if key := persistenceKey(&records[index]); slices.Contains(submitted, key) {
+							saved = append(saved, key)
+						}
+					}
+					if !slices.Equal(submitted, saved) {
+						return wire.InvalidArguments(mapping.source.where.path, "The items cannot be reordered.")
+					}
+				}
 			}
 			retained := map[string]bool{}
 			consumed := map[int]bool{}
@@ -204,16 +274,20 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) 
 					if err != nil {
 						return err
 					}
-					found, err := model.Related[R](parent, relationship).Find(ctx, selector)
-					if err != nil {
-						return err
+					key := fmt.Sprint(selector)
+					record = loaded[key]
+					if record == nil {
+						table := db.TableName(reflect.TypeFor[R]().Name())
+						if named, ok := any(new(R)).(interface{ TableName() string }); ok {
+							table = named.TableName()
+						}
+
+						return &db.NotFoundError{Table: table}
 					}
-					key := persistenceKey(&found)
 					if retained[key] {
 						return wire.InvalidArguments("_record", "A record may only appear once.")
 					}
 					retained[key] = true
-					record = &found
 				}
 				local := *mapping
 				local.position = index + 1
@@ -243,27 +317,24 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) 
 				}
 				retained[persistenceKey(saved)] = true
 			}
-			records, err := model.Related[R](parent, relationship).Get(ctx)
-			if err != nil {
-				return err
-			}
 			for index := range records {
 				if !retained[persistenceKey(&records[index])] {
-					if err := mapping.delete(mapping.scoped(ctx, &records[index], index), &records[index]); err != nil {
+					if err := mapping.delete(mapping.scoped(ctx, &records[index], index), &records[index], canDelete); err != nil {
 						return err
 					}
 				}
 			}
 
 			return nil
-		},
+		}),
 		remove: func(ctx *Context, parent *T) error {
+			// Deleting a record deletes all its children, including those the relationship's query filters out.
 			records, err := model.Related[R](parent, relationship).Get(ctx)
 			if err != nil {
 				return err
 			}
 			for index := range records {
-				if err := mapping.delete(mapping.scoped(ctx, &records[index], index), &records[index]); err != nil {
+				if err := mapping.delete(mapping.scoped(ctx, &records[index], index), &records[index], nil); err != nil {
 					return err
 				}
 			}
@@ -296,6 +367,77 @@ func (p *ModelPersistence[T]) AfterSave(callback func(ctx *Context) error) *Mode
 	p.afterSave = callback
 
 	return p
+}
+
+// AfterCreate runs once the transaction that created a record commits, with
+// the data written and the saved record. An error here cannot roll back
+// committed data.
+func (p *ModelPersistence[T]) AfterCreate(callback func(ctx *Context, data map[string]any, record *T) error) *ModelPersistence[T] {
+	p.afterCreate = callback
+
+	return p
+}
+
+// AfterUpdate runs once the transaction that updated a record commits, as
+// [ModelPersistence.AfterCreate] does.
+func (p *ModelPersistence[T]) AfterUpdate(callback func(ctx *Context, data map[string]any, record *T) error) *ModelPersistence[T] {
+	p.afterUpdate = callback
+
+	return p
+}
+
+// AfterDelete runs once the transaction that deleted a related record
+// commits, with the deleted record.
+func (p *ModelPersistence[T]) AfterDelete(callback func(ctx *Context, record *T) error) *ModelPersistence[T] {
+	p.afterDelete = callback
+
+	return p
+}
+
+// MutateDataBeforeFillUsing receives a loaded record's data and returns what
+// fills the form.
+func (p *ModelPersistence[T]) MutateDataBeforeFillUsing(mutate func(ctx *Context, data map[string]any) (map[string]any, error)) *ModelPersistence[T] {
+	p.mutateFill = mutate
+
+	return p
+}
+
+// MutateDataBeforeCreateUsing receives a new record's submitted data, after
+// authorization, and returns what to write or pass to SaveUsing.
+func (p *ModelPersistence[T]) MutateDataBeforeCreateUsing(mutate func(ctx *Context, data map[string]any) (map[string]any, error)) *ModelPersistence[T] {
+	p.mutateCreate = mutate
+
+	return p
+}
+
+// MutateDataBeforeSaveUsing receives an existing record's submitted data, as
+// [ModelPersistence.MutateDataBeforeCreateUsing] does.
+func (p *ModelPersistence[T]) MutateDataBeforeSaveUsing(mutate func(ctx *Context, data map[string]any) (map[string]any, error)) *ModelPersistence[T] {
+	p.mutateSave = mutate
+
+	return p
+}
+
+// ModifyQueryUsing edits the relationship query that loads, selects and
+// removes this model's records, such as to scope it. A record written through
+// the relationship is still checked against the unmodified relationship.
+func (p *ModelPersistence[T]) ModifyQueryUsing(modify func(ctx *Context, query *model.Builder[T]) *model.Builder[T]) *ModelPersistence[T] {
+	p.modifyQuery = modify
+
+	return p
+}
+
+// ModifyRecordsUsing receives the loaded records and returns the ones to fill
+// the form with, such as filtered or reordered. Saving only deletes the
+// records it returns, so two components can split one relationship.
+func (p *ModelPersistence[T]) ModifyRecordsUsing(modify func(ctx *Context, records []T) ([]T, error)) *ModelPersistence[T] {
+	p.modifyRecords = modify
+
+	return p
+}
+
+func (p *ModelPersistence[T]) modifiesRecords() bool {
+	return p.modifyQuery != nil || p.modifyRecords != nil
 }
 
 func (p *ModelPersistence[T]) form() *persistentForm {
@@ -350,19 +492,9 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 					return nil, err
 				}
 				if p.afterSave != nil {
-					after := *recordContext(rootPersistenceContext(ctx), saved)
-					if err := db.AfterCommit(transaction, func(committed context.Context) (err error) {
-						// Let Laravel report a panic like any other after-commit
-						// error, without failing a write that already committed.
-						defer func() {
-							if caught := recover(); caught != nil {
-								err = postSavePanic(caught)
-							}
-						}()
-						after.Context = committed
-
-						return p.afterSave(&after)
-					}); err != nil {
+					after := recordContext(rootPersistenceContext(ctx), saved)
+					after.Context = transaction
+					if err := afterCommit(after, p.afterSave); err != nil {
 						return nil, err
 					}
 				}
@@ -470,6 +602,9 @@ func (p *ModelPersistence[T]) load(parent *Context, record *T) (map[string]any, 
 	if err != nil {
 		return nil, err
 	}
+	if p.mutateFill != nil {
+		return p.mutateFill(ctx, configured.loaded.All())
+	}
 
 	return configured.loaded.All(), nil
 }
@@ -482,6 +617,18 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 	}
 	if err := p.authorizeRecord(ctx, operation); err != nil {
 		return nil, err
+	}
+	mutate := p.mutateCreate
+	if record != nil {
+		mutate = p.mutateSave
+	}
+	if mutate != nil {
+		data, err := mutate(ctx, values.All())
+		if err != nil {
+			return nil, err
+		}
+		values = NewFormState(data)
+		ctx.State = values
 	}
 	if p.root {
 		ctx.Context = context.WithValue(ctx.Context, persistenceBoundaryKey{}, operation)
@@ -551,12 +698,16 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 				if value == nil && destination.Elem().Kind() != reflect.Pointer {
 					return nil, wire.InvalidArguments(attribute.path, "The value has an invalid type.")
 				}
-				raw, err := json.Marshal(value)
-				if err != nil {
-					return nil, err
-				}
-				if err := json.Unmarshal(raw, destination.Interface()); err != nil {
-					return nil, wire.InvalidArguments(attribute.path, "The value has an invalid type.")
+				if serverOnly && value != nil && reflect.TypeOf(value).AssignableTo(destination.Elem().Type()) {
+					destination.Elem().Set(reflect.ValueOf(value))
+				} else {
+					raw, err := json.Marshal(value)
+					if err != nil {
+						return nil, err
+					}
+					if err := json.Unmarshal(raw, destination.Interface()); err != nil {
+						return nil, wire.InvalidArguments(attribute.path, "The value has an invalid type.")
+					}
 				}
 				updates[attribute.column] = destination.Elem().Interface()
 				if record == nil {
@@ -597,18 +748,39 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 	authorized := ctx.Context
 	ctx = recordContext(newContext(parent, values), saved)
 	ctx.Context = authorized
+	after := p.afterCreate
+	if record != nil {
+		after = p.afterUpdate
+	}
+	if after != nil {
+		data := values.All()
+		if err := afterCommit(ctx, func(ctx *Context) error { return after(ctx, data, saved) }); err != nil {
+			return nil, err
+		}
+	}
+	// A sibling may create or move a record into another repeater's filter during this save.
+	var pending []func() error
 	for _, relation := range p.related {
-		if value, present := getPath(values, relation.path); present {
-			if err := relation.save(ctx, saved, value); err != nil {
+		if value, present := getPath(values, relation.path); present && relation.prepare != nil {
+			save, err := relation.prepare(ctx, saved, value)
+			if err != nil {
 				return nil, err
 			}
+			pending = append(pending, save)
+		}
+	}
+	for _, save := range pending {
+		if err := save(); err != nil {
+			return nil, err
 		}
 	}
 
 	return saved, nil
 }
 
-func (p *ModelPersistence[T]) delete(parent *Context, record *T) error {
+// delete removes record and its children. canDelete, if set, checks the
+// record's item once its state is reconstructed from the record.
+func (p *ModelPersistence[T]) delete(parent *Context, record *T, canDelete func(itemContext *Context) error) error {
 	ctx := recordContext(parent, record)
 	if err := p.authorizeRecord(ctx, PersistenceOperationDelete); err != nil {
 		return err
@@ -620,13 +792,78 @@ func (p *ModelPersistence[T]) delete(parent *Context, record *T) error {
 		return err
 	}
 	p = configured
+	if canDelete != nil {
+		here := *ctx
+		here.State = p.deletedState
+		if err := canDelete(&here); err != nil {
+			return err
+		}
+	}
 	for _, relation := range p.related {
 		if err := relation.remove(ctx, record); err != nil {
 			return err
 		}
 	}
 
-	return model.Delete(ctx, record)
+	if err := model.Delete(ctx, record); err != nil {
+		return err
+	}
+	if p.afterDelete != nil {
+		return afterCommit(ctx, func(ctx *Context) error { return p.afterDelete(ctx, record) })
+	}
+
+	return nil
+}
+
+// query applies ModifyQueryUsing to a relationship query.
+func (p *ModelPersistence[T]) query(ctx *Context, query *model.Builder[T]) *model.Builder[T] {
+	if p.modifyQuery == nil {
+		return query
+	}
+
+	return p.modifyQuery(ctx, query)
+}
+
+// loadedRecords returns the relationship's records, the first one or in
+// order, after ModifyQueryUsing and ModifyRecordsUsing.
+func (p *ModelPersistence[T]) loadedRecords(ctx *Context, query *model.Builder[T], many bool) ([]T, error) {
+	query = p.query(ctx, query)
+	if many {
+		key, err := model.KeyField(reflect.TypeFor[T]())
+		if err != nil {
+			return nil, err
+		}
+		if p.orderColumn != "" {
+			query = query.OrderBy(p.orderColumn)
+		}
+		query = query.OrderBy(keyColumn[T](key))
+	} else {
+		query = query.Limit(1)
+	}
+	records, err := query.Get(ctx)
+	if err != nil || p.modifyRecords == nil {
+		return records, err
+	}
+
+	return p.modifyRecords(ctx, records)
+}
+
+// afterCommit runs callback once the transaction in ctx commits. A panic is
+// reported like any other after-commit error, without failing a write that
+// already committed.
+func afterCommit(ctx *Context, callback func(ctx *Context) error) error {
+	after := *ctx
+
+	return db.AfterCommit(ctx.Context, func(committed context.Context) (err error) {
+		defer func() {
+			if caught := recover(); caught != nil {
+				err = postSavePanic(caught)
+			}
+		}()
+		after.Context = committed
+
+		return callback(&after)
+	})
 }
 
 func (p *ModelPersistence[T]) authorizeRecord(ctx *Context, operation PersistenceOperation) error {
@@ -653,17 +890,17 @@ type persistenceAttribute struct {
 }
 
 type persistedRelation[T any] struct {
-	path   string
-	check  func() error
-	load   func(*Context, *T) (any, error)
-	save   func(*Context, *T, any) error
-	remove func(*Context, *T) error
+	path    string
+	check   func() error
+	load    func(*Context, *T) (any, error)
+	prepare func(*Context, *T, any) (func() error, error)
+	remove  func(*Context, *T) error
 }
 
 type relationshipSetting struct {
 	err            error
 	parent         reflect.Type
-	build          func(string, []Component, [][]Component, []any, *Context, bool, bool) any
+	build          func(string, []Component, [][]Component, []any, *Context, bool, bool, collectionGuards) any
 	subject        *Subject
 	itemSchemas    [][]Component
 	itemSelectors  []any
@@ -674,13 +911,69 @@ type relationshipSetting struct {
 	orderColumn    string
 }
 
-func newRelationship[Parent, Related any](name string, policies []*ModelPersistence[Related], collection bool) *relationshipSetting {
-	if len(policies) > 1 || (len(policies) == 1 && policies[0] == nil) {
-		return &relationshipSetting{err: errors.New("filament: Relationship accepts zero or one non-nil persistence policy")}
+// relationshipBinding pairs a Relationship with its RelationshipPersistence,
+// which may be set in either order.
+type relationshipBinding struct {
+	// build makes the relationship's setting from the persistence, if any.
+	build func(persistence any) *relationshipSetting
+	// persistenceType is the *ModelPersistence the relationship needs.
+	persistenceType reflect.Type
+	persistence     any
+	hasPersistence  bool
+	hasCondition    bool
+	singular        bool
+}
+
+// bindRelationship sets the relationship's builder, keeping any persistence.
+func bindRelationship[Parent, Related any](binding *relationshipBinding, name string, collection bool) *relationshipSetting {
+	binding.build = func(persistence any) *relationshipSetting {
+		// A nil or mismatched persistence is a startup problem, which
+		// [relationshipBinding.validate] reports, so it's left out here.
+		configured, _ := persistence.(*ModelPersistence[Related])
+
+		return newRelationship[Parent, Related](name, configured, collection)
 	}
+	binding.persistenceType = reflect.TypeFor[*ModelPersistence[Related]]()
+	binding.singular = !collection
+
+	return binding.setting()
+}
+
+// setting returns the relationship's setting, or nil without a Relationship.
+func (b *relationshipBinding) setting() *relationshipSetting {
+	if b.build == nil {
+		return nil
+	}
+
+	return b.build(b.persistence)
+}
+
+// validate reports a RelationshipPersistence that is nil, has no
+// Relationship, is for another model than the relationship's, or filters a
+// singular relationship.
+func (b *relationshipBinding) validate() error {
+	switch {
+	case !b.hasPersistence:
+		return nil
+	case reflect.ValueOf(b.persistence).IsNil():
+		return errors.New("its RelationshipPersistence is nil")
+	case b.build == nil:
+		return errors.New("it has RelationshipPersistence without Relationship")
+	case reflect.TypeOf(b.persistence) != b.persistenceType:
+		return fmt.Errorf("its RelationshipPersistence is a %s, but its Relationship needs a %s", reflect.TypeOf(b.persistence), b.persistenceType)
+	case b.singular && b.persistence.(interface{ modifiesRecords() bool }).modifiesRecords():
+		// A filtered-out record would leave the relationship looking empty, so saving would add a second record.
+		return errors.New("a singular relationship doesn't support ModifyQueryUsing() or ModifyRecordsUsing()")
+	}
+
+	return nil
+}
+
+// newRelationship attaches persistence, if it isn't nil, to the relationship.
+func newRelationship[Parent, Related any](name string, persistence *ModelPersistence[Related], collection bool) *relationshipSetting {
 	policy := NewModelPersistence[Related]()
-	if len(policies) == 1 {
-		configuration := *policies[0]
+	if persistence != nil {
+		configuration := *persistence
 		policy = &configuration
 	}
 	if policy.authorize == nil {
@@ -725,12 +1018,12 @@ func newRelationship[Parent, Related any](name string, policies []*ModelPersiste
 			if err != nil {
 				return nil, err
 			}
-			record, err = model.Related[Related](parent, name).Find(ctx, selector)
+			record, err = policy.query(ctx, model.Related[Related](parent, name)).Find(ctx, selector)
 			if err != nil {
 				return nil, err
 			}
 		} else {
-			records, err := model.Related[Related](parent, name).Limit(1).Get(ctx)
+			records, err := policy.loadedRecords(ctx, model.Related[Related](parent, name), false)
 			if err != nil || len(records) == 0 {
 				return nil, err
 			}
@@ -757,7 +1050,7 @@ func newRelationship[Parent, Related any](name string, policies []*ModelPersiste
 		local.source = ctx
 		local.collection = collection
 		local.orderColumn = setting.orderColumn
-		relation := hasMany[Parent]("", name, &local)
+		relation := hasMany[Parent]("", name, &local, collectionGuards{})
 		if err := relation.check(); err != nil {
 			return nil, false, err
 		}
@@ -765,7 +1058,7 @@ func newRelationship[Parent, Related any](name string, policies []*ModelPersiste
 
 		return value, true, err
 	}
-	setting.build = func(path string, schema []Component, itemSchemas [][]Component, itemSelectors []any, source *Context, reconstruct, condition bool) any {
+	setting.build = func(path string, schema []Component, itemSchemas [][]Component, itemSelectors []any, source *Context, reconstruct, condition bool, guards collectionGuards) any {
 		local := *policy
 		local.schema = schema
 		local.itemSchemas = itemSchemas
@@ -775,7 +1068,7 @@ func newRelationship[Parent, Related any](name string, policies []*ModelPersiste
 		local.reconstruct = reconstruct
 		local.orderColumn = setting.orderColumn
 		if collection {
-			return hasMany[Parent](path, name, &local)
+			return hasMany[Parent](path, name, &local, guards)
 		}
 
 		return hasOne[Parent](path, name, &local, condition)
@@ -1195,7 +1488,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 						return ownHidden.resolve(at(here, callbackScope, here.State), here.State)
 					}}
 				}
-				body, slots, dynamic = NewSchema([]Component{wrapper}), nil, nil
+				body, slots, dynamic = NewSchema(wrapper), nil, nil
 			} else if !p.deleting && !hidden {
 				if ownHidden.expr == nil {
 					var err error
@@ -1243,9 +1536,17 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 						return err
 					}
 				}
-				relation := relationship.build(path, body.children(), relationship.itemSchemas, relationship.itemSelectors, source, p.reconstruct, condition).(persistedRelation[T])
+				var guards collectionGuards
+				owner := component
+				if snapshot, ok := component.(*persistenceField); ok {
+					owner = snapshot.Field
+				}
+				if collection, ok := owner.(interface{ collectionGuards() *collectionGuards }); ok {
+					guards = *collection.collectionGuards()
+				}
+				relation := relationship.build(path, body.children(), relationship.itemSchemas, relationship.itemSelectors, source, p.reconstruct, condition, guards).(persistedRelation[T])
 				if relationship.excluded && !p.deleting {
-					relation.save = func(*Context, *T, any) error { return nil }
+					relation.prepare = nil
 				}
 				if err := relation.check(); err != nil {
 					return err
@@ -1302,6 +1603,9 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 	}
 	if err := local.check(); err != nil {
 		return nil, err
+	}
+	if p.deleting {
+		local.deletedState = state
 	}
 
 	return &local, nil

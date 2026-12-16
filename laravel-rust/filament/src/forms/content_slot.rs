@@ -3,13 +3,12 @@ use std::future::Future;
 use std::marker::PhantomData;
 
 use crate::props::Prop;
-use crate::schemas::{Component, Text};
+use crate::schemas::{Component, ComponentSchema, Text};
 use crate::{Context, Schema};
 
-/// What a field's content slot, such as [`above_label()`](super::TextInput::above_label),
-/// holds: text, which shows as a [`Text`], a component, an array or a vector of components, a
-/// [`Schema`], a closure that works one of them out from the field's [`Context`] each time the
-/// form renders, returning text, `Vec<Component>` or a `Schema`. `Kind` is inferred.
+/// A field or section slot accepts text, a component, a list of either or a [`Schema`].
+/// Text becomes a [`Text`]. A closure receives the owner's [`Context`] and returns
+/// `String`, `Vec<Component>` or `Schema`. `Kind` is inferred.
 pub struct ContentSlot<Kind>(pub(crate) Prop<Schema>, PhantomData<fn() -> Kind>);
 
 impl<Kind> ContentSlot<Kind> {
@@ -33,6 +32,18 @@ impl<Components: Into<Schema>> From<Components> for ContentSlot<()> {
 impl<C: Into<Component>> From<C> for ContentSlot<Component> {
     fn from(component: C) -> Self {
         Self::new(Prop::fixed(Schema::new([component])))
+    }
+}
+
+impl<Item: Into<String>, const N: usize> From<[Item; N]> for ContentSlot<String> {
+    fn from(items: [Item; N]) -> Self {
+        Self::new(ComponentSchema::<String>::from(items).0)
+    }
+}
+
+impl<Item: Into<String>> From<Vec<Item>> for ContentSlot<String> {
+    fn from(items: Vec<Item>) -> Self {
+        Self::new(ComponentSchema::<String>::from(items).0)
     }
 }
 

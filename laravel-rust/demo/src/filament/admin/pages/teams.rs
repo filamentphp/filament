@@ -1,10 +1,10 @@
 use filament::IconPosition;
-use filament::actions::{Action, ActionGroup, ActionGroupItem, Modal, ModalWidth};
+use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
-use filament::schemas::{Method, Section, TableColumn, Text};
-use filament::{Color, Context, Heroicon, Page, Schema, Size};
+use filament::schemas::{Button, Method, Modal, Section, TableColumn, Text};
+use filament::{Color, Context, Heroicon, Page, Schema, Size, Width};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
@@ -132,7 +132,7 @@ fn tools() -> ActionGroup {
             Modal::new()
                 .heading("Invite member")
                 .description("Preview an invitation without sending an email.")
-                .width(ModalWidth::Lg)
+                .width(Width::Large)
                 .sticky_footer(true)
                 .close_button(true)
                 .eyebrow("Team access")
@@ -172,11 +172,10 @@ fn tools() -> ActionGroup {
             .url("/admin/teams?action=team-drafts-help")
             .open_url_in_new_tab(true)]);
 
-    ActionGroup::new("tools").label("Team tools").actions([
-        ActionGroupItem::from(invite),
-        review.into(),
-        more.into(),
-    ])
+    ActionGroup::new("tools")
+        .label("Team tools")
+        .button()
+        .actions([ActionGroupItem::from(invite), review.into(), more.into()])
 }
 
 fn shortcuts() -> ActionGroup {
@@ -187,12 +186,15 @@ fn shortcuts() -> ActionGroup {
             ActionGroupItem::from(tools()),
             Action::new("help")
                 .label("Help")
-                .outlined(true)
-                .size(Size::Small)
-                .badge("New")
                 .icon(Heroicon::ArrowRight)
-                .icon_position(IconPosition::After)
-                .tooltip("View team help")
+                .trigger(
+                    Button::new()
+                        .outlined(true)
+                        .size(Size::Small)
+                        .badge("New")
+                        .icon_position(IconPosition::After)
+                        .tooltip("View team help"),
+                )
                 .modal(Modal::new().heading("View help?"))
                 .url("/admin/teams?action=team-drafts-help")
                 .open_url_in_new_tab(true)
@@ -253,25 +255,18 @@ fn members() -> Repeater {
     Repeater::new("members")
         .add_action_label("Add member")
         .add_between(true)
+        .cloneable(true)
         .max_items_for_processing(20)
-        .modify_add_action_using(|_, action| async move { Ok(action.icon(Heroicon::Plus)) })
-        .modify_add_between_action_using(|_, action| async move {
-            Ok(action.label("Insert member").icon(Heroicon::Plus))
-        })
-        .modify_move_up_action_using(|_, action| async move {
-            Ok(action.icon_button().icon(Heroicon::ArrowUp))
-        })
-        .modify_move_down_action_using(|_, action| async move {
-            Ok(action.icon_button().icon(Heroicon::ArrowDown))
-        })
-        .modify_duplicate_action_using(|_, action| async move {
-            Ok(action.icon(Heroicon::DocumentDuplicate))
-        })
-        .modify_delete_action_using(|_, action| async move {
-            Ok(action
+        .add_action(|action: Action| action.icon(Heroicon::Plus))
+        .add_between_action(|action: Action| action.label("Insert member").icon(Heroicon::Plus))
+        .move_up_action(|action: Action| action.icon_button().icon(Heroicon::ArrowUp))
+        .move_down_action(|action: Action| action.icon_button().icon(Heroicon::ArrowDown))
+        .clone_action(|action: Action| action.icon(Heroicon::DocumentDuplicate))
+        .delete_action(|action: Action| {
+            action
                 .label("Remove")
                 .color(Color::Danger)
-                .modal(removal_confirmation()))
+                .modal(removal_confirmation())
         })
         .table([
             TableColumn::new("Member").mark_as_required(true),

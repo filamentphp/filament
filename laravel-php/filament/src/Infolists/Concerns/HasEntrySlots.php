@@ -5,9 +5,24 @@ namespace Filament\Infolists\Concerns;
 use Closure;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
+use LogicException;
 
 trait HasEntrySlots
 {
+    /** @param list<Component> | Schema | Closure $components */
+    public function slot(string $name, array | Schema | Closure $components): static
+    {
+        $type = $this->getType();
+
+        if (in_array($type, ['text-entry', 'repeatable-entry'], true)
+            && ! in_array($name, ['aboveLabel', 'belowLabel', 'beforeLabel', 'afterLabel', 'aboveContent', 'belowContent', 'beforeContent', 'afterContent'], true)
+            && ! ($type === 'text-entry' && in_array($name, ['prefixActions', 'suffixActions'], true))) {
+            throw new LogicException("Unsupported slot [{$name}] on [{$type}].");
+        }
+
+        return parent::slot($name, $components);
+    }
+
     /** @param list<Component> | Schema | Component | Closure | null $components */
     public function aboveLabel(array | Schema | Component | Closure | null $components): static
     {
@@ -65,6 +80,9 @@ trait HasEntrySlots
             return $this;
         }
 
-        return $this->slot($name, $components instanceof Component ? [$components] : $components);
+        $this->slot($name, $components instanceof Component ? [$components] : $components);
+        $this->slots[$name]->smallActionTriggers();
+
+        return $this;
     }
 }

@@ -86,7 +86,7 @@ pub(super) fn page() -> Page {
             Section::new("Child")
                 .subject(dependent)
                 .schema(|context: Context| async move { Ok(vec![Text::new(description(&context)?).into()]) }),
-            Repeater::new("members")
+            Repeater::new("members").default_items(0)
                 .schema([TextInput::new("name").default(|context: Context| async move { description(&context) })]),
             Form::new("independent").schema([snapshot()]),
         ))
@@ -230,7 +230,9 @@ fn nested(subject: Subject) -> Form {
                 .key("scope")
                 .subject(subject)
                 .schema((probe(), snapshot()))]),
-        Repeater::new("rows").schema([TextInput::new("name")]),
+        Repeater::new("rows")
+            .default_items(0)
+            .schema([TextInput::new("name")]),
     ))
 }
 

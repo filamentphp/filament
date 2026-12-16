@@ -133,7 +133,12 @@ export function Modal({
                     <>
                         <Backdrop className="fi-modal-backdrop" />
                         <Content
-                            className="fi-modal"
+                            className={[
+                                'fi-modal',
+                                width && `fi-width-${width}`,
+                            ]
+                                .filter(Boolean)
+                                .join(' ')}
                             data-fi-presentation={
                                 slideOver ? 'slideover' : 'modal'
                             }
@@ -154,7 +159,10 @@ export function Modal({
                                         <Close
                                             type="button"
                                             className="fi-modal-close"
-                                            aria-label="Close"
+                                            tabIndex={
+                                                closeByEscaping ? -1 : undefined
+                                            }
+                                            aria-label="Close dialog"
                                         >
                                             <Icon alias="modal.close-button" />
                                         </Close>

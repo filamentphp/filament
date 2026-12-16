@@ -2,7 +2,6 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\Modal;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
@@ -15,6 +14,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Method;
@@ -71,7 +71,7 @@ it('uses the default for empty iterables and shares the result across isolated p
     $node = Schema::render([$entry], new Context(Request::create('/')))[0];
     expect($calls)->toBe(1)->and($node['props']->contained)->toBeFalse()
         ->and($node['props']->table)->toBe([[
-            'label' => 'Name (1)', 'hiddenHeaderLabel' => true, 'wrapHeader' => true, 'alignment' => 'center', 'width' => '12rem',
+            'label' => 'Name (1)', 'hiddenHeaderLabel' => true, 'wrapHeader' => true, 'alignment' => 'center', 'verticalAlignment' => 'start', 'width' => '12rem',
         ]])->and($node['expressions']->inlineLabel)->toBe(Expression::all()->toArray(''))
         ->and($node['schema'][0]['schema'][0]['hidden'])->toBeTrue();
 

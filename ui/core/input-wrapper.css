@@ -94,6 +94,10 @@
 .fi-input-wrp-actions {
     @apply flex items-center gap-1;
 
+    & > .fi-sc > .fi-sc-item > .fi-sc {
+        @apply flex items-center gap-1;
+    }
+
     .fi-input-wrp-suffix:has(> &:last-child) {
         @apply pe-1;
     }

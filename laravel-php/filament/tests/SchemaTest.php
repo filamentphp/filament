@@ -1,7 +1,6 @@
 <?php
 
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
@@ -15,7 +14,9 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Contracts\HasDisplayItems;
@@ -192,6 +193,7 @@ it('rejects non-boolean expression branches for boolean settings', function (str
             Page::make('dashboard')->content([
                 match ($componentClass) {
                     Action::class => Action::make('help')->url('/help')->{$setting}($expression),
+                    Button::class => Action::make('help')->url('/help')->trigger(Button::make()->{$setting}($expression)),
                     Modal::class => Action::make('details')->modal(Modal::make()->{$setting}($expression)),
                     default => $componentClass::make('Published')->{$setting}($expression),
                 },
@@ -208,7 +210,8 @@ it('rejects non-boolean expression branches for boolean settings', function (str
     [Section::class, 'hidden'],
     [Section::class, 'visible'],
     [Action::class, 'requiresConfirmation'],
-    [Action::class, 'outlined'],
+    [Button::class, 'outlined'],
+    [Button::class, 'hiddenLabel'],
     [Modal::class, 'slideOver'],
     [Modal::class, 'stickyHeader'],
     [Modal::class, 'stickyFooter'],
@@ -246,7 +249,7 @@ it('keeps explicit boolean logic and replaced visibility declarations', function
             ->visible(Expression::switch(Expression::value('chosen'), cases: [['chosen', true]], otherwise: false)),
         Section::make('Replaced')->hidden($text)->visible(static fn (): string => 'yes')->hidden(false),
         Section::make('Callback')->visible(static fn (): string => '0'),
-        Action::make('details')->requiresConfirmation($text)->outlined($text->not())->badge($text)
+        Action::make('details')->requiresConfirmation($text)->trigger(Button::make()->outlined($text->not())->badge($text))
             ->modal(Modal::make()->stickyFooter($text)->stickyFooter(Expression::any($text))->eyebrow($text)),
     ])])->register();
 
@@ -349,7 +352,7 @@ it('snapshots schema configuration without changing component keys', function ()
 it('replaces schema values and callbacks without running replaced callbacks', function (): void {
     Panel::make('admin')->pages([Page::make('layout')->content([
         Section::make('Fixed')->schema(static fn (): never => throw new RuntimeException('Replaced callback'))
-            ->schema(Schema::make()->columns(2)->components([Text::make('Fixed')])),
+            ->schema(Schema::make()->columns()->components([Text::make('Fixed')])),
         Section::make('Dynamic')->schema(Schema::make()->columns(4))
             ->schema(static fn (): Schema => Schema::make()->columns(3)->components([Text::make('Dynamic')])),
     ])])->register();
@@ -359,7 +362,7 @@ it('replaces schema values and callbacks without running replaced callbacks', fu
         ->assertJsonPath('props.page.schema.1.schemaLayout', ['columns' => ['lg' => 3]]);
 });
 
-it('replaces columns, gaps and spans independently and preserves explicit breakpoint values', function (): void {
+it('merges column and span breakpoints independently of gaps', function (): void {
     $columns = ['default' => 1, 'sm' => 2, '2xl' => 4];
     $span = ['sm' => 'full', 'lg' => 1];
     $schema = Schema::make()->columns(3)->gap(false)->columns($columns)->gap();
@@ -373,11 +376,11 @@ it('replaces columns, gaps and spans independently and preserves explicit breakp
     ]))])->register();
 
     $this->get('/admin/layout', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schemaLayout', ['columns' => $columns])
-        ->assertJsonPath('props.page.schema.0.columnSpan', $span)
-        ->assertJsonPath('props.page.schema.0.schemaLayout', ['gap' => 'compact'])
-        ->assertJsonPath('props.page.schema.1.columnSpan', ['default' => 'full'])
-        ->assertJsonMissingPath('props.page.schema.2.columnSpan')
+        ->assertJsonPath('props.page.schemaLayout', ['columns' => ['lg' => 3, ...$columns]])
+        ->assertJsonPath('props.page.schema.0.columnSpan', ['default' => 'full', ...$span])
+        ->assertJsonPath('props.page.schema.0.schemaLayout', ['columns' => ['md' => 2, 'lg' => 1], 'gap' => 'compact'])
+        ->assertJsonPath('props.page.schema.1.columnSpan', ['default' => 'full', 'lg' => 2])
+        ->assertJsonPath('props.page.schema.2.columnSpan', ['default' => 1, 'lg' => 1])
         ->assertJsonMissingPath('props.page.schema.2.schemaLayout');
 });
 
@@ -385,16 +388,16 @@ it('overrides only the configured child layout settings regardless of `schema()`
     $shared = Schema::make()->columns(3)->dense()->components([Text::make('Shared')]);
 
     Panel::make('admin')->pages([Page::make('layout')->content([
-        Section::make('Contact')->columns(4)->columns(['md' => 2])->schema($shared),
+        Section::make('Contact')->columns()->columns(['md' => 2])->schema($shared),
         app(StatusCard::class)->schema(static fn (): Schema => $shared)->gap(false),
         Form::make('reset')->gap(false)->gap()->dense(false)->schema($shared)->columns(2)->columns(1),
         Section::make('Original')->schema(static fn (): Schema => $shared),
     ])])->register();
 
     $this->get('/admin/layout', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.schemaLayout', ['columns' => ['md' => 2], 'gap' => 'compact'])
+        ->assertJsonPath('props.page.schema.0.schemaLayout', ['columns' => ['lg' => 2, 'md' => 2], 'gap' => 'compact'])
         ->assertJsonPath('props.page.schema.1.schemaLayout', ['columns' => ['lg' => 3], 'gap' => 'none'])
-        ->assertJsonMissingPath('props.page.schema.2.schemaLayout')
+        ->assertJsonPath('props.page.schema.2.schemaLayout', ['columns' => ['lg' => 1]])
         ->assertJsonPath('props.page.schema.3.schemaLayout', ['columns' => ['lg' => 3], 'gap' => 'compact']);
 });
 
@@ -437,6 +440,14 @@ it('checks fixed slot keys without evaluating callbacks and injects the owning c
     ]))->toThrow(LogicException::class, '[billing.afterHeader.same]');
 });
 
+it('removes section content with `null` without evaluating its callback', function (string $position): void {
+    $section = Section::make('Billing')->key('billing')
+        ->{$position}(static fn (): never => throw new RuntimeException('Removed slot evaluated'))
+        ->{$position}(null);
+
+    expect($section->getSlots())->toBe([]);
+})->with(['afterHeader', 'footer', 'beforeLabel', 'afterLabel', 'aboveContent', 'belowContent']);
+
 it('rejects invalid slot names', function (string $name): void {
     expect(fn () => Section::make('Billing')->slot($name, []))->toThrow(LogicException::class);
 })->with(['', '1header', 'header.note', '../header', 'héader']);
@@ -457,7 +468,7 @@ it('rejects children and schema callbacks on text without evaluating them', func
     }
 });
 
-it('renders schema button presentations and executes their own actions without a form', function (): void {
+it('renders action triggers and executes their own actions without a form', function (): void {
     $calls = 0;
     Panel::make('admin')->pages([Page::make('dashboard')->content([
         Action::make('refresh')->iconButton()->link()->button()->key('refresh')->modal(Modal::make()->slideOver(static fn (): never => throw new RuntimeException('Replaced callback ran'))->slideOver()->slideOver(false)->heading('Refresh data?'))
@@ -473,14 +484,14 @@ it('renders schema button presentations and executes their own actions without a
     ])])->register();
 
     $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.props.presentation', 'button')
+        ->assertJsonPath('props.page.schema.0.props.trigger', 'button')
         ->assertJsonPath('props.page.schema.0.props.url', null)
         ->assertJsonPath('props.page.schema.0.props.surface', 'modal')
         ->assertJsonPath('props.page.schema.0.surfaces.modal.props.heading', 'Refresh data?')
         ->assertJsonPath('props.page.schema.0.surfaces.modal.props.slideOver', false)
-        ->assertJsonPath('props.page.schema.1.props.presentation', 'link')
+        ->assertJsonPath('props.page.schema.1.props.trigger', 'link')
         ->assertJsonPath('props.page.schema.1.props.action', null)
-        ->assertJsonPath('props.page.schema.2.props.presentation', 'icon')
+        ->assertJsonPath('props.page.schema.2.props.trigger', 'iconButton')
         ->assertJsonPath('props.page.schema.2.props.icon', 'heroicon-arrow-top-right-on-square');
     expect($calls)->toBe(0);
     $this->postJson('/admin/dashboard', ['component' => 'refresh', 'method' => 'action', 'state' => (object) []])
@@ -597,7 +608,7 @@ it('keeps confirmation conditions independent when replacing or sharing a modal'
         ->and($save['expressions']['requiresConfirmation'])->toBe(['eq' => [['state' => 'status'], ['value' => 'Published']]])
         ->and($save['surfaces']['modal']['props'])->toMatchArray(['heading' => 'Save?', 'description' => 'Save changes', 'slideOver' => true, 'submitActionLabel' => 'Save', 'cancelActionLabel' => 'Back'])
         ->and($save['surfaces']['modal']['content']['schema'][0]['schema'][0]['key'])->toBe('footer.help')
-        ->and($save['surfaces']['modal']['content']['schema'][0]['schema'][1]['props']['presentation'])->toBe('link');
+        ->and($save['surfaces']['modal']['content']['schema'][0]['schema'][1]['props']['trigger'])->toBe('link');
     $response->assertJsonPath('props.page.schema.0.schema.2.props.requiresConfirmation', true)
         ->assertJsonPath('props.page.schema.0.schema.2.surfaces.modal.props.heading', 'Continue?')
         ->assertJsonPath('props.page.schema.0.schema.2.surfaces.modal.props.slideOver', false)

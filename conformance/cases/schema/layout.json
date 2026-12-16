@@ -40,7 +40,10 @@
                                 {
                                     "type": "form",
                                     "key": "layout",
-                                    "columnSpan": { "default": "full" },
+                                    "columnSpan": {
+                                        "default": "full",
+                                        "lg": 2
+                                    },
                                     "schemaLayout": {
                                         "columns": { "md": 2 },
                                         "gap": "none"
@@ -82,7 +85,10 @@
                                                     "$etc": true,
                                                     "type": "text-input",
                                                     "key": "layout.details.first",
-                                                    "columnSpan": { "lg": 2 },
+                                                    "columnSpan": {
+                                                        "default": 1,
+                                                        "lg": 2
+                                                    },
                                                     "props": {
                                                         "$etc": true,
                                                         "name": "first"
@@ -180,7 +186,7 @@
                                     "$etc": true,
                                     "type": "text-input",
                                     "key": "layout.details.first",
-                                    "columnSpan": { "lg": 2 },
+                                    "columnSpan": { "default": 1, "lg": 2 },
                                     "props": { "$etc": true, "name": "first" }
                                 },
                                 {
@@ -201,7 +207,7 @@
                 "path": "/admin/schema-layout",
                 "json": {
                     "component": "layout.contacts",
-                    "method": "duplicate",
+                    "method": "clone",
                     "arguments": { "item": "i1" },
                     "state": {
                         "mode": "wide",

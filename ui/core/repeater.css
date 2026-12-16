@@ -2,19 +2,75 @@
     @apply gap-fi-action;
 }
 
-.fi-fo-repeater-items {
-    @apply gap-fi-group grid;
+.fi-fo-repeater-actions {
+    @apply gap-fi-action flex;
+}
 
-    /* The items are in a schema, whose wrapper lays them out. */
-    & > .fi-sc {
-        @apply gap-fi-group;
+/* The items reuse the schema grid (`.fi-sc`), so `grid()` sets its columns; without it, items stack. */
+.fi-sc.fi-fo-repeater-items {
+    @apply gap-fi-group items-start;
+
+    /* Labels and buttons between items span the whole row. */
+    &
+        > :is(
+            .fi-fo-repeater-add-between-items-ctn,
+            .fi-fo-repeater-label-between-items-ctn
+        ) {
+        grid-column: 1 / -1;
     }
 }
 
 .fi-fo-repeater-item {
-    @apply gap-fi-group rounded-fi-surface p-fi-group grid;
+    @apply rounded-fi-surface grid min-w-0;
 
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    background: var(--fi-surface-bg, transparent);
+
+    &[data-moving] {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        box-shadow: 0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+    }
+
+    &[data-dragging]:not([data-drag-preview]) {
+        @apply isolate;
+
+        opacity: var(--fi-opacity-disabled);
+    }
+}
+
+.fi-fo-repeater-item-header {
+    @apply gap-fi-action px-fi-group flex min-w-0 items-center py-3;
+
+    & > .fi-fo-repeater-item-header-end-actions {
+        @apply ms-auto;
+    }
+}
+
+.fi-fo-repeater[data-collapsible] .fi-fo-repeater-item-header {
+    @apply cursor-pointer select-none;
+}
+
+.fi-fo-repeater-item-header-label {
+    @apply text-fi-label text-fi-body m-0 min-w-0;
+
+    font-weight: var(--font-weight-medium, 500);
+
+    &[data-truncated] {
+        @apply truncate;
+    }
+}
+
+.fi-fo-repeater-item-content {
+    @apply p-fi-group grid;
+
+    &[hidden] {
+        @apply hidden;
+    }
+}
+
+.fi-fo-repeater-item[data-has-header] > .fi-fo-repeater-item-content {
+    border-block-start: var(--fi-border-width) solid
+        var(--fi-surface-ring-color);
 }
 
 /* Keep the field readable when the actions need their own line. */
@@ -23,24 +79,33 @@
 
     outline: none;
 
-    & > .fi-sc {
-        @apply min-w-0 flex-1 basis-64;
+    & > .fi-fo-repeater-item-content {
+        @apply min-w-0 flex-1 basis-64 p-0;
     }
 
     /* Level with the control, even when a message shows under it. */
     & > .fi-fo-repeater-item-actions {
-        @apply ms-auto max-w-full flex-wrap items-center;
+        @apply max-w-full flex-wrap items-center;
 
         min-height: var(--fi-control-min-height);
     }
 
-    & > .fi-sc > .fi-sc-item > * > .fi-fo-field-label-col {
+    &
+        > .fi-fo-repeater-item-content
+        > .fi-sc
+        > .fi-sc-item
+        > *
+        > .fi-fo-field-label-col {
         @apply sr-only;
     }
 }
 
 .fi-fo-repeater-item-actions {
-    @apply gap-fi-action flex flex-wrap items-center justify-end;
+    @apply gap-fi-action flex flex-wrap items-center;
+
+    & > .fi-fo-repeater-item-header-end-actions {
+        @apply ms-auto;
+    }
 
     & > .fi-sc {
         @apply block;
@@ -51,30 +116,106 @@
     }
 }
 
+/* Item header buttons are borderless icons, so the header stays quiet. */
+.fi-fo-repeater-item-header .fi-fo-repeater-item-action.fi-btn-outlined {
+    box-shadow: none;
+}
+
+/* Drag and drop keeps the move buttons for screen reader users. */
+.fi-fo-repeater-item-header-start-actions,
+.fi-fo-repeater-item-header-end-actions {
+    @apply gap-fi-action flex items-center;
+
+    & > .fi-sc {
+        @apply block;
+
+        & > .fi-sc-item > .fi-sc {
+            @apply block;
+        }
+    }
+}
+
+.fi-fo-repeater-item-hidden-action {
+    @apply sr-only;
+}
+
+.fi-fo-repeater-item-handle {
+    @apply text-fi-muted rounded-fi inline-flex min-h-8 min-w-8 cursor-grab touch-none appearance-none items-center justify-center border-0 bg-transparent p-0 select-none;
+
+    &:hover {
+        @apply bg-fi-hover text-fi-text;
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+    }
+
+    &:active {
+        @apply cursor-grabbing;
+    }
+
+    &:disabled {
+        @apply cursor-not-allowed;
+
+        opacity: var(--fi-opacity-disabled);
+    }
+}
+
 .fi-repeatable-table-actions > .fi-fo-repeater-item-actions {
+    @apply justify-end;
+
     min-height: var(--fi-control-min-height);
 
     @container fi-repeatable (width >= 36rem) {
-        @apply w-max whitespace-nowrap;
+        @apply w-max flex-nowrap whitespace-nowrap;
     }
+}
 
-    @container fi-repeatable (36rem <= width < 46rem) {
-        @apply max-w-40;
+.fi-fo-repeater[data-compact] .fi-repeatable-table > table {
+    & > thead > tr > th,
+    & > tbody > tr > td {
+        @apply px-2 py-1;
     }
 }
 
 .fi-fo-repeater-add {
-    @apply flex;
+    @apply flex justify-center;
 
-    &[data-align='center'] {
-        @apply justify-center;
+    &[data-align='start'],
+    &[data-align='left'] {
+        @apply justify-start;
     }
 
-    &[data-align='end'] {
+    &[data-align='end'],
+    &[data-align='right'] {
         @apply justify-end;
     }
 }
 
-.fi-fo-repeater-add-between {
-    @apply flex justify-center;
+.fi-fo-repeater-add-between-items-ctn {
+    @apply flex w-full justify-center;
+}
+
+.fi-fo-repeater-label-between-items-ctn {
+    @apply flex items-center;
+}
+
+.fi-fo-repeater-label-between-items-divider-before {
+    @apply w-3 shrink-0;
+
+    border-block-start: var(--fi-border-width) solid
+        var(--fi-surface-ring-color);
+}
+
+.fi-fo-repeater-label-between-items {
+    @apply text-fi-muted text-fi-body shrink-0 px-1;
+
+    font-weight: var(--font-weight-medium, 500);
+}
+
+.fi-fo-repeater-label-between-items-divider-after {
+    @apply flex-1;
+
+    border-block-start: var(--fi-border-width) solid
+        var(--fi-surface-ring-color);
 }

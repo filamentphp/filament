@@ -7,7 +7,8 @@ use laravel::validation::Rule;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::expression::{Expression, Node};
+use crate::actions::Action;
+use crate::expression::{Expression, Node, Operand};
 use crate::forms::{CallbackFuture, FormState, relative};
 use crate::schemas::Component;
 use crate::{Context, Heroicon};
@@ -157,6 +158,20 @@ impl<T: Clone + DeserializeOwned + Send + 'static> Prop<T> {
 }
 
 impl Prop<String> {
+    pub(crate) fn is_blank(&self) -> Prop<bool> {
+        match &self.0 {
+            Inner::Fixed(text) => Prop::fixed(text.trim().is_empty()),
+            Inner::Expression(node, _) => Operand(node.clone()).is_blank().into(),
+            Inner::Using(callback) => {
+                let callback = Arc::clone(callback);
+                Prop::from(move |context| {
+                    let text = callback(context);
+                    async move { Ok(text.await?.trim().is_empty()) }
+                })
+            }
+        }
+    }
+
     /// Keep a label in its owner's scope when rendering it on a descendant.
     pub(crate) async fn scoped(&self, context: &Context) -> laravel::Result<Self> {
         match &self.0 {
@@ -365,6 +380,18 @@ impl<C: Into<Component>> From<Vec<C>> for Prop<Vec<Component>> {
 impl<C: Into<Component>, const N: usize> From<[C; N]> for Prop<Vec<Component>> {
     fn from(components: [C; N]) -> Self {
         Self::fixed(components.into_iter().map(Into::into).collect())
+    }
+}
+
+impl From<Vec<Action>> for Prop<Vec<Action>> {
+    fn from(actions: Vec<Action>) -> Self {
+        Self::fixed(actions)
+    }
+}
+
+impl<const N: usize> From<[Action; N]> for Prop<Vec<Action>> {
+    fn from(actions: [Action; N]) -> Self {
+        Self::fixed(actions.into())
     }
 }
 

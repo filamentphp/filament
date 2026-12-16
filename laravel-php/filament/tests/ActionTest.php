@@ -2,7 +2,6 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\Modal;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
@@ -17,9 +16,19 @@ use Filament\IconSize;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Badge;
+use Filament\Schemas\Components\Button;
+use Filament\Schemas\Components\Dropdown;
+use Filament\Schemas\Components\DropdownItem;
+use Filament\Schemas\Components\IconButton;
+use Filament\Schemas\Components\Link;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Trigger;
 use Filament\Schemas\Method;
+use Filament\SlideOverPosition;
+use Filament\Width;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
@@ -38,17 +47,18 @@ it('renders nested action groups and keeps submitter defaults separate from open
         ActionGroup::make('tools')->color('primary')->actions([
             ActionGroup::make('more')->buttonGroup()->actions(static fn (): array => [
                 Action::make('invite')->arguments(['source' => 'teams'])->openFromUrl()
-                    ->icon('heroicon-plus')->iconPosition('after')->size('sm')->outlined()->labeledFrom('md')
-                    ->badge(static fn (): string => 'New')->tooltip('Add member')->keyBindings(['ctrl+i'])
+                    ->icon('heroicon-plus')
+                    ->trigger(static fn (DropdownItem $item): DropdownItem => $item->badge(static fn (): string => 'New')->tooltip('Add member'))
+                    ->keyBindings(['ctrl+i'])
                     ->extraAttributes(['data-testid' => 'invite'])->successNotificationTitle('Prepared')
                     ->failureNotificationTitle('Failed')->successRedirectUrl('/')
                     ->schema([TextInput::make('email')])->action(static fn (array $arguments): array => $arguments)
-                    ->modal(Modal::make()->width('lg')->alignment(static fn (): Alignment => Alignment::Center)->slideOverPosition('start')
+                    ->modal(Modal::make()->width(static fn (): Width => Width::FiveExtraLarge)->alignment(static fn (): Alignment => Alignment::Center)->slideOverPosition(static fn (): SlideOverPosition => SlideOverPosition::Start)
                         ->stickyFooter()->stickyHeader()->closeByClickingAway(false)->closeByEscaping(false)
                         ->autofocus(false)->icon('heroicon-plus')->eyebrow('Team access')->closeButton()
                         ->extraFooterActions([Action::make('another')->submit()->arguments(['another' => true])->resetFormAfterSubmit()])),
             ]),
-            Action::make('guide')->url('/')->openUrlInNewTab()->postToUrl()->badge('Old')->badge(null),
+            Action::make('guide')->url('/')->openUrlInNewTab()->postToUrl()->trigger(static fn (DropdownItem $item): DropdownItem => $item->badge('Old')->badge(null)),
         ]),
     ])])->register();
 
@@ -60,12 +70,12 @@ it('renders nested action groups and keeps submitter defaults separate from open
         ->and($group['schema'][1]['props'])->toMatchArray(['openUrlInNewTab' => true, 'postToUrl' => true])->not->toHaveKey('badge')
         ->and($invite['key'])->toBe('tools.more.invite')
         ->and($invite['props'])->toMatchArray([
-            'arguments' => ['source' => 'teams'], 'openFromUrl' => true, 'iconPosition' => 'after', 'size' => 'sm',
-            'outlined' => true, 'labeledFrom' => 'md', 'badge' => 'New', 'tooltip' => 'Add member', 'keyBindings' => ['ctrl+i'],
+            'arguments' => ['source' => 'teams'], 'openFromUrl' => true, 'trigger' => 'dropdownItem',
+            'badge' => 'New', 'tooltip' => 'Add member', 'keyBindings' => ['ctrl+i'],
             'extraAttributes' => ['data-testid' => 'invite'], 'successNotificationTitle' => 'Prepared',
             'failureNotificationTitle' => 'Failed', 'successRedirectUrl' => '/',
         ])->and($invite['surfaces']['modal']['props'])->toMatchArray([
-            'width' => 'lg', 'alignment' => 'center', 'slideOverPosition' => 'start', 'stickyHeader' => true, 'stickyFooter' => true,
+            'width' => '5xl', 'alignment' => 'center', 'slideOverPosition' => 'start', 'stickyHeader' => true, 'stickyFooter' => true,
             'closeByClickingAway' => false, 'closeByEscaping' => false, 'autofocus' => false, 'icon' => 'heroicon-plus', 'eyebrow' => 'Team access', 'closeButton' => true,
         ]);
 
@@ -100,12 +110,57 @@ it('resolves string-backed icons on actions, groups and dialogs', function (): v
 it('rejects trigger sizes and breakpoints the UI cannot draw, including expression results', function (): void {
     $context = app(Context::class);
 
-    expect(fn () => Action::make('filter')->icon('heroicon-funnel')->iconSize(IconSize::ExtraLarge)->getProps($context))
-        ->toThrow(LogicException::class, 'Unsupported action icon size')
-        ->and(fn () => Action::make('filter')->labeledFrom(Expression::when(Expression::state('compact')->is(true), then: 'tablet', otherwise: 'md'))->getProps($context))
+    expect(fn () => Action::make('filter')->icon('heroicon-funnel')->trigger(Button::make()->iconSize(IconSize::ExtraLarge))->getProps($context))
+        ->toThrow(LogicException::class, 'Unsupported trigger icon size')
+        ->and(fn () => Action::make('filter')->trigger(Button::make()->labeledFrom(Expression::when(Expression::state('compact')->is(true), then: 'tablet', otherwise: 'md')))->getProps($context))
         ->toThrow(LogicException::class, "Unsupported breakpoint ['tablet']")
-        ->and(fn () => Action::make('filter')->size('huge')->getProps($context))
+        ->and(fn () => Action::make('filter')->trigger(Link::make()->size('huge'))->getProps($context))
         ->toThrow(LogicException::class, 'Unsupported size');
+});
+
+it('rejects dropdown placements and heights the browser cannot apply safely', function (): void {
+    $context = app(Context::class);
+    $group = static fn (): ActionGroup => ActionGroup::make('tools')->actions([Action::make('help')->url('/help')]);
+
+    expect(fn () => $group()->dropdown(Dropdown::make()->placement('middle'))->getProps($context))
+        ->toThrow(LogicException::class, 'Unsupported dropdown placement')
+        ->and(fn () => $group()->dropdown(static fn (Dropdown $dropdown): Dropdown => $dropdown->maxHeight('1px; background: red'))->getProps($context))
+        ->toThrow(LogicException::class, 'Unsupported dropdown max height')
+        ->and($group()->dropdown(static fn (Dropdown $dropdown): Dropdown => $dropdown->autoPlacement())->dropdown(static fn (Dropdown $dropdown): Dropdown => $dropdown->maxHeight('50vh'))->getProps($context))
+        ->toMatchArray(['trigger' => 'iconButton', 'dropdownPlacement' => 'auto', 'dropdownMaxHeight' => '50vh']);
+});
+
+it('resolves an explicit trigger over a slot default regardless of order, then applies trigger callbacks in order', function (): void {
+    $context = app(Context::class);
+    $action = static fn (): Action => Action::make('edit')->icon('heroicon-pencil');
+
+    expect($action()->getProps($context))->toMatchArray(['trigger' => 'button'])->not->toHaveKey('size')
+        ->and($action()->link()->defaultTrigger(IconButton::make()->size('sm'))->getProps($context))->toMatchArray(['trigger' => 'link'])->not->toHaveKey('size')
+        ->and($action()->defaultTrigger(Link::make()->size('sm'))->getProps($context))->toMatchArray(['trigger' => 'link', 'size' => 'sm'])
+        ->and($action()->trigger(static fn (Trigger $trigger): Trigger => $trigger->tooltip('First'))->defaultTrigger(Link::make()->size('sm'))
+            ->trigger(static fn (Link $link): Link => $link->tooltip('Second')->size('lg'))->getProps($context))
+        ->toMatchArray(['trigger' => 'link', 'size' => 'lg', 'tooltip' => 'Second'])
+        ->and($action()->trigger(static fn (Trigger $trigger): Trigger => $trigger->tooltip('Dropped'))->badge()->trigger(Badge::make())->getProps($context))
+        ->not->toHaveKey('tooltip')
+        ->and(ActionGroup::make('more')->actions([$action()])->getProps($context))->toMatchArray(['trigger' => 'iconButton'])
+        ->and(ActionGroup::make('more')->actions([$action()->link()->trigger(static fn (Trigger $trigger): Trigger => $trigger->tooltip('Edit it'))])
+            ->getSchema($context)->getComponents()[0]->getProps($context))
+        ->toMatchArray(['trigger' => 'dropdownItem', 'tooltip' => 'Edit it'])
+        ->and(ActionGroup::make('row')->buttonGroup()->actions([$action()->link()])->getSchema($context)->getComponents()[0]->getProps($context))
+        ->toMatchArray(['trigger' => 'link'])
+        ->and(fn () => $action()->trigger(DropdownItem::make())->getProps($context))
+        ->toThrow(LogicException::class, 'A dropdown item trigger must be in an action group');
+
+    $firstChild = static fn (ActionGroup $group): array => $group->getSchema($context)->getComponents()[0]->getProps($context);
+
+    expect($firstChild(ActionGroup::make('row')->dropdown(false)->actions([$action()->link()])))->toMatchArray(['trigger' => 'link'])
+        ->and(ActionGroup::make('row')->dropdown(false)->getProps($context))->toMatchArray(['dropdown' => false])
+        ->and($firstChild(ActionGroup::make('more')->actions([ActionGroup::make('row')->buttonGroup()->dropdown(false)->actions([$action()->link()])])
+            ->getSchema($context)->getComponents()[0]))->toMatchArray(['trigger' => 'dropdownItem'])
+        ->and(ActionGroup::make('more')->dropdown(false)->dropdown(static fn ($dropdown) => $dropdown->width('xs'))->getProps($context))
+        ->toMatchArray(['dropdownWidth' => 'xs'])->not->toHaveKey('dropdown')
+        ->and(fn () => $action()->badge('3'))
+        ->toThrow(LogicException::class, 'takes no arguments');
 });
 
 it('leaves `url()` and `close()` settings replaceable by later calls', function (): void {
@@ -142,6 +197,20 @@ it('rejects `schema()` on an action group in favor of `actions()`', function ():
     expect(fn () => ActionGroup::make('tools')->schema([Action::make('invite')]))
         ->toThrow(LogicException::class, 'with `actions()`, not `schema()`');
 });
+
+it('rejects layout and state settings on actions and groups', function (string $class): void {
+    $trigger = $class::make('tools');
+    $unused = static fn (): never => throw new RuntimeException('Unexpected callback');
+
+    expect(fn () => $trigger->columns(2))->toThrow(LogicException::class)
+        ->and(fn () => $trigger->gap(false))->toThrow(LogicException::class)
+        ->and(fn () => $trigger->dense(false))->toThrow(LogicException::class)
+        ->and(fn () => $trigger->slot('footer', $unused))->toThrow(LogicException::class)
+        ->and(fn () => $trigger->statePath('details'))->toThrow(LogicException::class)
+        ->and(fn () => $trigger->afterStateUpdated($unused))->toThrow(LogicException::class)
+        ->and(fn () => $trigger->clearAfterStateUpdatedHooks())->toThrow(LogicException::class)
+        ->and(fn () => $trigger->relationship('details', $unused, $unused))->toThrow(LogicException::class);
+})->with([Action::class, ActionGroup::class]);
 
 it('authorizes actions even with browser visibility and checks access again before mounting', function (): void {
     Gate::define('invite', static fn (?object $user): bool => false);
@@ -375,6 +444,23 @@ it('checks fixed footer form targets without evaluating dynamic schemas', functi
     Schema::validate([Action::make('edit')->modal(Modal::make()->schema([
         Section::make('Details')->key('details')->schema(static fn (): never => throw new RuntimeException('Unexpected evaluation')),
     ])->footerActions([$review->parentForm('details.editor')]))]);
+});
+
+it('reads the group subject and enclosing state in a grouped action', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Form::make('settings')->schema([
+            Section::make('Details')->statePath('details')->schema([
+                TextInput::make('title'),
+                ActionGroup::make('tools')->subject(['name' => 'Team'])->actions([
+                    Action::make('review')->action(static fn (array $subject, Get $get): array => [$subject['name'], $get('title')]),
+                ]),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings.tools.review', 'method' => 'action', 'state' => ['details.title' => 'Draft'],
+    ])->assertOk()->assertJsonPath('result', ['Team', 'Draft']);
 });
 
 it('rejects a replacement writer when a pending field hook changes the validation requirement', function (): void {

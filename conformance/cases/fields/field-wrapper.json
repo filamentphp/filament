@@ -82,6 +82,14 @@
                                                                 "$etc": true,
                                                                 "content": "More"
                                                             }
+                                                        },
+                                                        {
+                                                            "$etc": true,
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "trigger": "link",
+                                                                "size": "sm"
+                                                            }
                                                         }
                                                     ]
                                                 },
@@ -114,7 +122,8 @@
                                                             "key": "wrapper.name.@hintActions.fill",
                                                             "props": {
                                                                 "$etc": true,
-                                                                "label": "Fill"
+                                                                "label": "Fill",
+                                                                "trigger": "button"
                                                             }
                                                         },
                                                         {
@@ -122,7 +131,9 @@
                                                             "key": "wrapper.name.@hintActions.clear",
                                                             "props": {
                                                                 "$etc": true,
-                                                                "label": "Clear"
+                                                                "label": "Clear",
+                                                                "trigger": "link",
+                                                                "size": "sm"
                                                             }
                                                         }
                                                     ]
@@ -131,7 +142,80 @@
                                         },
                                         {
                                             "$etc": true,
-                                            "key": "wrapper.status"
+                                            "key": "wrapper.status",
+                                            "props": {
+                                                "$etc": true,
+                                                "inlinePrefix": true
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "props": {
+                                                        "slot": "prefixActions"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "wrapper.status.@prefixActions.inspect",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "trigger": "iconButton",
+                                                                "size": "sm"
+                                                            }
+                                                        },
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "wrapper.status.@prefixActions.check",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "label": "Check draft",
+                                                                "trigger": "iconButton",
+                                                                "size": "sm"
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "props": {
+                                                        "slot": "suffixActions"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "wrapper.status.@suffixActions.reset",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "trigger": "iconButton",
+                                                                "size": "sm"
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "wrapper.category",
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "props": {
+                                                        "slot": "suffixActions"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "wrapper.category.@suffixActions.add",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "trigger": "iconButton",
+                                                                "size": "sm"
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
                                         }
                                     ]
                                 },
@@ -146,6 +230,51 @@
                                         }
                                     },
                                     "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": { "slot": "aboveContent" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "link",
+                                                        "size": "sm"
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "action-group",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "iconButton",
+                                                        "size": "sm"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "trigger": "dropdownItem"
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "props": { "slot": "footer" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "button"
+                                                    }
+                                                }
+                                            ]
+                                        },
                                         {
                                             "$etc": true,
                                             "type": "text",
@@ -173,6 +302,25 @@
                         }
                     }
                 }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/field-wrapper",
+                "json": {
+                    "component": "wrapper.status.@suffixActions.reset",
+                    "method": "action",
+                    "state": {
+                        "name": "Ada",
+                        "status": "draft",
+                        "category": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "result": "Reset" }
             }
         }
     ]

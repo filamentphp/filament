@@ -4,7 +4,7 @@ title: Text input
 
 ## Introduction
 
-The text input allows you to interact with a string. It submits `null` when empty, so use a pointer for optional text in your submit handler's input type:
+The text input allows you to interact with a string. It submits `null` when empty, so decode optional text into a pointer:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -19,7 +19,7 @@ type settings struct {
 }
 ```
 
-See [forms](01-overview.md) for filling, submitting, visibility, labels and callbacks.
+See [forms](overview) for filling, submitting, visibility, labels and callbacks.
 
 ## Setting the HTML input type
 
@@ -37,7 +37,7 @@ forms.NewTextInput("support_email").
 	// URL()
 ```
 
-Email and HTTP/HTTPS URLs use the same `email` and `url` rules as your app's own validation. [Numeric and integer inputs](#accepting-numbers) hold a number instead of text.
+[Numeric and integer inputs](#accepting-numbers) hold a number instead of text.
 
 You may instead use the `Type()` method, with one of `forms.InputTypeText` (the default), `forms.InputTypeEmail`, `forms.InputTypePassword`, `forms.InputTypeTel`, `forms.InputTypeURL`, `forms.InputTypeNumeric` or `forms.InputTypeInteger`:
 
@@ -55,8 +55,6 @@ forms.NewTextInput("contact").
 
 The `Email()`, `Numeric()`, `Integer()`, `Password()`, `Tel()` and `URL()` shortcuts take no arguments. Use `Type()` for a type that changes.
 
-Switching between text and numbers converts the existing value. Invalid decimal text stays editable.
-
 ## Setting the HTML input mode
 
 You may set the [`inputmode` attribute](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/input#inputmode) of the input using the `InputMode()` method:
@@ -67,8 +65,6 @@ import "github.com/filamentphp/filament-laravel-go/forms"
 forms.NewTextInput("verification_code").
 	InputMode("numeric")
 ```
-
-Without one, numeric and integer inputs choose a number keyboard that suits their step and minimum value.
 
 <DynamicSetting language="go" methods="InputMode()" expressions="browser" />
 
@@ -83,7 +79,7 @@ forms.NewTextInput("quantity").
 	Integer()
 ```
 
-A numeric input submits its number as decimal text, such as `"19.99"`. An integer input submits an `int64`. Either submits `nil` when empty, so optional values need pointers:
+A numeric input submits decimal text, such as `"19.99"`. An integer input submits an `int64`:
 
 ```go
 type product struct {
@@ -93,9 +89,11 @@ type product struct {
 }
 ```
 
-Decode a numeric value into a `string`, or into a decimal type such as `decimal.Decimal` from `github.com/shopspring/decimal`. To store it as a float, convert it in [`SubmitUsing()`](01-overview.md#changing-a-fields-submitted-value).
+Decode a numeric value into a `string`, or into a decimal type such as `decimal.Decimal` from `github.com/shopspring/decimal`. To store it as a float, convert it in [`SubmitUsing()`](overview#changing-a-fields-submitted-value).
 
-The browser holds the value as a JavaScript number. Filament rejects a numeric value whose shortest decimal representation has more than 15 significant digits and an integer beyond ±9007199254740991, so don't use a numeric input when you need arbitrary-precision decimal text. A numeric value submits as the shortest text that reads back as its number, so `19.90` submits `"19.9"`.
+The browser holds the value as a JavaScript number, so a numeric value may have up to 15 significant digits and an integer may be up to ±9007199254740991. Trailing zeros are dropped, so `19.90` submits `"19.9"`.
+
+[`ValidationMessages()`](validation#validation-messages) replaces these checks' messages by rule name, such as `numeric`, `multiple_of` or `significant_digits`.
 
 ## Setting the numeric step
 
@@ -110,7 +108,9 @@ forms.NewTextInput("price").
 	Step(0.01)
 ```
 
-With a step, the input has buttons and arrow keys that step the value up and down, a typed number snaps to the nearest step when the user leaves the input, and Filament validates that the value lands on a step, counted from `MinValue()`, or from 0 without one. Without a step, a numeric input accepts any decimal and has no step buttons, and an integer input steps by `1`. A step that isn't positive removes it.
+The input gets step buttons, and Filament validates that the value lands on a step, counted from `MinValue()` or 0. A step that isn't positive removes it.
+
+If stepping would require more than 15 digits, Filament hides the step buttons so you can edit the value without rounding it.
 
 <DynamicSetting language="go" methods="Step()" expressions="browser" />
 
@@ -130,7 +130,7 @@ forms.NewTextInput("password").
 
 ### Autocompleting text with a datalist
 
-You may suggest values as the user types using the `Datalist()` method. An empty list suggests nothing:
+You may suggest values as the user types using the `Datalist()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -139,9 +139,9 @@ forms.NewTextInput("manufacturer").
 	Datalist([]string{"BMW", "Ford", "Mercedes-Benz", "Porsche", "Toyota", "Volkswagen"})
 ```
 
-Suggestions don't limit the value: the user can still type anything, and Filament doesn't validate the value against them. Use a [select](03-select.md) if the value must be one of a list. The whole list is sent to the browser, so only include values the user may see.
+The user may still type any value, so use a [select](select) if it must be one of a list. The whole list is sent to the browser, so only include values the user may see.
 
-Browsers decide how suggestions look and which of them match, and password inputs show none. Some screen reader and browser pairs, such as NVDA with Firefox, don't announce them, so use a placeholder or helper text to tell users what to type.
+Some screen readers don't announce suggestions, so tell users what to type with a placeholder or helper text.
 
 <DynamicSetting language="go" methods="Datalist()" expressions="browser" />
 
@@ -160,7 +160,7 @@ forms.NewTextInput("name").
 
 ## Setting a placeholder
 
-You may show text while the input is empty using the `Placeholder()` method. Empty text removes it:
+You may show text while the input is empty using the `Placeholder()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -231,6 +231,29 @@ forms.NewTextInput("domain").
 
 <DynamicSetting language="go" methods="PrefixIconColor() SuffixIconColor()" expressions="browser" />
 
+### Using actions as affixes
+
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
+Suffix actions appear in the order you add them, before the built-in password reveal, copy and number step buttons.
+
+Use `PrefixAction()` or `SuffixAction()` to place an [action](../actions/overview) before or after the input. Each call adds another action. Use `PrefixActions()` or `SuffixActions()` to add several at once:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewTextInput("sku").
+	SuffixAction(actions.NewAction("viewProducts").
+		Icon(filament.HeroiconMagnifyingGlass).
+		URL("/admin/products"))
+```
+
+<DynamicSetting language="go" methods="PrefixActions() SuffixActions()" expressions="none" />
+
 ## Revealable password inputs
 
 When using `Password()`, you can also make the input `Revealable()`, so that the user can see a plain text version of the password they're typing by clicking a button:
@@ -243,7 +266,7 @@ forms.NewTextInput("password").
 	Revealable(true)
 ```
 
-Masking doesn't protect a value sent to the browser: leave existing passwords out of the fill and hash new ones in your submit handler or with the field's `SubmitUsing()`.
+The browser receives the value even while it's masked, so don't fill existing passwords, and hash new ones in your submit handler or `SubmitUsing()`.
 
 <DynamicSetting language="go" methods="Revealable()" expressions="browser" />
 
@@ -261,7 +284,7 @@ forms.NewTextInput("api_key").
 	CopyMessageDuration(1500)
 ```
 
-The message defaults to "Copied" and shows for 2000 milliseconds, and is announced to assistive technology. The button copies the displayed text, including unsaved edits, without the prefix or suffix. Disabled inputs can't be copied, and a password must be revealed first. Each setter replaces only its own setting.
+The button copies the text in the input, without its affixes. A password must be revealed first.
 
 <DynamicSetting language="go" methods="Copyable() CopyMessage() CopyMessageDuration()" expressions="browser" />
 
@@ -285,7 +308,7 @@ Trimming applies to validation and the submitted value, without changing the bro
 
 ## Making the field read-only
 
-Not to be confused with [disabling the field](01-overview.md#disabling-a-field), you may make the field "read-only" using the `ReadOnly()` method:
+Not to be confused with [disabling the field](overview#disabling-a-field), you may make the field "read-only" using the `ReadOnly()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -294,17 +317,17 @@ forms.NewTextInput("reference").
 	ReadOnly(true)
 ```
 
-A read-only field is still focusable and can be copied, has no disabled styling, and is still submitted, so the browser can change its value. Use [`Submitted(false)`](01-overview.md#leaving-a-field-out-of-the-submission) to leave it out.
+A read-only field is still focusable and submitted, so the browser can change its value. Use [`Submitted(false)`](overview#leaving-a-field-out-of-the-submission) to leave it out.
 
 <DynamicSetting language="go" methods="ReadOnly()" expressions="browser" />
 
 ## Text input validation
 
-As well as the rules in [validating fields](01-overview.md#validating-fields), the value must be text, or a number for a numeric or integer input, and a required text input fails when its value is empty or only whitespace. There are additional rules that are specific to text inputs.
+As well as all rules listed in [validating fields](overview#validating-fields), there are additional rules that are specific to text inputs.
 
 ### Length validation
 
-You may limit the length of the input by setting the `MinLength()` and `MaxLength()` methods. They're validated when the form submits, and the maximum also stops the user typing past it:
+You may limit the length of the input by setting the `MinLength()` and `MaxLength()` methods. The maximum also stops the user typing past it:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -340,13 +363,13 @@ forms.NewTextInput("quantity").
 	MaxValue(100)
 ```
 
-On an integer input, or a numeric input with a step, the step buttons stop at them, and a typed number outside them moves to the nearest one when the user leaves the input. A callback returns a `*float64`, or `nil` for no limit.
+A callback returns a `*float64`, or `nil` for no limit.
 
 <DynamicSetting language="go" methods="MinValue() MaxValue()" expressions="browser" />
 
 ### Phone number validation
 
-When using a `Tel()` field, the value will be validated using `forms.DefaultTelRegex`, `^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$`. This checks syntax, not whether the number exists.
+When using a `Tel()` field, the value will be validated using `forms.DefaultTelRegex`, `^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$`.
 
 If you wish to change that, then you can use the `TelRegex()` method, with [RE2 syntax](https://pkg.go.dev/regexp/syntax):
 

@@ -1,0 +1,68 @@
+---
+title: Layouts
+---
+
+## Introduction
+
+Schemas arrange their components in a responsive grid. You may set the [columns](#grid-system) of a component, how many columns each child [spans](#grid-column-spans), and the [spacing](#controlling-spacing-between-components) between them.
+
+## Grid system
+
+Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `columns()`. With `columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+
+Section::make('Address')
+    ->columns(2)
+    ->dense()
+    ->schema([
+        TextInput::make('city'),
+        TextInput::make('country'),
+    ]);
+```
+
+Calling `columns()` without an argument is the same as calling `columns(2)`.
+
+Nested schemas and named slots have their own layouts. On a repeater, `columns()` arranges the fields inside each item, not the items.
+
+To set a page's layout, or reuse one, set `columns()` and `gap()` on a `Filament\Schema`, such as `Schema::make()->columns(2)->components([...])`, and pass it to `content()` or `schema()`. A schema doesn't add a key or state path, and it inherits its [subject](../forms/subjects) unless you set `subject()` on it.
+
+A setting on the component overrides the same setting on its `Schema`, so `columns(1)` on a section forces one column but keeps the schema's gap.
+
+### Grid column spans
+
+To set how many columns a component spans in its parent, use `columnSpan()`. `columns()` and `columnSpan()` also accept breakpoints, so this form has one column by default, two from 48rem and four from 80rem:
+
+```php
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+
+Form::make('contact')
+    ->columns(['md' => 2, 'xl' => 4])
+    ->dense()
+    ->schema([
+        TextInput::make('first_name'),
+        TextInput::make('last_name'),
+        TextInput::make('email')
+            ->email()
+            ->columnSpan(['md' => 'full', 'xl' => 2]),
+        TextInput::make('street_address')
+            ->columnSpanFull(),
+    ]);
+```
+
+`columnSpanFull()` spans every column by default. You may also call these methods on the form itself to set its width in the schema around it.
+
+The breakpoints are `default` for all widths, `sm` for 40rem, `md` for 48rem, `lg` for 64rem, `xl` for 80rem and `2xl` for 96rem, and each value applies until a larger breakpoint overrides it. A single number, such as `columnSpan(2)`, applies from `lg`, with one column below it.
+
+Repeated calls on the same component or schema update only the breakpoints you set. `columns(2)` sets `lg`, while `columnSpan(2)` sets `default` to one and `lg` to two.
+
+`columnSpanFull()` only changes `default`. For example, `->columnSpan(2)->columnSpanFull()` spans the whole row below `lg` and two columns from `lg`.
+
+## Controlling spacing between components
+
+To halve the spacing between components, use `dense()`. To remove it, use `gap(false)`.
+
+Columns, spans and gaps take fixed values. To change them with the form's state, return a `Schema` from a [schema callback](overview#working-out-components-from-the-forms-state).

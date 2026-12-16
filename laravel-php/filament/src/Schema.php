@@ -50,9 +50,9 @@ class Schema
     }
 
     /** @param array<string, int> | int $columns */
-    public function columns(array | int $columns): static
+    public function columns(array | int $columns = 2): static
     {
-        $this->columns = Columns::normalize($columns);
+        $this->columns = Columns::merge($this->columns, $columns);
 
         return $this;
     }

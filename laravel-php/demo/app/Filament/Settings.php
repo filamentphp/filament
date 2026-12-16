@@ -102,7 +102,7 @@ class Settings extends Page
                             ->disableOptionWhen(static fn (Get $get, string $value): bool => $value === 'releases' && $get('country') === 'fr'),
                     ]),
                     Section::make('Team')->schema([
-                        Repeater::make('members')->label('Members')->addActionLabel('Add member')->schema([
+                        Repeater::make('members')->label('Members')->addActionLabel('Add member')->defaultItems(0)->schema([
                             TextInput::make('name')->label('Name')->required(),
                             Select::make('role')->label('Role')->placeholder('Select a role')
                                 ->options(['admin' => 'Admin', 'editor' => 'Editor']),

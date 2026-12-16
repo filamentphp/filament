@@ -1,0 +1,196 @@
+---
+title: Custom components
+---
+
+## Introduction
+
+You may build your own schema components with a Rust value and a React renderer.
+
+## Building custom components
+
+Create a custom component with `CustomComponent::new()`, passing the type of its React renderer and its props, which serialize to a JSON object, such as a struct, or `()` for none:
+
+```rust
+use filament::schemas::CustomComponent;
+use serde_json::json;
+
+CustomComponent::new("badge", json!({ "label": "New" }))
+```
+
+It fits in any schema, as [mixing component types](overview#sharing-a-state-path-between-fields) explains. Register its React renderer under the same type, as the [UI documentation](../../../ui/docs/03-custom-components.md) explains. Keep each custom component in its own file, and keep the ones several panels share in `src/filament/`.
+
+You may pass a callback instead, to work out the props each time the page renders. It receives the [`Context`](../forms/overview#field-callbacks), with the request and the values of the form around the component:
+
+```rust
+use filament::Context;
+use filament::schemas::CustomComponent;
+use serde_json::json;
+
+CustomComponent::new("greeting", |context: Context| async move {
+    Ok(json!({ "name": context.get_string("name").unwrap_or_default() }))
+})
+```
+
+The callback may return `Props` or any value that serializes to a JSON object. You may replace the props using `props()`.
+
+<DynamicSetting language="rust" methods="props()" expressions="none" />
+
+You may set the components inside a custom component using `schema()`, which also takes a closure that [works out its components](overview#working-out-components-from-the-forms-state). Its React renderer receives them already rendered, and fields inside them belong to the form around it:
+
+```rust
+use filament::schemas::{CustomComponent, Text};
+
+CustomComponent::new("card", ())
+    .schema([Text::new("Inside the card.")])
+```
+
+<DynamicSetting language="rust" methods="schema()" expressions="none" />
+
+It has the other components' settings, which the [schemas documentation](overview) explains: `key()`, `state_path()`, [`columns()` and `gap()`](layouts#grid-system), [`hidden()`, `visible()` and `disabled()`](overview#hiding-components), and `after_state_updated()`, which runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside changes. The `component_builders!` macro gives your own component type these methods too.
+
+<DynamicSetting language="rust" methods="hidden() visible() disabled()" expressions="browser" />
+
+### Following expressions
+
+To let a prop follow an [expression](expressions) in the browser, return `Props` and add the setting with `Props::prop()`. You can't pass an expression for the whole props:
+
+```rust
+use filament::Context;
+use filament::expression::{state, when};
+use filament::props::{Prop, Props};
+use filament::schemas::CustomComponent;
+
+let label: Prop<String> = when(state("plan").is("pro"), "Pro", "Free").into();
+
+CustomComponent::new("badge", move |context: Context| {
+    let label = label.clone();
+
+    async move {
+        Props::new()
+            .prop("label", &label, &context)
+            .await
+    }
+})
+```
+
+`Props::prop_map()`, `Props::resolved()` and `Prop::or_if_blank()` cover props whose value needs converting, which the [custom fields documentation](../forms/custom-fields#adding-settings) explains.
+
+### Owning separately mounted content
+
+You may give a keyed component a named surface, a [modal](../actions/modals) or slideover without a button, using `surface()`. Unlike a slot, a surface is mounted separately, and its forms have their own drafts:
+
+```rust
+use filament::schemas::{CustomComponent, Text};
+use filament::schemas::Modal;
+
+CustomComponent::new("history", ())
+    .key("history")
+    .surface("details", Modal::new()
+        .key("v2")
+        .heading("Details")
+        .schema([Text::new("Only published revisions appear here.")]))
+```
+
+Its React renderer opens the surface with [`useSurface(componentKey).open('details', arguments)`](../../../ui/docs/06-actions-and-modals.md#opening-a-modal-from-a-custom-component). A name starts with an ASCII letter and contains only ASCII letters, digits, underscores and hyphens. Its owner can't register methods named `prepareSurface`, `readSurface`, `surface` or `applySurface`.
+
+Forms and fields can also own surfaces. Use `without_surface("details")` on the owner to remove that surface.
+
+Open surfaces stay open when the page renders again. To replace open instances when the content changes, change the surface's `key()`, as `key("v2")` does. `lazy(false)` sends the content, including its forms' values, with the page instead of loading it when the surface opens.
+
+### Validating custom configuration
+
+You may reject invalid configuration using `validate_using()`. Its callback reads the component's settings with getters such as `get_key()`, and returns each problem as a sentence about the component. Filament checks it at startup and when it resolves components, so it shouldn't run request callbacks:
+
+```rust
+use filament::schemas::CustomComponent;
+
+CustomComponent::new("dismissible-banner", ())
+    .validate_using(|component| match component.get_key() {
+        Some(_) => Ok(()),
+        None => Err(vec!["it remembers its dismissal, so it needs key()".to_owned()]),
+    })
+```
+
+### Displaying read-only items
+
+Use `display_items()` to repeat the component's `schema()` for each item. Register a [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component) for the component and for the item type passed to `DisplayItems::new()`:
+
+```rust
+use filament::infolists::TextEntry;
+use filament::schemas::{CustomComponent, DisplayItem, DisplayItems};
+use serde_json::json;
+
+CustomComponent::new("directory", ())
+    .display_items(DisplayItems::new("contact-card", [
+        DisplayItem::new("design", json!({"name": "Ada"})),
+        DisplayItem::new("sales", json!({"name": "Bea"})),
+    ]))
+    .schema([TextEntry::new("name")])
+```
+
+Give each item a unique, stable key and a subject. Callbacks can read its key using `context.item_key()`, its position using `context.item_index()` and its subject using `context.subject()`. Only the rendered children reach the browser, not the keys or subjects, so authorize the data before returning it.
+
+Item schemas can't contain fields, forms, actions, action groups, surfaces, persistence mappings or component methods, and the component can't have persistence mappings either. Named slots on the component render once, outside the items.
+
+Set `items.columns = 2.into()` to arrange the items in a grid. `columns()` and `gap()` on the component arrange each item's children.
+
+You may pass a callback returning `Vec<DisplayItem>` instead. To preview a [collection field](../forms/custom-fields#building-collection-fields), use `DisplayItem::from_state()`:
+
+```rust
+use filament::Context;
+use filament::infolists::TextEntry;
+use filament::schemas::{CustomComponent, DisplayItem, DisplayItems};
+
+CustomComponent::new("directory", ())
+    .display_items(DisplayItems::new("contact-card", |context: Context| async move {
+        DisplayItem::from_state(&context, "members", 50)
+    }))
+    .schema([TextEntry::new("name")])
+```
+
+The last argument limits the number of items. The rows follow the collection as the user changes it, and only fields sent to the browser supply their values. To check each item's number of immediate components against the props, use `validate_item_schema_using()` on the component, as in [custom collection fields](../forms/custom-fields#building-collection-fields).
+
+### Adding server methods
+
+You may add a method that the React renderer calls on the server using `method()`, such as to load data as the user types. The component needs a [key](overview#setting-component-keys). The method receives the `Context` and the browser's JSON arguments, decoded into a type, and returns a JSON result:
+
+```rust
+use filament::schemas::CustomComponent;
+use serde::Deserialize;
+use serde_json::json;
+
+#[derive(Deserialize)]
+struct Preview {
+    text: String,
+}
+
+CustomComponent::new("markdown-preview", ())
+    .key("preview")
+    .method("render", |_, preview: Preview| async move {
+        Ok(json!({ "html": preview.text.to_uppercase() }))
+    })
+```
+
+This example only uppercases the text; a real preview must return sanitized HTML.
+
+Arguments that don't fit the type fail with a `422`. Each field is required unless it's an `Option` or has `#[serde(default)]`. A method without arguments takes `serde::de::IgnoredAny`.
+
+A method may run alongside the form's other requests, so it only reads the form's state. To change it, such as to fill fields from a template, use `write_method()`:
+
+```rust
+use filament::schemas::CustomComponent;
+use serde::de::IgnoredAny;
+
+CustomComponent::new("template-picker", ())
+    .key("template")
+    .write_method("apply", |context, _: IgnoredAny| async move {
+        context.set("site_name", "Acme Inc.");
+
+        Ok(())
+    })
+```
+
+A writing method runs after the hooks of the user's pending changes, and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`. Its React renderer calls a writing method with `useComponentMethod()`'s `write()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method) explains.
+
+> [!WARNING]
+> The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains.

@@ -15,7 +15,7 @@ implementations = areas[:3]
 # page -> heading -> implementations that have it.
 language_only_headings = {
     # Go has no enums.
-    "02-panels/02-pages.md": {"Registering navigation groups with an enum": ("laravel-php", "laravel-rust")},
+    "02-panels/04-navigation.md": {"Registering navigation groups with an enum": ("laravel-php", "laravel-rust")},
     # Carbon's macro formats are PHP's.
     "05-infolists/02-text-entry.md": {"Date formatting using Carbon macro formats": ("laravel-php",)},
 }
@@ -41,6 +41,42 @@ link_pattern = re.compile(r"(?<!!)\[[^\]\n]*\]\((<[^>]+>|[^\s)]+)(?:\s+[\"'][^\n
 def page_key(path):
     path = re.sub(r"\.(md|mdx)$", "", posixpath.normpath(urllib.parse.unquote(path)))
     return "/".join(re.sub(r"^\d+[-_\s]+", "", segment) for segment in path.split("/"))
+
+
+def check_actions(source, relative):
+    def report(position, message):
+        number = source.count("\n", 0, position) + 1
+        issues.append(f"{relative}:{number}: {message}")
+
+    for match in re.finditer(r"\b(?:Actions\\|actions::)(?:\{[^{};]*?\b)?Modal\b|\bactions\.(?:New)?Modal\b", source):
+        report(match.start(), "import `Modal` from schemas, not actions")
+
+    # Skip each call's arguments so nested triggers and actions have their own chains.
+    stack = []
+    ends = {}
+    for token in re.finditer(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\\n])*'|[()]''', source):
+        if token[0] == "(":
+            stack.append(token.start())
+        elif token[0] == ")" and stack:
+            ends[stack.pop()] = token.end()
+
+    setter = re.compile(r"\s*(?:->|\.)\s*(\w+)\s*\(")
+    for action in re.finditer(r"\b(?:Action(?:Group)?::(?:make|new)|NewAction(?:Group)?)\(|\baction(?:Group|_group)?\b", source):
+        group = "group" in action[0].lower()
+        position = ends.get(action.end() - 1, action.end())
+        while call := setter.match(source, position):
+            position = ends.get(call.end() - 1)
+            if position is None:
+                break
+            name = call[1].replace("_", "").lower()
+            if name == "badge" and not source[call.end():position - 1].strip():
+                continue
+            if name in {"tooltip", "size", "outlined", "hiddenlabel", "iconposition", "iconsize", "labeledfrom", "badge", "badgecolor"}:
+                report(call.start(1), f"set `{call[1]}()` on the trigger")
+            if group and (name.startswith("dropdown") and name != "dropdown" or name in {
+                "placement", "autoplacement", "maxheight", "offset", "width", "flip", "teleport", "extradropdownattributes",
+            }):
+                report(call.start(1), f"set `{call[1]}()` on the dropdown")
 
 
 def prose(source, relative):
@@ -77,6 +113,8 @@ files = documentation + [
 for path in files:
     relative = path.relative_to(repository).as_posix()
     source = path.read_text()
+    if relative.split("/")[0] in implementations:
+        check_actions(source, relative)
     if path in documentation:
         frontmatter = re.match(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|$)", source, re.S)
         if not frontmatter or not re.search(r"^title:[ \t]*\S", frontmatter[1], re.M):

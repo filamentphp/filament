@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
+	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
 
@@ -53,11 +54,88 @@ type formSettings struct {
 	maxItemsForProcessing Prop[int]
 	subject               subjectSetting
 	persistence           *persistentForm
+	hidden                Prop[bool]
+	disabled              Prop[bool]
+	extraAttributes       []Prop[map[string]string]
+	afterUpdated          func(ctx *Context) error
+}
+
+// Key replaces the key that addresses the form and, after it, the components
+// inside it.
+func (f *FormBase[Self]) Key(key string) Self {
+	f.key = key
+
+	return f.self
+}
+
+// Hidden sets whether the form and everything inside it are hidden: a bool, a
+// callback that works it out from ctx each time the page renders or the form
+// runs a method, or an [Expression]. A hidden form keeps its place, and its
+// methods respond with a 404.
+func (f *FormBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) | Expression[bool]](hidden V) Self {
+	f.hidden = NewProp[bool](hidden)
+
+	return f.self
+}
+
+// Visible sets whether the form shows, the opposite of [FormBase.Hidden].
+func (f *FormBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Expression[bool]](visible V) Self {
+	f.hidden = not(NewProp[bool](visible))
+
+	return f.self
+}
+
+// Disabled sets whether every field inside the form is disabled, and takes
+// what Hidden takes. A disabled form can't be submitted, and its writing
+// methods respond with a 403.
+func (f *FormBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error) | Expression[bool]](disabled V) Self {
+	f.disabled = NewProp[bool](disabled)
+
+	return f.self
+}
+
+// ExtraAttributes sets HTML attributes for the form element, replacing those
+// set before: a map, or a callback that works it out from ctx.
+func (f *FormBase[Self]) ExtraAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	f.extraAttributes = []Prop[map[string]string]{attributeSetting(attributes)}
+
+	return f.self
+}
+
+// MergeExtraAttributes adds HTML attributes for the form element to those set
+// before, as [FormBase.ExtraAttributes] takes them. A later class joins an
+// earlier one, and other names replace earlier values.
+func (f *FormBase[Self]) MergeExtraAttributes[V map[string]string | func(ctx *Context) (map[string]string, error)](attributes V) Self {
+	f.extraAttributes = append(f.extraAttributes, attributeSetting(attributes))
+
+	return f.self
+}
+
+// AfterStateUpdated runs hook after a field inside the form changes, once a
+// request, after the hooks of the components inside it. Each call adds a hook,
+// which runs after those added before.
+func (f *FormBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
+	f.afterUpdated = chainHooks(f.afterUpdated, hook)
+
+	return f.self
+}
+
+// ClearAfterStateUpdatedHooks removes all hooks added to this form with AfterStateUpdated.
+func (f *FormBase[Self]) ClearAfterStateUpdatedHooks() Self {
+	f.afterUpdated = nil
+
+	return f.self
 }
 
 // Surface registers a surface owned by the whole form's draft.
 func (f *FormBase[Self]) Surface(name string, modal Surface) Self {
 	f.surfaces.set(name, modal)
+	return f.self
+}
+
+// WithoutSurface removes a named surface from the form.
+func (f *FormBase[Self]) WithoutSurface(name string) Self {
+	f.surfaces.remove(name)
 	return f.self
 }
 
@@ -105,22 +183,22 @@ func (f *formSettings) bound(ctx context.Context, key string) (*Context, error) 
 	return f.subject.context(here, key)
 }
 
-// ColumnSpan replaces the form's span in its parent schema, as
+// ColumnSpan updates the form's span in its parent schema, as
 // [ComponentBase.ColumnSpan] does for other components.
 func (f *FormBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
-	f.columnSpan = columnSpan(span)
+	f.columnSpan = columnSpan(f.columnSpan, span)
 
 	return f.self
 }
 
-// ColumnSpanFull spans every column in the parent schema at all widths.
+// ColumnSpanFull spans every column by default, retaining larger breakpoints.
 func (f *FormBase[Self]) ColumnSpanFull() Self {
 	return f.ColumnSpan(ColumnSpans{"default": {Full: true}})
 }
 
 // Columns overrides [Schema.Columns] inside the form, even when Schema is set later.
 func (f *FormBase[Self]) Columns[V int | Columns](columns V) Self {
-	f.childLayout.columns = new(NewColumns(columns))
+	f.childLayout.columns = new(mergeColumns(f.childLayout.columns, columns))
 
 	return f.self
 }
@@ -178,8 +256,11 @@ func (f *FormBase[Self]) SubmitActionLabel[V string | func(ctx *Context) (string
 // applies its FillUsing callback before converting its value to the type the
 // frontend sends, so a select's numbers, such as integer IDs, become text.
 // Calling it again replaces the callback.
-func (f *FormBase[Self]) FillUsing(fillUsing func(ctx *Context) (any, error)) Self {
-	f.fillUsing = fillUsing
+func (f *FormBase[Self]) FillUsing[T any](fillUsing func(ctx *Context) (T, error)) Self {
+	f.fillUsing = nil
+	if fillUsing != nil {
+		f.fillUsing = func(ctx *Context) (any, error) { return fillUsing(ctx) }
+	}
 
 	return f.self
 }
@@ -231,6 +312,7 @@ func (f *FormBase[Self]) Node() Node {
 // formProps are the props of a form, as `FormProps` in `ui/core/contract.ts`
 // types them.
 type formProps struct {
+	ExtraAttributes   map[string]any `json:"extraAttributes,omitempty"`
 	State             map[string]any `json:"state"`
 	SubmitActionLabel any            `json:"submitActionLabel"`
 	LocalItems        *localItems    `json:"localItems,omitempty"`
@@ -302,13 +384,18 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		return wireNode{}, err
 	}
 
+	attributes, err := resolveAttributes(at(ctx, around, state), f.extraAttributes)
+	if err != nil {
+		return wireNode{}, err
+	}
+
 	surfaces, err := f.surfaces.render(at(ctx, around, state))
 
 	return wireNode{
 		Type:         "form",
 		Key:          key,
 		ColumnSpan:   f.columnSpan,
-		Props:        formProps{State: held, SubmitActionLabel: wire.TextOrNull(submitActionLabel), LocalItems: f.localItems(ctx, resolved, children)},
+		Props:        formProps{ExtraAttributes: attributes, State: held, SubmitActionLabel: wire.TextOrNull(submitActionLabel), LocalItems: f.localItems(ctx, resolved, children)},
 		Schema:       children,
 		SchemaLayout: f.childLayout.apply(f.schema.wireLayout()),
 		Surfaces:     surfaces,
@@ -320,7 +407,10 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 // nested by state path, to the submit handler, each after its
 // SubmitUsing callback, and each repeater's as a list of its
 // items. It returns the validation messages, or nil once the handler succeeded.
-func (f *formSettings) handleSubmit(ctx context.Context, key string, state, values *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse) (*submissionErrors, error) {
+//
+// With only, it collects just the fields under one item's path, and skips
+// their rules unless only.validate is set.
+func (f *formSettings) handleSubmit(ctx context.Context, key string, state, values *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse, only *itemScope) (*submissionErrors, error) {
 	resolved, err := f.tree(ctx, key, state)
 	if err != nil {
 		return nil, err
@@ -349,6 +439,13 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	repeaterPositions := map[string]int{}
 	transforms := map[string][]int{}
 	saving := response != nil && (f.submitUsing != nil || f.persistence != nil)
+	var moves uploadMoves
+	defer func() {
+		for _, finish := range moves {
+			finish(request.saved)
+		}
+	}()
+
 	submitField := func(index int, here *Context) error {
 		entry := &resolved.entries[index]
 		value := converted[index]
@@ -359,7 +456,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 				return err
 			}
 			if store {
-				value, err = here.CurrentUpload().storeSubmitted(value, move, save)
+				value, err = here.CurrentUpload().storeSubmitted(value, move, save, &moves)
 				if err != nil {
 					return err
 				}
@@ -387,6 +484,9 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
 		field := entry.field
+		if only != nil && !strings.HasPrefix(entry.path, only.path+".") {
+			continue
+		}
 		if entry.itemSchema() != nil {
 			// Even a numeric item key isn't a position in an omitted list.
 			paths[entry.path] = nil
@@ -466,7 +566,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			optedOut = !validated
 		}
 
-		validate := !optedOut && (!fromServer || submitted && field.ValidatesProtectedState())
+		validate := !optedOut && (!fromServer || submitted && field.ValidatesProtectedState()) && (only == nil || only.validate)
 
 		if validate {
 			if err := field.resolveValidation(here, state, &fieldResolved); err != nil {
@@ -688,6 +788,13 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	return nil, err
 }
 
+// itemScope limits a submission to the fields of one repeater item, for
+// [Context.ParentRepeaterItemState].
+type itemScope struct {
+	path     string
+	validate bool
+}
+
 // Each submitted list maps positions to item keys, including the field name
 // a simple repeater drops. Nested lists are keyed by their browser paths.
 type submittedLists map[string][]string
@@ -799,7 +906,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	}
 
 	if submitting {
-		response.submissionErrors, err = f.handleSubmit(ctx, key, applied.state, NewFormState(nil), request, surface, &response)
+		response.submissionErrors, err = f.handleSubmit(ctx, key, applied.state, NewFormState(nil), request, surface, &response, nil)
 		if err != nil || response.Outcome != "" {
 			return response, true, err
 		}
@@ -865,9 +972,11 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 	// Each hook may change which fields there are, so the form resolves
 	// again after each, and the browser decides how many there are.
 	hooked := 0
+	formHooked := f.afterUpdated != nil
+	formHookRan := false
 
 	for _, path := range updated {
-		if slices.ContainsFunc(resolved.fieldsAt(path), resolved.hasHooks) {
+		if fields := resolved.fieldsAt(path); formHooked && len(fields) > 0 || slices.ContainsFunc(fields, resolved.hasHooks) {
 			hooked++
 		}
 	}
@@ -893,7 +1002,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 		for _, index := range resolved.fieldsAt(path) {
 			if resolved.entries[index].itemSchema() != nil {
 				render.collectionWrite = true
-				if resolved.hasHooks(index) {
+				if formHooked || resolved.hasHooks(index) {
 					render.add(nil)
 				}
 			}
@@ -924,7 +1033,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 			// Record shared ancestors now, but don't trigger the action's own
 			// hooks until it writes. `runMethod()` resolves it again afterwards.
 			bubbling = append(bubbling, change{components: []*entry{write.validatingAction}, pendingMethod: true})
-			if err := f.runBubbled(called, key, bubbling); err != nil {
+			if err := f.runBubbled(called, key, bubbling, &formHookRan); err != nil {
 				return applied{}, true, err
 			}
 			methodChange = bubbling[len(updated)]
@@ -962,7 +1071,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 		render.add(nil)
 	}
 
-	if err := f.runBubbled(called, key, bubbling); err != nil {
+	if err := f.runBubbled(called, key, bubbling, &formHookRan); err != nil {
 		return applied{}, true, err
 	}
 
@@ -1184,7 +1293,7 @@ func (f *formSettings) lookup(ctx *Context, key string, request *methodRequest, 
 		call := method.call
 		method.call = func(here *Context, arguments map[string]any) (any, error) {
 			here.parentData = NewFormState(nil)
-			failure, err := f.handleSubmit(ctx, key, here.State, here.parentData, request, nil, nil)
+			failure, err := f.handleSubmit(ctx, key, here.State, here.parentData, request, nil, nil, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -1229,6 +1338,34 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	before.written = maps.Clone(ctx.State.written)
 
 	writing := here.writing()
+	writing.itemState = func(path string, validate bool) (map[string]any, error) {
+		values := NewFormState(nil)
+		failure, err := f.handleSubmit(ctx, key, copyState(ctx.State), values, request, nil, nil, &itemScope{path: path, validate: validate})
+		if err != nil {
+			return nil, err
+		}
+		if failure != nil {
+			var invalid validation.Errors
+			for path, messages := range failure.Errors {
+				switch messages := messages.(type) {
+				case string:
+					invalid.Add(path, messages)
+				case []string:
+					for _, message := range messages {
+						invalid.Add(path, message)
+					}
+				}
+			}
+
+			return nil, &web.InputError{Fields: invalid}
+		}
+		item, _ := values.Get(path).(map[string]any)
+		if item == nil {
+			item = map[string]any{}
+		}
+
+		return item, nil
+	}
 	if result, err = method.call(writing, request.Arguments); err != nil {
 		return nil, nil, true, err
 	}
@@ -1273,7 +1410,7 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	render.collectionWrite = render.collectionWrite || index >= 0 && after.entries[index].itemSchema() != nil
 	// A field's method, such as a repeater's, changes only the field, unless
 	// hooks change more.
-	if !subjectsChanged && index >= 0 && after.entries[index].field != nil && !after.hasHooks(index) && nested == nil {
+	if !subjectsChanged && index >= 0 && after.entries[index].field != nil && f.afterUpdated == nil && !after.hasHooks(index) && nested == nil {
 		render.add([]string{request.Component})
 	} else {
 		render.add(nil)

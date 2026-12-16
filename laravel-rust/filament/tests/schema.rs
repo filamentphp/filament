@@ -494,7 +494,7 @@ async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_i
             }),
         )
         .equals("page.schema.0.schema.1.key", json!("settings.followed"))
-        .equals("page.schema.0.schema.1.columnSpan", json!({ "lg": 2 }))
+        .equals("page.schema.0.schema.1.columnSpan", json!({ "default": 1, "lg": 2 }))
         .equals("page.schema.0.schema.1.props", json!({ "tone": "danger" }))
         .equals(
             "page.schema.0.schema.1.expressions.tone",
@@ -516,7 +516,7 @@ async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_i
 }
 
 #[laravel::test]
-async fn layout_builders_replace_each_setting_independently_and_preserve_explicit_ones() {
+async fn layout_builders_merge_breakpoints_independently_of_spacing() {
     let layout = Schema::default()
         .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 4)])
         .dense(true);
@@ -545,11 +545,11 @@ async fn layout_builders_replace_each_setting_independently_and_preserve_explici
         json!([
             {
                 "type": "card", "props": {},
-                "columnSpan": { "sm": "full", "2xl": 1 },
-                "schemaLayout": { "columns": { "default": 2, "lg": 1 }, "gap": "compact" },
+                "columnSpan": { "default": 1, "sm": "full", "lg": 3, "2xl": 1 },
+                "schemaLayout": { "columns": { "default": 2, "md": 2, "lg": 1, "xl": 4 }, "gap": "compact" },
             },
-            { "type": "card", "props": {}, "schemaLayout": { "gap": "none" } },
-            { "type": "card", "props": {} },
+            { "type": "card", "props": {}, "columnSpan": { "default": 1, "lg": 1 }, "schemaLayout": { "columns": { "md": 2, "lg": 1, "xl": 4 }, "gap": "none" } },
+            { "type": "card", "props": {}, "schemaLayout": { "columns": { "md": 2, "lg": 1, "xl": 4 } } },
             { "type": "card", "props": {}, "schemaLayout": { "columns": { "md": 2, "xl": 4 } } },
         ]),
     );
@@ -581,7 +581,7 @@ async fn direct_layout_settings_override_only_their_own_schema_setting_in_either
         .assert_inertia()
         .equals(
             "page.schema.0.schemaLayout",
-            json!({ "columns": { "md": 2 }, "gap": "compact" }),
+            json!({ "columns": { "md": 2, "lg": 3 }, "gap": "compact" }),
         )
         .equals(
             "page.schema.1.schemaLayout",
@@ -589,9 +589,9 @@ async fn direct_layout_settings_override_only_their_own_schema_setting_in_either
         )
         .equals(
             "page.schema.2",
-            json!({ "type": "callout", "props": { "tone": "info" } }),
+            json!({ "type": "callout", "props": { "tone": "info" }, "schemaLayout": { "columns": { "lg": 1 } } }),
         )
-        .equals("page.schema.3.schemaLayout", json!({ "gap": "none" }));
+        .equals("page.schema.3.schemaLayout", json!({ "columns": { "lg": 1 }, "gap": "none" }));
 }
 
 #[laravel::test]

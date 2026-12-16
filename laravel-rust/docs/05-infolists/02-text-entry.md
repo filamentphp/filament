@@ -93,12 +93,11 @@ You may add other things to the badge, like an [icon](#adding-an-icon).
 Use `format_state_using()` to change the displayed text without changing the entry's state. The callback receives the context and the state, and returns the text:
 
 ```rust
-use filament::Context;
 use filament::infolists::TextEntry;
 use serde_json::Value;
 
 TextEntry::new("status")
-    .format_state_using(|_context: Context, state: Value| async move {
+    .format_state_using(|_context, state: Value| async move {
         Ok(match state.as_str() {
             Some("draft") => "Draft",
             Some("published") => "Published",
@@ -107,7 +106,7 @@ TextEntry::new("status")
     })
 ```
 
-Formatting runs on the server. Other callbacks, such as `color()` and `tooltip()`, still read the original state with `context.entry_state()`. A formatted entry updates only when the server renders it, not by following a [browser expression](overview#showing-entries-alongside-fields). Each entry has one format, so `format_state_using()`, the date methods, `numeric()` and `money()` replace each other.
+Other callbacks, such as `color()` and `tooltip()`, still read the original state with `context.entry_state()`. Formatting runs on the server, so a formatted entry doesn't follow a [browser expression](overview#showing-entries-alongside-fields). Each entry has one format, so `format_state_using()`, the date methods, `numeric()` and `money()` replace each other.
 
 <DynamicSetting language="rust" methods="format_state_using()" expressions="none" />
 
@@ -316,7 +315,7 @@ TextEntry::new("authors")
     .expandable_limited_list(true)
 ```
 
-This only works with `list_with_line_breaks()` or `bulleted()`, where each item is on its own line. Otherwise, Filament sends only the first items.
+Users can expand the list only when `list_with_line_breaks()` or `bulleted()` puts each item on its own line. If an expression controls either setting, Filament sends all items for the expandable list even when it starts inline.
 
 ### Splitting a single value into multiple list items
 
@@ -405,7 +404,9 @@ TextEntry::new("description")
     .words(10)
 ```
 
-`words_end()` sets its end text in the same way. `None` removes either limit, and neither applies to Markdown or HTML.
+`words_end()` sets its end text in the same way. Neither limit applies to Markdown or HTML.
+
+Use `without_limit()` to remove a character limit or `without_words()` to remove a word limit. Setting a limit to `0` leaves the text intact but still prevents the browser from updating the entry's state without a request.
 
 <DynamicSetting language="rust" methods="limit() limit_end() words() words_end()" expressions="none" />
 
@@ -463,7 +464,7 @@ TextEntry::new("api_key")
     .copy_message_duration(1500)
 ```
 
-Use `copyable_state()` to copy a different value from the one displayed. The message defaults to “Copied”, and a blank message restores it. Copying needs a secure (HTTPS) connection. An entry with a [URL](overview#presenting-the-value) opens the link instead.
+`copyable_state()` copies a different value from the one displayed. Copying needs a secure (HTTPS) connection, and an entry with a [URL](overview#presenting-the-value) opens the link instead.
 
 <DynamicSetting language="rust" methods="copyable() copy_message()" expressions="browser" />
 
@@ -471,13 +472,18 @@ Use `copyable_state()` to copy a different value from the one displayed. The mes
 
 ## Adding suffix and prefix actions
 
-You may place [actions](../actions/overview) before and after the entry using `prefix_actions()` and `suffix_actions()`. Each takes a list, even for one action:
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
+You may place an [action](../actions/overview) before or after the entry using `prefix_action()` or `suffix_action()`:
 
 ```rust
 use filament::actions::Action;
 use filament::infolists::TextEntry;
+use filament::Heroicon;
 
 TextEntry::new("cost")
     .prefix("€")
-    .suffix_actions([Action::new("copyCostToPrice")])
+    .suffix_action(Action::new("copyCostToPrice").icon(Heroicon::DocumentDuplicate))
 ```
+
+Use `prefix_actions()` and `suffix_actions()` to add several. Each call appends actions in the order you register them.

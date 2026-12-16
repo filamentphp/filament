@@ -1,7 +1,6 @@
 import { Button as ButtonRoot } from '@ui-sdk/react/button'
 import { ToolbarButton, ToolbarLink } from '@ui-sdk/react/toolbar'
 import { useShortcut, useShortcutHint } from '@ui-sdk/react/shortcuts'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import {
     createContext,
     type HTMLAttributes,
@@ -24,14 +23,18 @@ import type {
 import { sameValue } from '../core/expression'
 import { navigate, navigationUrl, NotificationsContext } from './action-effects'
 import { useActionGroup } from './action-group'
-import { Badge } from './badge'
+import {
+    actionAttributes,
+    actionTrigger,
+    withBadge,
+    withTooltip,
+} from './action-trigger'
 import { Button, type ButtonProps } from './button'
 import { useComponentMethod } from './component-methods'
 import { FormContext } from './form'
 import { failureMessage, hasValidationErrors } from './form-updates'
 import type { ItemEdit } from './local-items'
 import { FormTargetsContext, submitters } from './form-targets'
-import { hasIcon, Icon } from './icon'
 import {
     invocationArguments,
     type OperationOptions,
@@ -51,6 +54,8 @@ interface ButtonScope {
     toolbar?: boolean
     color?: string
     labelSuffix?: string
+    /** The built-in icon alias for a button without its own icon. */
+    defaultIcon?: string
     className?: string
     attributes?: HTMLAttributes<HTMLElement> & {
         ref?: (element: HTMLElement | null) => void
@@ -130,8 +135,8 @@ export function Action({
     cancelParentActions,
     cancelParentActionsOnClose,
     color,
-    presentation = 'button',
-    icon,
+    trigger: kind = 'button',
+    icon: ownIcon,
     url,
     disabled = false,
     action,
@@ -147,6 +152,7 @@ export function Action({
     const notify = useContext(NotificationsContext)
     const element = useRef<HTMLElement | null>(null)
     const scope = useContext(ButtonScopeContext)
+    const icon = ownIcon || scope.defaultIcon
     const address = scope.footerForm
         ? `footer.${componentKey.slice(scope.footerForm.length + '.modalFooter.'.length)}`
         : componentKey
@@ -602,49 +608,27 @@ export function Action({
 
     if (hiddenTrigger) return null
 
-    const iconOnly = presentation === 'icon' || hiddenLabel
-    const graphic = hasIcon(icon) ? (
-        <Icon
-            name={icon}
-            size={
-                iconSize ?? (size === 'xs' ? 'sm' : size === 'xl' ? 'lg' : size)
-            }
-            className="fi-btn-icon"
-            fallback={!group && (iconOnly || labeledFrom) ? text : null}
-        />
-    ) : null
-    const content = (
-        <>
-            {iconPosition !== 'after' && graphic}
-            {(!iconOnly || !graphic || group) &&
-                (labeledFrom && graphic && !group ? (
-                    <span className="fi-btn-label" data-from={labeledFrom}>
-                        {text}
-                    </span>
-                ) : (
-                    text
-                ))}
-            {iconPosition === 'after' && graphic}
-            {badge != null && badge !== '' && (
-                <Badge color={badgeColor ?? buttonColor}>{badge}</Badge>
-            )}
-        </>
+    const look = actionTrigger(
+        {
+            trigger: kind,
+            icon,
+            size,
+            outlined,
+            hiddenLabel,
+            iconPosition,
+            iconSize,
+            labeledFrom,
+            badge,
+            badgeColor,
+        },
+        { text, color: buttonColor, inMenu: Boolean(group) },
     )
     const scoped =
         scope.componentKey === undefined || scope.componentKey === componentKey
             ? scope.attributes
             : undefined
     const attributes = {
-        ...Object.fromEntries(
-            Object.entries(extraAttributes ?? {})
-                .filter(([key]) =>
-                    /^(?:id|title|aria-describedby|data-(?!fi-)[\w-]+)$/.test(
-                        key,
-                    ),
-                )
-                // An attribute without a value, as other components render it.
-                .map(([key, value]) => [key, value === true ? '' : value]),
-        ),
+        ...actionAttributes(extraAttributes),
         ...scoped,
         ref: (node: HTMLElement | null) => {
             element.current = node
@@ -654,19 +638,11 @@ export function Action({
             }
             scoped?.ref?.(node)
         },
-        size,
+        size: look.size,
         'aria-keyshortcuts': keys ? hint.ariaKeyshortcuts : undefined,
         color: buttonColor,
-        variant:
-            presentation === 'link' || outlined
-                ? ('outlined' as const)
-                : ('solid' as const),
-        className: [
-            presentation === 'link' && 'fi-btn-link',
-            iconOnly && graphic && !group && 'fi-btn-icon-only',
-            extraAttributes?.class,
-            scope.className,
-        ]
+        variant: look.variant,
+        className: [look.className, extraAttributes?.class, scope.className]
             .filter(Boolean)
             .join(' '),
         disabled: unavailable || validating,
@@ -675,7 +651,8 @@ export function Action({
             validating ||
             Boolean(operation.busy) ||
             Boolean(scope.toolbar),
-        'aria-label': scope.content === undefined ? name : undefined,
+        'aria-label':
+            scope.content === undefined ? withBadge(name, badge) : undefined,
         'aria-busy': pending || validating || undefined,
         'aria-haspopup': surface ? ('dialog' as const) : undefined,
         'data-fi-action': address || undefined,
@@ -683,16 +660,13 @@ export function Action({
     }
 
     const wrap = (control: ReactElement, link: boolean) => {
-        if (group) return group.wrap(control, link)
-        if (!tooltip) return control
-        return (
-            <Tooltip>
-                <TooltipTrigger render={control} />
-                <TooltipContent className="fi-btn-tooltip">
-                    {tooltip}
-                </TooltipContent>
-            </Tooltip>
-        )
+        if (group)
+            return withTooltip(
+                group.wrap(control, link),
+                tooltip,
+                group.tooltips,
+            )
+        return withTooltip(control, tooltip)
     }
     const Control = scope.content === undefined ? Button : UnstyledButton
     if (safeUrl && !surface && !postToUrl) {
@@ -707,7 +681,7 @@ export function Action({
                     />
                 }
             >
-                {scope.content ?? content}
+                {scope.content ?? look.content}
             </Control>
         )
 
@@ -726,7 +700,7 @@ export function Action({
                 open(group?.trigger() ?? event.currentTarget)
             }}
         >
-            {scope.content ?? content}
+            {scope.content ?? look.content}
         </Control>
     )
 

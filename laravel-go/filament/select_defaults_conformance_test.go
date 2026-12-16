@@ -51,7 +51,7 @@ func selectDefaultsConformancePage() *filament.Page {
 		forms.NewSelect("filled").Multiple(true).Default([]string{"b"}),
 		forms.NewSelect("blank").Default([]string{"", "b"}),
 		forms.NewSelect("scalar").Multiple(true).Default("b"),
-		forms.NewRepeater("rows").Schema([]filament.Component{
+		forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
 			forms.NewTextInput("name").Default("b"),
 			forms.NewSelect("tags").Multiple(true).Options(options).
 				Default(func(ctx *filament.Context) ([]string, error) { return []string{ctx.String("name"), "a"}, nil }),
@@ -74,7 +74,7 @@ func selectDefaultsConformancePage() *filament.Page {
 	})
 	invalid := forms.NewForm("invalid").Schema([]filament.Component{
 		forms.NewSelect("disabled").Multiple(true).Default([]string{"blocked"}).
-			Options([]forms.SelectOption{{Value: "blocked", Label: "Blocked", Disabled: true}}),
+			Options([]forms.SelectOption{forms.NewSelectOption("blocked", "Blocked").Disabled(true)}),
 		forms.NewSelect("unknown").Multiple(true).
 			Default(func(*filament.Context) ([]string, error) { return []string{"missing"}, nil }).Options(options),
 		forms.NewSelect("remote").Multiple(true).Default([]string{"missing"}).

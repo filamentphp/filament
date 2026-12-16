@@ -2,6 +2,7 @@ package schemas
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -16,12 +17,13 @@ type TableColumn struct {
 type TableColumns []tableColumnProps
 
 type tableColumnProps struct {
-	Label             string             `json:"label"`
-	HiddenHeaderLabel bool               `json:"hiddenHeaderLabel"`
-	Required          bool               `json:"required,omitzero"`
-	WrapHeader        bool               `json:"wrapHeader"`
-	Alignment         filament.Alignment `json:"alignment"`
-	Width             *string            `json:"width"`
+	Label             string                     `json:"label"`
+	HiddenHeaderLabel bool                       `json:"hiddenHeaderLabel"`
+	Required          bool                       `json:"required,omitzero"`
+	WrapHeader        bool                       `json:"wrapHeader"`
+	Alignment         filament.Alignment         `json:"alignment"`
+	VerticalAlignment filament.VerticalAlignment `json:"verticalAlignment"`
+	Width             *string                    `json:"width"`
 }
 
 // NewTableColumns checks each heading, rejecting zero-value columns.
@@ -46,13 +48,13 @@ func (c TableColumns) ValidateItemSchema(componentCount int) error {
 	return nil
 }
 
-// NewTableColumn creates a start-aligned column with a nonblank heading.
+// NewTableColumn creates a column aligned to the start and top with a nonblank heading.
 func NewTableColumn(label string) TableColumn {
 	if strings.TrimSpace(label) == "" {
 		panic("filament: table columns require a nonblank label")
 	}
 
-	return TableColumn{props: tableColumnProps{Label: label, Alignment: filament.AlignmentStart}}
+	return TableColumn{props: tableColumnProps{Label: label, Alignment: filament.AlignmentStart, VerticalAlignment: filament.VerticalAlignmentStart}}
 }
 
 // HiddenHeaderLabel visually hides the heading without removing its accessible name.
@@ -89,11 +91,70 @@ func (c TableColumn) Alignment(alignment filament.Alignment) TableColumn {
 	return c
 }
 
-// Width sets the CSS width. An empty string restores automatic sizing.
-func (c TableColumn) Width(width string) TableColumn {
+// AlignStart aligns the heading to the start, as by default. Like the other
+// shortcuts, it replaces any earlier alignment.
+func (c TableColumn) AlignStart() TableColumn { return c.Alignment(filament.AlignmentStart) }
+
+// AlignCenter centers the heading.
+func (c TableColumn) AlignCenter() TableColumn { return c.Alignment(filament.AlignmentCenter) }
+
+// AlignEnd aligns the heading to the end.
+func (c TableColumn) AlignEnd() TableColumn { return c.Alignment(filament.AlignmentEnd) }
+
+// AlignLeft aligns the heading to the left, whatever the text direction.
+func (c TableColumn) AlignLeft() TableColumn { return c.Alignment(filament.AlignmentLeft) }
+
+// AlignRight aligns the heading to the right, whatever the text direction.
+func (c TableColumn) AlignRight() TableColumn { return c.Alignment(filament.AlignmentRight) }
+
+// AlignJustify stretches the heading.
+func (c TableColumn) AlignJustify() TableColumn { return c.Alignment(filament.AlignmentJustify) }
+
+// AlignBetween spreads the heading across the column.
+func (c TableColumn) AlignBetween() TableColumn { return c.Alignment(filament.AlignmentBetween) }
+
+// VerticalAlignment sets where the column's cells sit vertically.
+func (c TableColumn) VerticalAlignment(alignment filament.VerticalAlignment) TableColumn {
+	switch alignment {
+	case filament.VerticalAlignmentStart, filament.VerticalAlignmentCenter, filament.VerticalAlignmentEnd:
+		c.props.VerticalAlignment = alignment
+	default:
+		panic("filament: unsupported table column vertical alignment")
+	}
+
+	return c
+}
+
+// VerticallyAlignStart puts the cells at the top, as by default. Like the
+// other shortcuts, it replaces any earlier vertical alignment.
+func (c TableColumn) VerticallyAlignStart() TableColumn {
+	return c.VerticalAlignment(filament.VerticalAlignmentStart)
+}
+
+// VerticallyAlignCenter puts the cells in the middle.
+func (c TableColumn) VerticallyAlignCenter() TableColumn {
+	return c.VerticalAlignment(filament.VerticalAlignmentCenter)
+}
+
+// VerticallyAlignEnd puts the cells at the bottom.
+func (c TableColumn) VerticallyAlignEnd() TableColumn {
+	return c.VerticalAlignment(filament.VerticalAlignmentEnd)
+}
+
+// Width sets the width: pixels as an int, such as 200, or a CSS width as a
+// string, such as "12rem". 0 or an empty string restores automatic sizing.
+func (c TableColumn) Width[V int | string](width V) TableColumn {
 	c.props.Width = nil
-	if strings.TrimSpace(width) != "" {
-		c.props.Width = &width
+	switch width := any(width).(type) {
+	case int:
+		if width > 0 {
+			pixels := strconv.Itoa(width) + "px"
+			c.props.Width = &pixels
+		}
+	case string:
+		if strings.TrimSpace(width) != "" {
+			c.props.Width = &width
+		}
 	}
 
 	return c

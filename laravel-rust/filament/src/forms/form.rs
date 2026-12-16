@@ -17,22 +17,22 @@ use serde_json::{Map, Value, json};
 
 use super::file_upload::RULES_CONTAINER_KEY;
 use super::{
-    CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys, join, relative,
-    set_path,
+    AfterStateUpdated, CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys,
+    join, relative, set_path,
 };
-use crate::actions::Modal;
-use crate::context::FilledState;
+use crate::context::{FilledState, ItemStateResolver};
 use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
 use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
-use crate::props::{Prop, non_empty};
+use crate::props::{Prop, attributes, non_empty};
 use crate::schemas::{
-    Breakpoint, Component, Dispatch, Inner, Method, MethodMode, MethodResponse, Node, Responsive,
-    ResultSerializationError, Span, Surfaces,
+    Breakpoint, Component, Dispatch, Inner, Method, MethodMode, MethodResponse, Modal, Node,
+    Responsive, ResultSerializationError, Span, Surfaces,
 };
 use crate::tree::{self, Mode, Tree};
+use crate::upload::UploadMove;
 use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};
 use values::{Input, inside};
@@ -75,6 +75,10 @@ pub struct Form {
     submit_using: Option<SubmitUsingFn>,
     subject: Option<Subject>,
     persistence: Option<PersistentForm>,
+    pub(crate) hidden: Prop<bool>,
+    pub(crate) disabled: Prop<bool>,
+    extra_attributes: Vec<Prop<BTreeMap<String, Value>>>,
+    pub(crate) after_state_updated: Option<AfterStateUpdated>,
 }
 
 impl Form {
@@ -95,13 +99,102 @@ impl Form {
             submit_using: None,
             subject: None,
             persistence: None,
+            hidden: Prop::fixed(false),
+            disabled: Prop::fixed(false),
+            extra_attributes: Vec::new(),
+            after_state_updated: None,
         }
     }
 
-    /// Replaces or removes a modal owned by this form, in its draft scope.
+    /// Replaces the key that addresses the form and, after it, the components inside it.
     #[must_use]
-    pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<Modal>>) -> Self {
-        self.surfaces.set(name.into(), modal.into());
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
+    }
+
+    /// Sets whether the form and everything inside it are hidden: a `bool`, a closure that works
+    /// it out from the [`Context`] each time the page renders or the form runs a method, or an
+    /// [`Expression`](crate::expression::Expression). A hidden form keeps its place, and its
+    /// methods return a `404`.
+    #[must_use]
+    pub fn hidden(mut self, hidden: impl Into<Prop<bool>>) -> Self {
+        self.hidden = hidden.into();
+        self
+    }
+
+    /// Sets whether the form shows, the opposite of `hidden()`.
+    #[must_use]
+    pub fn visible(mut self, visible: impl Into<Prop<bool>>) -> Self {
+        self.hidden = !visible.into();
+        self
+    }
+
+    /// Sets whether every field inside the form is disabled: a `bool`, a closure or an
+    /// [`Expression`](crate::expression::Expression). A disabled form can't be submitted, and its
+    /// writing methods return a `403`.
+    #[must_use]
+    pub fn disabled(mut self, disabled: impl Into<Prop<bool>>) -> Self {
+        self.disabled = disabled.into();
+        self
+    }
+
+    /// Sets HTML attributes for the form element, replacing those set before: a map of names to
+    /// text, numbers or booleans, or a closure that works them out from the [`Context`].
+    #[must_use]
+    pub fn extra_attributes(
+        mut self,
+        attributes: impl Into<Prop<BTreeMap<String, Value>>>,
+    ) -> Self {
+        self.extra_attributes = vec![attributes.into()];
+        self
+    }
+
+    /// Adds HTML attributes for the form element to those set before, as
+    /// [`extra_attributes()`](Self::extra_attributes) takes them. A later `class` joins an
+    /// earlier one, other names replace earlier values, and `false` or `null` removes one.
+    #[must_use]
+    pub fn merge_extra_attributes(
+        mut self,
+        attributes: impl Into<Prop<BTreeMap<String, Value>>>,
+    ) -> Self {
+        self.extra_attributes.push(attributes.into());
+        self
+    }
+
+    /// Runs `hook` after a field inside the form changes, once a request, after the hooks of the
+    /// components inside it. Each call adds a hook, which runs after those added before.
+    #[must_use]
+    pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        self.after_state_updated = AfterStateUpdated::add(
+            self.after_state_updated.take(),
+            AfterStateUpdated::new(hook),
+        );
+        self
+    }
+
+    /// Removes all hooks added to this form with `after_state_updated()`.
+    #[must_use]
+    pub fn clear_after_state_updated_hooks(mut self) -> Self {
+        self.after_state_updated = None;
+        self
+    }
+
+    /// Replaces a modal owned by this form, in its draft scope.
+    #[must_use]
+    pub fn surface(mut self, name: impl Into<String>, modal: Modal) -> Self {
+        self.surfaces.set(name.into(), Some(modal));
+        self
+    }
+
+    /// Removes a named modal owned by this form.
+    #[must_use]
+    pub fn without_surface(mut self, name: impl Into<String>) -> Self {
+        self.surfaces.set(name.into(), None);
         self
     }
 
@@ -176,7 +269,9 @@ impl Form {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.columns = Some(columns.into().checked());
+        self.columns
+            .get_or_insert_default()
+            .merge_columns(columns.into());
         self
     }
 
@@ -195,7 +290,7 @@ impl Form {
         self
     }
 
-    /// Replaces the form's span in its parent schema with a number for [`Breakpoint::Lg`]
+    /// Updates the form's span in its parent schema with a number for [`Breakpoint::Lg`]
     /// or an array of `(Breakpoint, Span)` pairs.
     ///
     /// # Panics
@@ -203,11 +298,11 @@ impl Form {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
-        self.column_span = span.into();
+        self.column_span.merge(span.into());
         self
     }
 
-    /// Spans the whole row at every width.
+    /// Spans the whole row by default, retaining larger breakpoints.
     #[must_use]
     pub fn column_span_full(self) -> Self {
         self.column_span([(Breakpoint::Default, Span::Full)])
@@ -275,20 +370,11 @@ impl Form {
     /// An error the handler returns fails the request, such as `laravel::abort(409)`, except an
     /// [`InvalidInput`], whose messages show under the fields whose state paths it names, as
     /// validation messages do.
+    ///
+    /// The handler returns `()`, or a serializable result for a mounted form, which an owner
+    /// handoff reads through [`Context::submit_result`].
     #[must_use]
-    pub fn submit_using<T, F, Fut>(self, submit: F) -> Self
-    where
-        T: DeserializeOwned,
-        F: Fn(Context, T) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
-    {
-        self.submit_result_using(submit)
-    }
-
-    /// Like [`Form::submit_using`], but returns a serializable result for a mounted form.
-    /// An owner handoff can read it through [`Context::submit_result`].
-    #[must_use]
-    pub fn submit_result_using<T, R, F, Fut>(mut self, submit: F) -> Self
+    pub fn submit_using<T, R, F, Fut>(mut self, submit: F) -> Self
     where
         T: DeserializeOwned,
         R: Serialize,
@@ -388,6 +474,10 @@ impl Form {
                 non_empty(self.submit_action_label.resolve(&root).await?).into(),
             ),
         ]);
+        let attributes = attributes(&self.extra_attributes, &root, &state).await?;
+        if !attributes.is_empty() {
+            props.insert("extraAttributes".to_owned(), Value::Object(attributes));
+        }
         let schema = tree.render_all(&tree.roots, context, &state).await?;
         if tree.has_collections()
             && let Some(items) = self.local_items(context, key, &schema).await
@@ -421,7 +511,7 @@ impl Form {
         action: &mut Context,
     ) -> laravel::Result<Option<Value>> {
         match self
-            .handle_submit(context, key, context.state(), write.input, None)
+            .handle_submit(context, key, context.state(), write.input, None, None)
             .await?
         {
             Submission::Accepted(data) => {
@@ -440,9 +530,56 @@ impl Form {
         }
     }
 
+    /// Works out an item's submitted data for [`Context::parent_repeater_item_state`] from the
+    /// form's state in `context` as the action changes it.
+    fn item_state_resolver(
+        &self,
+        context: &Context,
+        key: &str,
+        input: &Map<String, Value>,
+    ) -> ItemStateResolver {
+        let (form, context, key, input) =
+            (self.clone(), context.clone(), key.to_owned(), input.clone());
+        ItemStateResolver(Arc::new(move |path: String, validate: bool| {
+            let (form, context, key, input) =
+                (form.clone(), context.clone(), key.clone(), input.clone());
+            Box::pin(async move {
+                let state = context.state().clone();
+                match form
+                    .handle_submit(
+                        &context,
+                        &key,
+                        &state,
+                        &input,
+                        None,
+                        Some((&path, validate)),
+                    )
+                    .await?
+                {
+                    Submission::Accepted(data) => Ok(match &data.result {
+                        Value::Object(values) => match get_path(values, &path) {
+                            Some(Value::Object(item)) => item.clone(),
+                            _ => Map::new(),
+                        },
+                        _ => Map::new(),
+                    }),
+                    Submission::AfterCommitFailed(error) => Err(error),
+                    Submission::Invalid(errors) => {
+                        let mut invalid = InvalidInput::new();
+                        for (path, message) in errors.fields {
+                            invalid = invalid.with(path, message.as_str().unwrap_or_default());
+                        }
+                        Err(invalid.into())
+                    }
+                }
+            })
+        }))
+    }
+
     /// Validates `state` and passes the values of the enabled, visible fields that are submitted,
     /// and of the hidden or disabled ones that opt in, to the submit handler, each after its
-    /// `submit_using()` callback, and each repeater's as a list of its items.
+    /// `submit_using()` callback, and each repeater's as a list of its items. `only` limits the
+    /// fields to those inside the item at a state path, and whether they're validated.
     #[expect(
         clippy::too_many_lines,
         reason = "one pass over the fields decides, in order, what each validates and submits"
@@ -453,9 +590,11 @@ impl Form {
         key: &str,
         state: &FormState,
         input: &Map<String, Value>,
-        submit: Option<(Dispatch<'_>, Map<String, Value>)>,
+        mut submit: Option<Submit<'_>>,
+        only: Option<(&str, bool)>,
     ) -> laravel::Result<Submission> {
         let tree = self.tree(context, key, state).await?;
+        let should_validate = only.is_none_or(|(_, validate)| validate);
         let mut invalid = SubmissionErrors::default();
         let mut values = Map::new();
         let mut left_out = Vec::new();
@@ -470,6 +609,14 @@ impl Form {
         let mut converted = Vec::new();
 
         for (index, field, path) in tree.fields() {
+            if let Some((item, _)) = only
+                && !path
+                    .strip_prefix(item)
+                    .is_some_and(|rest| rest.starts_with('.'))
+            {
+                continue;
+            }
+
             // The fields inside a hidden or disabled repeater that isn't submitted aren't
             // either, even when they opt in, since it doesn't submit their items.
             let ancestors = tree.ancestors(index);
@@ -509,7 +656,8 @@ impl Form {
 
             // A field left out of the submission may skip validation, with the fields inside
             // its items.
-            let validated = !unvalidated.iter().any(|outer| ancestors.contains(outer))
+            let validated = should_validate
+                && !unvalidated.iter().any(|outer| ancestors.contains(outer))
                 && (is_submitted || field.is_validated(&at, state).await?);
 
             if !validated && field.item_schema().is_some() {
@@ -633,7 +781,6 @@ impl Form {
         submission.form_uploads = uploads.map(Arc::new);
 
         let saves = self.submit_using.is_some() || self.persistence.is_some();
-        let store_uploads = saves && matches!(submit, Some((Dispatch::Page, _)));
         for (index, field, path) in scalars {
             let at = tree.at(&submission, index);
             let mut value = match submitted_states.remove(&index) {
@@ -644,8 +791,17 @@ impl Form {
                         .await?
                 }
             };
-            if store_uploads && let Some(store) = &field.base().store_uploads {
-                value = (store.0)(at.with_state(state.snapshot()), value).await?;
+            if saves
+                && let Some(Submit {
+                    dispatch: Dispatch::Page,
+                    moves,
+                    ..
+                }) = &mut submit
+                && let Some(store) = &field.base().store_uploads
+            {
+                value =
+                    Box::pin(store.store_references(at.with_state(state.snapshot()), value, moves))
+                        .await?;
             }
             let value = field.apply_submit(&at, state, value).await?;
             set_path(&mut values, path, value);
@@ -697,7 +853,12 @@ impl Form {
             set_path(&mut values, path, value);
         }
 
-        let Some((dispatch, arguments)) = submit else {
+        let Some(Submit {
+            dispatch,
+            arguments,
+            ..
+        }) = submit
+        else {
             return Ok(Submission::Accepted(Value::Object(values).into()));
         };
         let writing = submission.with_state(values.clone()).writing();
@@ -1113,6 +1274,10 @@ impl Form {
 
     /// Runs the hooks and optional write. `tree` tracks the last settled values so a
     /// validating action's own changes aren't converted together with earlier hook writes.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the hooks, the write and both bubbling passes share one draft and one run of the form's own hook"
+    )]
     async fn run_changes(
         &self,
         context: &Context,
@@ -1124,10 +1289,12 @@ impl Form {
     ) -> laravel::Result<Option<(Value, Render, FormState, bool)>> {
         let mut called = self.changing(context, tree);
         // A field changed more than once counts in the place of its last change.
-        let updated = last_changes(tree, updated)?;
+        let form_hooked = self.after_state_updated.is_some();
+        let updated = last_changes(tree, updated, form_hooked)?;
         self.run_hooks(&called, key, &updated, old).await?;
         let mut bubbling: Vec<Changed> = updated.iter().cloned().map(Changed::Path).collect();
-        let mut render = Render::after(tree, &updated, &called).await?;
+        let mut render = Render::after(tree, &updated, &called, form_hooked).await?;
+        let mut ran_form = false;
         let mut response = json!({"result":null});
         let mut convert_all = false;
 
@@ -1135,7 +1302,13 @@ impl Form {
             let mut bubbled = Vec::new();
             if write.validate_parent && !bubbling.is_empty() {
                 bubbled = self
-                    .run_bubbled(&called, key, &bubbling, Some(&write.component))
+                    .run_bubbled(
+                        &called,
+                        key,
+                        &bubbling,
+                        Some(&write.component),
+                        &mut ran_form,
+                    )
                     .await?;
                 bubbling.clear();
 
@@ -1157,6 +1330,7 @@ impl Form {
             let mut writing = index
                 .map_or_else(|| tree.root(called), |index| tree.at(called, index))
                 .writing();
+            writing.item_state = Some(self.item_state_resolver(called, key, write.input));
             if method.validate_parent {
                 if let Some(invalid) = self
                     .validate_parent(called, key, &write, &mut writing)
@@ -1208,6 +1382,7 @@ impl Form {
                 !applying
                     && !subject_changed
                     && tree.entries[index].field().is_some()
+                    && !form_hooked
                     && !tree.has_hooks(index)
             });
             render = render.and(partial.map(|_| vec![write.component]));
@@ -1227,7 +1402,8 @@ impl Form {
         }
 
         if !bubbling.is_empty() {
-            self.run_bubbled(&called, key, &bubbling, None).await?;
+            self.run_bubbled(&called, key, &bubbling, None, &mut ran_form)
+                .await?;
         }
 
         let written = called.state().clone();
@@ -1374,11 +1550,24 @@ impl Form {
         input: &Map<String, Value>,
         submit: (Dispatch<'_>, Map<String, Value>),
     ) -> laravel::Result<bool> {
-        let dispatch = submit.0;
-        match self
-            .handle_submit(context, key, after, input, Some(submit))
-            .await?
-        {
+        let (dispatch, arguments) = submit;
+        let mut moves = Vec::new();
+        let submit = Submit {
+            dispatch,
+            arguments,
+            moves: &mut moves,
+        };
+        let result = self
+            .handle_submit(context, key, after, input, Some(submit), None)
+            .await;
+        let saved = matches!(
+            result,
+            Ok(Submission::Accepted(_) | Submission::AfterCommitFailed(_))
+        );
+        for pending in moves {
+            pending.finish(saved).await;
+        }
+        match result? {
             Submission::Invalid(errors) => {
                 if !errors.fields.is_empty() {
                     response["errors"] = Value::Object(errors.fields);
@@ -1488,7 +1677,7 @@ impl Form {
         for (index, field, path) in &fields {
             let entry = &tree.entries[*index];
 
-            for problem in field.validate().err().unwrap_or_default() {
+            for problem in super::validate_field(&**field).err().unwrap_or_default() {
                 problems.push(format!("field \"{path}\": {problem}"));
             }
 
@@ -1505,12 +1694,6 @@ impl Form {
                         "field \"{path}\": partially_render_components_after_state_updated() names \"{name}\", which isn't a component in the form"
                     ));
                 }
-            }
-
-            if field.item_schema().is_some() && field.base().default.is_some() {
-                problems.push(format!(
-                    "field \"{path}\": it has default(), which a field with items doesn't support yet"
-                ));
             }
 
             if field.base().has_live_expression() {
@@ -1561,6 +1744,12 @@ impl From<Form> for Component {
     fn from(form: Form) -> Self {
         Component(Arc::new(Inner::Form(form)))
     }
+}
+
+struct Submit<'a> {
+    dispatch: Dispatch<'a>,
+    arguments: Map<String, Value>,
+    moves: &'a mut Vec<UploadMove>,
 }
 
 enum Submission {
@@ -1626,7 +1815,12 @@ enum Render {
 impl Render {
     /// What renders again once the fields at the state paths `updated` changed, for the state
     /// in `context` after the request's hooks: each asks for its form, or only some keys.
-    async fn after(tree: &Tree, updated: &[String], context: &Context) -> laravel::Result<Self> {
+    async fn after(
+        tree: &Tree,
+        updated: &[String],
+        context: &Context,
+        form_hooked: bool,
+    ) -> laravel::Result<Self> {
         let mut render = Self::Nothing;
 
         for path in updated {
@@ -1640,7 +1834,7 @@ impl Render {
                     .resolve(&here)
                     .await?;
                 // A deferred hook can replace the collection's rows outside the requested keys.
-                if field.item_schema().is_some() && tree.has_hooks(index) {
+                if field.item_schema().is_some() && (form_hooked || tree.has_hooks(index)) {
                     render = Self::Form;
                     continue;
                 }

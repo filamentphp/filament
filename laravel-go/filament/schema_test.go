@@ -45,7 +45,7 @@ func TestDynamicSlotsDoNotRepeatAncestorVisibilityCallbacksPerItem(t *testing.T)
 			Schema([]filament.Component{
 				schemas.NewSection("Outer").
 					Hidden(func(*filament.Context) (bool, error) { calls++; return false, nil }).
-					Schema([]filament.Component{forms.NewRepeater("rows").Schema([]filament.Component{
+					Schema([]filament.Component{forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
 						schemas.NewSection("Row").AfterHeader(func(*filament.Context) ([]filament.Component, error) {
 							return []filament.Component{schemas.NewText("Summary")}, nil
 						}).Schema([]filament.Component{forms.NewTextInput("label")}),
@@ -135,7 +135,7 @@ func TestAFormsOwnExpressionReadsARepeaterAsItsItemKeys(t *testing.T) {
 			return map[string]any{"members": map[string]any{"k1": map[string]any{}}}, nil
 		}).
 		SubmitActionLabel(filament.When(filament.State("members").IsIn("k1"), "Save k1", "Save")).
-		Schema([]filament.Component{forms.NewRepeater("members")}))
+		Schema([]filament.Component{forms.NewRepeater("members").DefaultItems(0)}))
 
 	client.Get(editPage).AssertProp("page.schema.0.props.submitActionLabel", "Save k1")
 }
@@ -155,7 +155,7 @@ func TestLayoutAndButtonLabelsCanComeFromCallbacks(t *testing.T) {
 				Schema([]filament.Component{schemas.NewText(func(ctx *filament.Context) (string, error) {
 					return "You're on " + plan(ctx) + ".", nil
 				})}),
-			forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}).AddActionLabel(func(ctx *filament.Context) (string, error) {
+			forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}).AddActionLabel(func(ctx *filament.Context) (string, error) {
 				items, _ := ctx.Get("members").(filament.Items)
 
 				return fmt.Sprintf("Add member %d", len(items)+1), nil
@@ -400,11 +400,11 @@ func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
 				forms.NewSelect("type").Options([]forms.SelectOption{forms.NewSelectOption("person", "Person"), forms.NewSelectOption("company", "Company")}).Default("person"),
 				schemas.NewSection("Company").Key("company").Visible(company).Schema([]filament.Component{
 					forms.NewTextInput("vat").Required(true),
-					forms.NewRepeater("directors").Required(true).Schema([]filament.Component{forms.NewTextInput("name")}),
+					forms.NewRepeater("directors").DefaultItems(0).Required(true).Schema([]filament.Component{forms.NewTextInput("name")}),
 				}),
 				schemas.NewSection("Billing").Disabled(true).Schema([]filament.Component{
 					forms.NewTextInput("plan"),
-					forms.NewRepeater("seats").Schema([]filament.Component{forms.NewTextInput("email")}),
+					forms.NewRepeater("seats").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("email")}),
 				}),
 			}),
 		schemas.NewSection("Hidden").Hidden(true).Schema([]filament.Component{newShown()}),
@@ -438,7 +438,7 @@ func TestAFormInsideADisabledComponentIsDisabled(t *testing.T) {
 			FillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
 			Schema([]filament.Component{
 				forms.NewTextInput("plan"),
-				forms.NewRepeater("seats").Schema([]filament.Component{forms.NewTextInput("email")}),
+				forms.NewRepeater("seats").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("email")}),
 			}),
 	}))
 
@@ -543,7 +543,7 @@ func TestVisibilityAndWriteGuardsUseTheirOwnSubject(t *testing.T) {
 			}
 			section := schemas.NewSection("Private").Key("private").Subject(bound).Schema([]filament.Component{
 				forms.NewTextInput("secret").Default("sensitive-value"),
-				forms.NewRepeater("rows"),
+				forms.NewRepeater("rows").DefaultItems(0),
 			})
 			if disabled {
 				section.Disabled(condition)

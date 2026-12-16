@@ -143,9 +143,12 @@ func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
 // components around it are outside it, so one that ran stays run when a hook
 // moves it, such as by adding a component before it, or replaces it with
 // another at that level. Hooks that keep adding
-// components with hooks around a change fail the request.
-func (f *formSettings) runBubbled(ctx *Context, key string, changed []change) error {
+// components with hooks around a change fail the request. The form's own
+// hooks run last, once a request, after a change inside it: formHookRan
+// remembers that they did.
+func (f *formSettings) runBubbled(ctx *Context, key string, changed []change, formHookRan *bool) error {
 	runs, limit := 0, -1
+	anyChange := false
 
 	for {
 		resolved, err := f.tree(ctx, key, ctx.State)
@@ -174,6 +177,7 @@ func (f *formSettings) runBubbled(ctx *Context, key string, changed []change) er
 				chain = slices.DeleteFunc(chain, func(index int) bool { return resolved.entries[index].hook() == nil })
 				slices.Reverse(chain)
 				chains = append(chains, around{change: changeIndex, start: start, chain: chain})
+				anyChange = anyChange || !change.pendingMethod
 			}
 		}
 
@@ -202,6 +206,14 @@ func (f *formSettings) runBubbled(ctx *Context, key string, changed []change) er
 		}
 
 		if next < 0 {
+			if anyChange && !*formHookRan && f.afterUpdated != nil {
+				*formHookRan = true
+				around := whereOf(ctx)
+				around.tree = resolved
+
+				return f.afterUpdated(at(ctx, around, ctx.State))
+			}
+
 			return nil
 		}
 

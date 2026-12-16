@@ -4,7 +4,7 @@ title: Repeatable entry
 
 ## Introduction
 
-Use `RepeatableEntry` to display a [schema](../schemas/overview) for each item in an array, collection or Eloquent relationship. For example, display each team member's name and role:
+`RepeatableEntry` displays a [schema](../schemas/overview) for each item in an array, collection or Eloquent relationship:
 
 ```php
 use Filament\Infolists\Components\RepeatableEntry;
@@ -26,13 +26,13 @@ Schema::make()
     ]);
 ```
 
-The entry reads `team.members` from the nearest [subject](../forms/subjects). Each item becomes the subject for its children. You can nest another `RepeatableEntry` to display a collection on that item. Filament sends the selected display values, not the source records. Authorize access before returning the data. An expression passed to `hidden()` does not withhold it from the browser.
+The entry reads `team.members` from the nearest [subject](../forms/subjects), and each item becomes the subject for its children, which may include another `RepeatableEntry`. Filament sends only the display values to the browser, so authorize access before returning the data, and don't rely on an expression in `hidden()` to withhold them.
 
-Items are read-only. Use entries, sections, text or custom display components. Items can't contain actions, action groups, surfaces, forms, fields, persistence mappings or component methods. Use a [repeater](../forms/repeater) to edit a collection instead.
+Items are read-only, so they may contain entries, sections, text and custom display components, but not actions, action groups, surfaces, forms, fields, persistence mappings or component methods. To edit a collection, use a [repeater](../forms/repeater).
 
 ## Arranging items in a grid
 
-Use `grid()` to arrange the items and `columns()` and `gap()` to arrange the components **inside** each item. Both column settings accept the usual [responsive breakpoints](../schemas/overview#setting-columns). Each item has a styled container by default. Use `contained(false)` to remove it:
+`grid()` arranges the items, and `columns()` and `gap()` arrange the components **inside** each item, with the usual [responsive breakpoints](../schemas/layouts#grid-system). To remove each item's styled container, use `contained(false)`:
 
 ```php
 use Filament\Infolists\Components\RepeatableEntry;
@@ -51,13 +51,13 @@ RepeatableEntry::make('members')
 
 <DynamicSetting language="php" methods="grid()" expressions="none" />
 
-Use `label()`, `hiddenLabel()` and `inlineLabel()` for the collection's [label](overview#presenting-the-value). The item schema inherits the surrounding schema's `inlineLabel()` setting. [Named slots](overview#adding-extra-content-to-an-entry) on the collection appear once, not once per item. Fields in those outer slots still belong to the surrounding form.
+`label()`, `hiddenLabel()` and `inlineLabel()` set the collection's [label](overview#presenting-the-value), and the item schema inherits the surrounding `inlineLabel()`. [Named slots](overview#adding-extra-content-to-an-entry) on the collection appear once, not once per item, and fields in them still belong to the surrounding form.
 
 <DynamicSetting language="php" methods="label() hiddenLabel() inlineLabel() placeholder() contained()" expressions="browser" />
 
 ## Displaying items in a table
 
-Pass one `TableColumn` for each direct component in the item schema, in the same order. Keep meaningful entry labels. In narrow containers, rows stack and show each entry's label or, if it has none, its visible column heading.
+To display items in a table, pass `table()` one `TableColumn` for each direct component in the item schema, in the same order. In narrow containers, rows stack and show each entry's label, or its heading if it has none, so keep meaningful entry labels:
 
 ```php
 use Filament\Alignment;
@@ -81,15 +81,17 @@ RepeatableEntry::make('members')
     ]);
 ```
 
-Use `hiddenHeaderLabel()` to hide a heading visually while keeping its accessible name. `wrapHeader()` lets longer headings wrap. `alignment()` accepts `Alignment::Start` (the default), `Alignment::Center` or `Alignment::End`. Pass a CSS width to `width()` or `null` to clear it. The label in `TableColumn::make()` can also come from a server callback. `markAsRequired()` adds a required indicator to the heading, for example to match an [editable table](../forms/repeater#editing-items-in-a-table). It does not validate the value.
+`hiddenHeaderLabel()` hides a heading visually but keeps it for screen readers, and `wrapHeader()` lets it wrap. `alignment()` or a shortcut such as `alignEnd()` aligns the column, `verticalAlignment()` or `verticallyAlignCenter()` aligns its cells vertically, and `width()` takes a CSS width or a number of pixels.
 
-<DynamicSetting language="php" methods="table() hiddenHeaderLabel() wrapHeader() alignment() width() markAsRequired()" expressions="none" />
+A heading's label may come from a server callback. `markAsRequired()` adds a required indicator to the heading, such as to match an [editable table](../forms/repeater#table-repeaters), but doesn't validate the value.
 
-Hidden components still occupy a cell. A different number of headings and components raises a `LogicException`. Filament checks fixed declarations at startup. If a callback builds the entry or its headings, Filament checks the fixed item schema when rendering, even for an empty collection. If a callback builds each row, Filament checks each rendered row. Pass `null` or `[]` to `table()` to return to the list layout.
+<DynamicSetting language="php" methods="table() hiddenHeaderLabel() wrapHeader() alignment() alignCenter() verticalAlignment() width() markAsRequired()" expressions="none" />
+
+Hidden components still occupy a cell. A different number of headings and components throws a `LogicException`, at startup for fixed declarations or when rendering for callbacks. Pass `null` or `[]` to `table()` to return to the list layout.
 
 ## Reading a relationship
 
-Use the relationship name as the entry name. For example, in an authenticated panel where users may read all their own posts, load the signed-in user's `posts` relationship:
+Use the relationship name as the entry name. Here users may read all their own posts, so the subject loads the signed-in user's `posts`:
 
 ```php
 use App\Models\User;
@@ -109,11 +111,11 @@ Schema::make()
     ]);
 ```
 
-The item subject is the post and `$parentSubject` is the user. Filament uses ordinary Eloquent property access. Eager load nested relationships to avoid a query per row or errors when lazy loading is disabled. Restrict the query to records the user may see. You don't need `relationship()` or `ModelPersistence` to display related data.
+Each item's subject is the post, and `$parentSubject` is the user. Eager load nested relationships to avoid a query per row, and restrict the query to records the user may see.
 
 ## Supplying items and choosing their components
 
-Use `state()` to override the lookup. It accepts a list, keyed array, Laravel collection or other iterable of arrays or objects. Supply unique integer or string keys. Stable keys keep the same item identity across reordering; list indices identify positions instead.
+`state()` overrides the lookup with a list, keyed array, collection or other iterable of arrays or objects. Unique, stable keys keep each item's identity when items are reordered, while list indices identify positions:
 
 ```php
 use Filament\Context;
@@ -132,15 +134,15 @@ RepeatableEntry::make('contacts')
     ]);
 ```
 
-The `schema()` callback runs once per displayed item and can return an array or a `Schema`. `getItemKey()` returns the original key as a string. `getItemIndex()` returns its zero-based position. In the item schema callback and the collection's presentation callbacks, `$state` contains the resolved items as a keyed array.
+The `schema()` callback runs once per item and returns an array or a `Schema`. `getItemKey()` returns the item's key as a string and `getItemIndex()` its zero-based position, and the collection's callbacks receive the items as a keyed array in `$state`.
 
-Use `default()` to supply items when the source is missing, `null` or empty. Even `state(null)` skips the lookup. `placeholder()` supplies a hint if there are still no items.
+`default()` supplies items when the source is missing or empty, and `placeholder()` displays text when there are still none. Even `state(null)` skips the lookup.
 
 <DynamicSetting language="php" methods="state() default() schema()" expressions="none" />
 
 ## Previewing a repeater
 
-Use `fromState()` on the preview schema to follow the rows of a repeater in the same form:
+To follow the rows of a repeater in the same form, use `fromState()` on the preview schema:
 
 ```php
 use Filament\Forms\Components\Form;
@@ -166,14 +168,14 @@ Form::make('directory')
     ]);
 ```
 
-The preview follows the repeater's item keys, including nested repeaters. When you [edit items without a request](../forms/repeater#editing-items-without-a-request), the browser updates the preview rows too. Keep the preview schema fixed and its item limit high enough for the repeater. Otherwise, changing the rows refreshes the preview on the server. Direct [text previews](overview#showing-entries-alongside-fields) follow edits in the browser without `live()`. Only declared fields sent to the browser provide preview values. The preview adds nothing to the submission.
+The preview follows the repeater's items, including nested repeaters, and adds nothing to the submission. When you [edit items without a request](../forms/repeater#editing-items-without-a-request), the browser updates the preview too, if the preview schema is fixed and its item limit covers the repeater. [Text previews](overview#showing-entries-alongside-fields) inside it follow declared fields sent to the browser, without `live()`.
 
-Form input does not become an item subject. A child schema with `fromState(false)` reads the inherited subject at the surrounding layout's path. The collection's `$state` contains empty arrays keyed by the previewed rows. Use the item key only as a selector, never as proof of access. Explicit `state()` or fallback items come from your application instead of the repeater.
+Form input doesn't become an item subject, so use the item key only as a selector, never as proof of access. A child schema with `fromState(false)` reads the inherited subject at the surrounding layout's path, and the collection's `$state` contains empty arrays keyed by the previewed rows.
 
 ## Limiting processed items
 
-Each repeatable entry accepts up to 100 items by default. Use `maxItemsForProcessing(200)` to raise the limit, or `maxItemsForProcessing(null)` to restore the default. A callback runs without form state.
+Each repeatable entry accepts up to 100 items. `maxItemsForProcessing(200)` raises the limit and `null` restores the default, and a callback runs without form state.
 
 <DynamicSetting language="php" methods="maxItemsForProcessing()" expressions="none" />
 
-Exceeding the limit raises a `LogicException` before Filament builds any item schemas. It does not truncate the collection or limit the source query. Nested entries have independent limits. Display rows do not count toward a form's processing limit.
+Exceeding the limit throws a `LogicException` before any item is built, without truncating the collection or limiting the query. Nested entries have their own limits, and display rows don't count toward a form's limit.

@@ -7,6 +7,15 @@ import type {
     SchemaLayout,
 } from '../core/contract'
 
+export interface ComponentRendererContext {
+    children: ReactNode
+    schema: SchemaComponent[]
+    key: string
+    layout?: SchemaLayout
+    slots: Record<string, ReactNode>
+    surfaces?: Record<string, ModalSurfaceDefinition>
+}
+
 /**
  * Renders a schema component of one `type` from its `props`, its rendered
  * child components as `children`, the nodes of those children as `schema`
@@ -18,12 +27,7 @@ import type {
  */
 export type ComponentRenderer<Props = Record<string, unknown>> = ((
     props: Props,
-    children: ReactNode,
-    schema: SchemaComponent[],
-    key: string,
-    layout: SchemaLayout | undefined,
-    slots: Record<string, ReactNode>,
-    surfaces?: Record<string, ModalSurfaceDefinition>,
+    context: ComponentRendererContext,
 ) => ReactNode) & {
     /** Mounts its surfaces inside its own state provider instead of the surrounding one. */
     ownsSurfaces?: boolean
@@ -41,7 +45,7 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
     /** Converts a surviving field's value when its effective props change, before requests read it. */
     convertValue?: (previous: Props, next: Props, value: FormValue) => FormValue
     /** Whether this value can follow a duplicated repeater item to a new key. */
-    canDuplicateValue?: (value: FormValue) => boolean
+    canCloneValue?: (value: FormValue) => boolean
 }
 
 /**
@@ -52,7 +56,7 @@ export const components = new Map<string, ComponentRenderer<never>>()
 
 /**
  * Registers how to render schema components by their `type`, such as a
- * custom field's: `registerComponents({ rating: (props) => <RatingField {...props} /> })`.
+ * custom field's: `registerComponents({ rating: (props, { slots }) => <RatingField {...props} slots={slots} /> })`.
  * A field reads and writes its form's value with `useField(props)`. A later
  * registration of a `type` replaces an earlier one, and an app's replaces
  * Filament's own. `createPageResolver()`'s `components` option registers them

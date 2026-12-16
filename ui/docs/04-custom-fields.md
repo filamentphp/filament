@@ -11,15 +11,22 @@ A custom field binds to its form with `useField()`, as Filament's own fields do.
 Save the field's React component in `resources/js/rating.tsx`:
 
 ```tsx
-import { type FieldProps, FieldWrapper, useField } from '@filament-hq/ui/react'
+import { type ComponentRenderer, type FieldProps, FieldWrapper, useField } from '@filament-hq/ui/react'
+import type { ReactNode } from 'react'
 
 export interface RatingFieldProps extends FieldProps {
     stars: number
 }
 
-export function RatingField({ stars, ...props }: RatingFieldProps) {
+export const rating: ComponentRenderer<RatingFieldProps> = (props, { slots }) => (
+    <RatingField {...props} slots={slots} />
+)
+
+export function RatingField({ stars, ...props }: RatingFieldProps & { slots: Record<string, ReactNode> }) {
     const field = useField(props)
     const selectedRating = typeof field.value === 'number' ? field.value : 0
+    const focusStar = selectedRating >= 1 && selectedRating <= stars ? selectedRating : 1
+    const choose = props.live?.onBlur ? field.setValue : field.commit
 
     // Each radio carries the description, since a fieldset can't take focus.
     const describedBy = [
@@ -30,21 +37,20 @@ export function RatingField({ stars, ...props }: RatingFieldProps) {
         .join(' ')
 
     return (
-        <FieldWrapper
-            {...props}
-            field={field}
-            group
-            rootProps={{ onBlur: field.blurred }}
-        >
-            <div>
+        <FieldWrapper {...props} field={field} group>
+            <div onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) field.blurred()
+            }}>
                 {Array.from({ length: stars }, (_, index) => index + 1).map(
                     (star) => (
                         <label key={star}>
                             <input
+                                id={star === focusStar ? field.id : undefined}
                                 type="radio"
                                 name={props.name}
+                                value={star}
                                 checked={star === selectedRating}
-                                onChange={() => field.commit(star)}
+                                onChange={() => choose(star)}
                                 aria-label={`${star} of ${stars} stars`}
                                 aria-invalid={field.error ? true : undefined}
                                 aria-describedby={describedBy || undefined}
@@ -62,11 +68,9 @@ export function RatingField({ stars, ...props }: RatingFieldProps) {
 Register it in `resources/js/app.tsx`, in the `components` option of [`createPageResolver()`](custom-components#introduction):
 
 ```tsx
-import { RatingField, type RatingFieldProps } from './rating'
+import { rating } from './rating'
 
-const components = {
-    rating: (props: RatingFieldProps) => <RatingField {...props} />,
-}
+const components = { rating }
 ```
 
 `useField()` returns:
@@ -76,7 +80,7 @@ const components = {
 - `id`, `descriptionId` and `errorId`, unique IDs for the control, its helper text and its error.
 - `setValue()`, `commit()` and `blurred()`, which [send changes to the server](#sending-changes-to-the-server).
 
-`FieldWrapper` renders the label, required mark, helper text and error around your control, so your field looks like Filament's own. Pass it the field's props and the result of `useField()`.
+`FieldWrapper` renders the label, required mark, helper text and error around your control. Pass it the field's props, the renderer's [slots](custom-components#rendering-named-slots) and the result of `useField()`. Give `field.id` to the control that should receive autofocus.
 
 For a group of controls, such as these radios, pass `group`. The wrapper becomes a `fieldset` named by the label. Put `aria-invalid` and `aria-describedby` on each control, so screen readers announce the error and the form can focus the first invalid field after a failed submit.
 
@@ -87,25 +91,38 @@ JSON numbers arrive as JavaScript numbers. Send IDs outside the safe integer ran
 `FieldProps` carries the attributes the backend sets with `extraInputAttributes()`. Pass them with your input's own props to `withInputAttributes()`. Your props win, classes join, and event handler attributes are dropped:
 
 ```tsx
-import { type FieldProps, useField, withInputAttributes } from '@filament-hq/ui/react'
-import type { ChangeEvent } from 'react'
+import { type ComponentRenderer, type FieldProps, FieldWrapper, InputWrapper, useField, withInputAttributes } from '@filament-hq/ui/react'
+import { Input } from '@ui-sdk/react/input'
+import type { ReactNode } from 'react'
 
-export function CodeField({ name, live, extraInputAttributes }: FieldProps) {
-    const field = useField({ name, live })
+export const code: ComponentRenderer<FieldProps> = (props, { slots }) => (
+    <CodeField {...props} slots={slots} />
+)
+
+function CodeField(props: FieldProps & { slots: Record<string, ReactNode> }) {
+    const field = useField(props)
 
     return (
-        <input
-            {...withInputAttributes(extraInputAttributes, {
-                id: field.id,
-                className: 'fi-input',
-                value: typeof field.value === 'string' ? field.value : '',
-                onChange: (event: ChangeEvent<HTMLInputElement>) =>
-                    field.setValue(event.target.value),
-            })}
-        />
+        <FieldWrapper {...props} field={field}>
+            <InputWrapper>
+                <Input
+                    {...withInputAttributes(props.extraInputAttributes, {
+                        id: field.id,
+                        className: 'fi-input',
+                        required: props.required,
+                        disabled: props.disabled,
+                        value: typeof field.value === 'string' ? field.value : '',
+                        onValueChange: field.setValue,
+                        onBlur: field.blurred,
+                    })}
+                />
+            </InputWrapper>
+        </FieldWrapper>
     )
 }
 ```
+
+UI SDK's `Input` connects to the wrapper's label, helper text and validation messages automatically.
 
 ### Copying a value
 
@@ -144,10 +161,7 @@ Live updates, writing methods and submissions run one at a time, in order, and e
 If a field's props change the type of value it holds, attach a pure `convertValue(previousProps, nextProps, value)` function to its renderer. Return the value unchanged when no conversion is needed. Filament's text input uses this to switch between text and numbers:
 
 ```tsx
-import type { ComponentRenderer } from '@filament-hq/ui/react'
-import { RatingField, type RatingFieldProps } from './rating'
-
-const rating: ComponentRenderer<RatingFieldProps> = (props) => <RatingField {...props} />
+import { rating } from './rating'
 
 rating.convertValue = (_previous, next, value) =>
     typeof value === 'number' && value > next.stars ? next.stars : value
@@ -157,9 +171,9 @@ export const components = { rating }
 
 The function may run more than once as expressions settle, so it must not call `setValue()` or send requests.
 
-## Controlling repeater duplication
+## Controlling repeater cloning
 
-If a field's value belongs to one repeater item, attach a pure `canDuplicateValue(value)` function to its renderer. Returning `false` disables Duplicate for that item. For example, `FileUpload` uses [`canDuplicateFiles`](uploads#reusing-the-file-picker) while its value holds temporary uploads. Validate duplicated values on the server too.
+If a field's value belongs to one repeater item, attach a pure `canCloneValue(value)` function to its renderer. Returning `false` disables Clone for that item. For example, `FileUpload` uses [`canCloneFiles`](uploads#reusing-the-file-picker) while its value holds temporary uploads. Validate cloned values on the server too.
 
 ## Editing items without a request
 
@@ -176,7 +190,7 @@ function deleteItem(name: string, item: string) {
 }
 ```
 
-Use `{ name }` to append, `{ name, after: item }` to insert, `{ name, copy: item }` to duplicate, or `{ name, order: items }` with the full new order. `name` is the repeater's state path.
+Use `{ name }` to append, `{ name, after: item }` to insert, `{ name, copy: item }` to clone, or `{ name, order: items }` with the full new order. `name` is the repeater's state path.
 
 A local edit resolves to `result: true` without running the method, or `result: false` when it reaches the item limit. Omit the edit for a live field, or when the method does more than change the list.
 
@@ -192,8 +206,8 @@ interface TaskProps extends CollectionItemProps {
 }
 
 registerComponents({
-    tasks: (_props, children) => <section aria-label="Tasks">{children}</section>,
-    task: ({ done }: TaskProps, children) => (
+    tasks: (_props, { children }) => <section aria-label="Tasks">{children}</section>,
+    task: ({ done }: TaskProps, { children }) => (
         <fieldset>
             <legend>{done ? 'Done' : 'Pending'}</legend>
             {children}

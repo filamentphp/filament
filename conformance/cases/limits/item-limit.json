@@ -88,7 +88,7 @@
                 "path": "/admin/conformance",
                 "json": {
                     "component": "limits.members",
-                    "method": "duplicate",
+                    "method": "clone",
                     "arguments": { "item": "a" },
                     "state": {
                         "members": ["a", "b"],

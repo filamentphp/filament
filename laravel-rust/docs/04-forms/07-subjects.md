@@ -30,7 +30,7 @@ You may pass a closure to `Subject::resolve_using()` that looks up and authorize
 
 ```rust
 use filament::forms::{Form, TextInput};
-use filament::{Context, Subject};
+use filament::Subject;
 use laravel::OrAbort;
 use laravel::auth::Authorizable;
 use serde_json::json;
@@ -44,7 +44,7 @@ struct Selection {
 
 Form::new("post")
     .subject(Subject::of::<Post>()
-        .resolve_using(|context: Context| async move {
+        .resolve_using(|context| async move {
             let request = context.request();
             let user = request.user::<User>().await?.or_abort(401)?;
             let selection: Selection = request.query().await?;
@@ -57,16 +57,16 @@ Form::new("post")
 
             Ok(post)
         }))
-    .fill_using(|context: Context| async move {
+    .fill_using(|context| async move {
         Ok(context.subject::<Post>()?.map(|post| json!({ "headline": post.title })))
     })
     .schema([TextInput::new("headline")
         .required(true)])
 ```
 
-Open this page with a query such as `/admin/posts?post=123`. The query comes from the browser, so scope the lookup to the user's records and authorize it. A failed lookup keeps its status, such as `404`, and never becomes a creation form.
+Open this page with a query such as `/admin/posts?post=123`. The query comes from the browser, so scope the lookup to the user's records and authorize it. A failed lookup keeps its status, such as `404`.
 
-The closure runs on each request that needs the subject, and again if the form's state changes within one, so keep it free of side effects. It must return an object of the subject's type.
+The closure may run more than once per request, so keep it free of side effects. It must return an object of the subject's type.
 
 ## Mapping attributes to fields
 
@@ -74,14 +74,14 @@ You may load only the attributes the form needs, under any field names, from the
 
 ```rust
 use filament::forms::{Form, TextInput};
-use filament::{Context, Subject};
+use filament::Subject;
 use serde_json::json;
 
 use crate::models::Post;
 
 Form::new("post")
     .subject(Subject::of::<Post>())
-    .fill_using(|context: Context| async move {
+    .fill_using(|context| async move {
         Ok(context.subject::<Post>()?.map(|post| json!({
             "title": post.title,
             "body": post.body,
@@ -94,7 +94,7 @@ Form::new("post")
     ])
 ```
 
-Without a record, the fill returns `None` and the fields use their defaults. Your submit handler maps the submitted values back to the record.
+Without a record, the fields use their defaults. Your submit handler maps the submitted values back to the record.
 
 ## Binding service-backed objects
 
@@ -102,7 +102,7 @@ A subject may be any value, such as a data struct your application loads and sav
 
 ```rust
 use filament::forms::{Form, TextInput};
-use filament::{Context, Subject};
+use filament::Subject;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -124,7 +124,7 @@ async fn save_contact(_contact: ContactData) -> laravel::Result<()> {
 Form::new("contact")
     .subject(Subject::of::<ContactData>()
         .resolve_using(|_| load_contact()))
-    .fill_using(|context: Context| async move {
+    .fill_using(|context| async move {
         Ok(context.subject::<ContactData>()?.map(|contact| json!({ "name": contact.name })))
     })
     .schema([TextInput::new("name")
@@ -143,7 +143,6 @@ A section's `state_path()` nests its fields' state without changing their subjec
 After your submit handler or a component method saves a record, you may replace the subject with the saved record using `context.replace_subject()`:
 
 ```rust
-use filament::Context;
 use filament::forms::Form;
 use laravel::OrAbort;
 use serde::Deserialize;
@@ -156,7 +155,7 @@ struct PostData {
 }
 
 Form::new("post")
-    .submit_using(|context: Context, data: PostData| async move {
+    .submit_using(|context, data: PostData| async move {
         let mut post = Post::clone(&*context.subject::<Post>()?.or_abort(404)?);
         post.update().title(data.headline).await?;
 
@@ -166,4 +165,4 @@ Form::new("post")
     })
 ```
 
-The replacement must be an object of the same type, or a JSON value for a JSON subject. After a successful submission, the form fills from it. It lasts for the current request only, so the next request looks up the record again.
+The replacement must be an object of the same type, or a JSON value for a JSON subject. After a successful submission, the form fills from it, and the next request looks up the record again.

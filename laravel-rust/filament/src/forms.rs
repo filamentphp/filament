@@ -39,10 +39,17 @@ macro_rules! field_builders {
         $crate::__persistence_field_builders!($field);
         $crate::__rule_shortcut_builders!($field);
         impl $field {
-            /// Replaces or removes a named modal owned by the field.
+            /// Replaces a named modal owned by the field.
             #[must_use]
-            pub fn surface(mut self, name: impl Into<String>, modal: impl Into<Option<$crate::actions::Modal>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).surface(name.into(), modal.into());
+            pub fn surface(mut self, name: impl Into<String>, modal: $crate::schemas::Modal) -> Self {
+                $crate::forms::Field::base_mut(&mut self).surface(name.into(), Some(modal));
+                self
+            }
+
+            /// Removes a named modal owned by the field.
+            #[must_use]
+            pub fn without_surface(mut self, name: impl Into<String>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).surface(name.into(), None);
                 self
             }
 
@@ -71,7 +78,7 @@ macro_rules! field_builders {
                 self
             }
 
-            /// Replaces the field's span in its parent schema with a number for `Lg`
+            /// Updates the field's span in its parent schema with a number for `Lg`
             /// or an array of `(Breakpoint, Span)` pairs.
             ///
             /// # Panics
@@ -82,11 +89,11 @@ macro_rules! field_builders {
                 mut self,
                 span: impl Into<$crate::schemas::Responsive<$crate::schemas::Span>>,
             ) -> Self {
-                $crate::forms::Field::base_mut(&mut self).column_span = span.into();
+                $crate::forms::Field::base_mut(&mut self).column_span.merge(span.into());
                 self
             }
 
-            /// Spans the whole row at every width.
+            /// Spans the whole row by default, retaining larger breakpoints.
             #[must_use]
             pub fn column_span_full(self) -> Self {
                 self.column_span([($crate::schemas::Breakpoint::Default, $crate::schemas::Span::Full)])
@@ -667,6 +674,13 @@ macro_rules! field_builders {
                 self
             }
 
+            /// Removes all hooks added to this field with `after_state_updated()`.
+            #[must_use]
+            pub fn clear_after_state_updated_hooks(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).after_state_updated = None;
+                self
+            }
+
             /// Sends the field's changes to the server at once, runs its
             /// [`after_state_updated()`](Self::after_state_updated) hook and those of other
             /// changed fields, and renders the form again, so every setting whose closure
@@ -752,7 +766,7 @@ macro_rules! field_builders {
             /// [`DEFAULT_MAX_ITEMS_FOR_PROCESSING`]($crate::forms::DEFAULT_MAX_ITEMS_FOR_PROCESSING) until it's set: a number,
             /// or a closure that works it out from the [`Context`]($crate::Context) each time
             /// it's needed, which gets the request but no form state, as a
-            /// [`Limit`]($crate::forms::Limit) says. The user can't add or duplicate items past it, and a request with
+            /// [`Limit`]($crate::forms::Limit) says. The user can't add or clone items past it, and a request with
             /// more fails with a `422`, since the browser decides how many it sends and each
             /// item's components resolve for every request. Keep it as low as the form needs.
             /// The panel's startup check reports it on a field without items.
@@ -792,8 +806,8 @@ pub use content_slot::ContentSlot;
 pub use field::FieldTransform;
 #[doc(hidden)]
 pub use field::FieldWrapper;
-pub(crate) use field::valid_item_key;
 pub use field::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Field, FieldBase, ResolvedField};
+pub(crate) use field::{valid_item_key, validate_field};
 pub use field_name::FieldName;
 pub use file_upload::{Dimensions, FileUpload, FileUploadPanelLayout, FileUploadResizeMode};
 pub(crate) use form::disabled_component;
@@ -802,7 +816,9 @@ pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
-pub use repeater::{Repeater, RepeaterAction};
+#[cfg(feature = "database")]
+pub(crate) use repeater::ItemPermissions;
+pub use repeater::{IntoRepeaterLabel, Repeater, RepeaterActionCustomizer};
 pub use rule_shortcut::DateComparison;
 #[doc(hidden)]
 pub use rule_shortcut::RuleShortcut;

@@ -102,32 +102,92 @@
                                         {
                                             "$etc": true,
                                             "key": "positions.afterHeader",
-                                            "props": { "slot": "afterHeader" }
+                                            "props": { "slot": "afterHeader" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "After header"
+                                                    }
+                                                }
+                                            ]
                                         },
                                         {
                                             "$etc": true,
                                             "key": "positions.footer",
-                                            "props": { "slot": "footer" }
+                                            "props": { "slot": "footer" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "Footer"
+                                                    }
+                                                }
+                                            ]
                                         },
                                         {
                                             "$etc": true,
                                             "key": "positions.beforeLabel",
-                                            "props": { "slot": "beforeLabel" }
+                                            "props": { "slot": "beforeLabel" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "Before label"
+                                                    }
+                                                }
+                                            ]
                                         },
                                         {
                                             "$etc": true,
                                             "key": "positions.afterLabel",
-                                            "props": { "slot": "afterLabel" }
+                                            "props": { "slot": "afterLabel" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "After label"
+                                                    }
+                                                }
+                                            ]
                                         },
                                         {
                                             "$etc": true,
                                             "key": "positions.aboveContent",
-                                            "props": { "slot": "aboveContent" }
+                                            "props": { "slot": "aboveContent" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "Above content"
+                                                    }
+                                                }
+                                            ]
                                         },
                                         {
                                             "$etc": true,
                                             "key": "positions.belowContent",
-                                            "props": { "slot": "belowContent" }
+                                            "props": { "slot": "belowContent" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "Below content"
+                                                    }
+                                                }
+                                            ]
                                         }
                                     ]
                                 },

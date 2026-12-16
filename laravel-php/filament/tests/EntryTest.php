@@ -8,6 +8,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
 use Filament\Infolists\Components\Entry;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -17,6 +18,23 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Method;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+
+it('only accepts custom slot positions on custom entries', function (): void {
+    $fields = [TextInput::make('note')->required()];
+
+    expect(static fn () => TextEntry::make('name')->slot('header', $fields))->toThrow(LogicException::class, 'Unsupported slot')
+        ->and(static fn () => RepeatableEntry::make('teams')->slot('prefixActions', $fields))->toThrow(LogicException::class, 'Unsupported slot');
+
+    $entry = new class('score') extends Entry
+    {
+        public function getType(): string
+        {
+            return 'score';
+        }
+    };
+
+    expect($entry->slot('header', $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
+});
 
 it('resolves the value and its default once and injects the result into isolated presentation callbacks', function (): void {
     $context = new Context(Request::create('/'), new FormState(['currency' => 'USD']));
@@ -416,11 +434,11 @@ it('exposes item selectors to the item subject resolver without changing descend
         ->and($items[1]['schema'][0]['schema'][1]['props']->state)->toBe('b:1');
 });
 
-it('uses each item schema for `deletable()` and `duplicable()` when rendering and checking methods', function (): void {
+it('uses each item schema for `deletable()` and `cloneable()` when rendering and checking methods', function (): void {
     $locked = TextEntry::make('locked');
     $rows = Repeater::make('rows')
         ->deletable(static fn (Context $context): bool => $locked->getState($context) === false)
-        ->duplicable(static fn (Context $context): bool => $locked->getState($context) === true)
+        ->cloneable(static fn (Context $context): bool => $locked->getState($context) === true)
         ->schema(Schema::make()->subject(static fn (Context $context, array $subject): array => $subject['permissions'][$context->getItemIndex()] ?? [])
             ->components([TextInput::make('name'), $locked]));
     Panel::make('admin')->pages([Page::make('account')->content([
@@ -430,14 +448,14 @@ it('uses each item schema for `deletable()` and `duplicable()` when rendering an
 
     $response = $this->get('/admin/account', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.deletable', false)
-        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.duplicable', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.cloneable', true)
         ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.deletable', true)
-        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.duplicable', false);
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.cloneable', false);
     $request = ['component' => 'edit.rows', 'state' => $response->json('props.page.schema.0.props.state')];
     $this->postJson('/admin/account', [...$request, 'method' => 'delete', 'arguments' => ['item' => '0']])->assertOk()->assertJsonMissingPath('state');
-    $this->postJson('/admin/account', [...$request, 'method' => 'duplicate', 'arguments' => ['item' => '0']])->assertOk()->assertJsonCount(3, 'state.rows');
+    $this->postJson('/admin/account', [...$request, 'method' => 'clone', 'arguments' => ['item' => '0']])->assertOk()->assertJsonCount(3, 'state.rows');
     $this->postJson('/admin/account', [...$request, 'method' => 'delete', 'arguments' => ['item' => '1']])->assertOk()->assertJsonPath('state.rows', ['0']);
-    $this->postJson('/admin/account', [...$request, 'method' => 'duplicate', 'arguments' => ['item' => '1']])->assertOk()->assertJsonMissingPath('state');
+    $this->postJson('/admin/account', [...$request, 'method' => 'clone', 'arguments' => ['item' => '1']])->assertOk()->assertJsonMissingPath('state');
 });
 
 it('rejects keyed arrays, records, nested lists and non-finite entry values', function (string $source): void {

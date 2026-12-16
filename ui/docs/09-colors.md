@@ -4,7 +4,7 @@ title: Colors
 
 ## Introduction
 
-Text, badges, buttons and actions take a color name. Use `gray`, `primary`, `success`, `info`, `warning` or `danger`, a Tailwind palette such as `indigo`, or a name you [define in your stylesheet](#defining-stylesheet-values-and-surfaces). The backend sends only the name, as configured in [Laravel PHP](../../laravel-php/docs/03-schemas/03-primes.md#using-custom-colors), [Laravel Rust](../../laravel-rust/docs/03-schemas/03-primes.md#using-custom-colors) or [Laravel Go](../../laravel-go/docs/03-schemas/03-primes.md#using-custom-colors).
+Text, badges, buttons and actions take a color name. Use `gray`, `primary`, `success`, `info`, `warning` or `danger`, a Tailwind palette such as `indigo`, or a name you [define in your stylesheet](#defining-stylesheet-values-and-surfaces). The backend sends only the name, as configured in [Laravel PHP](../../laravel-php/docs/03-schemas/04-primes.md#using-custom-colors), [Laravel Rust](../../laravel-rust/docs/03-schemas/04-primes.md#using-custom-colors) or [Laravel Go](../../laravel-go/docs/03-schemas/04-primes.md#using-custom-colors).
 
 Filament reads the color's CSS variables in the browser and picks shades that contrast with the surface behind the component. To change the semantic colors for every component, [customize the theme](themes#changing-colors).
 
@@ -60,6 +60,7 @@ export function ProjectActions({ publishProject }: { publishProject: () => Promi
             <Badge color="success">Published</Badge>
             <Button color="navy" onClick={publishProject}>Publish project</Button>
             <Button color="gray" variant="outlined">Save draft</Button>
+            <Button color="warning" variant="badge">Change status</Button>
         </>
     )
 }
@@ -67,7 +68,9 @@ export function ProjectActions({ publishProject }: { publishProject: () => Promi
 
 `Button` defaults to `primary` and `Badge` to `gray`. An exact color, like `navy`, is used as the solid button's background or the badge's background, and Filament picks a readable label.
 
-`Button` accepts `variant` (`solid` or `outlined`) and `size` (`sm`, `md` or `lg`). It defaults to `type="button"`, so set `type="submit"` in a form. Pass `render={<a href="/projects" />}` to render a link.
+`Button` accepts `variant` (`solid`, `outlined` or `badge`) and `size` (`xs`, `sm`, `md`, `lg` or `xl`). Use `variant="badge"` for a button with the same tinted background and label colors as `Badge`.
+
+`Button` defaults to `type="button"`, so set `type="submit"` in a form. Pass `render={<a href="/projects" />}` to render a link.
 
 When `onClick` returns a promise, the button stays pending until it settles and ignores repeat presses.
 

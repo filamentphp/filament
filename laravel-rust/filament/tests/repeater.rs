@@ -5,10 +5,11 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use filament::actions::Action;
 use filament::expression::{state, when};
-use filament::forms::{Form, Repeater, RepeaterAction, Select, TextInput};
+use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::schemas::{Component, CustomComponent, Section, TableColumn, Text, UnorderedList};
-use filament::{Alignment, Context, Page, Panel, Schema, Subject};
+use filament::{Alignment, Context, Page, Panel, Schema, Subject, VerticalAlignment};
 use laravel::testing::prelude::*;
 use serde_json::{Map, Value};
 
@@ -37,7 +38,9 @@ async fn a_repeater_fills_from_a_list_and_nests_its_items_keys_and_state_paths()
             .fill_using(|_| async {
                 Ok(json!({ "discount": "10%", "members": [{ "name": "Ada" }, { "name": "Grace", "role": "Admiral" }] }))
             })
-            .schema((TextInput::new("discount"), members())),
+            .schema((TextInput::new("discount"), members()
+                .item_label(when(state("role").is_filled(), "Active", "Inactive"))
+                .label_between_items(when(state("discount").is_filled(), "and", "or")))),
     );
 
     app.get(PAGE)
@@ -56,6 +59,11 @@ async fn a_repeater_fills_from_a_list_and_nests_its_items_keys_and_state_paths()
         )
         .equals("page.schema.0.schema.1.type", "repeater")
         .equals("page.schema.0.schema.1.key", "settings.members")
+        .equals("page.schema.0.schema.1.props.labelBetweenItems", "and")
+        .equals("page.schema.0.schema.1.schema.0.props.label", "Inactive")
+        .equals("page.schema.0.schema.1.schema.1.props.label", "Active")
+        .has("page.schema.0.schema.1.schema.1.expressions.label")
+        .has("page.schema.0.schema.1.expressions.labelBetweenItems")
         .missing("page.schema.0.schema.1.props.table")
         .equals(
             "page.schema.0.schema.1.props.addActionLabel",
@@ -145,8 +153,8 @@ async fn a_table_resolves_headers_once_and_counts_hidden_components_without_chan
 
     app.get(PAGE).await.assert_ok().assert_inertia()
         .equals("page.schema.0.schema.0.props.table", json!([
-            {"label":"Member", "hiddenHeaderLabel":false, "wrapHeader":true, "alignment":"start", "width":null, "required":true},
-            {"label":"Role", "hiddenHeaderLabel":true, "wrapHeader":false, "alignment":"end", "width":"8rem"}
+            {"label":"Member", "hiddenHeaderLabel":false, "wrapHeader":true, "alignment":"start", "verticalAlignment":"start", "width":null, "required":true},
+            {"label":"Role", "hiddenHeaderLabel":true, "wrapHeader":false, "alignment":"end", "verticalAlignment":"start", "width":"8rem"}
         ]))
         .equals("page.schema.0.schema.0.schema.0.schema.0.props.required", false)
         .equals("page.schema.0.schema.0.schema.1.schema.1.hidden", true);
@@ -196,10 +204,8 @@ async fn a_partial_item_refresh_checks_the_current_table_headers_but_a_leaf_refr
     let calls = Arc::new(AtomicUsize::new(0));
     let counting = Arc::clone(&calls);
     let members = Repeater::new("members")
-        .modify_add_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
-        .modify_delete_action_using(
-            |_, action| async move { Ok(action.requires_confirmation(true)) },
-        )
+        .add_action(|action: Action| action.requires_confirmation(true))
+        .delete_action(|action: Action| action.requires_confirmation(true))
         .table(move |context: Context| {
             counting.fetch_add(1, Ordering::SeqCst);
             async move {
@@ -369,10 +375,12 @@ async fn mixed_collections_share_limits_and_defer_local_hooks() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&calls);
     let scores = Repeater::new("scores")
+        .default_items(0_usize)
         .live(true)
         .max_items_for_processing(3)
         .simple(TextInput::new("score").integer().default("4"));
     let members = Repeater::new("members")
+        .default_items(0_usize)
         .max_items_for_processing(7)
         .after_state_updated(move |_| {
             counted.fetch_add(1, Ordering::SeqCst);
@@ -469,16 +477,18 @@ async fn callback_defaults_leave_a_template_for_duplication_without_running_for_
 #[laravel::test]
 async fn only_the_collection_whose_new_items_need_server_defaults_defers_addition() {
     let app = common::form_app(
-        Form::new("settings").schema([Repeater::new("teams").schema((
+        Form::new("settings").schema([Repeater::new("teams").default_items(0_usize).schema((
             TextInput::new("team").default("New team"),
-            Repeater::new("members").schema((
+            Repeater::new("members").default_items(0_usize).schema((
                 Section::new("Profile").state_path("data").schema([
                     TextInput::new("name")
                         .default("not transformed")
                         .fill_using(|_, _| async { panic!("no real rows to transform") }),
                     TextInput::new("role").default(when(state("name").is("Ada"), "lead", "member")),
                 ]),
-                Repeater::new("tags").simple(TextInput::new("tag").default("New")),
+                Repeater::new("tags")
+                    .default_items(0_usize)
+                    .simple(TextInput::new("tag").default("New")),
             )),
         ))]),
     );
@@ -535,11 +545,15 @@ async fn a_bound_form_keeps_layout_positions_without_rerendering_unrelated_conte
                 .after_header([notice])
                 .schema((
                     Text::new("Names"),
-                    Repeater::new("members").simple(TextInput::new("name")),
-                    Repeater::new("manual").schema([CustomComponent::new(
-                        "server",
-                        async |_: Context| -> laravel::Result<Value> { panic!("no real rows") },
-                    )]),
+                    Repeater::new("members")
+                        .default_items(0_usize)
+                        .simple(TextInput::new("name")),
+                    Repeater::new("manual")
+                        .default_items(0_usize)
+                        .schema([CustomComponent::new(
+                            "server",
+                            async |_: Context| -> laravel::Result<Value> { panic!("no real rows") },
+                        )]),
                 )),
         )),
     );
@@ -584,18 +598,34 @@ async fn a_bound_form_keeps_layout_positions_without_rerendering_unrelated_conte
 #[laravel::test]
 async fn server_controls_block_all_local_edits_only_in_their_own_branch() {
     let app = common::form_app(Form::new("settings").schema(vec![
-            Repeater::new("records").record_identity(true),
-            Repeater::new("search").schema([Select::new("name")
-                .get_search_results_using(|_, _| async { panic!("not searching") })
-                .get_option_labels_using(|_, _| async { panic!("no selection") })]),
-            Repeater::new("count").addable(|_: Context| async { Ok(false) }),
-            Repeater::new("insertion").add_between(|_: Context| async { Ok(true) }),
-            Repeater::new("deletion").deletable(|_: Context| async { panic!("no rows") }),
-            Repeater::new("copy").duplicable(|_: Context| async { panic!("no rows") }),
-            Repeater::new("position").reorderable(|_: Context| async { Ok(true) }),
-            Repeater::new("buttons").modify_move_up_action_using(
-                async |_, _| -> laravel::Result<Component> { panic!("no real rows") },
-            ),
+            Repeater::new("records")
+                .default_items(0_usize)
+                .record_identity(true),
+            Repeater::new("search")
+                .default_items(0_usize)
+                .schema([Select::new("name")
+                    .get_search_results_using(|_, _| async { panic!("not searching") })
+                    .get_option_labels_using(|_, _| async { panic!("no selection") })]),
+            Repeater::new("count")
+                .default_items(0_usize)
+                .addable(|_: Context| async { Ok(false) }),
+            Repeater::new("insertion")
+                .default_items(0_usize)
+                .add_between(|_: Context| async { Ok(true) }),
+            Repeater::new("deletion")
+                .default_items(0_usize)
+                .deletable(|_: Context| async { panic!("no rows") }),
+            Repeater::new("copy")
+                .default_items(0_usize)
+                .cloneable(|_: Context| async { panic!("no rows") }),
+            Repeater::new("position")
+                .default_items(0_usize)
+                .reorderable(|_: Context| async { Ok(true) }),
+            Repeater::new("buttons")
+                .default_items(0_usize)
+                .move_up_action(async |_: Context, _: Action| -> laravel::Result<Component> {
+                    panic!("no real rows")
+                }),
         ]));
     let server = json!({"limit": 100, "mode": "server"});
     app.get(PAGE).await.assert_ok().assert_inertia().equals(
@@ -619,10 +649,8 @@ async fn server_controls_block_all_local_edits_only_in_their_own_branch() {
 #[laravel::test]
 async fn restoring_a_default_button_allows_item_templates_again() {
     let field = Repeater::new("members")
-        .modify_delete_action_using(
-            |_, action| async move { Ok(action.requires_confirmation(true)) },
-        )
-        .reset_action(RepeaterAction::Delete);
+        .delete_action(|action: Action| action.requires_confirmation(true))
+        .delete_action(true);
     common::form_app(Form::new("settings").schema([field]))
         .get(PAGE)
         .await
@@ -637,15 +665,30 @@ async fn restoring_a_default_button_allows_item_templates_again() {
 #[laravel::test]
 async fn unsupported_item_settings_keep_server_edits_without_probing_empty_rows() {
     for field in vec![
-        Repeater::new("members").max_items_for_processing(0),
-        Repeater::new("members").addable(|_: Context| async { Ok(false) }),
-        Repeater::new("members").schema(|_: Context| async { Ok(Schema::default()) }),
-        Repeater::new("members").schema([TextInput::new("secret").hidden(true).default("private")]),
-        Repeater::new("members").schema([Section::new("Fields")
-            .after_header(async |_: Context| -> laravel::Result<Schema> { panic!("no rows") })]),
         Repeater::new("members")
+            .default_items(0_usize)
+            .max_items_for_processing(0),
+        Repeater::new("members")
+            .default_items(0_usize)
+            .addable(|_: Context| async { Ok(false) }),
+        Repeater::new("members")
+            .default_items(0_usize)
+            .schema(|_: Context| async { Ok(Schema::default()) }),
+        Repeater::new("members")
+            .default_items(0_usize)
+            .schema([TextInput::new("secret").hidden(true).default("private")]),
+        Repeater::new("members")
+            .default_items(0_usize)
+            .schema([Section::new("Fields").after_header(
+                async |_: Context| -> laravel::Result<Schema> { panic!("no rows") },
+            )]),
+        Repeater::new("members")
+            .default_items(0_usize)
             .schema([TextInput::new("name"), TextInput::new("name").key("again")]),
-        Repeater::new("teams").schema((Repeater::new("members"), TextInput::new("members.name"))),
+        Repeater::new("teams").default_items(0_usize).schema((
+            Repeater::new("members").default_items(0_usize),
+            TextInput::new("members.name"),
+        )),
     ]
     .into_boxed_slice()
     {
@@ -659,7 +702,11 @@ async fn unsupported_item_settings_keep_server_edits_without_probing_empty_rows(
 }
 
 fn members_app() -> (Application, Value) {
-    let app = common::form_app(Submitted::default().form().schema([members()]));
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .schema([members().cloneable(true)]),
+    );
     let state = json!({
         "members": ["a", "b"],
         "members.a.name": "Ada",
@@ -723,7 +770,7 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
         .post(METHODS)
         .json(common::call(
             "settings.members",
-            "duplicate",
+            "clone",
             json!({ "item": "a" }),
             state.clone(),
         ))
@@ -784,17 +831,17 @@ async fn a_record_backed_repeater_never_advertises_or_accepts_duplication() {
             .fill_using(|_| async { Ok(json!({"members": [{"_record": 1, "name":"Ada"}]})) })
             .schema([members()
                 .record_identity(true)
-                .duplicable(state("name").is("Ada"))]),
+                .cloneable(state("name").is("Ada"))]),
     );
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.schema.0.props.duplicable", false)
-        .missing("page.schema.0.schema.0.schema.0.expressions.duplicable");
+        .equals("page.schema.0.schema.0.schema.0.props.cloneable", false)
+        .missing("page.schema.0.schema.0.schema.0.expressions.cloneable");
     app.post(METHODS)
         .json(common::call(
             "settings.members",
-            "duplicate",
+            "clone",
             json!({"item":"0"}),
             json!({"members":["0"], "members.0._record":1, "members.0.name":"Ada"}),
         ))
@@ -824,7 +871,7 @@ async fn a_repeater_action_on_items_that_are_gone_changes_only_what_it_still_can
     // An item that's gone, such as one another request deleted, changes nothing.
     for (method, arguments) in [
         ("delete", json!({ "item": "z" })),
-        ("duplicate", json!({ "item": "z" })),
+        ("clone", json!({ "item": "z" })),
         ("reorder", json!({ "items": ["a", "a"] })),
     ] {
         let response = app
@@ -1193,7 +1240,11 @@ async fn a_repeater_method_that_changes_nothing_runs_no_hooks() {
 #[laravel::test]
 async fn a_repeater_without_a_schema_still_holds_items() {
     let submitted = Submitted::default();
-    let app = common::form_app(submitted.form().schema([Repeater::new("tags")]));
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema([Repeater::new("tags").default_items(0_usize)]),
+    );
 
     app.get(PAGE)
         .await
@@ -1350,4 +1401,410 @@ async fn components_inside_items_read_their_nearest_parent_repeater_and_item() {
     ] {
         page.equals(&format!("{path}.props.helperText"), expected);
     }
+}
+
+#[laravel::test]
+async fn a_repeater_starts_with_its_default_items_or_default_only_when_the_form_has_no_value() {
+    let form = |fill: Value| {
+        let schema = || {
+            [
+                TextInput::new("name"),
+                TextInput::new("role").default("member"),
+            ]
+        };
+        Form::new("settings")
+            .fill_using(move |_| {
+                let fill = fill.clone();
+                async move { Ok(fill) }
+            })
+            .schema(vec![
+                Repeater::new("members").schema(schema()),
+                Repeater::new("guests")
+                    .default_items(2_usize)
+                    .schema(schema()),
+                Repeater::new("owners")
+                    .default_items(2_usize)
+                    .default(json!([{ "name": "Ada" }, { "name": "Grace", "role": "owner" }]))
+                    .schema(schema()),
+                Repeater::new("admins")
+                    .default(json!([{ "name": "Ada" }]))
+                    .default_items(0_usize)
+                    .schema(schema()),
+            ])
+    };
+
+    common::form_app(form(json!({})))
+        .get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.state",
+            json!({
+                "members": ["0"], "members.0.name": "", "members.0.role": "member",
+                "guests": ["0", "1"], "guests.0.name": "", "guests.0.role": "member",
+                "guests.1.name": "", "guests.1.role": "member",
+                "owners": ["0", "1"], "owners.0.name": "Ada", "owners.0.role": "member",
+                "owners.1.name": "Grace", "owners.1.role": "owner",
+                "admins": [],
+            }),
+        );
+    common::form_app(form(json!({
+        "members": [], "guests": [{ "name": "Alan" }], "owners": [], "admins": [],
+    })))
+    .get(PAGE)
+    .await
+    .assert_inertia()
+    .equals(
+        "page.schema.0.props.state",
+        json!({
+            "members": [], "guests": ["0"], "guests.0.name": "Alan", "guests.0.role": "member",
+            "owners": [], "admins": [],
+        }),
+    );
+}
+
+#[laravel::test]
+async fn a_new_item_starts_nested_repeaters_with_their_fixed_default_items() {
+    let fields = |members: Repeater| async move {
+        common::form_app(
+            Form::new("settings").schema([Repeater::new("teams")
+                .default_items(0_usize)
+                .schema([members.schema([TextInput::new("name")])])]),
+        )
+        .get(PAGE)
+        .await
+        .assert_inertia()
+        .prop("page.schema.0.props.localItems.fields")
+        .map(|fields| serde_json::to_value(fields).unwrap())
+    };
+    let create = json!({"limit": 100, "mode": "create"});
+    let existing = json!({"limit": 100, "mode": "existing"});
+
+    assert_eq!(
+        fields(Repeater::new("members").default_items(2_usize)).await,
+        Some(
+            json!({"teams": create, "teams.__fi__.members": {"limit": 100, "mode": "create", "defaultItems": 2}})
+        ),
+    );
+    assert_eq!(
+        fields(Repeater::new("members").default_items(0_usize)).await,
+        Some(json!({"teams": create, "teams.__fi__.members": create})),
+    );
+    assert_eq!(
+        fields(Repeater::new("members").default_items(|_: Context| async { Ok(2) })).await,
+        Some(json!({"teams": existing, "teams.__fi__.members": existing})),
+    );
+}
+
+#[laravel::test]
+async fn add_action_label_applies_before_the_customizer_and_defaults_to_the_label_not_the_validation_attribute()
+ {
+    let app = common::form_app(Form::new("settings").schema(vec![
+        Repeater::new("keys")
+            .label("API keys")
+            .validation_attribute("credentials")
+            .add_action(|action: Action| action.requires_confirmation(true)),
+        Repeater::new("tokens")
+            .add_action_label(|_: Context| async { Ok("Add token".to_owned()) })
+            .add_action(|action: Action| action.requires_confirmation(true)),
+        Repeater::new("secrets")
+            .add_action(|action: Action| action.label("New secret"))
+            .add_action_label("Add secret"),
+    ]));
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.props.addActionLabel",
+            "Add to API keys",
+        )
+        .equals(
+            "page.schema.0.schema.0.props.addBetweenActionLabel",
+            "Insert between",
+        )
+        .equals("page.schema.0.schema.0.props.addActionAlignment", "center")
+        .equals(
+            "page.schema.0.schema.0.schema.0.schema.0.props.label",
+            "Add to API keys",
+        )
+        .equals("page.schema.0.schema.1.props.addActionLabel", "Add token")
+        .equals(
+            "page.schema.0.schema.1.schema.0.schema.0.props.label",
+            "Add token",
+        )
+        .equals(
+            "page.schema.0.schema.2.schema.0.schema.0.props.label",
+            "New secret",
+        );
+}
+
+#[laravel::test]
+async fn a_collapse_action_runs_in_the_browser_so_it_cant_open_a_modal() {
+    let form = |members: Repeater| {
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({ "members": [{ "name": "Ada" }] })) })
+            .schema([members.collapsible(true).schema([TextInput::new("name")])])
+    };
+
+    common::form_app(form(
+        Repeater::new("members")
+            .collapse_action(|action: Action| action.requires_confirmation(true)),
+    ))
+    .get(PAGE)
+    .await
+    .assert_server_error();
+    let response = common::form_app(form(
+        Repeater::new("members").collapse_action(|action: Action| action.label("Fold")),
+    ))
+    .get(PAGE)
+    .header("X-Inertia", "true")
+    .await
+    .assert_ok()
+    .json();
+    let mut nodes = vec![&response["props"]["page"]];
+    let mut labels = Vec::new();
+    while let Some(node) = nodes.pop() {
+        if node["props"]["action"]["repeaterOperation"] == "collapse" {
+            labels.push(node["props"]["label"].clone());
+        }
+        nodes.extend(node["schema"].as_array().into_iter().flatten());
+    }
+    assert_eq!(labels, [json!("Fold")]);
+}
+
+#[laravel::test]
+async fn collapsed_makes_items_collapsible_unless_collapsible_is_called() {
+    let response = common::form_app(Form::new("settings").schema(vec![
+        Repeater::new("a").collapsible(false).collapsed(true),
+        Repeater::new("b").collapsed(true).collapsible(false),
+        Repeater::new("c").collapsed(true),
+        Repeater::new("d").collapsed(false),
+        Repeater::new("e"),
+    ]))
+    .get(PAGE)
+    .header("X-Inertia", "true")
+    .await
+    .assert_ok()
+    .json();
+    let settings: Vec<_> = response["props"]["page"]["schema"][0]["schema"]
+        .as_array()
+        .expect("the repeaters")
+        .iter()
+        .map(|repeater| {
+            json!([
+                repeater["props"]["collapsible"],
+                repeater["props"]["collapsed"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        settings,
+        [
+            json!([false, true]),
+            json!([false, true]),
+            json!([true, true]),
+            json!([true, false]),
+            json!([false, false]),
+        ]
+    );
+}
+
+#[laravel::test]
+async fn add_and_clone_stop_at_max_items_and_submitting_checks_the_item_count() {
+    let app = common::form_app(
+        Form::new("settings").schema([Repeater::new("members")
+            .default_items(0_usize)
+            .cloneable(true)
+            .min_items(1)
+            .max_items(1)
+            .validation_messages([("max", "Keep :max member.")])
+            .schema([TextInput::new("name")])]),
+    );
+    let state = json!({ "members": ["a"], "members.a.name": "Ada" });
+
+    for (method, arguments) in [("add", json!({})), ("clone", json!({ "item": "a" }))] {
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "settings.members",
+                method,
+                arguments,
+                state.clone(),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        assert!(response.get("state").is_none(), "{method}: {response}");
+    }
+    let response = app
+        .post(METHODS)
+        .json(common::submit(json!({ "members": [] })))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        response["errors"]["members"],
+        "The members field must have at least 1 items."
+    );
+    let response = app
+        .post(METHODS)
+        .json(common::submit(json!({
+            "members": ["a", "b"], "members.a.name": "Ada", "members.b.name": "Grace",
+        })))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["errors"]["members"], "Keep 1 member.");
+}
+
+#[laravel::test]
+async fn parent_repeater_item_state_validates_only_the_actions_item_and_its_snapshot_skips_validation()
+ {
+    let captured = Arc::new(std::sync::Mutex::new(Vec::<Map<String, Value>>::new()));
+    let action = |name: &'static str, validate: bool| {
+        let captured = Arc::clone(&captured);
+        Action::new(name).action(filament::schemas::Method::write(
+            move |context: Context, _: Map<String, Value>| {
+                let captured = Arc::clone(&captured);
+                async move {
+                    let item = if validate {
+                        context.parent_repeater_item_state().await?
+                    } else {
+                        context.parent_repeater_item_state_snapshot().await?
+                    };
+                    captured.lock().expect("captured").push(item);
+                    Ok(())
+                }
+            },
+        ))
+    };
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async {
+                Ok(json!({ "members": {
+                    "ada": { "name": "Ada", "email": "" },
+                    "grace": { "name": "Grace", "email": "grace@example.com" },
+                } }))
+            })
+            .schema([
+                Component::from(TextInput::new("team").required(true)),
+                Repeater::new("members")
+                    .extra_item_actions(vec![action("validated", true), action("snapshot", false)])
+                    .schema([
+                        TextInput::new("name").submit_using(|_, value: Value| async move {
+                            Ok(Value::String(
+                                value.as_str().unwrap_or_default().to_uppercase(),
+                            ))
+                        }),
+                        TextInput::new("email").required(true),
+                    ])
+                    .into(),
+            ]),
+    );
+    let state = json!({
+        "team": "", "members": ["ada", "grace"],
+        "members.ada.name": "Ada", "members.ada.email": "",
+        "members.grace.name": "Grace", "members.grace.email": "grace@example.com",
+    });
+    let call = |item: &str, action: &str| {
+        common::call(
+            &format!("settings.members.{item}.@extraItemActions.{action}"),
+            "action",
+            json!({}),
+            state.clone(),
+        )
+    };
+
+    app.post(METHODS)
+        .json(call("grace", "validated"))
+        .await
+        .assert_ok();
+    let invalid = app.post(METHODS).json(call("ada", "validated")).await;
+    let errors = invalid.assert_status(422).json()["errors"].clone();
+    assert!(errors.get("members.ada.email").is_some(), "{errors}");
+    assert!(errors.get("team").is_none() && errors.get("members.grace.email").is_none());
+    app.post(METHODS)
+        .json(call("ada", "snapshot"))
+        .await
+        .assert_ok();
+
+    let captured = captured.lock().expect("captured").clone();
+    assert_eq!(captured.len(), 2);
+    assert_eq!(
+        Value::Object(captured[0].clone()),
+        json!({ "name": "GRACE", "email": "grace@example.com" })
+    );
+    assert_eq!(captured[1]["name"], "ADA");
+}
+
+#[laravel::test]
+async fn table_column_alignment_shortcuts_set_the_alignment_and_the_last_alignment_wins() {
+    let items = |minimum: usize| {
+        move |context: Context| async move {
+            let members = context.get("members");
+            let count = members
+                .as_array()
+                .map(Vec::len)
+                .or_else(|| members.as_object().map(serde_json::Map::len))
+                .unwrap_or_default();
+            Ok(if count > minimum {
+                Alignment::Center
+            } else {
+                Alignment::Start
+            })
+        }
+    };
+    let columns = [
+        TableColumn::new("A").align_right().width(200),
+        TableColumn::new("B")
+            .alignment(items(1))
+            .vertically_align_end(),
+        TableColumn::new("C")
+            .alignment(items(5))
+            .vertically_align_center()
+            .vertically_align_start(),
+        TableColumn::new("D")
+            .align_between()
+            .alignment(Alignment::End)
+            .vertical_alignment(VerticalAlignment::Center),
+        TableColumn::new("E")
+            .align_end()
+            .align_start()
+            .vertically_align_center(),
+    ];
+    let response = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({ "members": [{ "a": "1" }, { "a": "2" }] })) })
+            .schema([Repeater::new("members")
+                .table(columns)
+                .schema(["a", "b", "c", "d", "e"].map(TextInput::new))]),
+    )
+    .get(PAGE)
+    .header("X-Inertia", "true")
+    .await
+    .assert_ok()
+    .json();
+    let table: Vec<_> = response["props"]["page"]["schema"][0]["schema"][0]["props"]["table"]
+        .as_array()
+        .expect("the table")
+        .iter()
+        .map(|column| {
+            json!([
+                column["alignment"],
+                column["verticalAlignment"],
+                column["width"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        table,
+        [
+            json!(["right", "start", "200px"]),
+            json!(["center", "end", null]),
+            json!(["start", "start", null]),
+            json!(["end", "center", null]),
+            json!(["start", "center", null]),
+        ]
+    );
 }

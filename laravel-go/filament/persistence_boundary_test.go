@@ -88,9 +88,9 @@ func TestAnOpenPersistentEditorReloadsRelatedSelectorsForItsNextSave(t *testing.
 		return &record, err
 	})).Persistence(filament.NewModelPersistence[persistedArticle]().
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
-		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{forms.NewTextInput("body")}),
+		forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{forms.NewTextInput("body")}),
 	})
-	client := newPage(t, actions.NewAction("open").Modal(actions.NewModal().CloseAfterSubmit(false).Schema([]filament.Component{editor})))
+	client := newPage(t, actions.NewAction("open").Modal(schemas.NewModal().CloseAfterSubmit(false).Schema([]filament.Component{editor})))
 	if err := model.Create(client.Context(), &article); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestARejectedHandoffAfterCreationReportsTheSaveInsteadOfValidationErrors(t 
 	var invalid validation.Errors
 	invalid.Add("title", "Rejected")
 	rejected := &web.InputError{Fields: invalid}
-	modal := actions.NewModal().Schema([]filament.Component{editor}).ApplyUsing("editor", func(*filament.Context, map[string]string, any) (any, error) {
+	modal := schemas.NewModal().Schema([]filament.Component{editor}).ApplyUsing("editor", func(*filament.Context, map[string]string, any) (any, error) {
 		return nil, rejected
 	})
 	client := newPage(t, actions.NewAction("create").Modal(modal))
@@ -180,7 +180,7 @@ func TestRootDenialProtectsCustomAndPermissiveChildPersistence(t *testing.T) {
 			}
 			client := newPage(t, forms.NewForm("form").Subject(subject).Persistence(root).Schema([]filament.Component{
 				forms.NewTextInput("title"),
-				forms.NewRepeater("notes").Relationship[persistedArticle]("Notes", child).Schema([]filament.Component{
+				forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").RelationshipPersistence(child).Schema([]filament.Component{
 					forms.NewTextInput("body"),
 					schemas.NewSection("").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").Schema([]filament.Component{forms.NewTextInput("content")}),
 				}),
@@ -225,16 +225,17 @@ func TestOptionalChildDenialsRollBackTheWholeOwnedTree(t *testing.T) {
 				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
 				forms.NewTextInput("title"),
 				schemas.NewSection("").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").Schema([]filament.Component{forms.NewTextInput("summary")}),
-				forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
+				forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
 					forms.NewTextInput("body"),
-					schemas.NewSection("").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().
-						AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
-							if operation == denied {
-								return web.Errorf(http.StatusForbidden, "Child denied.")
-							}
+					schemas.NewSection("").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").
+						RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]().
+							AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
+								if operation == denied {
+									return web.Errorf(http.StatusForbidden, "Child denied.")
+								}
 
-							return nil
-						})).Schema([]filament.Component{forms.NewTextInput("content")}),
+								return nil
+							})).Schema([]filament.Component{forms.NewTextInput("content")}),
 				}),
 			}))
 			record := persistedArticle{Title: "Original", Owner: "server"}
@@ -300,9 +301,9 @@ func TestChildCustomSavesNeedNoAuthorizerAndDoNotAuthorizeAReusedRootPolicy(t *t
 			return &record, err
 		})).Persistence(filament.NewModelPersistence[persistedArticle]().
 			AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
-			forms.NewRepeater("notes").Relationship[persistedArticle]("Notes", child).Schema([]filament.Component{
+			forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").RelationshipPersistence(child).Schema([]filament.Component{
 				forms.NewTextInput("body"),
-				schemas.NewSection("").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().Value("content", "Server")).Schema([]filament.Component{forms.NewTextInput("content")}),
+				schemas.NewSection("").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]().Value("content", "Server")).Schema([]filament.Component{forms.NewTextInput("content")}),
 			}),
 		}),
 		forms.NewForm("reused").Subject(filament.NewSubject[persistedNote]().ResolveUsing(func(ctx *filament.Context) (*persistedNote, error) {
@@ -346,13 +347,14 @@ func TestPassiveSubjectsScopeRelationshipsWithoutAutomaticallyFillingOrWritingTh
 			rootAllowed := true
 			details := schemas.NewSection("").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details")
 			if childChecks {
-				details.Relationship[persistedArticle]("Details", filament.NewModelPersistence[persistedDetails]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error {
-					if deny {
-						return web.Errorf(http.StatusForbidden, "Child denied.")
-					}
+				details.Relationship[persistedArticle, persistedDetails]("Details").
+					RelationshipPersistence(filament.NewModelPersistence[persistedDetails]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error {
+						if deny {
+							return web.Errorf(http.StatusForbidden, "Child denied.")
+						}
 
-					return nil
-				}))
+						return nil
+					}))
 			}
 			details.Schema([]filament.Component{forms.NewTextInput("summary").Label(func(ctx *filament.Context) (string, error) {
 				record, err := ctx.Subject[persistedDetails]()
@@ -398,7 +400,7 @@ func TestPassiveSubjectsScopeRelationshipsWithoutAutomaticallyFillingOrWritingTh
 func TestOrdinaryRelationshipsRetainNativeCardinalityAndRelatedTypeChecks(t *testing.T) {
 	for name, component := range map[string]filament.Component{
 		"singular collection": schemas.NewSection("").StatePath("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{forms.NewTextInput("body")}),
-		"collection singular": forms.NewRepeater("details").Relationship[persistedArticle, persistedDetails]("Details").Schema([]filament.Component{forms.NewTextInput("summary")}),
+		"collection singular": forms.NewRepeater("details").DefaultItems(0).Relationship[persistedArticle, persistedDetails]("Details").Schema([]filament.Component{forms.NewTextInput("summary")}),
 		"wrong related type":  schemas.NewSection("").StatePath("details").Relationship[persistedArticle, persistedAnnotation]("Details").Schema([]filament.Component{forms.NewTextInput("content")}),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -420,20 +422,35 @@ func TestOrdinaryRelationshipsRetainNativeCardinalityAndRelatedTypeChecks(t *tes
 	}
 }
 
-func TestRelationshipPoliciesRejectNilOrMultipleArguments(t *testing.T) {
-	for _, collection := range []bool{false, true} {
-		for _, policies := range [][]*filament.ModelPersistence[persistedNote]{
-			{nil},
-			{filament.NewModelPersistence[persistedNote](), filament.NewModelPersistence[persistedNote]()},
-		} {
-			t.Run(fmt.Sprintf("collection=%v policies=%d", collection, len(policies)), func(t *testing.T) {
-				var component filament.Component = schemas.NewSection("").StatePath("notes").Relationship[persistedArticle]("Notes", policies...)
+func TestAMismatchedNilOrUnboundRelationshipPersistenceStopsTheApp(t *testing.T) {
+	for name, want := range map[string]string{
+		"nil":        "its RelationshipPersistence is nil",
+		"mismatched": "its RelationshipPersistence is a *filament.ModelPersistence[github.com/filamentphp/filament-laravel-go_test.persistedAnnotation], but its Relationship needs a *filament.ModelPersistence[github.com/filamentphp/filament-laravel-go_test.persistedNote]",
+		"unbound":    "it has RelationshipPersistence without Relationship",
+	} {
+		for _, collection := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s collection=%v", name, collection), func(t *testing.T) {
+				section := schemas.NewSection("").StatePath("notes")
+				repeater := forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")})
+				switch name {
+				case "nil":
+					section.RelationshipPersistence((*filament.ModelPersistence[persistedNote])(nil)).Relationship[persistedArticle, persistedNote]("Notes")
+					repeater.Relationship[persistedArticle, persistedNote]("Notes").RelationshipPersistence((*filament.ModelPersistence[persistedNote])(nil))
+				case "mismatched":
+					section.RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]()).Relationship[persistedArticle, persistedNote]("Notes")
+					repeater.Relationship[persistedArticle, persistedNote]("Notes").RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]())
+				default:
+					section.RelationshipPersistence(filament.NewModelPersistence[persistedNote]())
+					repeater.RelationshipPersistence(filament.NewModelPersistence[persistedNote]())
+				}
+				var component filament.Component = section
+				at := `a "section" component: `
 				if collection {
-					component = forms.NewRepeater("notes").Relationship[persistedArticle]("Notes", policies...).Schema([]filament.Component{forms.NewTextInput("body")})
+					component, at = repeater, `field "notes": `
 				}
 				err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{forms.NewForm("form").Schema([]filament.Component{component})})))
-				if err == nil || !strings.Contains(err.Error(), "zero or one non-nil persistence policy") {
-					t.Fatalf("got %v, want invalid relationship policy configuration", err)
+				if err == nil || !strings.Contains(err.Error(), at+want) {
+					t.Fatalf("got %v, want %s%s", err, at, want)
 				}
 			})
 		}

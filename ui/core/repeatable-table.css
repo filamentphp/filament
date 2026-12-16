@@ -32,6 +32,19 @@
                 @apply text-end;
             }
 
+            &[data-alignment='left'] {
+                @apply text-left;
+            }
+
+            &[data-alignment='right'] {
+                @apply text-right;
+            }
+
+            &[data-alignment='justify'],
+            &[data-alignment='between'] {
+                @apply text-justify;
+            }
+
             & > span[data-hidden] {
                 @apply sr-only;
             }
@@ -46,6 +59,14 @@
         & > tbody > tr > td {
             border-block-start: var(--fi-border-width) solid
                 var(--fi-divider-color);
+
+            &[data-vertical-alignment='center'] {
+                @apply align-middle;
+            }
+
+            &[data-vertical-alignment='end'] {
+                @apply align-bottom;
+            }
 
             & > .fi-repeatable-table-label {
                 @apply hidden;

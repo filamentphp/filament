@@ -19,7 +19,7 @@ Select::new("status")
 
 <DynamicSetting language="rust" methods="options()" expressions="browser" />
 
-The form submits the chosen value as a string, or `null` when nothing is chosen. It rejects any value that isn't one of the enabled options.
+The form submits the chosen value as a string, or `null` when nothing is chosen.
 
 ## Searching options
 
@@ -46,7 +46,7 @@ Select::new("author_id")
 
 <DynamicSetting language="rust" methods="searchable()" expressions="browser" />
 
-Search ignores case and accents. By default, it matches option labels. Use `search_values(true)` to match option values too, or `search_labels(false)` to match only values:
+By default, search matches option labels, ignoring case and accents. Use `search_values(true)` to match option values too, or `search_labels(false)` to match only values:
 
 ```rust
 use filament::forms::Select;
@@ -66,13 +66,12 @@ If you have lots of options and want to populate them from a database search, us
 `get_search_results_using()` receives the user's search and returns matching options. `get_option_labels_using()` receives the chosen values as a `Vec<String>` and returns their options, for a single select as well as a multiple one:
 
 ```rust
-use filament::Context;
 use filament::forms::{Select, SelectOption};
 
 use crate::models::User;
 
 Select::new("author_id")
-    .get_search_results_using(|_: Context, search: String| async move {
+    .get_search_results_using(|_, search: String| async move {
         let users = User::query()
             .filter(User::email.contains(&search))
             .limit(50)
@@ -84,7 +83,7 @@ Select::new("author_id")
             .map(|user| SelectOption::new(user.id.to_string(), user.email))
             .collect())
     })
-    .get_option_labels_using(|_: Context, values: Vec<String>| async move {
+    .get_option_labels_using(|_, values: Vec<String>| async move {
         let ids: Vec<u64> = values.iter().filter_map(|value| value.parse().ok()).collect();
         let users = User::query()
             .filter(User::id.is_in(ids))
@@ -100,7 +99,7 @@ Select::new("author_id")
 
 <DynamicSetting language="rust" methods="get_search_results_using() get_option_labels_using()" expressions="none" />
 
-`get_option_labels_using()` also validates the submission: a value whose option it doesn't return is rejected, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). The search text and the chosen values come from the browser, so apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
+Filament rejects a submitted value whose option `get_option_labels_using()` doesn't return, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). Apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
 
 To show a list before the user types, such as the newest records, also pass `options()`. Search results replace it while the search input has text.
 
@@ -158,12 +157,11 @@ By default, Filament waits 1000 milliseconds (1 second) after the user stops typ
 ```rust
 use std::time::Duration;
 
-use filament::Context;
 use filament::forms::Select;
 
 Select::new("author_id")
-    .get_search_results_using(|_: Context, _: String| async move { Ok(Vec::new()) })
-    .get_option_labels_using(|_: Context, _: Vec<String>| async move { Ok(Vec::new()) })
+    .get_search_results_using(|_, _: String| async move { Ok(Vec::new()) })
+    .get_option_labels_using(|_, _: Vec<String>| async move { Ok(Vec::new()) })
     .search_debounce(Duration::from_millis(500))
 ```
 
@@ -334,7 +332,7 @@ Select::new("status")
 
 ## Setting a placeholder
 
-By default, a select shows "Select an option" when nothing is chosen, or nothing while it's disabled. You may change this text using the `placeholder()` method:
+By default, a select shows "Select an option" when nothing is chosen. You may change this text using the `placeholder()` method:
 
 ```rust
 use filament::forms::Select;
@@ -350,7 +348,6 @@ Select::new("status")
 You can disable specific options using the `disable_option_when()` method. It accepts a closure, in which you can check if the option with a specific value should be disabled:
 
 ```rust
-use filament::Context;
 use filament::forms::Select;
 
 Select::new("status")
@@ -360,7 +357,7 @@ Select::new("status")
         ("published", "Published"),
     ])
     .default("draft")
-    .disable_option_when(|_: Context, value: String, _: String| async move {
+    .disable_option_when(|_, value: String, _: String| async move {
         Ok(value == "published")
     })
 ```
@@ -426,6 +423,27 @@ Select::new("domain")
 
 <DynamicSetting language="rust" methods="prefix_icon_color() suffix_icon_color()" expressions="browser" />
 
+### Using actions as affixes
+
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
+Use `prefix_action()` or `suffix_action()` to place an [action](../actions/overview) before or after the select. Each call adds another action. Use `prefix_actions()` or `suffix_actions()` to add several at once:
+
+```rust
+use filament::actions::Action;
+use filament::forms::Select;
+use filament::Heroicon;
+
+Select::new("category_id")
+    .suffix_action(
+        Action::new("createCategory")
+            .icon(Heroicon::Plus)
+            .url("/admin/categories/create"),
+    )
+```
+
+<DynamicSetting language="rust" methods="prefix_action() suffix_action() prefix_actions() suffix_actions()" expressions="none" />
+
 ## Limiting the number of options
 
 You can limit the number of options that are displayed in a searchable select or multi-select using the `options_limit()` method. The default is 50:
@@ -439,8 +457,6 @@ Select::new("author_id")
 ```
 
 <DynamicSetting language="rust" methods="options_limit()" expressions="browser" />
-
-The limit only changes what the list shows. The form still accepts every enabled option.
 
 ## Select validation
 

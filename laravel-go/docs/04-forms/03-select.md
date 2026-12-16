@@ -21,7 +21,7 @@ forms.NewSelect("status").
 
 Each pair is an option's value and label. For [option groups](#grouping-options) or [disabled options](#disabling-specific-options), pass a `[]forms.SelectOption` instead, made with `forms.NewSelectOption("draft", "Draft")`.
 
-The form submits the chosen value as a string, or `null` when nothing is chosen. It rejects any value that isn't one of the enabled options.
+The form submits the chosen value as a string, or `null` when nothing is chosen.
 
 ## Searching options
 
@@ -41,7 +41,7 @@ forms.NewSelect("author_id").
 
 <DynamicSetting language="go" methods="Searchable()" expressions="browser" />
 
-Search ignores case and accents. By default, it matches option labels. Use `SearchValues(true)` to match option values too, or `SearchLabels(false)` to match only values:
+By default, search matches option labels, ignoring case and accents. Use `SearchValues(true)` to match option values too, or `SearchLabels(false)` to match only values:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -70,14 +70,11 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/model"
+
+	"app/models"
 )
 
-type User struct {
-	ID   int64
-	Name string
-}
-
-func userOptions(users []User) []forms.SelectOption {
+func userOptions(users []models.User) []forms.SelectOption {
 	options := make([]forms.SelectOption, 0, len(users))
 
 	for _, user := range users {
@@ -89,7 +86,7 @@ func userOptions(users []User) []forms.SelectOption {
 
 forms.NewSelect("author_id").
 	GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
-		users, err := model.Query[User]().
+		users, err := model.Query[models.User]().
 			Where("name", "like", "%"+search+"%").
 			Limit(50).
 			Get(ctx)
@@ -97,7 +94,7 @@ forms.NewSelect("author_id").
 		return userOptions(users), err
 	}).
 	GetOptionLabelsUsing(func(ctx *filament.Context, values []string) ([]forms.SelectOption, error) {
-		users, err := model.Query[User]().
+		users, err := model.Query[models.User]().
 			WhereIn("id", values).
 			Get(ctx)
 
@@ -107,7 +104,7 @@ forms.NewSelect("author_id").
 
 <DynamicSetting language="go" methods="GetSearchResultsUsing() GetOptionLabelsUsing()" expressions="none" />
 
-`GetOptionLabelsUsing()` also validates the submission: a value whose option it doesn't return is rejected, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). The search text and the chosen values come from the browser, so apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
+Filament rejects a submitted value whose option `GetOptionLabelsUsing()` doesn't return, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). Apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
 
 To show a list before the user types, such as the newest records, also pass `Options()`. Search results replace it while the search input has text.
 
@@ -336,7 +333,7 @@ forms.NewSelect("status").
 
 ## Setting a placeholder
 
-By default, a select shows "Select an option" when nothing is chosen, or nothing while it's disabled. You may change this text using the `Placeholder()` method:
+By default, a select shows "Select an option" when nothing is chosen. You may change this text using the `Placeholder()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -371,7 +368,7 @@ forms.NewSelect("status").
 
 <DynamicSetting language="go" methods="DisableOptionWhen()" expressions="none" />
 
-The callback also receives the option's `label`. A disabled option shows but can't be chosen, and the form rejects it. You may also disable an option with `forms.SelectOption{Value: "published", Label: "Published", Disabled: true}`.
+The callback also receives the option's `label`. A disabled option shows but can't be chosen, and the form rejects it. You may also disable an option with `forms.NewSelectOption("published", "Published").Disabled(true)`.
 
 ## Adding affix text aside the field
 
@@ -434,9 +431,30 @@ forms.NewSelect("domain").
 
 <DynamicSetting language="go" methods="PrefixIconColor() SuffixIconColor()" expressions="browser" />
 
+### Using actions as affixes
+
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
+Use `PrefixAction()` or `SuffixAction()` to place an [action](../actions/overview) before or after the select. Each call adds another action. Use `PrefixActions()` or `SuffixActions()` to add several at once:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewSelect("category_id").
+	SuffixAction(actions.NewAction("createCategory").
+		Icon(filament.HeroiconPlus).
+		URL("/admin/categories/create"))
+```
+
+<DynamicSetting language="go" methods="PrefixActions() SuffixActions()" expressions="none" />
+
 ## Limiting the number of options
 
-You can limit the number of options that are displayed in a searchable select or multi-select using the `OptionsLimit()` method. The default is 50, and the limit must be positive:
+You can limit the number of options that are displayed in a searchable select or multi-select using the `OptionsLimit()` method. The default is 50:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -447,8 +465,6 @@ forms.NewSelect("author_id").
 ```
 
 <DynamicSetting language="go" methods="OptionsLimit()" expressions="browser" />
-
-The limit only changes what the list shows. The form still accepts every enabled option.
 
 ## Select validation
 

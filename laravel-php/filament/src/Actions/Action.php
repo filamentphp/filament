@@ -2,25 +2,21 @@
 
 namespace Filament\Actions;
 
-use BackedEnum;
 use Closure;
 use Filament\Actions\Concerns\RunsActions;
-use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
-use Filament\IconPosition;
-use Filament\IconSize;
 use Filament\Schema;
+use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Modal;
+use Filament\Schemas\Components\Trigger;
 use Filament\Schemas\Method;
-use Filament\Size;
 use LogicException;
 
 class Action extends ActionTrigger
 {
     use RunsActions;
-
-    protected const bool CAN_CONTAIN_CHILDREN = false;
 
     /** @var Schema | Closure(mixed ...): (list<Component> | Schema) | null */
     protected Schema | Closure | null $actionSchema = null;
@@ -30,27 +26,6 @@ class Action extends ActionTrigger
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool | null */
     protected bool | Expression | Closure | null $requiresConfirmation = null;
-
-    /** @var array<string, mixed> */
-    protected array $options = [];
-
-    /** @var array<string, bool | Expression<bool> | Closure> */
-    protected array $flags = [];
-
-    /** @var Size | string | Expression<Size | string | null> | Closure(mixed ...): (Size | string | null) | null */
-    protected Size | string | Expression | Closure | null $size = null;
-
-    /** @var IconSize | string | Expression<IconSize | string | null> | Closure(mixed ...): (IconSize | string | null) | null */
-    protected IconSize | string | Expression | Closure | null $iconSize = null;
-
-    /** @var IconPosition | string | Expression<IconPosition | string | null> | Closure(mixed ...): (IconPosition | string | null) | null */
-    protected IconPosition | string | Expression | Closure | null $iconPosition = null;
-
-    /** @var string | Expression<string | null> | Closure(mixed ...): ?string | null */
-    protected string | Expression | Closure | null $labeledFrom = null;
-
-    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
-    protected string | BackedEnum | Expression | Closure | null $badgeColor = null;
 
     protected ?string $modalLabel = null;
 
@@ -64,99 +39,16 @@ class Action extends ActionTrigger
 
     protected bool $hasHiddenTrigger = false;
 
-    protected string $presentation = 'button';
-
     protected string | Expression | Closure | null $url = null;
 
     protected ?Method $action = null;
 
     protected ?string $repeaterOperation = null;
 
-    protected function option(string $name, mixed $value): static
-    {
-        if ($value === null) {
-            unset($this->options[$name]);
-        } else {
-            $this->options[$name] = $value;
-        }
-
-        return $this;
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
-    protected function flag(string $name, bool | Expression | Closure $condition): static
-    {
-        $this->flags[$name] = $condition;
-
-        return $this;
-    }
-
     /** @param array<string, mixed> | Closure | null $arguments */
     public function arguments(array | Closure | null $arguments): static
     {
         return $this->option('arguments', $arguments);
-    }
-
-    /** @param Size | string | Expression<Size | string | null> | Closure | null $size */
-    public function size(Size | string | Expression | Closure | null $size): static
-    {
-        $this->size = $size;
-
-        return $this;
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function outlined(bool | Expression | Closure $condition = true): static
-    {
-        return $this->flag('outlined', $condition);
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function hiddenLabel(bool | Expression | Closure $condition = true): static
-    {
-        return $this->flag('hiddenLabel', $condition);
-    }
-
-    /** @param IconPosition | string | Expression<IconPosition | string | null> | Closure | null $position */
-    public function iconPosition(IconPosition | string | Expression | Closure | null $position): static
-    {
-        $this->iconPosition = $position;
-
-        return $this;
-    }
-
-    /** @param IconSize | string | Expression<IconSize | string | null> | Closure | null $size */
-    public function iconSize(IconSize | string | Expression | Closure | null $size): static
-    {
-        $this->iconSize = $size;
-
-        return $this;
-    }
-
-    /** @param 'sm' | 'md' | 'lg' | 'xl' | '2xl' | Expression<string | null> | Closure | null $breakpoint */
-    public function labeledFrom(string | Expression | Closure | null $breakpoint): static
-    {
-        $this->labeledFrom = $breakpoint;
-
-        return $this;
-    }
-
-    public function tooltip(string | Expression | Closure | null $tooltip): static
-    {
-        return $this->option('tooltip', $tooltip);
-    }
-
-    public function badge(string | int | float | Expression | Closure | null $badge): static
-    {
-        return $this->option('badge', $badge);
-    }
-
-    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null $color */
-    public function badgeColor(string | BackedEnum | Expression | Closure | null $color): static
-    {
-        $this->badgeColor = $color;
-
-        return $this;
     }
 
     /** @param list<string> | null $bindings */
@@ -321,6 +213,10 @@ class Action extends ActionTrigger
             return $surfaces;
         }
 
+        if (in_array($this->repeaterOperation, ['collapse', 'expand', 'collapseAll', 'expandAll'], true)) {
+            throw new LogicException("A repeater's {$this->repeaterOperation} action runs in the browser, so it can't open a modal.");
+        }
+
         $modal = $this->configuredModal();
 
         if ($this->actionSchema !== null) {
@@ -368,6 +264,11 @@ class Action extends ActionTrigger
         return 'button';
     }
 
+    protected function getBuiltInTrigger(): Trigger
+    {
+        return Button::make();
+    }
+
     public function action(Closure | Method | null $action): static
     {
         if ($action instanceof Method && ! $action->isReading() && ! $action->isWriting()) {
@@ -404,27 +305,6 @@ class Action extends ActionTrigger
         if ($shouldOpenInNewTab !== null) {
             $this->openUrlInNewTab($shouldOpenInNewTab);
         }
-
-        return $this;
-    }
-
-    public function button(): static
-    {
-        $this->presentation = 'button';
-
-        return $this;
-    }
-
-    public function link(): static
-    {
-        $this->presentation = 'link';
-
-        return $this;
-    }
-
-    public function iconButton(): static
-    {
-        $this->presentation = 'icon';
 
         return $this;
     }
@@ -472,66 +352,12 @@ class Action extends ActionTrigger
         ];
     }
 
-    /**
-     * @param  BackedEnum | string | Expression<BackedEnum | string | null> | Closure(mixed ...): (BackedEnum | string | null)  $setting
-     * @param  list<string>  $choices
-     */
-    protected function resolveChoice(BackedEnum | string | Expression | Closure $setting, Context $context, string $prop, array $choices, string $name): ?string
-    {
-        $normalize = static function (mixed $value) use ($choices, $name): ?string {
-            $value = $value instanceof BackedEnum ? $value->value : $value;
-
-            if (($value !== null) && (! in_array($value, $choices, true))) {
-                throw new LogicException(sprintf('Unsupported %s [%s].', $name, var_export($value, true)));
-            }
-
-            return $value;
-        };
-
-        // Check every result an expression could send to the browser.
-        if ($setting instanceof Expression) {
-            $setting = $setting->mapResults($normalize);
-        }
-
-        return $normalize($context->prop($prop, $setting, $this));
-    }
-
     public function getProps(Context $context): array
     {
         $props = parent::getProps($context);
 
-        if ($this->presentation === 'icon' && ! isset($props['icon'])) {
+        if ($props['trigger'] === 'iconButton' && ! isset($props['icon'])) {
             throw new LogicException('An icon button needs an icon.');
-        }
-
-        foreach ($this->options as $name => $option) {
-            $value = $context->prop($name, $option, $this);
-            $props[$name] = $name === 'arguments' ? (object) $value : $value;
-        }
-
-        foreach ($this->flags as $name => $condition) {
-            $props[$name] = $this->evaluateBoolean($condition, $context, $name);
-        }
-
-        if ($this->size !== null) {
-            $props['size'] = Size::resolve($this->size, $context, 'size', $this);
-        }
-
-        if ($this->iconSize !== null) {
-            $props['iconSize'] = $this->resolveChoice($this->iconSize, $context, 'iconSize', ['sm', 'md', 'lg'], 'action icon size');
-        }
-
-        if ($this->iconPosition !== null) {
-            $props['iconPosition'] = IconPosition::resolve($this->iconPosition, $context, 'iconPosition', $this);
-        }
-
-        if ($this->labeledFrom !== null) {
-            $props['labeledFrom'] = $this->resolveChoice($this->labeledFrom, $context, 'labeledFrom', ['sm', 'md', 'lg', 'xl', '2xl'], 'breakpoint');
-        }
-
-        if ($this->badgeColor !== null) {
-            $badgeColor = $context->prop('badgeColor', $this->badgeColor, $this);
-            $props['badgeColor'] = ($badgeColor === null) ? null : Color::resolveName($badgeColor, 'badge');
         }
 
         $hasModal = $this->hasModal();
@@ -541,7 +367,6 @@ class Action extends ActionTrigger
         return [
             ...$props,
             ...($this->modalLabel !== null ? ['modalLabel' => $this->modalLabel] : []),
-            'presentation' => $this->presentation,
             'url' => $context->prop('url', $this->url, $this),
             'action' => $this->actionSchema === null && $this->action !== null ? [
                 'method' => 'action',

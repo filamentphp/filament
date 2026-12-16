@@ -326,6 +326,12 @@ abstract class Field extends Component
         return $this->fillUsing === null && ! $this->default instanceof Closure;
     }
 
+    /** Whether adding, cloning or removing a sibling item requires rendering this field again. */
+    public function dependsOnSiblingItems(): bool
+    {
+        return false;
+    }
+
     /** Whether a new item can use a constant browser value without running application code. */
     public function hasLocalItemDefault(): bool
     {
@@ -334,6 +340,12 @@ abstract class Field extends Component
         }
 
         return $this->default === null || (is_scalar($this->default) && (! is_float($this->default) || is_finite($this->default)));
+    }
+
+    /** How many empty items a new surrounding item starts this field's items with in the browser, or `null` when only the server can build them. */
+    public function getLocalDefaultItemCount(): ?int
+    {
+        return 0;
     }
 
     public function fillUsing(Closure $callback): static

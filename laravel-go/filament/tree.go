@@ -379,6 +379,15 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		}
 
 		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope}
+		if child, ok := component.(*slot); ok && (child.name == "beforeLabel" || child.name == "afterLabel") {
+			if owner := settingsOf(t.entries[parent].component); owner != nil && owner.slotLabel != nil {
+				// Visibility reads the owner's scope. The slot schema still reads the child scope.
+				local := *child
+				local.hidden = isBlank(*owner.slotLabel)
+				component, here.component = &local, &local
+				here.container = t.entries[parent].container
+			}
+		}
 		// The startup checks report these for the components they reach. A
 		// component that a Schema callback returns is checked here instead, as
 		// each request resolves it.
@@ -544,8 +553,8 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				}
 			}
 			buttons := component.base().buttons
-			if buttons["add"] != nil {
-				if err := t.walk(NewSchema(buttons.slots(index, "", -1, 0)), fieldKeys, fieldState, index, mode); err != nil {
+			if slots := buttons.slots(index, "", -1, 0); len(slots) > 0 {
+				if err := t.walk(NewSchema(slots...), fieldKeys, fieldState, index, mode); err != nil {
 					return err
 				}
 			}
@@ -851,8 +860,29 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 	}
 	here.itemIndexes = entry.itemIndexes
 	here.repeater = t.parentRepeater(index)
+	// Defaults reach only the components directly inside their owner, and
+	// a shared schema is never changed to mark actions as menu items.
+	if entry.parent >= 0 {
+		if settings := settingsOf(t.entries[entry.parent].component); settings != nil && settings.triggers != (slotTriggers{}) {
+			here = here.withDefaultTriggers(settings.triggers.action, settings.triggers.group)
+		}
+	}
+	here.where.inMenu = t.inMenu(index)
 
 	return here
+}
+
+// inMenu reports whether an action group's dropdown menu draws the entry
+// index: a group draws the actions and groups directly inside it as menu
+// items when it is a menu item itself, or when it opens a dropdown.
+func (t *tree) inMenu(index int) bool {
+	parent := t.entries[index].parent
+	if parent < 0 {
+		return false
+	}
+	group, ok := t.entries[parent].component.(interface{ opensMenu() bool })
+
+	return ok && (group.opensMenu() || t.inMenu(parent))
 }
 
 // parentRepeater returns the nearest field with items whose item holds the
@@ -904,8 +934,8 @@ type ownFlags struct {
 	hiddenWhen, disabledWhen *expressionNode
 }
 
-// settings returns the entry's own hidden and disabled settings: a field's
-// or a [ComponentBase]'s, or neither for a form or a repeater item.
+// settings returns the entry's own hidden and disabled settings: a field's,
+// a [ComponentBase]'s or a form's, or neither for a repeater item.
 func (e *entry) settings() (hidden, disabled Prop[bool]) {
 	if e.field != nil {
 		return e.field.hidden, e.field.disabled
@@ -913,6 +943,10 @@ func (e *entry) settings() (hidden, disabled Prop[bool]) {
 
 	if settings := settingsOf(e.component); settings != nil {
 		return settings.hidden, settings.disabled
+	}
+
+	if form := e.form(); form != nil {
+		return form.hidden, form.disabled
 	}
 
 	return hidden, disabled
@@ -1314,7 +1348,7 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 			if err != nil {
 				return nil, err
 			}
-			local.schema = fixed(NewSchema(schema))
+			local.schema = fixed(NewSchema(schema...))
 			local.slots = nil
 			components = append(components, &persistenceGroup{componentSettings: local, source: t.contextFor(ctx, index, copyState(state))})
 		}

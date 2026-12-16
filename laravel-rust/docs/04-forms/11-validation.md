@@ -210,7 +210,7 @@ TextInput::new("username")
 
 The field value must exist in the database. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-exists)
 
-Pass the model column to search. The rule decodes the value as the column's type:
+Enable Filament's `database` feature and a Laravel database driver such as `database-sqlite`. Pass the model column to search so the rule can decode the value as the column's type:
 
 ```rust
 use crate::models::Post;
@@ -408,7 +408,7 @@ TextInput::new("username")
 
 ### Not Regex
 
-The field must not match the given regular expression. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-not-regex)
+The field must not match the given [regular expression](#regex).
 
 ```rust
 use filament::forms::TextInput;
@@ -484,6 +484,18 @@ use filament::forms::TextInput;
 TextInput::new("name")
     .required(true)
 ```
+
+Required fields show an asterisk after their label. You may hide it, or show it on a field that isn't required, using the `mark_as_required()` method. It doesn't change validation:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("name")
+    .required(true)
+    .mark_as_required(false)
+```
+
+<DynamicSetting language="rust" methods="mark_as_required()" expressions="browser" />
 
 ### Required If
 
@@ -575,7 +587,7 @@ TextInput::new("email")
 
 ### Regex
 
-The field must match the given regular expression. Write the pattern without delimiters, in Rust's `regex` crate syntax, which has no lookarounds or backreferences. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-regex)
+The field must match the given regular expression. Write the pattern without delimiters, in [Rust's `regex` syntax](https://docs.rs/regex/latest/regex/#syntax), which has no lookarounds or backreferences.
 
 ```rust
 use filament::forms::TextInput;
@@ -621,7 +633,7 @@ TextInput::new("name")
 
 The field value must not exist in the database. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-unique)
 
-Pass the model column to search. The rule decodes the value as the column's type:
+Enable Filament's `database` feature and a Laravel database driver such as `database-sqlite`. Pass the model column to search so the rule can decode the value as the column's type:
 
 ```rust
 use crate::models::User;
@@ -681,7 +693,7 @@ TextInput::new("identifier")
 
 ### UUID
 
-The field must be a valid RFC 4122 (version 1, 3, 4, or 5) universally unique identifier (UUID). [See the Laravel documentation.](https://laravel.com/docs/validation#rule-uuid)
+The field must be a valid universally unique identifier (UUID).
 
 ```rust
 use filament::forms::TextInput;
@@ -692,7 +704,7 @@ TextInput::new("identifier")
 
 ## Comparing with other fields
 
-A rule that names another field, such as `same()` or `required_if()`, reads it as `context.get()` does: relative to the object holding the field. Inside a [repeater](repeater) item or a section with a `state_path()`, `same("email")` reads the item's or section's `email`. Use `../` to go up a level, or a leading `/` to start from the form:
+A rule that names another field, such as `same()` or `required_if()`, reads it relative to the object holding the field, as `context.get()` does. Use `../` to go up a level, or a leading `/` to start from the form:
 
 ```rust
 use filament::forms::TextInput;
@@ -710,7 +722,7 @@ Section::new("Billing")
 
 Rules you add with `rules()`, such as `Rule::same("email")`, read plain names the same way, but can't reach a field outside that object. Read it with `context.get()` in a `rules()` closure instead.
 
-Rules read values after each field's built-in conversion, such as an empty text input to `null`, and before any `submit_using()` closure. They include fields left out of the submission with `submitted(false)`. A disabled field, or one hidden by a fixed value or closure, holds its protected server value. A repeater holds its items as an object keyed by item key, not as a list.
+Rules read values after each field's conversion, such as an empty text input to `null`, and before any `submit_using()` closure. A disabled field, or one hidden by a fixed value or closure, holds its server value, and a repeater holds its items as an object keyed by item key.
 
 ## Other rules
 
@@ -764,7 +776,7 @@ fn slug() -> TextInput {
 }
 ```
 
-The `rules()` method also takes a closure, which works out the rules when the form validates. Use one for rules that depend on other fields:
+You may also pass a closure to `rules()`, which works out the rules when the form validates, such as for rules that depend on other fields:
 
 <DynamicSetting language="rust" methods="rules()" expressions="none" />
 
@@ -877,4 +889,4 @@ TextInput::new("token")
     .rules([Rule::min_length(10)])
 ```
 
-`validated(false)` can't skip validation of a submitted value. [Disabled](overview#disabling-a-field) and [hidden](overview#hiding-a-field) fields skip validation by default. A repeater that skips validation skips the fields inside its items too.
+`validated(false)` only affects fields that aren't submitted, and [disabled](overview#disabling-a-field) and [hidden](overview#hiding-a-field) fields already skip validation, unless they submit the browser's value or are [file uploads](file-upload) that submit their server value. A repeater that skips validation skips its items' fields too.

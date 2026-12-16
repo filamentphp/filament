@@ -1,0 +1,255 @@
+---
+title: Prime components
+---
+
+## Introduction
+
+Prime components display simple content. Use `Text` for plain, escaped text and [`UnorderedList`](#showing-an-unordered-list) for a bulleted list of components:
+
+```rust
+use filament::schemas::Text;
+
+Text::new("Choose a page from the navigation to get started.")
+```
+
+You may change the text's content using `content()`.
+
+<DynamicSetting language="rust" methods="content()" expressions="browser" />
+
+## Coloring text
+
+You may set a text's semantic color using `color()`:
+
+```rust
+use filament::Color;
+use filament::schemas::Text;
+
+Text::new("Published")
+    .color(Color::Success)
+```
+
+Choose `Color::Gray` (the default), `Color::Primary`, `Color::Success`, `Color::Info`, `Color::Warning` or `Color::Danger`. Don't convey a status through color alone.
+
+You may also pass a Tailwind CSS 4.1 palette, such as `Color::Indigo`:
+
+```rust
+use filament::Color;
+use filament::schemas::Text;
+
+Text::new("Featured")
+    .color(Color::Indigo)
+```
+
+<DynamicSetting language="rust" methods="color()" expressions="browser" />
+
+For example, you may change the color when a field's value changes:
+
+```rust
+use filament::Color;
+use filament::expression::{state, when};
+use filament::schemas::Text;
+
+Text::new("Publication status")
+    .color(when(state("status").is("published"), Color::Success, Color::Warning))
+```
+
+### Using custom colors
+
+[Define a color in your stylesheet](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces), then pass its name to `Color::named()`:
+
+```rust
+use filament::Color;
+use filament::schemas::Text;
+
+Text::new("Enterprise")
+    .color(Color::named("navy"))
+    .badge(true)
+```
+
+To pass your own enum, implement `From` for `Color`, which callbacks and expressions use, and for `Prop<Color>`, which lets you pass it to `color()`:
+
+```rust
+use filament::{Color, Context};
+use filament::expression::{state, when};
+use filament::props::Prop;
+use filament::schemas::Text;
+
+enum BrandColor {
+    Enterprise,
+    Starter,
+}
+
+impl From<BrandColor> for Color {
+    fn from(color: BrandColor) -> Self {
+        match color {
+            BrandColor::Enterprise => Color::named("navy"),
+            BrandColor::Starter => Color::Indigo,
+        }
+    }
+}
+
+impl From<BrandColor> for Prop<Color> {
+    fn from(color: BrandColor) -> Self {
+        Prop::fixed(color.into())
+    }
+}
+
+Text::new("Enterprise")
+    .color(BrandColor::Enterprise);
+
+Text::new("Current plan")
+    .color(|context: Context| async move {
+        Ok(match context.get_string("plan").as_deref() {
+            Some("enterprise") => BrandColor::Enterprise.into(),
+            _ => BrandColor::Starter.into(),
+        })
+    });
+
+Text::new("Selected plan")
+    .color(when(
+        state("plan").is("enterprise"),
+        Color::from(BrandColor::Enterprise),
+        Color::from(BrandColor::Starter),
+    ))
+```
+
+A name must start with a lowercase letter and contain only lowercase letters, digits and hyphens, or `Color::named()` panics. Filament doesn't check that your stylesheet defines it, so check its contrast in light and dark mode.
+
+## Showing text as a badge
+
+You may show text as a badge using `badge()`:
+
+```rust
+use filament::Color;
+use filament::schemas::Text;
+
+Text::new("Published")
+    .color(Color::Success)
+    .badge(true)
+```
+
+A badge isn't interactive and doesn't announce changes to screen readers.
+
+<DynamicSetting language="rust" methods="badge()" expressions="browser" />
+
+### Adding an icon to the badge
+
+You may add an [icon](../../../ui/docs/10-icons.md) to the badge using `icon()`, and move it after the text using `icon_position()`:
+
+```rust
+use filament::schemas::Text;
+use filament::{Color, Heroicon, IconPosition};
+
+Text::new("Warning")
+    .color(Color::Warning)
+    .badge(true)
+    .icon(Heroicon::ExclamationTriangle)
+    .icon_position(IconPosition::After)
+```
+
+The icon is `IconSize::Small` by default, and you may change it to `IconSize::Medium` or `IconSize::Large` using `icon_size()`. Text that isn't a badge doesn't show the icon.
+
+<DynamicSetting language="rust" methods="icon() icon_position() icon_size()" expressions="browser" />
+
+## Sizing and weighting text
+
+You may set the font size and weight using `size()` and `weight()`:
+
+```rust
+use filament::schemas::Text;
+use filament::{FontWeight, TextSize};
+
+Text::new("Publication summary")
+    .size(TextSize::Large)
+    .weight(FontWeight::SemiBold)
+```
+
+Sizes are `TextSize::ExtraSmall`, `Small`, `Medium`, `Large` and `ExtraLarge`. Weights are `FontWeight::Thin`, `ExtraLight`, `Light`, `Normal`, `Medium`, `SemiBold`, `Bold`, `ExtraBold` and `Black`. Text uses the theme's body size and normal weight by default, and badges use its caption size and medium weight.
+
+<DynamicSetting language="rust" methods="size() weight()" expressions="browser" />
+
+## Changing the font family
+
+You may change the font family to `FontFamily::Sans`, `FontFamily::Serif` or `FontFamily::Mono` using `font_family()`. Text uses the panel's font by default:
+
+```rust
+use filament::FontFamily;
+use filament::schemas::Text;
+
+Text::new("28o.-AK%D~xh*.:[4\"3)zPiC")
+    .font_family(FontFamily::Mono)
+```
+
+<DynamicSetting language="rust" methods="font_family()" expressions="browser" />
+
+## Adding a tooltip to the text
+
+You may add a tooltip to the text using `tooltip()`:
+
+```rust
+use filament::schemas::Text;
+
+Text::new("28o.-AK%D~xh*.:[4\"3)zPiC")
+    .tooltip("Your secret recovery code")
+```
+
+Don't put information the user needs only in a tooltip.
+
+<DynamicSetting language="rust" methods="tooltip()" expressions="browser" />
+
+## Allowing the text to be copied to the clipboard
+
+You may let the user copy the text to the clipboard by clicking it, using `copyable()`. `copy_message()` and `copy_message_duration()` change the confirmation message and how many milliseconds it shows:
+
+```rust
+use filament::FontFamily;
+use filament::schemas::Text;
+
+Text::new("28o.-AK%D~xh*.:[4\"3)zPiC")
+    .font_family(FontFamily::Mono)
+    .copyable(true)
+    .copy_message("Code copied")
+    .copy_message_duration(1500)
+```
+
+Copying needs a secure (HTTPS) connection.
+
+<DynamicSetting language="rust" methods="copyable() copy_message()" expressions="browser" />
+
+<DynamicSetting language="rust" methods="copy_message_duration()" expressions="none" />
+
+## Showing an unordered list
+
+You may show a bulleted list using `UnorderedList::new()`. Each string becomes a [`Text`](#introduction) component:
+
+```rust
+use filament::schemas::UnorderedList;
+
+UnorderedList::new(["Tables", "Schemas", "Actions", "Notifications"])
+```
+
+You may pass `Text` components to format each item, in a tuple when the items have different types. Any other component, such as a section, is also one item:
+
+```rust
+use filament::TextSize;
+use filament::schemas::{Text, UnorderedList};
+
+UnorderedList::new([
+    Text::new("Daily backups"),
+    Text::new("Priority support")
+        .size(TextSize::Large),
+])
+    .size(TextSize::Large)
+```
+
+The list's `size()` sets the bullets' size, separately from each item's [text size](#sizing-and-weighting-text).
+
+<DynamicSetting language="rust" methods="size()" expressions="browser" />
+
+You may pass an [async closure](overview#working-out-components-from-the-forms-state) to work out the items. Give each item a stable [key](overview#setting-component-keys), such as `key("backups")`, so it keeps its identity when items move.
+
+Fields may be items too. The list doesn't display named slots, but fields inside them still validate and submit.
+
+The list isn't shown when every item is hidden. To hide a custom component's item, use [`hidden()`](overview#hiding-components) rather than rendering nothing in React. Only include data the user may see.
+
+<DynamicSetting language="rust" methods="new()" expressions="none" />

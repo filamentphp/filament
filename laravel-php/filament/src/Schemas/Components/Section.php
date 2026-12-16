@@ -11,6 +11,7 @@ use Filament\IconSize;
 use Filament\Schema;
 use Filament\Schemas\Concerns\HasIcon;
 use Filament\Schemas\HeadingLevel;
+use Filament\Schemas\Slot;
 use LogicException;
 
 class Section extends Component
@@ -192,40 +193,79 @@ class Section extends Component
         return $this;
     }
 
-    /** @param list<Component> | Schema | Closure $components */
-    public function afterHeader(array | Schema | Closure $components): static
+    /** @param list<Component | string> | Schema | Component | string | Closure | null $components */
+    public function afterHeader(array | Schema | Component | string | Closure | null $components): static
     {
-        return $this->slot('afterHeader', $components);
+        return $this->contentSlot('afterHeader', $components);
     }
 
-    /** @param list<Component> | Schema | Closure $components */
-    public function footer(array | Schema | Closure $components): static
+    /** @param list<Component | string> | Schema | Component | string | Closure | null $components */
+    public function footer(array | Schema | Component | string | Closure | null $components): static
     {
-        return $this->slot('footer', $components);
+        return $this->contentSlot('footer', $components);
     }
 
-    /** @param list<Component> | Schema | Closure $components */
-    public function beforeLabel(array | Schema | Closure $components): static
+    /** @param list<Component | string> | Schema | Component | string | Closure | null $components */
+    public function beforeLabel(array | Schema | Component | string | Closure | null $components): static
     {
-        return $this->slot('beforeLabel', $components);
+        return $this->contentSlot('beforeLabel', $components);
     }
 
-    /** @param list<Component> | Schema | Closure $components */
-    public function afterLabel(array | Schema | Closure $components): static
+    /** @param list<Component | string> | Schema | Component | string | Closure | null $components */
+    public function afterLabel(array | Schema | Component | string | Closure | null $components): static
     {
-        return $this->slot('afterLabel', $components);
+        return $this->contentSlot('afterLabel', $components);
     }
 
-    /** @param list<Component> | Schema | Closure $components */
-    public function aboveContent(array | Schema | Closure $components): static
+    /** @param list<Component | string> | Schema | Component | string | Closure | null $components */
+    public function aboveContent(array | Schema | Component | string | Closure | null $components): static
     {
-        return $this->slot('aboveContent', $components);
+        return $this->contentSlot('aboveContent', $components);
     }
 
-    /** @param list<Component> | Schema | Closure $components */
-    public function belowContent(array | Schema | Closure $components): static
+    /** @param list<Component | string> | Schema | Component | string | Closure | null $components */
+    public function belowContent(array | Schema | Component | string | Closure | null $components): static
     {
-        return $this->slot('belowContent', $components);
+        return $this->contentSlot('belowContent', $components);
+    }
+
+    /** @param list<Component | string> | Schema | Component | string | Closure(mixed ...): (list<Component | string> | Schema | Component | string | null) | null $components */
+    protected function contentSlot(string $name, array | Schema | Component | string | Closure | null $components): static
+    {
+        if ($components === null) {
+            unset($this->slots[$name]);
+
+            return $this;
+        }
+
+        $this->slot($name, $components instanceof Closure
+            ? fn (Context $context): Schema => Slot::toContentSchema($this->evaluate($components, $context))
+            : Slot::toContentSchema($components));
+
+        if (! in_array($name, ['afterHeader', 'footer'], true)) {
+            $this->slots[$name]->smallActionTriggers();
+        }
+
+        return $this;
+    }
+
+    public function getSlots(): array
+    {
+        $slots = $this->slots;
+
+        foreach (['beforeLabel', 'afterLabel'] as $name) {
+            if (! isset($slots[$name])) {
+                continue;
+            }
+
+            $slots[$name] = (clone $slots[$name])->hidden(match (true) {
+                $this->label instanceof Expression => $this->label->isBlank(),
+                $this->label instanceof Closure => fn (Context $context): bool => mb_trim($this->evaluate($this->label, $context->forComponent($this)->withExpressionValues(null)) ?? '') === '',
+                default => mb_trim($this->label ?? '') === '',
+            });
+        }
+
+        return array_values($slots);
     }
 
     public function getType(): string

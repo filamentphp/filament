@@ -20,7 +20,7 @@ interface ScoreProps extends EntryProps {
 }
 
 registerComponents({
-    score: ({ maximum, ...props }: ScoreProps, children, _schema, _key, _layout, slots) => (
+    score: ({ maximum, ...props }: ScoreProps, { children, slots }) => (
         <Entry
             {...props}
             slots={slots}

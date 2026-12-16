@@ -45,8 +45,6 @@ type Prop[T any] struct {
 // It panics for any other value, and for a nil callback.
 func NewProp[T any](value any) Prop[T] {
 	switch value := value.(type) {
-	case T:
-		return fixed(value)
 	case func(ctx *Context) (T, error):
 		if value == nil {
 			var zero T
@@ -57,6 +55,8 @@ func NewProp[T any](value any) Prop[T] {
 		return Prop[T]{using: value}
 	case Expression[T]:
 		return Prop[T]{expr: value.node}
+	case T:
+		return fixed(value)
 	}
 
 	var zero T
@@ -163,6 +163,21 @@ func OrIfBlank(setting Prop[string], fallback string) Prop[string] {
 }
 
 func fixed[T any](value T) Prop[T] { return Prop[T]{value: value} }
+
+func isBlank(setting Prop[string]) Prop[bool] {
+	switch {
+	case setting.expr != nil:
+		return NewProp[bool](Operand{setting.expr}.IsBlank())
+	case setting.using != nil:
+		return Prop[bool]{using: func(ctx *Context) (bool, error) {
+			text, err := setting.using(ctx)
+
+			return strings.TrimSpace(text) == "", err
+		}}
+	}
+
+	return fixed(strings.TrimSpace(setting.value) == "")
+}
 
 // not returns the opposite setting, for Visible.
 func not(setting Prop[bool]) Prop[bool] {

@@ -1,0 +1,231 @@
+---
+title: Prime components
+---
+
+## Introduction
+
+Prime components display simple content. Use `schemas.NewText()` for plain, escaped text and [`schemas.NewUnorderedList()`](#showing-an-unordered-list) for a bulleted list of components:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewText("Choose a page from the navigation to get started.")
+```
+
+You may change the text's content using `Content()`.
+
+<DynamicSetting language="go" methods="Content()" expressions="browser" />
+
+## Coloring text
+
+You may set a text's semantic color using `Color()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewText("Published").
+	Color(filament.ColorSuccess)
+```
+
+Choose `filament.ColorGray` (the default), `filament.ColorPrimary`, `filament.ColorSuccess`, `filament.ColorInfo`, `filament.ColorWarning` or `filament.ColorDanger`. Don't convey a status through color alone.
+
+You may also pass a Tailwind CSS 4.1 palette, such as `filament.ColorIndigo`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewText("Featured").
+	Color(filament.ColorIndigo)
+```
+
+<DynamicSetting language="go" methods="Color()" expressions="browser" />
+
+For example, you may change the color when a field's value changes:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewText("Publication status").
+	Color(filament.When(filament.State("status").Is("published"), filament.ColorSuccess, filament.ColorWarning))
+```
+
+### Using custom colors
+
+[Define a color in your stylesheet](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces), then pass its name as a `filament.Color`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+const ColorBrand filament.Color = "brand"
+
+var plan = schemas.NewText("Enterprise").
+	Color(ColorBrand).
+	Badge(true)
+```
+
+Callbacks and expressions may return it too.
+
+A name must start with a lowercase letter and contain only lowercase letters, digits and hyphens. Filament doesn't check that your stylesheet defines it, so check its contrast in light and dark mode.
+
+## Showing text as a badge
+
+You may show text as a badge using `Badge()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewText("Published").
+	Color(filament.ColorSuccess).
+	Badge(true)
+```
+
+A badge isn't interactive and doesn't announce changes to screen readers.
+
+<DynamicSetting language="go" methods="Badge()" expressions="browser" />
+
+### Adding an icon to the badge
+
+You may add an [icon](../../../ui/docs/10-icons.md) to the badge using `Icon()`, and move it after the text using `IconPosition()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewText("Warning").
+	Color(filament.ColorWarning).
+	Badge(true).
+	Icon(filament.HeroiconExclamationTriangle).
+	IconPosition(filament.IconPositionAfter)
+```
+
+The icon is `filament.IconSizeSmall` by default, and you may change it to `filament.IconSizeMedium` or `filament.IconSizeLarge` using `IconSize()`. Text that isn't a badge doesn't show the icon.
+
+<DynamicSetting language="go" methods="Icon() IconPosition() IconSize()" expressions="browser" />
+
+## Sizing and weighting text
+
+You may set the font size and weight using `Size()` and `Weight()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewText("Publication summary").
+	Size(filament.TextSizeLarge).
+	Weight(filament.FontWeightSemiBold)
+```
+
+Sizes are `filament.TextSizeExtraSmall`, `filament.TextSizeSmall`, `filament.TextSizeMedium`, `filament.TextSizeLarge` and `filament.TextSizeExtraLarge`. Weights are `filament.FontWeightThin`, `filament.FontWeightExtraLight`, `filament.FontWeightLight`, `filament.FontWeightNormal`, `filament.FontWeightMedium`, `filament.FontWeightSemiBold`, `filament.FontWeightBold`, `filament.FontWeightExtraBold` and `filament.FontWeightBlack`. Text uses the theme's body size and normal weight by default, and badges use its caption size and medium weight.
+
+<DynamicSetting language="go" methods="Size() Weight()" expressions="browser" />
+
+## Changing the font family
+
+You may change the font family to `filament.FontFamilySans`, `filament.FontFamilySerif` or `filament.FontFamilyMono` using `FontFamily()`. Text uses the panel's font by default:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewText(`28o.-AK%D~xh*.:[4"3)zPiC`).
+	FontFamily(filament.FontFamilyMono)
+```
+
+<DynamicSetting language="go" methods="FontFamily()" expressions="browser" />
+
+## Adding a tooltip to the text
+
+You may add a tooltip to the text using `Tooltip()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewText(`28o.-AK%D~xh*.:[4"3)zPiC`).
+	Tooltip("Your secret recovery code")
+```
+
+Don't put information the user needs only in a tooltip.
+
+<DynamicSetting language="go" methods="Tooltip()" expressions="browser" />
+
+## Allowing the text to be copied to the clipboard
+
+You may let the user copy the text to the clipboard by clicking it, using `Copyable()`. `CopyMessage()` and `CopyMessageDuration()` change the confirmation message and how many milliseconds it shows:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewText(`28o.-AK%D~xh*.:[4"3)zPiC`).
+	FontFamily(filament.FontFamilyMono).
+	Copyable(true).
+	CopyMessage("Code copied").
+	CopyMessageDuration(1500)
+```
+
+Copying needs a secure (HTTPS) connection.
+
+<DynamicSetting language="go" methods="Copyable() CopyMessage()" expressions="browser" />
+
+<DynamicSetting language="go" methods="CopyMessageDuration()" expressions="none" />
+
+## Showing an unordered list
+
+You may show a bulleted list using `schemas.NewUnorderedList()`. Each string becomes a [`schemas.Text`](#introduction) component:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewUnorderedList([]string{"Tables", "Schemas", "Actions", "Notifications"})
+```
+
+You may pass `schemas.Text` components to format each item. Any other component, such as a section, is also one item:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewUnorderedList([]filament.Component{
+	schemas.NewText("Daily backups"),
+	schemas.NewText("Priority support").
+		Size(filament.TextSizeLarge),
+}).
+	Size(filament.TextSizeLarge)
+```
+
+The list's `Size()` sets the bullets' size, separately from each item's [text size](#sizing-and-weighting-text).
+
+<DynamicSetting language="go" methods="Size()" expressions="browser" />
+
+You may pass a [callback](overview#working-out-components-from-the-forms-state) to work out the items. Give each item a stable [key](overview#setting-component-keys), such as `Key("backups")`, so it keeps its identity when items move.
+
+Fields may be items too. The list doesn't display named slots, but fields inside them still validate and submit.
+
+The list isn't shown when every item is hidden. To hide a custom component's item, use [`Hidden()`](overview#hiding-components) rather than rendering nothing in React. Only include data the user may see.
+
+<DynamicSetting language="go" methods="NewUnorderedList()" expressions="none" />

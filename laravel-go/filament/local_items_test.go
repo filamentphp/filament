@@ -13,21 +13,21 @@ import (
 func TestLocalItemsRenderNestedPreviewsAndScopedExpressionsEvenWhenEmpty(t *testing.T) {
 	columns := []schemas.TableColumn{schemas.NewTableColumn("Role")}
 	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(30).Schema([]filament.Component{
-		forms.NewRepeater("teams").MaxItemsForProcessing(10).Schema([]filament.Component{
+		forms.NewRepeater("teams").DefaultItems(0).MaxItemsForProcessing(10).Schema([]filament.Component{
 			forms.NewTextInput("name"),
-			forms.NewRepeater("members").MaxItemsForProcessing(20).Table(columns).Schema([]filament.Component{
+			forms.NewRepeater("members").DefaultItems(0).MaxItemsForProcessing(20).Table(columns).Schema([]filament.Component{
 				forms.NewSelect("role").Options([]forms.SelectOption{forms.NewSelectOption("member", "Member")}).
 					Default("member").Required(filament.State("../../name").IsFilled()),
 			}),
 		}),
-		schemas.NewSection("Directory").Schema(filament.NewSchema([]filament.Component{
+		schemas.NewSection("Directory").Schema(filament.NewSchema(
 			infolists.NewRepeatableEntry("teams").Grid(2).Schema([]filament.Component{
 				infolists.NewTextEntry("name"),
 				infolists.NewRepeatableEntry("members").Table(columns).Schema([]filament.Component{
 					infolists.NewTextEntry("role").State(filament.Switch(filament.State("role"), "", filament.Case("member", "Member"))),
 				}),
 			}),
-		}).FromState(true)),
+		).FromState(true)),
 	}))
 
 	const local = "page.schema.0.props.localItems."
@@ -62,8 +62,8 @@ func TestLocalItemsIncludeLiveCollectionsForNestedPathsAndCombinedLimits(t *test
 	for _, parentLive := range []bool{true, false} {
 		client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 			schemas.NewSection("Contacts").StatePath("account").Schema([]filament.Component{
-				forms.NewRepeater("groups").Live(parentLive).Simple(
-					forms.NewRepeater("numbers").Live(!parentLive).Simple(forms.NewTextInput("value").Integer().Default("42"))),
+				forms.NewRepeater("groups").DefaultItems(0).Live(parentLive).Simple(
+					forms.NewRepeater("numbers").DefaultItems(0).Live(!parentLive).Simple(forms.NewTextInput("value").Integer().Default("42"))),
 			}),
 		}))
 		client.Get(editPage).AssertOK().
@@ -87,7 +87,7 @@ func TestLocalItemsUseOnlyFixedDefaultsAndDeferHooksToTheNextWrite(t *testing.T)
 		return map[string]any{"owner": "Ada", "teams": []any{map[string]any{"roles": []string{"lead"}}}}, nil
 	}).Schema([]filament.Component{
 		forms.NewTextInput("owner"),
-		forms.NewRepeater("teams").AfterStateUpdated(func(ctx *filament.Context) error {
+		forms.NewRepeater("teams").DefaultItems(0).AfterStateUpdated(func(ctx *filament.Context) error {
 			changes++
 			assertJSONEqual(t, ctx.Get("teams.new.roles"), []string{"member"})
 
@@ -130,15 +130,15 @@ func TestLocalItemsKeepPositionsAndPreviewBindingsWithoutRenderingUnrelatedCompo
 			headings++
 
 			return "Teams", nil
-		}).Schema(filament.NewSchema([]filament.Component{
+		}).Schema(filament.NewSchema(
 			schemas.NewText(func(*filament.Context) (string, error) {
 				paragraphs++
 
 				return "Content", nil
 			}),
-			forms.NewRepeater("teams").Simple(forms.NewTextInput("name").Default("Team")),
+			forms.NewRepeater("teams").DefaultItems(0).Simple(forms.NewTextInput("name").Default("Team")),
 			infolists.NewRepeatableEntry("teams").Schema([]filament.Component{infolists.NewTextEntry("/owner")}),
-		}).FromState(true)),
+		).FromState(true)),
 	}))
 	const schema = "page.schema.0.props.localItems.schema."
 	const body = schema + "3.schema."
@@ -163,13 +163,13 @@ func TestLocalItemsSkipServerDefaultsOnlyForTheCollectionAddingThatField(t *test
 		forms.NewSelect("roles").Default(func(*filament.Context) ([]string, error) { panic("default") }),
 		forms.NewTextInput("name").Default(filament.When(filament.State("role").IsFilled(), "Ada", "Grace")),
 	} {
-		client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{
-			forms.NewRepeater("teams").Simple(forms.NewRepeater("members").Schema([]filament.Component{
+		client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
+			forms.NewRepeater("teams").DefaultItems(0).Simple(forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
 				schemas.NewSection("Member").Schema([]filament.Component{field}),
 				forms.NewTextInput("role").Default("staff"),
 			})),
 			infolists.NewRepeatableEntry("teams").Schema([]filament.Component{infolists.NewRepeatableEntry("members")}),
-		}).FromState(true)))
+		).FromState(true)))
 		const local = "page.schema.0.props.localItems."
 		client.Get(editPage).AssertOK().
 			AssertProp(local+"fields", map[string]any{
@@ -189,19 +189,19 @@ func TestLocalItemsKeepExistingRowsForIndependentBranchesWithoutProbingTheirChil
 	type wrappedInput struct{ *forms.TextInput }
 	guard := func(*filament.Context) (bool, error) { panic("guard") }
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-		forms.NewRepeater("records").RecordIdentity(true),
-		forms.NewRepeater("custom").Simple(newRating("rating")),
-		forms.NewRepeater("wrapped").Simple(&wrappedInput{forms.NewTextInput("name")}),
-		forms.NewRepeater("options").Simple(forms.NewSelect("role").Options(func(*filament.Context) ([]forms.SelectOption, error) { panic("options") })),
-		forms.NewRepeater("search").Simple(forms.NewSelect("city").
+		forms.NewRepeater("records").DefaultItems(0).RecordIdentity(true),
+		forms.NewRepeater("custom").DefaultItems(0).Simple(newRating("rating")),
+		forms.NewRepeater("wrapped").DefaultItems(0).Simple(&wrappedInput{forms.NewTextInput("name")}),
+		forms.NewRepeater("options").DefaultItems(0).Simple(forms.NewSelect("role").Options(func(*filament.Context) ([]forms.SelectOption, error) { panic("options") })),
+		forms.NewRepeater("search").DefaultItems(0).Simple(forms.NewSelect("city").
 			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { panic("search") }).
 			GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { panic("resolve") })),
-		forms.NewRepeater("deleteGuard").Deletable(guard),
-		forms.NewRepeater("orderGuard").Reorderable(func(*filament.Context) (bool, error) { return true, nil }),
-		forms.NewRepeater("modified").ModifyMoveUpActionUsing(func(*actions.Action) *actions.Action { panic("button") }),
-		forms.NewRepeater("ordinary").Live(true).Simple(forms.NewTextInput("name").Default("New")),
-		forms.NewRepeater("callbacks").Simple(forms.NewTextInput("name").Copyable(guard)),
-		forms.NewRepeater("nested").Simple(forms.NewRepeater("teams").FillUsing(func(*filament.Context, any) (any, error) { panic("fill") })),
+		forms.NewRepeater("deleteGuard").DefaultItems(0).Deletable(guard),
+		forms.NewRepeater("orderGuard").DefaultItems(0).Reorderable(func(*filament.Context) (bool, error) { return true, nil }),
+		forms.NewRepeater("modified").DefaultItems(0).MoveUpAction(func(*actions.Action) *actions.Action { panic("button") }),
+		forms.NewRepeater("ordinary").DefaultItems(0).Live(true).Simple(forms.NewTextInput("name").Default("New")),
+		forms.NewRepeater("callbacks").DefaultItems(0).Simple(forms.NewTextInput("name").Copyable(guard)),
+		forms.NewRepeater("nested").DefaultItems(0).Simple(forms.NewRepeater("teams").DefaultItems(0).FillUsing(func(*filament.Context, any) (any, error) { panic("fill") })),
 	}))
 	const local = "page.schema.0.props.localItems."
 	existing := map[string]any{"limit": 100, "mode": "existing"}
@@ -221,7 +221,7 @@ func TestLocalItemsKeepExistingRowsForIndependentBranchesWithoutProbingTheirChil
 
 func TestLocalItemsNeedNoExampleToReorderRelationshipRows(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{forms.NewTextInput("body")}),
+		forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{forms.NewTextInput("body")}),
 	}))
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.localItems", map[string]any{
 		"limit": 500, "fields": map[string]any{"notes": map[string]any{"limit": 100, "mode": "existing"}},
@@ -231,24 +231,24 @@ func TestLocalItemsNeedNoExampleToReorderRelationshipRows(t *testing.T) {
 func TestLocalItemsDoNotProbeUnsafeSchemasOrExposeProtectedDefaults(t *testing.T) {
 	guard := func(*filament.Context) (bool, error) { panic("guard") }
 	for name, repeater := range map[string]*forms.Repeater{
-		"item count": forms.NewRepeater("rows").Addable(func(ctx *filament.Context) (bool, error) {
+		"item count": forms.NewRepeater("rows").DefaultItems(0).Addable(func(ctx *filament.Context) (bool, error) {
 			rows, _ := ctx.Get("rows").(filament.Items)
 
 			return len(rows) < 2, nil
 		}),
-		"item position": forms.NewRepeater("rows").Deletable(func(ctx *filament.Context) (bool, error) { return ctx.ItemIndex() > 0, nil }),
-		"insert":        forms.NewRepeater("rows").AddBetween(func(*filament.Context) (bool, error) { return true, nil }),
-		"copy":          forms.NewRepeater("rows").Duplicable(guard),
-		"hidden":        forms.NewRepeater("rows").Simple(forms.NewTextInput("name").Hidden(true).Default("withheld")),
-		"disabled":      forms.NewRepeater("rows").Simple(forms.NewTextInput("name").Disabled(guard)),
-		"schema":        forms.NewRepeater("rows").Schema(func(*filament.Context) ([]filament.Component, error) { panic("schema") }),
-		"reserved name": forms.NewRepeater("rows").Simple(forms.NewTextInput("__fi__")),
-		"duplicate":     forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("name"), forms.NewTextInput("name").Key("other")}),
-		"overlap":       forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("teams.count"), forms.NewRepeater("teams")}),
-		"slot":          forms.NewRepeater("rows").Schema([]filament.Component{schemas.NewSection("Info").AfterHeader([]filament.Component{forms.NewTextInput("name")})}),
-		"nested limit":  forms.NewRepeater("rows").Simple(forms.NewRepeater("teams").MaxItemsForProcessing(func(*filament.Context) (int, error) { panic("limit") })),
-		"modified":      forms.NewRepeater("rows").ModifyDeleteActionUsing(func(*actions.Action) *actions.Action { panic("button") }),
-		"surface":       forms.NewRepeater("rows").Simple(forms.NewTextInput("name").Surface("edit", actions.NewModal().Heading(func(*filament.Context) (string, error) { panic("surface") }))),
+		"item position": forms.NewRepeater("rows").DefaultItems(0).Deletable(func(ctx *filament.Context) (bool, error) { return ctx.ItemIndex() > 0, nil }),
+		"insert":        forms.NewRepeater("rows").DefaultItems(0).AddBetween(func(*filament.Context) (bool, error) { return true, nil }),
+		"copy":          forms.NewRepeater("rows").DefaultItems(0).Cloneable(guard),
+		"hidden":        forms.NewRepeater("rows").DefaultItems(0).Simple(forms.NewTextInput("name").Hidden(true).Default("withheld")),
+		"disabled":      forms.NewRepeater("rows").DefaultItems(0).Simple(forms.NewTextInput("name").Disabled(guard)),
+		"schema":        forms.NewRepeater("rows").DefaultItems(0).Schema(func(*filament.Context) ([]filament.Component, error) { panic("schema") }),
+		"reserved name": forms.NewRepeater("rows").DefaultItems(0).Simple(forms.NewTextInput("__fi__")),
+		"duplicate":     forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name"), forms.NewTextInput("name").Key("other")}),
+		"overlap":       forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("teams.count"), forms.NewRepeater("teams").DefaultItems(0)}),
+		"slot":          forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{schemas.NewSection("Info").AfterHeader([]filament.Component{forms.NewTextInput("name")})}),
+		"nested limit":  forms.NewRepeater("rows").DefaultItems(0).Simple(forms.NewRepeater("teams").DefaultItems(0).MaxItemsForProcessing(func(*filament.Context) (int, error) { panic("limit") })),
+		"modified":      forms.NewRepeater("rows").DefaultItems(0).DeleteAction(func(*actions.Action) *actions.Action { panic("button") }),
+		"surface":       forms.NewRepeater("rows").DefaultItems(0).Simple(forms.NewTextInput("name").Surface("edit", schemas.NewModal().Heading(func(*filament.Context) (string, error) { panic("surface") }))),
 	} {
 		t.Run(name, func(t *testing.T) {
 			client := newPage(t, forms.NewForm("form").Schema([]filament.Component{repeater}))
@@ -260,20 +260,20 @@ func TestLocalItemsDoNotProbeUnsafeSchemasOrExposeProtectedDefaults(t *testing.T
 func TestLocalItemsRejectSkippedOrMisalignedPreviewSourcesAndUncountedRows(t *testing.T) {
 	for name, component := range map[string]filament.Component{
 		"literal example key": infolists.NewRepeatableEntry("teams.__fi__.members"),
-		"skipped preview": forms.NewRepeater("rows").Schema([]filament.Component{
+		"skipped preview": forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
 			newRating("score"), infolists.NewRepeatableEntry("/teams"),
 		}),
 		"skipped source": schemas.NewSection("Records").Schema([]filament.Component{
-			forms.NewRepeater("rows").RecordIdentity(true), infolists.NewRepeatableEntry("rows"),
+			forms.NewRepeater("rows").DefaultItems(0).RecordIdentity(true), infolists.NewRepeatableEntry("rows"),
 		}),
-		"hidden budget":  schemas.NewSection("Hidden").Hidden(true).Schema([]filament.Component{forms.NewRepeater("rows")}),
-		"shared path":    forms.NewRepeater("teams").Key("other"),
+		"hidden budget":  schemas.NewSection("Hidden").Hidden(true).Schema([]filament.Component{forms.NewRepeater("rows").DefaultItems(0)}),
+		"shared path":    forms.NewRepeater("teams").DefaultItems(0).Key("other"),
 		"dotted sibling": forms.NewTextInput("teams.count.summary"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{
-				forms.NewRepeater("teams").Simple(forms.NewRepeater("members")), component,
-			}).FromState(true)))
+			client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
+				forms.NewRepeater("teams").DefaultItems(0).Simple(forms.NewRepeater("members").DefaultItems(0)), component,
+			).FromState(true)))
 			client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.localItems")
 		})
 	}
@@ -292,9 +292,41 @@ func TestLocalItemsRequireADirectPreviewWithoutServerCallbacks(t *testing.T) {
 			infolists.NewRepeatableEntry("members").MaxItemsForProcessing(func(*filament.Context) (int, error) { panic("preview limit") }),
 		}),
 	} {
-		client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{
-			forms.NewRepeater("teams").Simple(forms.NewTextInput("name")), preview,
-		}).FromState(true)))
+		client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
+			forms.NewRepeater("teams").DefaultItems(0).Simple(forms.NewTextInput("name")), preview,
+		).FromState(true)))
 		client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.localItems")
+	}
+}
+
+func TestLocalItemsStartNestedCollectionsWithTheirFixedDefaultItemsAndLeaveADynamicCountToTheServer(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		inner *forms.Repeater
+		want  map[string]any
+	}{
+		{"two", forms.NewRepeater("members").DefaultItems(2), map[string]any{
+			"teams":                map[string]any{"limit": 100, "mode": "create"},
+			"teams.__fi__.members": map[string]any{"limit": 100, "mode": "create", "defaultItems": 2},
+		}},
+		{"none", forms.NewRepeater("members").DefaultItems(0), map[string]any{
+			"teams":                map[string]any{"limit": 100, "mode": "create"},
+			"teams.__fi__.members": map[string]any{"limit": 100, "mode": "create"},
+		}},
+		{"dynamic", forms.NewRepeater("members").DefaultItems(func(*filament.Context) (int, error) { return 2, nil }), map[string]any{
+			"teams":                map[string]any{"limit": 100, "mode": "existing"},
+			"teams.__fi__.members": map[string]any{"limit": 100, "mode": "existing"},
+		}},
+		{"over the limit", forms.NewRepeater("members").MaxItemsForProcessing(1).DefaultItems(2), map[string]any{
+			"teams":                map[string]any{"limit": 100, "mode": "copy"},
+			"teams.__fi__.members": map[string]any{"limit": 1, "mode": "create"},
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+				forms.NewRepeater("teams").DefaultItems(0).Schema([]filament.Component{test.inner.Schema([]filament.Component{forms.NewTextInput("name")})}),
+			}))
+			client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.localItems.fields", test.want)
+		})
 	}
 }

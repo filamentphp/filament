@@ -1,3 +1,4 @@
+use filament::expression::{state, when};
 use filament::forms::{Repeater, TextInput};
 use filament::schemas::{Component, CustomComponent, Section, Text};
 use filament::{Context, Page, Schema};
@@ -11,6 +12,54 @@ fn tool() -> Component {
             Ok(context.get("note"))
         })
         .into()
+}
+
+pub(super) fn labels() -> Page {
+    Page::new("section-labels").content([super::recording(
+        "labels",
+        vec![
+            TextInput::new("mode").into(),
+            Section::new("Absent")
+                .key("absent")
+                .after_label(TextInput::new("missing").required(true))
+                .before_label(
+                    TextInput::new("kept")
+                        .default("Server")
+                        .submitted_when_hidden(true),
+                )
+                .into(),
+            Section::new("Blank")
+                .key("blank")
+                .label("   ")
+                .before_label(TextInput::new("blank").required(true))
+                .above_content(TextInput::new("other").required(true))
+                .into(),
+            Section::new("Callback")
+                .key("callback")
+                .state_path("details")
+                .before_label(TextInput::new("name").required(true))
+                .label(|context: Context| async move {
+                    Ok(if context.get_string("mode").as_deref() == Some("show") {
+                        "Name"
+                    } else {
+                        ""
+                    }
+                    .to_owned())
+                })
+                .into(),
+            Section::new("Expression")
+                .key("expression")
+                .state_path("shipping")
+                .label(when(state("mode").is("show"), "Address", " "))
+                .after_label(TextInput::new("street").required(true))
+                .into(),
+            Section::new("Visible")
+                .key("visible")
+                .label("0")
+                .after_label(TextInput::new("code").required(true))
+                .into(),
+        ],
+    )])
 }
 
 pub(super) fn page() -> Page {
@@ -74,6 +123,7 @@ pub(super) fn page() -> Page {
                 .into(),
             TextInput::new("event").into(),
             Repeater::new("rows")
+                .default_items(0)
                 .schema([Section::new("Row")
                     .key("card")
                     .after_header((TextInput::new("note").default("Row"), tool()))

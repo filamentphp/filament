@@ -35,7 +35,7 @@ func Site() *filament.Page {
 						return nil
 					}).
 					Columns(2).
-					Schema(filament.NewSchema([]filament.Component{
+					Schema(filament.NewSchema(
 						forms.NewTextInput("site_name").Required(true).MaxLength(80).LiveOnBlur(true).
 							HelperText("The name your customers see.").
 							AfterStateUpdated(func(ctx *filament.Context) error {
@@ -61,7 +61,7 @@ func Site() *filament.Page {
 							)),
 						forms.NewTextInput("support_phone").Tel().Label("Support phone").Required(true).
 							Visible(filament.State("support_email").IsBlank()),
-					}).FromState(true)),
+					).FromState(true)),
 			}),
 	})
 }

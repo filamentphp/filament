@@ -50,8 +50,10 @@ impl Props {
     /// Panics when `value` doesn't serialize to JSON.
     #[must_use]
     pub fn insert(mut self, name: impl Into<String>, value: impl Serialize) -> Self {
+        let name = name.into();
+        self.expressions.remove(&name);
         self.values.insert(
-            name.into(),
+            name,
             serde_json::to_value(value).expect("a prop serializes to JSON"),
         );
         self
@@ -103,7 +105,7 @@ impl Props {
     /// Panics when `value` doesn't serialize to JSON.
     #[must_use]
     pub fn resolved<T: Clone + Send + 'static>(
-        mut self,
+        self,
         name: impl Into<String>,
         value: impl Serialize,
         setting: &Prop<T>,
@@ -111,15 +113,18 @@ impl Props {
     ) -> Self {
         let name = name.into();
 
-        if let Some(expression) = setting.expression_at(context.container_levels()) {
-            self.expressions.insert(name.clone(), expression);
-        }
-
-        self.insert(name, value)
+        let Some(expression) = setting.expression_at(context.container_levels()) else {
+            return self.insert(name, value);
+        };
+        let mut props = self.insert(name.clone(), value);
+        props.expressions.insert(name, expression);
+        props
     }
 
     /// Adds every prop of `other`, replacing those with the same names.
     pub(crate) fn extend(&mut self, other: Self) {
+        self.expressions
+            .retain(|name, _| !other.values.contains_key(name));
         self.values.extend(other.values);
         self.expressions.extend(other.expressions);
     }

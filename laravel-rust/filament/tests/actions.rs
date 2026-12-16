@@ -2,12 +2,15 @@
 
 mod common;
 
-use filament::actions::{Action, ActionGroup, ActionGroupItem, Modal, ModalWidth};
+use filament::IconSize;
+use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::expression::{state, when};
-use filament::forms::{Form, Repeater, RepeaterAction, Select, TextInput};
-use filament::schemas::{Breakpoint, Component, CustomComponent, Method, Section, Text};
-use filament::{Color, Context, Heroicon, Page, Panel, Schema, Size, Subject};
-use filament::{IconPosition, IconSize};
+use filament::forms::{Form, Repeater, Select, TextInput};
+use filament::schemas::{
+    Badge, Breakpoint, Button, Component, CustomComponent, Dropdown, DropdownItem, IconButton,
+    Link, Method, Modal, Section, Text, Trigger,
+};
+use filament::{Color, Context, Heroicon, Page, Panel, Schema, Size, Subject, Width};
 #[cfg(feature = "database")]
 use laravel::db;
 use laravel::rate_limit::Limit;
@@ -66,14 +69,190 @@ async fn actions_reject_sizes_and_breakpoints_the_ui_cannot_draw() {
     for action in [
         Action::new("filter")
             .icon("heroicon-funnel")
-            .icon_size(IconSize::ExtraLarge),
-        Action::new("filter").labeled_from(when(
+            .trigger(Button::new().icon_size(IconSize::ExtraLarge)),
+        Action::new("filter").trigger(Button::new().labeled_from(when(
             state("compact").is(true),
             Breakpoint::Default,
             Breakpoint::Md,
-        )),
+        ))),
+        Action::new("filter")
+            .icon("heroicon-funnel")
+            .trigger(|trigger: Trigger| trigger.icon_size(IconSize::ExtraLarge)),
     ] {
         let app = common::form_app(Form::new("form").schema([action]));
+        app.get(PAGE).await.assert_status(500);
+    }
+}
+
+#[laravel::test]
+async fn action_groups_reject_dropdown_heights_the_browser_cannot_apply_safely() {
+    let group = || ActionGroup::new("tools").actions([Action::new("edit").url("/edit")]);
+    // `DropdownPlacement` can't name an unsupported placement, so only the height can be wrong.
+    for height in ["1px; background: red", "20"] {
+        let app = common::form_app(
+            Form::new("form").schema([group().dropdown(Dropdown::new().max_height(height))]),
+        );
+        app.get(PAGE).await.assert_status(500);
+    }
+
+    // The offset and the height reach the browser only as fixed values, as in Laravel PHP, so
+    // even an expression that chooses between valid values fails.
+    let compact = || state("compact").is(true);
+    for dropdown in [
+        Dropdown::new().max_height(when(compact(), "10rem", "20rem")),
+        Dropdown::new().offset(when(compact(), 4, 8)),
+    ] {
+        let app = common::form_app(Form::new("form").schema([group().dropdown(dropdown)]));
+        app.get(PAGE).await.assert_status(500);
+    }
+
+    let app = common::form_app(
+        Form::new("form").schema([group()
+            .dropdown(|dropdown: Dropdown| dropdown.auto_placement())
+            .dropdown(|dropdown: Dropdown| {
+                dropdown
+                    .max_height(|_: Context| async { Ok("50vh".to_owned()) })
+                    .offset(|_: Context| async { Ok(8) })
+            })]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let group = page.prop("page.schema.0.schema.0").unwrap();
+    let props = &group["props"];
+    assert_eq!(props["trigger"], "iconButton");
+    assert_eq!(props["dropdownPlacement"], "auto");
+    assert_eq!(props["dropdownMaxHeight"], "50vh");
+    assert_eq!(props["dropdownOffset"], 8);
+    assert!(props.get("dropdown").is_none());
+    assert!(group["expressions"].get("dropdownMaxHeight").is_none());
+}
+
+#[laravel::test]
+async fn only_a_group_with_a_menu_or_inside_one_draws_its_actions_as_dropdown_items() {
+    let app = common::form_app(
+        Form::new("form").schema([
+            ActionGroup::new("list")
+                .without_dropdown()
+                .actions([Action::new("edit").link().url("/edit")]),
+            ActionGroup::new("menu").actions([
+                ActionGroupItem::from(
+                    ActionGroup::new("row")
+                        .button_group(true)
+                        .actions([Action::new("edit").link().url("/edit")]),
+                ),
+                ActionGroup::new("section")
+                    .without_dropdown()
+                    .actions([Action::new("share").link().url("/share")])
+                    .into(),
+            ]),
+        ]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let schema = page.prop("page.schema.0.schema").unwrap();
+    assert_eq!(schema[0]["props"]["dropdown"], false);
+    assert!(schema[0]["props"].get("buttonGroup").is_none());
+    assert_eq!(schema[0]["schema"][0]["props"]["trigger"], "link");
+    let menu = &schema[1]["schema"];
+    for nested in [&menu[0], &menu[1]] {
+        assert_eq!(nested["props"]["trigger"], "dropdownItem");
+        assert_eq!(nested["schema"][0]["props"]["trigger"], "dropdownItem");
+    }
+    assert_eq!(menu[0]["props"]["buttonGroup"], true);
+}
+
+#[laravel::test]
+async fn an_explicit_trigger_wins_over_a_default_regardless_of_order_then_callbacks_run_in_order() {
+    let mut count = 0;
+    let mut action = || {
+        count += 1;
+        Action::new(format!("edit{count}")).icon(Heroicon::Pencil)
+    };
+    let app = common::form_app(
+        Form::new("form").schema([
+            Component::from(action()),
+            action()
+                .link()
+                .default_trigger(IconButton::new().size(Size::Small))
+                .into(),
+            action()
+                .default_trigger(Link::new().size(Size::Small))
+                .into(),
+            action()
+                .trigger(|trigger: Trigger| trigger.tooltip("First"))
+                .default_trigger(Link::new().size(Size::Small))
+                .trigger(|link: Link| link.tooltip("Second").size(Size::Large))
+                .into(),
+            action()
+                .trigger(|trigger: Trigger| trigger.tooltip("Dropped"))
+                .badge()
+                .trigger(Badge::new())
+                .into(),
+            ActionGroup::new("more")
+                .color(|_: Context| async { panic!("removed group color ran") })
+                .without_color()
+                .actions([action()
+                    .link()
+                    .trigger(|trigger: Trigger| trigger.tooltip("Edit it"))])
+                .into(),
+            ActionGroup::new("row")
+                .button_group(true)
+                .actions([action().link()])
+                .into(),
+            ActionGroup::new("menu")
+                .actions([action().default_trigger(DropdownItem::new().badge("1"))])
+                .into(),
+            ActionGroup::new("list")
+                .without_dropdown()
+                .actions([action()])
+                .into(),
+        ]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let schema = page.prop("page.schema.0.schema").unwrap();
+    let props = |index: usize| schema[index]["props"].clone();
+    assert_eq!(props(0)["trigger"], "button");
+    assert!(props(0).get("size").is_none());
+    assert_eq!(props(1)["trigger"], "link");
+    assert!(props(1).get("size").is_none());
+    assert_eq!(props(2)["trigger"], "link");
+    assert_eq!(props(2)["size"], "sm");
+    assert_eq!(props(3)["trigger"], "link");
+    assert_eq!(props(3)["size"], "lg");
+    assert_eq!(props(3)["tooltip"], "Second");
+    assert_eq!(props(4)["trigger"], "badge");
+    assert!(props(4).get("tooltip").is_none());
+    assert_eq!(props(5)["trigger"], "iconButton");
+    assert!(props(5).get("color").is_none());
+    let item = &schema[5]["schema"][0]["props"];
+    assert_eq!(item["trigger"], "dropdownItem");
+    assert_eq!(item["tooltip"], "Edit it");
+    assert_eq!(schema[6]["props"]["buttonGroup"], true);
+    assert_eq!(schema[6]["schema"][0]["props"]["trigger"], "link");
+    let item = &schema[7]["schema"][0]["props"];
+    assert_eq!(item["trigger"], "dropdownItem");
+    assert_eq!(item["badge"], "1");
+    assert_eq!(schema[8]["props"]["dropdown"], false);
+    assert_eq!(schema[8]["schema"][0]["props"]["trigger"], "button");
+}
+
+#[laravel::test]
+async fn dropdown_item_triggers_belong_only_in_a_dropdown_menu() {
+    for component in [
+        Component::from(Action::new("edit").trigger(DropdownItem::new())),
+        ActionGroup::new("more")
+            .actions([Action::new("edit").trigger(|_: Trigger| Button::new().into())])
+            .into(),
+        ActionGroup::new("more")
+            .actions([Action::new("edit").trigger(|link: Link| link.size(Size::Small))])
+            .into(),
+        Action::new("edit")
+            .icon_button()
+            .trigger(|trigger: Trigger| trigger.tooltip("Edit"))
+            .into(),
+    ] {
+        let app = common::form_app(Form::new("form").schema([component]));
         app.get(PAGE).await.assert_status(500);
     }
 }
@@ -121,10 +300,10 @@ async fn nested_groups_render_optional_settings_and_address_their_actions() {
         .arguments([("another", false)])
         .open_from_url(true)
         .icon("heroicon-plus")
-        .icon_position(IconPosition::After)
-        .size(Size::Small)
-        .outlined(true)
-        .outlined(false)
+        .trigger(|item: DropdownItem| {
+            item.badge(|_: Context| async { Ok("New".to_owned()) })
+                .tooltip("Add member")
+        })
         .success_notification_title("Prepared")
         .key_bindings(["mod+i"])
         .extra_attributes([("data-flag", "yes")])
@@ -132,7 +311,7 @@ async fn nested_groups_render_optional_settings_and_address_their_actions() {
             Modal::new()
                 .lazy(false)
                 .sticky_footer(true)
-                .width(ModalWidth::TwoXl)
+                .width(Width::TwoExtraLarge)
                 .close_button(false)
                 .extra_footer_actions([Action::new("another")
                     .submit()
@@ -159,13 +338,12 @@ async fn nested_groups_render_optional_settings_and_address_their_actions() {
     assert_eq!(invite["key"], "form.tools.more.invite");
     let props = &invite["props"];
     assert_eq!(props["arguments"], json!({"another":false}));
-    assert_eq!(props["size"], "sm");
-    assert_eq!(props["iconPosition"], "after");
-    assert_eq!(props["outlined"], false);
+    assert_eq!(props["trigger"], "dropdownItem");
+    assert_eq!(props["badge"], "New");
+    assert_eq!(props["tooltip"], "Add member");
     assert_eq!(props["openFromUrl"], true);
     assert_eq!(props["keyBindings"], json!(["mod+i"]));
     assert_eq!(props["extraAttributes"], json!({"data-flag":"yes"}));
-    assert!(props.get("badge").is_none());
     let modal = &invite["surfaces"]["modal"];
     assert_eq!(modal["props"]["width"], "2xl");
     assert_eq!(modal["props"]["stickyFooter"], true);
@@ -308,7 +486,7 @@ async fn replacing_and_customizing_the_modal_keeps_the_confirmation_condition() 
     assert_eq!(modal["props"]["cancelActionLabel"], "Stay");
     let footer = modal["content"]["schema"][0]["schema"].as_array().unwrap();
     assert_eq!(footer.len(), 2);
-    assert_eq!(footer[0]["props"]["presentation"], "link");
+    assert_eq!(footer[0]["props"]["trigger"], "link");
     assert_eq!(footer[1]["key"], "footer.help");
 }
 
@@ -390,7 +568,7 @@ async fn mandatory_modals_never_evaluate_or_advertise_a_confirmation_condition()
         assert_eq!(action["props"]["surface"], "modal");
     }
     let info = &actions[0]["surfaces"]["modal"];
-    assert_eq!(actions[0]["columnSpan"], json!({"default":"full"}));
+    assert_eq!(actions[0]["columnSpan"], json!({"default":"full","lg":2}));
     assert_eq!(
         info["content"]["schemaLayout"],
         json!({"columns":{"lg":2}, "gap":"compact"})
@@ -603,6 +781,75 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
 }
 
 #[laravel::test]
+async fn groups_scope_their_actions_and_own_independent_surfaces() {
+    let inspect = |key| {
+        Action::new(key).label(|context: Context| async move {
+            Ok(context
+                .subject::<usize>()?
+                .map_or_else(|| "None".to_owned(), |id| id.to_string()))
+        })
+    };
+    let replace = Action::new("replace")
+        .subject(Subject::of::<usize>().resolve_using(|_| async { Ok(17_usize) }))
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            let initial = *context.subject::<usize>()?.expect("action subject");
+            context.replace_subject(initial + 1)?;
+            Ok(*context.subject::<usize>()?.expect("replacement"))
+        }));
+    let group = ActionGroup::new("tools")
+        .subject(Subject::of::<usize>().resolve_using(|_| async { Ok(9_usize) }))
+        .actions([inspect("inherited"), inspect("cleared").without_subject()])
+        .surface("details", Modal::new().schema([replace]))
+        .surface("removed", Modal::new())
+        .without_surface("removed");
+    let other = ActionGroup::new("other")
+        .without_subject()
+        .actions([inspect("nested")]);
+    let app = common::form_app(
+        Form::new("settings")
+            .subject(Subject::of::<usize>().resolve_using(|_| async { Ok(3_usize) }))
+            .schema([group, other]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    page.equals("page.schema.0.schema.0.schema.0.props.label", "9")
+        .equals("page.schema.0.schema.0.schema.1.props.label", "None")
+        .equals("page.schema.0.schema.1.schema.0.props.label", "None");
+    assert!(
+        page.prop("page.schema.0.schema.0.surfaces.removed")
+            .is_none()
+    );
+    let response = app.post(METHODS).json(common::call(
+        "settings.tools", "surface",
+        json!({"surface":"details", "key":"details", "request": common::call("replace", "action", json!({}), json!({}))}),
+        json!({}),
+    )).await;
+    assert_eq!(response.assert_ok().json()["result"]["result"], 18);
+}
+
+#[laravel::test]
+async fn forms_and_fields_remove_only_the_named_surface() {
+    let app = common::form_app(
+        Form::new("settings")
+            .surface("details", Modal::new())
+            .surface("edit", Modal::new())
+            .without_surface("edit")
+            .schema([TextInput::new("owner")
+                .surface("details", Modal::new())
+                .surface("edit", Modal::new())
+                .without_surface("details")]),
+    );
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .has("page.schema.0.surfaces.details")
+        .missing("page.schema.0.surfaces.edit")
+        .has("page.schema.0.schema.0.surfaces.edit")
+        .missing("page.schema.0.schema.0.surfaces.details");
+}
+
+#[laravel::test]
 async fn only_the_primary_form_closes_a_modal_with_a_handoff() {
     let editor = Form::new("editor").schema([TextInput::new("title")]);
     let other = Form::new("other").schema([TextInput::new("title")]);
@@ -679,7 +926,7 @@ async fn only_the_isolated_forms_submit_handler_merges_submitter_and_opening_arg
             .label(|context: Context| async move {
                 Ok(context.arguments()["title"].as_str().unwrap().to_owned())
             })])
-        .submit_result_using(|context, data: Rename| async move {
+        .submit_using(|context, data: Rename| async move {
             assert_eq!(data.title, "Edited");
             assert_eq!(context.get("title"), "Edited");
             Ok(context.arguments().clone())
@@ -1253,7 +1500,7 @@ async fn same_key_forms_have_distinct_subjects_and_failed_handoffs_discard_owner
     });
     let saving = editor
         .clone()
-        .submit_result_using(|context: Context, data: Rename| async move {
+        .submit_using(|context: Context, data: Rename| async move {
             assert_eq!(context.subject::<usize>()?.as_deref(), Some(&7));
             Ok(format!("Saved {}", data.title))
         });
@@ -1312,7 +1559,7 @@ async fn same_key_forms_have_distinct_subjects_and_failed_handoffs_discard_owner
 async fn failures_after_a_successful_submission_stop_further_writes_at_the_submitted_depth() {
     let editor = Form::new("editor")
         .schema([TextInput::new("title").required(true)])
-        .submit_result_using(|_, data: Rename| async move {
+        .submit_using(|_, data: Rename| async move {
             Ok(if data.title == "Submit" { u128::MAX } else { 1 })
         });
     let modal = Modal::new().schema([editor]).apply_using(
@@ -1481,7 +1728,7 @@ async fn a_field_owned_handoff_renders_siblings_with_the_changed_draft() {
 #[laravel::test]
 async fn a_repeater_add_button_reads_its_parent_through_the_collection_scope() {
     let members = Repeater::new("members")
-        .modify_add_action_using(|context, action| async move {
+        .add_action(|context: Context, action: Action| async move {
             Ok(action.label(context.get_string("../title").unwrap_or_default()))
         })
         .schema([TextInput::new("name")]);
@@ -1502,21 +1749,18 @@ async fn a_repeater_add_button_reads_its_parent_through_the_collection_scope() {
 async fn repeater_callbacks_replace_each_other_and_run_in_the_bound_item_scope() {
     let members = Repeater::new("members")
         .add_between(true)
-        .modify_add_action_using(|_, action| async move { Ok(action.label("unused")) })
-        .reset_action(RepeaterAction::Add)
-        .modify_add_action_using(|_, action| async move { Ok(action.icon("heroicon-plus")) })
-        .modify_move_up_action_using(|_, action| async move {
-            Ok(action.icon_button().icon("heroicon-arrow-up"))
-        })
-        .modify_move_down_action_using(|_, action| async move { Ok(action.link()) })
-        .modify_add_between_action_using(|_, action| async move { Ok(action.button()) })
-        .modify_duplicate_action_using(
-            |_, action| async move { Ok(action.requires_confirmation(true)) },
-        )
-        .modify_delete_action_using(|_, _| async {
+        .cloneable(true)
+        .add_action(|action: Action| action.label("unused"))
+        .add_action(true)
+        .add_action(|action: Action| action.icon("heroicon-plus"))
+        .move_up_action(|action: Action| action.icon_button().icon("heroicon-arrow-up"))
+        .move_down_action(|action: Action| action.link())
+        .add_between_action(|action: Action| action.button())
+        .clone_action(|action: Action| action.requires_confirmation(true))
+        .delete_action(|_: Context, _: Action| async {
             Err::<Action, _>(laravel::Error::msg("replaced"))
         })
-        .modify_delete_action_using(|context, action| async move {
+        .delete_action(|context: Context, action: Action| async move {
             Ok(action.label(format!(
                 "Remove {}",
                 context.get_string("name").unwrap_or_default()
@@ -1536,7 +1780,7 @@ async fn repeater_callbacks_replace_each_other_and_run_in_the_bound_item_scope()
         slots[0]["schema"][0]["props"]["action"]["repeaterOperation"],
         "add"
     );
-    for (index, operation) in ["moveUp", "moveDown", "duplicate", "delete", "addBetween"]
+    for (index, operation) in ["moveUp", "moveDown", "clone", "delete", "addBetween"]
         .into_iter()
         .enumerate()
     {
@@ -1554,7 +1798,7 @@ async fn repeater_callbacks_replace_each_other_and_run_in_the_bound_item_scope()
         ("first.@addBetweenButton", vec!["first", "new", "second"]),
         ("first.@moveDownButton", vec!["second", "first"]),
         ("second.@moveUpButton", vec!["second", "first"]),
-        ("first.@duplicateButton", vec!["first", "new", "second"]),
+        ("first.@cloneButton", vec!["first", "new", "second"]),
         ("second.@deleteButton", vec!["first"]),
     ] {
         let response = app
@@ -1584,12 +1828,10 @@ async fn repeater_callbacks_replace_each_other_and_run_in_the_bound_item_scope()
 #[laravel::test]
 async fn replacing_a_repeater_handler_or_mounting_a_form_removes_the_direct_operation() {
     let members = Repeater::new("members")
-        .modify_add_action_using(|_, action| async move {
-            Ok(action.action(Method::write(|_, _: IgnoredAny| async { Ok(false) })))
+        .add_action(|action: Action| {
+            action.action(Method::write(|_, _: IgnoredAny| async { Ok(false) }))
         })
-        .modify_delete_action_using(|_, action| async move {
-            Ok(action.schema([TextInput::new("reason")]))
-        })
+        .delete_action(|action: Action| action.schema([TextInput::new("reason")]))
         .schema([TextInput::new("name")]);
     let app = common::form_app(
         Form::new("settings")
@@ -1616,17 +1858,13 @@ async fn both_routes_check_the_current_item_key_and_index_even_for_a_slot_named_
     };
     let members = Repeater::new("members")
         .deletable(allowed)
-        .duplicable(allowed)
-        .modify_add_action_using(|_, action| async move { Ok(action.requires_confirmation(true)) })
-        .modify_delete_action_using(
-            |_, action| async move { Ok(action.requires_confirmation(true)) },
-        )
-        .modify_duplicate_action_using(
-            |_, action| async move { Ok(action.requires_confirmation(true)) },
-        )
+        .cloneable(allowed)
+        .add_action(|action: Action| action.requires_confirmation(true))
+        .delete_action(|action: Action| action.requires_confirmation(true))
+        .clone_action(|action: Action| action.requires_confirmation(true))
         .schema([TextInput::new("name")]);
     let app = common::form_app(Form::new("settings").schema([members]));
-    for (operation, count) in [("delete", 1), ("duplicate", 3)] {
+    for (operation, count) in [("delete", 1), ("clone", 3)] {
         for (component, method) in [
             ("settings.members".to_owned(), operation),
             (
@@ -1653,9 +1891,7 @@ async fn both_routes_check_the_current_item_key_and_index_even_for_a_slot_named_
 async fn a_delete_form_cannot_override_the_opening_record_identity() {
     let members = Repeater::new("members")
         .record_identity(true)
-        .modify_delete_action_using(|_, action| async move {
-            Ok(action.schema([TextInput::new("identity")]))
-        })
+        .delete_action(|action: Action| action.schema([TextInput::new("identity")]))
         .schema([TextInput::new("name")]);
     let app = common::form_app(Form::new("settings").schema([members]));
     for (opened, submitted) in [("previous", "current"), ("current", "unrelated")] {

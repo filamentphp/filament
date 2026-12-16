@@ -1,6 +1,6 @@
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
-use filament::persistence::{ModelPersistence, Operation, Relationship};
+use filament::persistence::{ModelPersistence, Operation};
 use filament::schemas::{Component, Section, Text};
 use filament::{Context, Page, Subject};
 
@@ -104,7 +104,8 @@ fn project_brief() -> Section {
     Section::new("Project brief")
         .description("Optional. Clear the summary and save to remove the brief.")
         .state_path("brief")
-        .relationship(Relationship::new(Project::brief).persistence(persistence))
+        .relationship(Project::brief)
+        .relationship_persistence(persistence)
         .relationship_condition(state("brief.summary").is_filled())
         .schema((
             TextInput::new(ProjectBrief::summary)

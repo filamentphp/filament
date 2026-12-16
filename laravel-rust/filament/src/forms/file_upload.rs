@@ -10,11 +10,9 @@ use laravel::validation::{self, InputValue, Rule, RuleError, ValidationRule};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{
-    BoxFuture, CallbackFuture, Field, FieldBase, FieldName, FieldTransform, ResolvedField,
-};
+use super::{BoxFuture, CallbackFuture, Field, FieldBase, FieldName, ResolvedField};
 use crate::props::{Prop, Props, non_empty};
-use crate::upload::{self, FileName, Url};
+use crate::upload::{self, FileName, Store, UploadMove, Url};
 use crate::{Context, Upload, UploadFile};
 
 type SaveFile = Arc<dyn Fn(Context, String) -> CallbackFuture<String> + Send + Sync>;
@@ -447,7 +445,8 @@ impl FileUpload {
         self.with_storage()
     }
 
-    /// Deletes each temporary file after storing its permanent copy. Off by default.
+    /// Deletes each temporary file after the form saves. A failed save discards the new
+    /// copy instead so the same upload can be submitted again. Off by default.
     #[must_use]
     pub fn move_files(mut self, move_files: impl Into<Prop<bool>>) -> Self {
         self.storage.move_files = move_files.into();
@@ -812,7 +811,7 @@ impl FileUpload {
     }
 
     fn with_storage(mut self) -> Self {
-        self.field.store_uploads = Some(store_references(self.storage.clone()));
+        self.field.store_uploads = Some(Arc::new(self.storage.clone()));
         self.field.saves_file_ids = self.storage.save.is_some();
         self
     }
@@ -1287,10 +1286,59 @@ impl fmt::Debug for PolicyOverrides {
 }
 
 #[derive(Clone)]
-struct Storage {
+pub(super) struct Storage {
     store_files: Prop<bool>,
     move_files: Prop<bool>,
     save: Option<SaveFile>,
+}
+
+impl Storage {
+    pub(super) async fn store_references(
+        &self,
+        context: Context,
+        mut value: Value,
+        moves: &mut Vec<UploadMove>,
+    ) -> laravel::Result<Value> {
+        if !self.store_files.resolve(&context).await? {
+            return Ok(value);
+        }
+        let move_files = self.move_files.resolve(&context).await?;
+        // Validation has already checked the entire shape, including named references.
+        let files = match &mut value {
+            Value::Null => return Ok(value),
+            Value::Array(files) => files.as_mut_slice(),
+            file => slice::from_mut(file),
+        };
+        for file in files {
+            let reference = match file {
+                Value::Object(object) => &mut object["reference"],
+                reference => reference,
+            };
+            let Value::String(reference) = reference else {
+                return Err(laravel::Error::msg("expected a validated file reference"));
+            };
+            // Validation already authorized existing files, and keeping one doesn't
+            // require permission to write.
+            if !reference.starts_with("tmp:") {
+                continue;
+            }
+            let upload = context.current_upload()?;
+            if let Some(save) = &self.save {
+                let id = save(context.for_upload(), reference.clone()).await?;
+                if id.trim().is_empty() || id.starts_with("tmp:") || id.starts_with("stage:") {
+                    return Err(laravel::Error::msg(
+                        "save_uploaded_file_using() must return a durable file ID",
+                    ));
+                }
+                *reference = id;
+            } else if move_files {
+                *reference = upload.persist(reference, Store::Stage(moves)).await?;
+            } else {
+                *reference = upload.store(reference).await?;
+            }
+        }
+        Ok(value)
+    }
 }
 
 impl fmt::Debug for Storage {
@@ -1301,53 +1349,6 @@ impl fmt::Debug for Storage {
             .field("move_files", &self.move_files)
             .finish_non_exhaustive()
     }
-}
-
-fn store_references(storage: Storage) -> FieldTransform {
-    FieldTransform::new(move |context, mut value| {
-        let storage = storage.clone();
-        async move {
-            if !storage.store_files.resolve(&context).await? {
-                return Ok(value);
-            }
-            let move_files = storage.move_files.resolve(&context).await?;
-            // Validation has already checked the entire shape, including named references.
-            let files = match &mut value {
-                Value::Null => return Ok(value),
-                Value::Array(files) => files.as_mut_slice(),
-                file => slice::from_mut(file),
-            };
-            for file in files {
-                let reference = match file {
-                    Value::Object(object) => &mut object["reference"],
-                    reference => reference,
-                };
-                let Value::String(reference) = reference else {
-                    return Err(laravel::Error::msg("expected a validated file reference"));
-                };
-                // Validation already authorized existing files, and keeping one doesn't
-                // require permission to write.
-                if !reference.starts_with("tmp:") {
-                    continue;
-                }
-                let upload = context.current_upload()?;
-                if let Some(save) = &storage.save {
-                    let id = save(context.for_upload(), reference.clone()).await?;
-                    if id.trim().is_empty() || id.starts_with("tmp:") || id.starts_with("stage:") {
-                        return Err(laravel::Error::msg(
-                            "save_uploaded_file_using() must return a durable file ID",
-                        ));
-                    }
-                    *reference = id;
-                } else if move_files {
-                    *reference = upload.r#move(reference).await?;
-                } else {
-                    *reference = upload.store(reference).await?;
-                }
-            }
-            Ok(value)
-        }
-    })
 }
 
 /// Returns `message` when an image doesn't match one of `ratios`, and otherwise records its

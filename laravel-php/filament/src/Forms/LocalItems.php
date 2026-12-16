@@ -25,7 +25,7 @@ class LocalItems
     /** @var array<string, bool> Whether to fill the scalar's default in the example. */
     private array $scalars = [];
 
-    /** @var array<string, array{limit: int, add: bool, root: string}> */
+    /** @var array<string, array{limit: int, add: bool, root: string, defaultItems: int, reorderOnly?: bool}> */
     private array $collections = [];
 
     /** @var array<string, bool> Outer collections without a template, and whether existing rows can move. */
@@ -85,12 +85,17 @@ class LocalItems
             $root = $collection['root'];
 
             if (isset($this->existingOnly[$root])) {
-                $fields[$path] = ['limit' => $collection['limit'], 'mode' => $this->existingOnly[$root] ? 'existing' : 'server'];
+                $mode = ($collection['reorderOnly'] ?? false) ? 'reorder' : 'existing';
+                $fields[$path] = ['limit' => $collection['limit'], 'mode' => $this->existingOnly[$root] ? $mode : 'server'];
 
                 continue;
             }
 
-            $fields[$path] = ['limit' => $collection['limit'], 'mode' => $collection['add'] ? 'create' : 'copy'];
+            $fields[$path] = [
+                'limit' => $collection['limit'],
+                'mode' => $collection['add'] ? 'create' : 'copy',
+                ...($collection['root'] === $path || $collection['defaultItems'] === 0 ? [] : ['defaultItems' => $collection['defaultItems']]),
+            ];
             $state->set($path, [self::ITEM => []]);
         }
 
@@ -174,6 +179,11 @@ class LocalItems
                     return null;
                 }
 
+                if ($owner !== null && $component->dependsOnSiblingItems()) {
+                    $this->existingOnly[$root] ??= true;
+                    $this->collections[$owner]['reorderOnly'] = true;
+                }
+
                 if ($items !== null) {
                     if (! $component->hasVisibleItemState() || ! $component->hasFixedMaxItemsForProcessing() || ($limit = $component->getMaxItemsForProcessing($context)) === 0) {
                         return null;
@@ -183,7 +193,13 @@ class LocalItems
                         $this->existingOnly[$root ?? $path] = false;
                     }
 
-                    $this->collections[$path] = ['limit' => $limit, 'add' => true, 'root' => $root ?? $path];
+                    $defaultItems = $component->getLocalDefaultItemCount();
+                    $defaultItems = $defaultItems !== null && $defaultItems <= $limit ? $defaultItems : null;
+                    $this->collections[$path] = ['limit' => $limit, 'add' => true, 'root' => $root ?? $path, 'defaultItems' => $defaultItems ?? 0];
+
+                    if ($owner !== null && $defaultItems === null) {
+                        $this->collections[$owner]['add'] = false;
+                    }
 
                     if ($this->project($items, $context, null, $path . '.' . self::ITEM, $path) === null) {
                         return null;

@@ -4,12 +4,12 @@ title: Validation
 
 ## Introduction
 
-Validation rules may be added to any [field](01-overview.md). Filament includes many [dedicated validation methods](#available-rules), and you may also use any [other Laravel validation rules](#other-rules), including [custom validation rules](#custom-rules).
+Validation rules may be added to any [field](overview). Filament includes many [dedicated validation methods](#available-rules), and you may also use any [other Laravel validation rules](#other-rules), including [custom validation rules](#custom-rules).
 
 Validation runs on the server when the form submits. Each field shows its first failure under it and stops checking further rules, so put inexpensive rules before database rules to avoid unnecessary queries.
 
 > [!WARNING]
-> Rules see values from the browser. Scope database rules such as `exists()` and `unique()` to the records the user may access, as [authorizing users](../07-security/01-authorizing-users.md) explains.
+> Rules see values from the browser. Scope database rules such as `exists()` and `unique()` to the records the user may access, as [authorizing users](../security/authorizing-users) explains.
 
 ## Available rules
 
@@ -212,11 +212,11 @@ The field value must exist in the database. [See the Laravel documentation.](htt
 ```php
 use Filament\Forms\Components\TextInput;
 
-TextInput::make('invitation')
-    ->exists();
+TextInput::make('code')
+    ->exists(table: 'invitations');
 ```
 
-By default, the table of the form's [subject](07-subjects.md) model is searched. You may specify a custom table name or model to search:
+You may omit `table` if the form has an Eloquent [subject](subjects). Without either, Filament skips the rule. You may also pass a model class:
 
 ```php
 use App\Models\Post;
@@ -232,7 +232,7 @@ By default, the field's name is used as the column to search. You may specify a 
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('invitation')
-    ->exists(column: 'code');
+    ->exists(table: 'invitations', column: 'code');
 ```
 
 You may further customize the rule by passing a callback to the `modifyRuleUsing` parameter:
@@ -241,18 +241,19 @@ You may further customize the rule by passing a callback to the `modifyRuleUsing
 use Filament\Forms\Components\TextInput;
 use Illuminate\Validation\Rules\Exists;
 
-TextInput::make('invitation')
-    ->exists(modifyRuleUsing: static fn (Exists $rule): Exists => $rule->where('is_active', 1));
+TextInput::make('code')
+    ->exists(table: 'invitations', modifyRuleUsing: static fn (Exists $rule): Exists => $rule->where('is_active', 1));
 ```
 
 Laravel's `exists` rule doesn't use the Eloquent model, so global scopes don't apply. To query the model with its global scopes, use `scopedExists()` instead. You may modify its query with the `modifyQueryUsing` parameter:
 
 ```php
+use App\Models\Post;
 use Filament\Forms\Components\TextInput;
 use Illuminate\Database\Eloquent\Builder;
 
-TextInput::make('invitation')
-    ->scopedExists(modifyQueryUsing: static fn (Builder $query): Builder => $query->where('is_active', true));
+TextInput::make('title')
+    ->scopedExists(model: Post::class, modifyQueryUsing: static fn (Builder $query): Builder => $query->where('is_active', true));
 ```
 
 ### Filled
@@ -491,6 +492,18 @@ TextInput::make('name')
     ->required();
 ```
 
+Required fields show an asterisk after their label. You may hide it, or show it on a field that isn't required, using the `markAsRequired()` method. It doesn't change validation:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('name')
+    ->required()
+    ->markAsRequired(false);
+```
+
+<DynamicSetting language="php" methods="markAsRequired()" expressions="browser" />
+
 ### Required If
 
 The field value must not be empty when another field has any of the given values. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-required-if)
@@ -631,10 +644,10 @@ The field value must not exist in the database. [See the Laravel documentation.]
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('email')
-    ->unique();
+    ->unique(table: 'users');
 ```
 
-By default, the table of the form's [subject](07-subjects.md) model is searched. You may specify a custom table name or model to search:
+You may omit `table` if the form has an Eloquent [subject](subjects). Without either, Filament skips the rule. You may also pass a model class:
 
 ```php
 use App\Models\User;
@@ -650,27 +663,27 @@ By default, the field's name is used as the column to search. You may specify a 
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('email')
-    ->unique(column: 'email_address');
+    ->unique(table: 'users', column: 'email_address');
 ```
 
-When the form's subject is a saved Eloquent model, Filament ignores its record, so a user can keep their own email address. To check the subject's record too, pass `false` to the `ignoreRecord` parameter:
+When the form's subject is a saved Eloquent model for the same table, Filament ignores its record, so a user can keep their own email address. To check the subject's record too, pass `false` to the `ignoreRecord` parameter:
 
 ```php
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('email')
-    ->unique(ignoreRecord: false);
+    ->unique(table: 'users', ignoreRecord: false);
 ```
 
-Alternatively, to ignore a record of your choice, pass it to the `ignorable` parameter:
+Alternatively, pass a record to `ignorable`. Resolve it on the server, never from a submitted ID:
 
 ```php
 use App\Models\User;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Get;
+use Illuminate\Container\Attributes\CurrentUser;
 
 TextInput::make('email')
-    ->unique(ignorable: static fn (Get $get): ?User => User::query()->find($get('user_id')));
+    ->unique(table: User::class, ignorable: static fn (#[CurrentUser] User $user): User => $user);
 ```
 
 You may further customize the rule by passing a callback to the `modifyRuleUsing` parameter:
@@ -680,18 +693,19 @@ use Filament\Forms\Components\TextInput;
 use Illuminate\Validation\Rules\Unique;
 
 TextInput::make('email')
-    ->unique(modifyRuleUsing: static fn (Unique $rule): Unique => $rule->where('is_active', 1));
+    ->unique(table: 'users', modifyRuleUsing: static fn (Unique $rule): Unique => $rule->where('is_active', 1));
 ```
 
 Laravel's `unique` rule doesn't use the Eloquent model, so global scopes, including soft deletes, don't apply. To query the model with its global scopes, use `scopedUnique()` instead. You may modify its query with the `modifyQueryUsing` parameter:
 
 ```php
+use App\Models\User;
 use Filament\Forms\Components\TextInput;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 
 TextInput::make('email')
-    ->scopedUnique(modifyQueryUsing: static fn (Builder $query): Builder => $query->withoutGlobalScope(SoftDeletingScope::class));
+    ->scopedUnique(model: User::class, modifyQueryUsing: static fn (Builder $query): Builder => $query->withoutGlobalScope(SoftDeletingScope::class));
 ```
 
 ### ULID
@@ -707,7 +721,7 @@ TextInput::make('identifier')
 
 ### UUID
 
-The field must be a valid RFC 4122 (version 1, 3, 4, or 5) universally unique identifier (UUID). [See the Laravel documentation.](https://laravel.com/docs/validation#rule-uuid)
+The field must be a valid universally unique identifier (UUID).
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -718,7 +732,7 @@ TextInput::make('identifier')
 
 ## Comparing with other fields
 
-A rule that names another field, such as `same()` or `requiredIf()`, reads it as `$get()` does: relative to the object holding the field. Inside a [repeater](04-repeater.md) item or a section with a `statePath()`, `same('email')` reads the item's or section's `email`. Use `../` to go up a level, or a leading `/` to start from the form:
+A rule that names another field, such as `same()` or `requiredIf()`, reads it relative to the object holding the field, as `$get()` does. Use `../` to go up a level, or a leading `/` to start from the form:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -736,7 +750,7 @@ Section::make('Billing')
 
 Passing `isStatePathAbsolute: true` reads the path from the form, as a leading `/` does. Rule strings passed to `rules()`, such as `same:../email`, read paths the same way, but rule objects such as `Rule::when()` don't.
 
-Rules read values after each field's built-in conversion, such as an empty text input to `null`, and before any `submitUsing()` callback. They include fields left out of the submission with `submitted(false)`. A disabled field, or one hidden by a fixed value or callback, holds its protected server value. A repeater holds its items as an array keyed by item key, not as a list.
+Rules read values after each field's conversion, such as an empty text input to `null`, and before any `submitUsing()` callback. A disabled field, or one hidden by a fixed value or callback, holds its server value, and a repeater holds its items as an array keyed by item key.
 
 ## Other rules
 
@@ -753,7 +767,7 @@ Calling `rules()` again adds to the earlier rules, and `rule()` adds one. Both t
 
 A full list of validation rules may be found in the [Laravel documentation](https://laravel.com/docs/validation#available-validation-rules).
 
-Laravel exclusion rules, such as `exclude_if`, run first and leave the field out of the submit handler's data and its `submitUsing()` callback. They don't remove it from the rendered form.
+Laravel exclusion rules, such as `exclude_if`, leave the field out of the submitted data and `submitUsing()`, but not out of the rendered form.
 
 ## Custom rules
 
@@ -800,7 +814,7 @@ TextInput::make('slug')
     ]);
 ```
 
-The `rules()` method also takes a callback, which works out the rules when the form validates. Use one for rules that depend on other fields:
+You may also pass a callback to `rules()`, which works out the rules when the form validates, such as for rules that depend on other fields:
 
 <DynamicSetting language="php" methods="rules()" expressions="none" />
 
@@ -837,7 +851,7 @@ By default, Laravel's validation error message is used. To customize the error m
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('email')
-    ->unique()
+    ->unique(table: 'users')
     ->validationMessages([
         'unique' => 'The :attribute has already been registered.',
     ]);
@@ -881,7 +895,7 @@ TextInput::make('slug')
 
 ## Disabling validation when fields are not saved
 
-A field that is [not submitted](01-overview.md#leaving-a-field-out-of-the-submission) is still validated. To disable validation for it, pass `false` to the `validated()` method:
+A field that is [not submitted](overview#leaving-a-field-out-of-the-submission) is still validated. To disable validation for it, pass `false` to the `validated()` method:
 
 <DynamicSetting language="php" methods="validated()" expressions="server" />
 
@@ -894,4 +908,4 @@ TextInput::make('token')
     ->rules(['min:10']);
 ```
 
-`validated(false)` can't skip validation of a submitted value. [Disabled](01-overview.md#disabling-a-field) and [hidden](01-overview.md#hiding-a-field) fields skip validation by default. A repeater that skips validation skips the fields inside its items too.
+`validated(false)` only affects fields that aren't submitted, and [disabled](overview#disabling-a-field) and [hidden](overview#hiding-a-field) fields already skip validation, unless they submit the browser's value or are [file uploads](file-upload) that submit their server value. A repeater that skips validation skips its items' fields too.

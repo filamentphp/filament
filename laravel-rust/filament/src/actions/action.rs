@@ -9,15 +9,15 @@ use laravel::rate_limit::{self, Limit};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{Modal, ModalConfiguration};
-use crate::expression::{Node, Operand};
+use crate::expression::Operand;
 use crate::forms::Form;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
-    Breakpoint, Component, CustomComponent, Method, MethodMode, NodeProps, Responsive, Schema, Span,
+    Component, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps, Responsive,
+    Schema, Span, Triggers,
 };
 use crate::tree::lock;
-use crate::{Color, Context, IconPosition, IconSize, Size};
+use crate::{Color, Context};
 
 #[derive(Clone, Debug, Default)]
 struct Lifecycle {
@@ -188,18 +188,11 @@ enum Fill {
     Server(Box<Form>),
 }
 
-#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-enum Presentation {
-    Button,
-    Link,
-    Icon,
-}
-
-/// A named schema button. Presentation, operation and modal settings are independent.
+/// A named schema button. Its trigger, operation and modal settings are independent.
 #[derive(Clone, Debug)]
 pub struct Action {
     component: CustomComponent,
+    triggers: Box<Triggers>,
     settings: Box<ActionSettings>,
     lifecycle: Box<Lifecycle>,
     arguments: Option<Map<String, Value>>,
@@ -207,7 +200,6 @@ pub struct Action {
     label: Prop<String>,
     icon: Prop<String>,
     color: Option<Prop<Color>>,
-    presentation: Presentation,
     hidden_trigger: bool,
     operation: Option<Operation>,
     schema: Option<Schema>,
@@ -219,24 +211,6 @@ pub struct Action {
 }
 
 crate::schemas::optional_settings!(Action, ActionSettings,
-    /// Sets the button size.
-    size: Size => "size",
-    /// Uses an outlined button.
-    outlined: bool => "outlined",
-    /// Hides the visible label, which stays the accessible name.
-    hidden_label: bool => "hiddenLabel",
-    /// Positions the icon relative to the label.
-    icon_position: IconPosition => "iconPosition",
-    /// Sets the icon size: small, medium or large.
-    icon_size: IconSize => "iconSize",
-    /// Shows the label from this breakpoint upwards.
-    labeled_from: Breakpoint => "labeledFrom",
-    /// Sets the tooltip.
-    tooltip: String => "tooltip",
-    /// Sets the badge text.
-    badge: String => "badge",
-    /// Sets the badge color.
-    badge_color: Color => "badgeColor",
     /// Replaces keyboard shortcuts.
     key_bindings: Vec<String> => "keyBindings",
     /// Opens navigation in a new tab.
@@ -255,6 +229,9 @@ crate::schemas::optional_settings!(Action, ActionSettings,
     failure_redirect_url: String => "failureRedirectUrl",
 );
 
+super::trigger_methods!(Action);
+crate::component_builders!(@scope Action);
+
 impl Action {
     /// Creates a button with a label inferred from its local key.
     #[must_use]
@@ -265,13 +242,13 @@ impl Action {
             component: CustomComponent::new("button", ())
                 .key(name)
                 .with_action_behavior(),
+            triggers: Box::default(),
             settings: Box::default(),
             lifecycle: Box::default(),
             arguments: None,
             reset_form_after_submit: None,
             icon: "".into(),
             color: None,
-            presentation: Presentation::Button,
             hidden_trigger: false,
             operation: None,
             schema: None,
@@ -327,7 +304,7 @@ impl Action {
     /// Submit and close actions never inherit a form.
     #[must_use]
     pub fn parent_form(mut self, form: impl Into<ParentForm>) -> Self {
-        self.component.parent_form = Some(form.into());
+        self.component.action_node().parent_form = Some(form.into());
         self
     }
 
@@ -390,7 +367,7 @@ impl Action {
         self
     }
 
-    /// Spans the whole row at every width.
+    /// Spans the whole row by default, retaining larger breakpoints.
     #[must_use]
     pub fn column_span_full(mut self) -> Self {
         self.component = self.component.column_span_full();
@@ -423,27 +400,6 @@ impl Action {
     #[must_use]
     pub fn without_color(mut self) -> Self {
         self.color = None;
-        self
-    }
-
-    /// Uses the regular button appearance.
-    #[must_use]
-    pub fn button(mut self) -> Self {
-        self.presentation = Presentation::Button;
-        self
-    }
-
-    /// Uses the link appearance.
-    #[must_use]
-    pub fn link(mut self) -> Self {
-        self.presentation = Presentation::Link;
-        self
-    }
-
-    /// Shows only the icon, keeping the label accessible.
-    #[must_use]
-    pub fn icon_button(mut self) -> Self {
-        self.presentation = Presentation::Icon;
         self
     }
 
@@ -546,20 +502,6 @@ impl Action {
         self
     }
 
-    /// Replaces a named modal.
-    #[must_use]
-    pub fn surface(mut self, name: impl Into<String>, modal: Modal) -> Self {
-        self.component = self.component.surface(name, modal);
-        self
-    }
-
-    /// Removes a named modal.
-    #[must_use]
-    pub fn without_surface(mut self, name: impl Into<String>) -> Self {
-        self.component = self.component.without_surface(name);
-        self
-    }
-
     /// Asks before running a simple operation. Content and form modals always open.
     #[must_use]
     pub fn requires_confirmation(mut self, required: impl Into<Prop<bool>>) -> Self {
@@ -581,7 +523,7 @@ impl Action {
         self
     }
 
-    /// Pass a [`Modal`] to replace the dialog, or a closure such as
+    /// Pass a [`Modal`](crate::schemas::Modal) to replace the dialog, or a closure such as
     /// `|modal: Modal| modal.heading("Leave?")` to customize the current or default dialog.
     /// Each closure runs once, immediately. The action's operation, confirmation condition,
     /// schema and fill are independent of these settings.
@@ -666,7 +608,7 @@ impl Action {
             self.operation,
             Some(Operation::Submit(_) | Operation::Close)
         ) {
-            self.component.parent_form = None;
+            self.component.action_node().parent_form = None;
         }
 
         let mut props = Props::new();
@@ -696,7 +638,40 @@ impl Action {
         Ok(props)
     }
 
+    /// A repeater collapses and expands its items in the browser, which never calls the
+    /// handler, so those actions can't open a modal.
+    fn reject_browser_modal(&self) -> Result<(), &'static str> {
+        let Some(Operation::Call(_, Some(operation))) = &self.operation else {
+            return Ok(());
+        };
+        let opens_modal = self.schema.is_some()
+            || self.component.surfaces.has_modal()
+            || self
+                .requires_confirmation
+                .as_ref()
+                .is_some_and(|required| required.value() != Some(&false));
+        if !opens_modal {
+            return Ok(());
+        }
+        match *operation {
+            "collapse" => {
+                Err("a repeater's collapse action runs in the browser, so it can't open a modal")
+            }
+            "expand" => {
+                Err("a repeater's expand action runs in the browser, so it can't open a modal")
+            }
+            "collapseAll" => {
+                Err("a repeater's collapseAll action runs in the browser, so it can't open a modal")
+            }
+            "expandAll" => {
+                Err("a repeater's expandAll action runs in the browser, so it can't open a modal")
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn configure_operation(&mut self) -> Result<(), &'static str> {
+        self.reject_browser_modal()?;
         if let Some(Operation::Call(method, _)) = &mut self.operation {
             *method = mem::take(&mut self.lifecycle).wrap(method.clone(), self.schema.is_some());
         }
@@ -816,25 +791,27 @@ impl From<Action> for Component {
             action.operation,
             action.requires_confirmation,
             base,
+            action.triggers,
             action.settings,
         ));
-        let presentation = action.presentation;
         action
             .component
             .props(move |context: Context| {
                 let settings = Arc::clone(&settings);
                 async move {
-                    let (label, icon, color, operation, confirmation, base, optional) = &*settings;
+                    let (label, icon, color, operation, confirmation, base, triggers, optional) =
+                        &*settings;
                     let mut props = base
                         .clone()
                         .prop("label", label, &context)
                         .await?
                         .prop_map("icon", icon, &context, non_empty)
                         .await?
-                        .insert("presentation", presentation)
                         .insert("action", ())
                         .insert("url", ());
-                    if presentation == Presentation::Icon && props.values["icon"].is_null() {
+                    let trigger;
+                    (props, trigger) = triggers.render(props, &context, false).await?;
+                    if trigger == "iconButton" && props.values["icon"].is_null() {
                         return Err(laravel::Error::msg("an icon button needs an icon"));
                     }
                     if let Some(color) = color {
@@ -846,7 +823,6 @@ impl From<Action> for Component {
                             .await?;
                     }
                     props = optional.render(props, &context).await?;
-                    optional.check_choices(&props)?;
                     Ok(match operation {
                         Some(Operation::Call(method, repeater)) => {
                             let mut action =
@@ -865,64 +841,5 @@ impl From<Action> for Component {
                 }
             })
             .into()
-    }
-}
-
-impl ActionSettings {
-    /// Fails for an icon size or breakpoint the UI can't draw, including any result an
-    /// expression could send the browser.
-    fn check_choices(&self, props: &Props) -> laravel::Result<()> {
-        const ICON_SIZES: &[&str] = &["sm", "md", "lg"];
-        const BREAKPOINTS: &[&str] = &["sm", "md", "lg", "xl", "2xl"];
-
-        for (name, expression, choices) in [
-            (
-                "iconSize",
-                self.icon_size
-                    .as_ref()
-                    .and_then(|size| size.expression_node_at(&[])),
-                ICON_SIZES,
-            ),
-            (
-                "labeledFrom",
-                self.labeled_from
-                    .as_ref()
-                    .and_then(|from| from.expression_node_at(&[])),
-                BREAKPOINTS,
-            ),
-        ] {
-            if let Some(expression) = expression {
-                supported(&expression, choices, name)?;
-            }
-            if let Some(value) = props.values.get(name) {
-                supported(&Node::Value(value.clone()), choices, name)?;
-            }
-        }
-
-        Ok(())
-    }
-}
-
-fn supported(node: &Node, choices: &[&str], name: &str) -> laravel::Result<()> {
-    match node {
-        Node::Value(value)
-            if value.is_null() || value.as_str().is_some_and(|value| choices.contains(&value)) =>
-        {
-            Ok(())
-        }
-        Node::Value(value) => Err(laravel::Error::msg(format!("unsupported {name} {value}"))),
-        Node::If(_, then, otherwise) => {
-            supported(then, choices, name)?;
-            supported(otherwise, choices, name)
-        }
-        Node::Switch {
-            cases, otherwise, ..
-        } => {
-            for (_, then) in cases {
-                supported(then, choices, name)?;
-            }
-            supported(otherwise, choices, name)
-        }
-        _ => Ok(()),
     }
 }

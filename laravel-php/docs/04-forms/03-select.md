@@ -19,7 +19,7 @@ Select::make('status')
 
 <DynamicSetting language="php" methods="options()" expressions="browser" />
 
-The form submits the chosen value as a string, or `null` when nothing is chosen. It rejects any value that isn't one of the enabled options.
+The form submits the chosen value as a string, or `null` when nothing is chosen.
 
 ## Searching options
 
@@ -37,7 +37,7 @@ Select::make('author_id')
 
 <DynamicSetting language="php" methods="searchable()" expressions="browser" />
 
-Search ignores case and accents. By default, it matches option labels. Use `searchValues()` to match option values too, or `searchLabels(false)` to match only values:
+By default, search matches option labels, ignoring case and accents. Use `searchValues()` to match option values too, or `searchLabels(false)` to match only values:
 
 ```php
 use Filament\Forms\Components\Select;
@@ -74,7 +74,7 @@ Select::make('author_id')
 
 <DynamicSetting language="php" methods="getSearchResultsUsing() getOptionLabelsUsing()" expressions="none" />
 
-`getOptionLabelsUsing()` also validates the submission: a value whose label it doesn't return is rejected, so return only the options the user may choose. It may return `SelectOption` instances that are [disabled](#disabling-specific-options). The search text and the chosen values come from the browser, so apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
+Filament rejects a submitted value whose label `getOptionLabelsUsing()` doesn't return, so return only the options the user may choose. It may return `SelectOption` instances that are [disabled](#disabling-specific-options). Apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
 
 To show a list before the user types, such as the newest records, also pass `options()`. Search results replace it while the search input has text.
 
@@ -294,7 +294,7 @@ Select::make('status')
 
 ## Setting a placeholder
 
-By default, a select shows "Select an option" when nothing is chosen, or nothing while it's disabled. You may change this text using the `placeholder()` method:
+By default, a select shows "Select an option" when nothing is chosen. You may change this text using the `placeholder()` method:
 
 ```php
 use Filament\Forms\Components\Select;
@@ -383,6 +383,27 @@ Select::make('domain')
 
 <DynamicSetting language="php" methods="prefixIconColor() suffixIconColor()" expressions="browser" />
 
+### Using actions as affixes
+
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+
+Use `prefixAction()` or `suffixAction()` to place an [action](../actions/overview) before or after the select. Each call adds another action. Use `prefixActions()` or `suffixActions()` to add several at once:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+use Filament\Heroicon;
+
+Select::make('category_id')
+    ->suffixAction(
+        Action::make('createCategory')
+            ->icon(Heroicon::Plus)
+            ->url('/admin/categories/create'),
+    );
+```
+
+<DynamicSetting language="php" methods="prefixAction() suffixAction()" expressions="none" />
+
 ## Limiting the number of options
 
 You can limit the number of options that are displayed in a searchable select or multi-select using the `optionsLimit()` method. The default is 50:
@@ -396,8 +417,6 @@ Select::make('author_id')
 ```
 
 <DynamicSetting language="php" methods="optionsLimit()" expressions="browser" />
-
-The limit only changes what the list shows. The form still accepts every enabled option.
 
 ## Select validation
 

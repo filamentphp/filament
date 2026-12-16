@@ -76,14 +76,19 @@ impl Form {
     /// another at that level. Hooks that keep adding components with hooks around a change fail
     /// the request. For a pending validating action, remember which of its own hooked
     /// levels have already run, even if the action later hides the edited field.
+    ///
+    /// The form's own hooks run last, once a request, after a change inside it: `form_hook_ran`
+    /// remembers that they did.
     pub(crate) async fn run_bubbled(
         &self,
         context: &Context,
         key: &str,
         changed: &[Changed],
         pending_action: Option<&str>,
+        form_hook_ran: &mut bool,
     ) -> laravel::Result<Vec<usize>> {
         let mut shared = Vec::new();
+        let mut any_change = false;
         // Each run component, as the change, which component holding it, and how many hooked
         // components outside it.
         let mut ran: Vec<(usize, usize, usize)> = Vec::new();
@@ -101,6 +106,7 @@ impl Form {
                     // levels of the hooks around it, which run after it.
                     let chain: Vec<usize> = hooked_levels(&tree, chain).collect();
                     chains.push((change, start, chain));
+                    any_change = true;
                 }
             }
 
@@ -128,6 +134,13 @@ impl Form {
             }
 
             let Some(index) = next else {
+                if any_change
+                    && !*form_hook_ran
+                    && let Some(hook) = &self.after_state_updated
+                {
+                    *form_hook_ran = true;
+                    hook.run(tree.root(context)).await?;
+                }
                 return Ok(shared);
             };
 
@@ -238,7 +251,11 @@ impl Changed {
 
 /// The state paths in `updated` that are the form's fields in `tree`, each once, in the place of
 /// its last change. Reject excessive hooked changes before running any hook.
-pub(crate) fn last_changes(tree: &Tree, updated: &[String]) -> laravel::Result<Vec<String>> {
+pub(crate) fn last_changes(
+    tree: &Tree,
+    updated: &[String],
+    form_hooked: bool,
+) -> laravel::Result<Vec<String>> {
     let mut last = HashMap::new();
 
     for (position, path) in updated.iter().enumerate() {
@@ -250,7 +267,10 @@ pub(crate) fn last_changes(tree: &Tree, updated: &[String]) -> laravel::Result<V
     // Each hook can change the schema and force another resolution.
     let hooked = last
         .keys()
-        .filter(|path| tree.fields_at(path).any(|(index, _)| tree.has_hooks(index)))
+        .filter(|path| {
+            tree.fields_at(path)
+                .any(|(index, _)| form_hooked || tree.has_hooks(index))
+        })
         .count();
     if hooked > MAX_HOOKED_CHANGES {
         return Err(InvalidInput::new()

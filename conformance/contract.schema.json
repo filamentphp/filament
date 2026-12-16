@@ -1724,15 +1724,13 @@
                     "type": "boolean"
                 },
                 "width": {
-                    "type": "string",
-                    "enum": [
-                        "sm",
-                        "md",
-                        "lg",
-                        "xl",
-                        "2xl",
-                        "4xl",
-                        "full"
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Width"
+                        },
+                        {
+                            "type": "null"
+                        }
                     ]
                 },
                 "alignment": {
@@ -1799,6 +1797,38 @@
             ],
             "additionalProperties": false,
             "description": "The presentation and default footer labels of a modal."
+        },
+        "Width": {
+            "type": "string",
+            "enum": [
+                "3xs",
+                "2xs",
+                "xs",
+                "sm",
+                "md",
+                "lg",
+                "xl",
+                "2xl",
+                "3xl",
+                "4xl",
+                "5xl",
+                "6xl",
+                "7xl",
+                "none",
+                "full",
+                "min",
+                "max",
+                "fit",
+                "prose",
+                "container",
+                "screen-sm",
+                "screen-md",
+                "screen-lg",
+                "screen-xl",
+                "screen-2xl",
+                "screen"
+            ],
+            "description": "A maximum width on Tailwind's scale."
         },
         "Alignment": {
             "type": "string",
@@ -1981,14 +2011,30 @@
                 "label": {
                     "type": "string"
                 },
-                "hiddenTrigger": {
-                    "type": "boolean",
-                    "const": true,
-                    "description": "Register the dialog without rendering a control."
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
                 },
-                "arguments": {
-                    "type": "object",
-                    "additionalProperties": {}
+                "trigger": {
+                    "$ref": "#/definitions/TriggerKind"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "disabled": {
+                    "type": "boolean"
                 },
                 "size": {
                     "type": "string",
@@ -2054,14 +2100,20 @@
                         }
                     ]
                 },
+                "hiddenTrigger": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Register the dialog without rendering a control."
+                },
+                "arguments": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
                 "keyBindings": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
-                },
-                "extraAttributes": {
-                    "$ref": "#/definitions/ExtraAttributes"
                 },
                 "openUrlInNewTab": {
                     "type": "boolean"
@@ -2137,38 +2189,11 @@
                         }
                     ]
                 },
-                "color": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/Color"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ]
-                },
-                "presentation": {
-                    "type": "string",
-                    "enum": [
-                        "button",
-                        "link",
-                        "icon"
-                    ]
-                },
-                "icon": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
                 "url": {
                     "type": [
                         "string",
                         "null"
                     ]
-                },
-                "disabled": {
-                    "type": "boolean"
                 },
                 "action": {
                     "anyOf": [
@@ -2195,8 +2220,13 @@
                                         "addBetween",
                                         "moveUp",
                                         "moveDown",
+                                        "reorder",
                                         "delete",
-                                        "duplicate"
+                                        "clone",
+                                        "collapse",
+                                        "expand",
+                                        "collapseAll",
+                                        "expandAll"
                                     ],
                                     "description": "Only present while the configured control retains its default operation."
                                 }
@@ -2248,11 +2278,22 @@
                     "type": "boolean"
                 }
             },
+            "additionalProperties": false,
             "required": [
                 "label"
             ],
-            "additionalProperties": false,
             "description": "A schema button, styled independently of whether it navigates or runs a method."
+        },
+        "TriggerKind": {
+            "type": "string",
+            "enum": [
+                "button",
+                "link",
+                "iconButton",
+                "badge",
+                "dropdownItem"
+            ],
+            "description": "How an action or an action group is drawn. Inside a group's dropdown, actions are always dropdown items."
         },
         "ActionGroupProps": {
             "type": "object",
@@ -2260,8 +2301,11 @@
                 "label": {
                     "type": "string"
                 },
-                "buttonGroup": {
-                    "type": "boolean"
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "trigger": {
+                    "$ref": "#/definitions/TriggerKind"
                 },
                 "icon": {
                     "type": [
@@ -2281,12 +2325,137 @@
                 },
                 "disabled": {
                     "type": "boolean"
+                },
+                "size": {
+                    "type": "string",
+                    "enum": [
+                        "xs",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl"
+                    ]
+                },
+                "outlined": {
+                    "type": "boolean"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ]
+                },
+                "iconSize": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                    ]
+                },
+                "labeledFrom": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "badge": {
+                    "type": [
+                        "string",
+                        "number",
+                        "null"
+                    ]
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "buttonGroup": {
+                    "type": "boolean"
+                },
+                "dropdown": {
+                    "type": "boolean",
+                    "description": "False puts the actions in the parent menu as a divided section."
+                },
+                "dropdownPlacement": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/DropdownPlacement"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "dropdownWidth": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Width"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "dropdownOffset": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "dropdownMaxHeight": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A single CSS length."
+                },
+                "extraDropdownAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
                 }
             },
+            "additionalProperties": false,
             "required": [
                 "label"
-            ],
-            "additionalProperties": false
+            ]
+        },
+        "DropdownPlacement": {
+            "type": "string",
+            "enum": [
+                "top",
+                "top-start",
+                "top-end",
+                "right",
+                "right-start",
+                "right-end",
+                "bottom",
+                "bottom-start",
+                "bottom-end",
+                "left",
+                "left-start",
+                "left-end",
+                "auto"
+            ]
         },
         "TextEntryProps": {
             "type": "object",
@@ -2451,7 +2620,7 @@
                 },
                 "listWithLineBreaks": {
                     "type": "boolean",
-                    "description": "Puts each item on its own line. Comes with `bulleted`."
+                    "description": "Puts each item on its own line even when bullets are off."
                 },
                 "bulleted": {
                     "type": "boolean"
@@ -2662,6 +2831,9 @@
                 "alignment": {
                     "$ref": "#/definitions/Alignment"
                 },
+                "verticalAlignment": {
+                    "$ref": "#/definitions/VerticalAlignment"
+                },
                 "width": {
                     "type": [
                         "string",
@@ -2674,9 +2846,19 @@
                 "hiddenHeaderLabel",
                 "wrapHeader",
                 "alignment",
+                "verticalAlignment",
                 "width"
             ],
             "additionalProperties": false
+        },
+        "VerticalAlignment": {
+            "type": "string",
+            "enum": [
+                "start",
+                "center",
+                "end"
+            ],
+            "description": "Where a table column's cells sit vertically."
         },
         "UnorderedListProps": {
             "type": "object",
@@ -2705,6 +2887,9 @@
         "FormProps": {
             "type": "object",
             "properties": {
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
                 "state": {
                     "type": "object",
                     "additionalProperties": {
@@ -2751,9 +2936,14 @@
                                     "create",
                                     "copy",
                                     "existing",
+                                    "reorder",
                                     "server"
                                 ],
-                                "description": "Most the browser can do: create from defaults, copy a row, move/remove existing rows, or just count them toward the limit."
+                                "description": "Most the browser can do: create from defaults, copy a row, move/remove existing rows, reorder only, or just count them toward the limit."
+                            },
+                            "defaultItems": {
+                                "type": "number",
+                                "description": "How many empty items a new surrounding item starts this collection with."
                             }
                         },
                         "required": [
@@ -3972,9 +4162,21 @@
                     "type": "boolean",
                     "description": "Whether the user can add items."
                 },
+                "cloneable": {
+                    "type": "boolean",
+                    "description": "Whether items can be cloned, unless an item's own `cloneable` says otherwise."
+                },
                 "reorderable": {
                     "type": "boolean",
                     "description": "Whether the user can reorder the items."
+                },
+                "reorderableWithDragAndDrop": {
+                    "type": "boolean",
+                    "description": "Whether the user can drag items to reorder them, with hidden move buttons for keyboard users."
+                },
+                "reorderableWithButtons": {
+                    "type": "boolean",
+                    "description": "Whether each item shows move up and move down buttons."
                 },
                 "addBetween": {
                     "type": "boolean",
@@ -3987,6 +4189,57 @@
                 "addActionAlignment": {
                     "$ref": "#/definitions/Alignment",
                     "description": "Where the add button sits under the items."
+                },
+                "minItems": {
+                    "type": [
+                        "number",
+                        "null"
+                    ],
+                    "description": "The fewest and most items the form accepts. The add and clone buttons hide at the maximum."
+                },
+                "maxItems": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "collapsible": {
+                    "type": "boolean",
+                    "description": "Whether the user can collapse and expand items, which stays in the browser."
+                },
+                "collapsed": {
+                    "type": "boolean",
+                    "description": "Whether items start collapsed."
+                },
+                "itemNumbers": {
+                    "type": "boolean",
+                    "description": "Whether each item's header shows its position."
+                },
+                "itemHeaders": {
+                    "type": "boolean",
+                    "description": "Whether items have a header for their label and actions."
+                },
+                "truncateItemLabel": {
+                    "type": "boolean",
+                    "description": "Whether a long item label is cut short on one line."
+                },
+                "labelBetweenItems": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text shown between items, or null for none."
+                },
+                "compact": {
+                    "type": "boolean",
+                    "description": "Whether a table repeater uses less padding."
+                },
+                "grid": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "number"
+                    },
+                    "description": "Columns of items at each breakpoint, when the items sit in a grid."
                 },
                 "simple": {
                     "type": "boolean",
@@ -4006,17 +4259,29 @@
                 "addBetween",
                 "addBetweenActionLabel",
                 "addable",
+                "cloneable",
+                "collapsed",
+                "collapsible",
+                "compact",
                 "disabled",
                 "helperText",
+                "itemHeaders",
+                "itemNumbers",
                 "label",
+                "labelBetweenItems",
                 "live",
+                "maxItems",
+                "minItems",
                 "name",
                 "reorderable",
+                "reorderableWithButtons",
+                "reorderableWithDragAndDrop",
                 "required",
-                "simple"
+                "simple",
+                "truncateItemLabel"
             ],
             "additionalProperties": false,
-            "description": "The `props` of a `repeater` component. Its value is its item keys in order, and its `schema` holds a `repeater-item` for each, whose fields' state paths follow the repeater's and the item's key, such as `members.k3f9.name`. Its writing methods change the items: `add` with `{}`, or `{ after }` to add an item right after another, `delete` and `duplicate` with `{ item }`, and `reorder` with `{ items }`, which holds every key once. The server checks button permissions when handling these methods. Non-live repeaters can apply equivalent edits locally when the form supplies `localItems`."
+            "description": "The `props` of a `repeater` component. Its value is its item keys in order, and its `schema` holds a `repeater-item` for each, whose fields' state paths follow the repeater's and the item's key, such as `members.k3f9.name`. Its writing methods change the items: `add` with `{}`, or `{ after }` to add an item right after another, `delete` and `clone` with `{ item }`, and `reorder` with `{ items }`, which holds every key once. The server checks button permissions when handling these methods. Non-live repeaters can apply equivalent edits locally when the form supplies `localItems`."
         },
         "RepeaterItemProps": {
             "type": "object",
@@ -4028,14 +4293,21 @@
                 "deletable": {
                     "type": "boolean"
                 },
-                "duplicable": {
+                "cloneable": {
                     "type": "boolean"
+                },
+                "label": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The item's label from `itemLabel()`, or null when it has none."
                 }
             },
             "required": [
                 "item"
             ],
-            "description": "The `props` of a `repeater-item` component: its key in its repeater, and whether the user can delete or duplicate it, which are allowed when left out. Record-backed items send `duplicable: false`."
+            "description": "The `props` of a `repeater-item` component: its key in its repeater, and whether the user can delete it, allowed when left out, whether the user can clone it, which follows the repeater's `cloneable` when left out, and its label. Record-backed items send `cloneable: false`."
         },
         "CustomSchemaComponent": {
             "type": "object",
@@ -4394,6 +4666,107 @@
                 "result"
             ],
             "description": "Application results and successful UI completion have separate meanings."
+        },
+        "ActionTriggerProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "trigger": {
+                    "$ref": "#/definitions/TriggerKind"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "size": {
+                    "type": "string",
+                    "enum": [
+                        "xs",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl"
+                    ]
+                },
+                "outlined": {
+                    "type": "boolean"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ]
+                },
+                "iconSize": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                    ]
+                },
+                "labeledFrom": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "badge": {
+                    "type": [
+                        "string",
+                        "number",
+                        "null"
+                    ]
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "label"
+            ],
+            "additionalProperties": false
         },
         "EntryLabelProps": {
             "type": "object",

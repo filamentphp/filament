@@ -9,6 +9,10 @@ import '@filament-hq/ui/theme.css'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 
+import {
+    RatingField,
+    type RatingFieldProps,
+} from '../../../../laravel-php/demo/resources/js/filament/rating'
 import { MethodsUrlContext } from '../../../react/call-method'
 
 declare global {
@@ -21,21 +25,18 @@ function Card({ header = 'Overview' }: { header?: ReactNode }) {
     return <article>{header}</article>
 }
 
-const group: ComponentRenderer = (_props, children) => <div>{children}</div>
+const group: ComponentRenderer = (_props, { children }) => <div>{children}</div>
 group.hideWhenEmpty = true
 
-const orderedList: ComponentRenderer = (
-    _props,
-    _children,
-    schema,
-    _key,
-    layout,
-) => <Schema schema={schema} layout={layout} list="ol" />
+const orderedList: ComponentRenderer = (_props, { schema, layout }) => (
+    <Schema schema={schema} layout={layout} list="ol" />
+)
 orderedList.hideWhenEmpty = true
 
 registerComponents({
-    card: (_props, _children, _schema, _key, _layout, slots) => (
-        <Card {...slots} />
+    card: (_props, { slots }) => <Card {...slots} />,
+    rating: (props: RatingFieldProps, { slots }) => (
+        <RatingField {...props} slots={slots} />
     ),
     group,
     'ordered-list': orderedList,
@@ -45,7 +46,7 @@ registerComponents({
     metadata: () => <input type="hidden" name="source" value="profile" />,
     plain: ({ content }: { content: string | null }) =>
         content === null ? null : <span>{content}</span>,
-    raw: (_props, _children, schema, _key, layout) => (
+    raw: (_props, { schema, layout }) => (
         <Schema schema={schema} layout={layout} />
     ),
 })

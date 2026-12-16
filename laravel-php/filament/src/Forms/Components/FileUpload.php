@@ -790,7 +790,7 @@ class FileUpload extends Field
 
     public function submitValue(Context $context, mixed $value): mixed
     {
-        if ($context->isSubmitting && $value !== null && $this->shouldStoreFiles($context)) {
+        if ($context->pendingUploadMoves !== null && $value !== null && $this->shouldStoreFiles($context)) {
             $upload = $context->upload();
             $multiple = $this->isMultiple($context);
             $move = $this->shouldMoveFiles($context);
@@ -807,7 +807,7 @@ class FileUpload extends Field
 
                 $stored = match (true) {
                     $this->saveUploadedFileUsing !== null => $upload->storeNewUsing($reference, $this->saveUploadedFileUsing),
-                    $move => $upload->move($reference),
+                    $move => $upload->stageMove($reference, $context->pendingUploadMoves),
                     default => $upload->store($reference),
                 };
                 $files[$index] = is_array($file) ? [...$file, 'reference' => $stored] : $stored;

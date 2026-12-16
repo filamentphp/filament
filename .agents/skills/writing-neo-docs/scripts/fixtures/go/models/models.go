@@ -37,8 +37,23 @@ type PostNote struct {
 	Body   string
 }
 
+type Order struct {
+	ID            int64
+	OrderProducts []OrderProduct `model:"has_many,foreign_key=order_id"`
+}
+
+type OrderProduct struct {
+	ID        int64
+	OrderID   int64
+	ProductID int64
+	Quantity  int64
+}
+
 type User struct {
-	ID int64
+	ID      int64
+	Name    string
+	Email   string
+	IsAdmin bool
 }
 
 // These compile-only application contracts deny access rather than pretending

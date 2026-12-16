@@ -12,9 +12,9 @@ import (
 )
 
 func TestAFieldWithoutWrapperSettingsSendsNoneOfThem(t *testing.T) {
-	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema([]filament.Component{
+	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
 		forms.NewTextInput("plain").InlineLabel(false),
-	}).InlineLabel(true)))
+	).InlineLabel(true)))
 
 	response := client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.schema.0.schema")
 	for _, prop := range []string{"hint", "hintIcon", "hintIconTooltip", "hintColor", "hiddenLabel", "inlineLabel", "autofocus", "markedAsRequired", "extraAttributes", "extraFieldWrapperAttributes"} {

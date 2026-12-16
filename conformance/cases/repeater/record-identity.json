@@ -293,7 +293,7 @@
                                                     "key": "form.notes.0",
                                                     "props": {
                                                         "item": "0",
-                                                        "duplicable": false
+                                                        "cloneable": false
                                                     },
                                                     "schema": [
                                                         "$any",
@@ -439,7 +439,7 @@
                 "path": "/admin/record-items",
                 "json": {
                     "component": "form.notes",
-                    "method": "duplicate",
+                    "method": "clone",
                     "arguments": { "item": "a" },
                     "state": {
                         "notes": ["a"],

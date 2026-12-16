@@ -14,7 +14,7 @@ import (
 	"go.laravel.com/web"
 )
 
-// Surface is separately mounted content built with actions.NewModal().
+// Surface is separately mounted content built with schemas.NewModal().
 type Surface interface {
 	modalBase() *modalSettings
 }
@@ -25,13 +25,21 @@ type surfaceSet map[string]*modalSettings
 
 var surfaceName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
 
-func (s *surfaceSet) set(name string, modal Surface) {
+func validateSurfaceName(name string) {
 	if !surfaceName.MatchString(name) {
 		panic("filament: invalid surface name")
 	}
+}
+
+func (s surfaceSet) remove(name string) {
+	validateSurfaceName(name)
+	delete(s, name)
+}
+
+func (s *surfaceSet) set(name string, modal Surface) {
+	validateSurfaceName(name)
 	if modal == nil || reflect.ValueOf(modal).IsNil() {
-		delete(*s, name)
-		return
+		panic("filament: a surface cannot be nil; use WithoutSurface")
 	}
 	if *s == nil {
 		*s = surfaceSet{}
@@ -140,7 +148,7 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 		if index < 0 || resolved.entries[index].form() == nil {
 			return nil, fmt.Errorf("filament: ParentForm must address a local form: %q", key)
 		}
-		projected := modalSlot("modalFooter", NewSchema(bound[key]))
+		projected := modalSlot("modalFooter", NewSchema(bound[key]...))
 		form := newModalForm(key)
 		form.formSettings = *resolved.entries[index].form()
 		form.schema = form.schema.snapshot()
@@ -148,7 +156,7 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 		resolved.entries[index].component = form
 		// Live trees enter each form separately, but startup has already walked it.
 		if !mode.live {
-			if err := resolved.walk(NewSchema([]Component{projected}), levels(key), nil, index, mode); err != nil {
+			if err := resolved.walk(NewSchema(projected), levels(key), nil, index, mode); err != nil {
 				return nil, err
 			}
 		}

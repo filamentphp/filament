@@ -27,7 +27,7 @@ for (const [operation, item, expected] of [
     ['addBetween', 'ada', ['ada', 'added', 'grace', 'linus']],
     ['moveUp', 'grace', ['grace', 'ada', 'linus']],
     ['moveDown', 'ada', ['grace', 'ada', 'linus']],
-    ['duplicate', 'ada', ['ada', 'added', 'grace', 'linus']],
+    ['clone', 'ada', ['ada', 'added', 'grace', 'linus']],
 ]) {
     test(`customized \`${operation}\` schema button confirms locally and calls its own component`, async (context) => {
         const requests = []
@@ -48,8 +48,8 @@ for (const [operation, item, expected] of [
                     `${key}.button`,
                     {
                         label: 'Custom control',
-                        presentation: operation.startsWith('move')
-                            ? 'icon'
+                        trigger: operation.startsWith('move')
+                            ? 'iconButton'
                             : 'button',
                         icon: 'heroicon-plus',
                         action: { method: 'action', writing: true },
@@ -75,7 +75,7 @@ for (const [operation, item, expected] of [
                         state: {
                             members: expected,
                             'members.added.name':
-                                operation === 'duplicate' ? 'Ada edited' : '',
+                                operation === 'clone' ? 'Ada edited' : '',
                         },
                         nodes: {
                             'settings.members': repeater(expected, {
@@ -505,7 +505,7 @@ test('`RepeaterField` edits an empty list and its preview locally and submits on
     await names.first().fill('Private')
     await expect(page.getByText('Nobody')).toBeVisible()
     await names.first().fill('Ada')
-    await button('Duplicate item 1').click()
+    await button('Clone item 1').click()
     await expect(names.nth(1)).toHaveValue('Ada')
     await names.nth(1).fill(path)
     await button(/^Insert between/).click()
@@ -553,7 +553,7 @@ test('`RepeaterField` keeps server rows and their identities while editing anoth
         name: 'records',
         label: 'Records',
         addActionLabel: 'Add record',
-        itemProps: () => ({ duplicable: false }),
+        itemProps: () => ({ cloneable: false }),
     })
     records.props.itemIdentity = 'id'
     const page = await renderRepeater(
@@ -605,7 +605,7 @@ test('`RepeaterField` keeps server rows and their identities while editing anoth
     const button = (name) => page.getByRole('button', { name, exact: true })
     const names = page.getByRole('textbox')
     await names.last().fill('Grace')
-    await button('Duplicate item 1 of members').click()
+    await button('Clone item 1 of members').click()
     await expect(names.nth(3)).toHaveValue('Grace')
     await button('Move down item 1 of records').click()
     await expect(names.first()).toHaveValue('Second')
@@ -623,7 +623,11 @@ test('`RepeaterField` keeps server rows and their identities while editing anoth
     assert.equal(state[`members.${state.members[1]}.name`], 'Grace')
 })
 
-for (const reason of ['live', 'server controls']) {
+for (const [reason, mode] of [
+    ['live', 'create'],
+    ['server controls', 'server'],
+    ['sibling options', 'reorder'],
+]) {
     test(`\`RepeaterField\` refreshes ${reason} after deleting an item`, async (context) => {
         const requests = []
         const component = repeater(['ada', 'grace'], { addable: false })
@@ -650,19 +654,23 @@ for (const reason of ['live', 'server controls']) {
                 component,
                 localItems: {
                     limit: 5,
-                    fields: {
-                        members: {
-                            limit: 3,
-                            mode: reason === 'live' ? 'create' : 'server',
-                        },
-                    },
+                    fields: { members: { limit: 3, mode } },
                 },
             },
         )
         const add = page.getByRole('button', { name: 'Add member' })
         await expect(add).toHaveCount(0)
+        if (mode === 'reorder') {
+            await page
+                .getByRole('button', { name: 'Move up item 2 of members' })
+                .click()
+            await expect(page.getByRole('textbox').first()).toHaveValue('Grace')
+            assert.deepEqual(requests, [])
+        }
         await page
-            .getByRole('button', { name: 'Delete item 2 of members' })
+            .getByRole('button', {
+                name: `Delete item ${mode === 'reorder' ? 1 : 2} of members`,
+            })
             .click()
         await expect(add).toBeVisible()
         assert.deepEqual(
@@ -672,7 +680,7 @@ for (const reason of ['live', 'server controls']) {
     })
 }
 
-test('`RepeaterField` adds and duplicates items with their current values and focuses the new field', async (context) => {
+test('`RepeaterField` adds and clones items with their current values and focuses the new field', async (context) => {
     const requests = []
     const page = await renderRepeater(
         context,
@@ -742,7 +750,7 @@ test('`RepeaterField` adds and duplicates items with their current values and fo
     )
     await page
         .getByRole('button', {
-            name: 'Duplicate item 1 of members',
+            name: 'Clone item 1 of members',
             exact: true,
         })
         .press('Space')
@@ -765,14 +773,14 @@ test('`RepeaterField` adds and duplicates items with their current values and fo
         [
             ['settings.members', 'add'],
             ['settings', 'submit'],
-            ['settings.members', 'duplicate'],
+            ['settings.members', 'clone'],
         ],
     )
     assert.equal(requests[2].arguments.item, 'added')
     assert.equal(requests[2].state['members.added.name'], 'Edited member')
 })
 
-test('`RepeaterItem` keeps responsive field layouts and edits with each key through add, duplicate, reorder and delete', async (context) => {
+test('`RepeaterItem` keeps responsive field layouts and edits with each key through add, clone, reorder and delete', async (context) => {
     const page = await renderRepeater(
         context,
         (route) => {
@@ -781,7 +789,7 @@ test('`RepeaterItem` keeps responsive field layouts and edits with each key thro
             const state = { members: request.state.members }
             if (request.method === 'add') {
                 state.members.push('added')
-            } else if (request.method === 'duplicate') {
+            } else if (request.method === 'clone') {
                 state.members.push('copy')
                 state['members.copy.name'] =
                     request.state[`members.${item}.name`]
@@ -848,7 +856,7 @@ test('`RepeaterItem` keeps responsive field layouts and edits with each key thro
     const originalId = await names.first().getAttribute('id')
     await names.first().fill('Ada')
 
-    await click('Duplicate item 1 of members')
+    await click('Clone item 1 of members')
     expect(await checkItem(1, 'copy', 'Ada')).toBeCloseTo(rowWidth, 1)
     expect(await checkItem(0, 'added', 'Ada')).toBeCloseTo(rowWidth, 1)
     const copyId = await names.last().getAttribute('id')
@@ -1431,7 +1439,7 @@ test("`RepeaterField` hides the changes it doesn't allow, keeps fields editable 
         addable: false,
         reorderable: false,
         itemProps: (item) =>
-            item === 'ada' ? { deletable: false, duplicable: false } : {},
+            item === 'ada' ? { deletable: false, cloneable: false } : {},
     })
     component.props.helperText = 'Members come from the directory.'
     const page = await renderRepeater(
@@ -1469,7 +1477,7 @@ test("`RepeaterField` hides the changes it doesn't allow, keeps fields editable 
         .getByRole('button')
     await expect(actions).toHaveCount(2)
     await expect(actions.first()).toHaveAccessibleName(
-        'Duplicate item 2 of members',
+        'Clone item 2 of members',
     )
     await expect(actions.last()).toHaveAccessibleName(
         'Delete item 2 of members',
@@ -1635,7 +1643,7 @@ test('a table repeater keeps its fields, validation and action focus when its co
         for (const row of component.schema) {
             row.schema[0].props.required = true
             row.expressions = {
-                duplicable: { filled: { state: row.schema[0].props.name } },
+                cloneable: { filled: { state: row.schema[0].props.name } },
             }
         }
         return component
@@ -1685,7 +1693,7 @@ test('a table repeater keeps its fields, validation and action focus when its co
     await expect(names.nth(1)).toBeFocused()
     assert.deepEqual(requests[0].arguments, { after: 'ada' })
     const duplicate = grid.getByRole('button', {
-        name: 'Duplicate item 2 of members',
+        name: 'Clone item 2 of members',
     })
     await expect(duplicate).toHaveCount(0)
     await names.nth(1).fill('Linus')
@@ -1737,7 +1745,7 @@ test('a table repeater scopes both an Edit column and a customized toolbar actio
         { ...memberColumn, label: 'Edit' },
     ]
     const [row] = component.schema
-    row.props.duplicable = false
+    row.props.cloneable = false
     row.schema.push(
         {
             type: 'text-input',
@@ -1850,7 +1858,7 @@ test('a simple `RepeaterField` puts each field before its actions, keeps its lab
             name: 'Actions for item 1 of members',
             exact: true,
         }),
-    ).toContainText('Duplicate')
+    ).toContainText('Clone')
     await expect(page.locator(':focus')).toHaveAccessibleName(
         /item 1 of members$/,
     )
@@ -2107,7 +2115,7 @@ test(
         await addLink.press('Enter')
         await links
             .getByRole('button', {
-                name: 'Duplicate item 1 of links',
+                name: 'Clone item 1 of links',
                 exact: true,
             })
             .press('Space')
@@ -2505,3 +2513,87 @@ for (const mode of ['confirmation', 'preparing', 'queued action']) {
         )
     })
 }
+
+test('`RepeaterField` labels, collapses and caps its items and reorders them by keyboard drag', async (context) => {
+    const requests = []
+    const component = repeater(['ada', 'grace', 'linus'], {
+        collapsible: true,
+        reorderableWithDragAndDrop: true,
+        reorderableWithButtons: false,
+        itemLabel: () => 'Member',
+    })
+    Object.assign(component.props, {
+        itemNumbers: true,
+        labelBetweenItems: 'then',
+        maxItems: 3,
+    })
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            return route.fulfill({
+                json: {
+                    result: true,
+                    state: { members: request.arguments.items },
+                },
+            })
+        },
+        { component },
+    )
+    const group = page.getByRole('group', { name: 'Members', exact: true })
+    const names = group.getByRole('textbox', { name: 'Member name' })
+
+    await expect(group.getByRole('heading', { level: 4 })).toHaveText([
+        'Member 1',
+        'Member 2',
+        'Member 3',
+    ])
+    await expect(group.getByText('then', { exact: true })).toHaveCount(2)
+    // At `maxItems()`, nothing can add or clone items.
+    await expect(
+        group.getByRole('button', { name: /^Add|^Clone/ }),
+    ).toHaveCount(0)
+    // Drag and drop keeps the move buttons for screen readers only.
+    await expect(
+        group.getByRole('button', { name: 'Move down item 1 of members' }),
+    ).toHaveClass(/fi-fo-repeater-item-hidden-action/)
+
+    await group
+        .getByRole('button', { name: 'Collapse item 2 of members' })
+        .click()
+    await expect(names).toHaveCount(2)
+    await group
+        .getByRole('button', { name: 'Expand item 2 of members' })
+        .click()
+    await expect(names).toHaveCount(3)
+    await group
+        .getByRole('button', { name: 'Collapse all', exact: true })
+        .click()
+    await expect(names).toHaveCount(0)
+    await group.getByRole('heading', { name: 'Member 1' }).click()
+    await expect(names).toHaveCount(1)
+    await group.getByRole('button', { name: 'Expand all', exact: true }).click()
+    await expect(names).toHaveCount(3)
+    expect(requests).toEqual([])
+
+    const handle = group.getByRole('button', { name: 'Move item 1 of members' })
+    await handle.focus()
+    await page.keyboard.press('Space')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Space')
+    await expect
+        .poll(() =>
+            names.evaluateAll((inputs) => inputs.map((input) => input.value)),
+        )
+        .toEqual(['Grace', 'Ada', 'Linus'])
+    expect(
+        requests.map(({ component, method, arguments: values }) => [
+            component,
+            method,
+            values,
+        ]),
+    ).toEqual([
+        ['settings.members', 'reorder', { items: ['grace', 'ada', 'linus'] }],
+    ])
+})

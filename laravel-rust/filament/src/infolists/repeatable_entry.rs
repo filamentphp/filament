@@ -17,7 +17,7 @@ use crate::subject::Instance;
 /// [`Repeater`](crate::forms::Repeater) for an editable collection instead.
 ///
 /// Callbacks for the entry's own settings, such as `label()`, `table()` and `grid()`,
-/// read the collection from [`Context::entry_state`], as [`DisplayItems::grid`] describes it.
+/// read the collection from [`Context::entry_state`], as [`DisplayItems::columns`] describes it.
 #[derive(Clone, Debug)]
 pub struct RepeatableEntry {
     component: CustomComponent,
@@ -28,7 +28,7 @@ pub struct RepeatableEntry {
     table: Prop<Vec<TableColumn>>,
 }
 
-crate::component_builders!(@display RepeatableEntry);
+crate::component_builders!(RepeatableEntry);
 super::presentation_builders!(RepeatableEntry, presentation);
 
 impl RepeatableEntry {
@@ -159,15 +159,17 @@ impl From<RepeatableEntry> for Component {
             let source = Arc::clone(&source);
             let path = path.clone();
             async move { source.rows(&context, &path).await }
-        })
-        .grid(entry.grid)
-        .validate_schema_using(move |count, props| validator.validate_item_schema(count, props));
+        });
+        items.columns = entry.grid;
         if component.supports_local_items {
             items.preview = limit.map(|limit| (presentation.path.clone(), limit));
         }
 
         component
             .display_items(items)
+            .validate_item_schema_using(move |count, props| {
+                validator.validate_item_schema(count, props)
+            })
             .props(move |context: Context| {
                 let presentation = Arc::clone(&presentation);
                 let table = Arc::clone(&table);

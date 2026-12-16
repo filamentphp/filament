@@ -8,7 +8,7 @@ Actions and their modals are configured on the backend, in [Laravel PHP](../../l
 
 ## Opening a modal from a custom component
 
-A keyed backend component can own modals, registered with `surface('details', Modal::make())` in Laravel PHP, `surface("details", Modal::new())` in Laravel Rust or `Surface("details", actions.NewModal())` in Laravel Go. Open one from the component's renderer with `useSurface()`, passing the renderer's `key`:
+A keyed backend component can own modals, registered with `surface('details', Modal::make())` in Laravel PHP, `surface("details", Modal::new())` in Laravel Rust or `Surface("details", schemas.NewModal())` in Laravel Go. Open one from the component's renderer with `useSurface()`, passing the renderer's `key`:
 
 ```tsx
 import { Button, registerComponents, useSurface } from '@filament-hq/ui/react'
@@ -36,7 +36,7 @@ export function StatusCard({ componentKey, status }: StatusCardProps) {
 }
 
 registerComponents({
-    'status-card': (props: { status: string }, _children, _schema, key) => (
+    'status-card': (props: { status: string }, { key }) => (
         <StatusCard {...props} componentKey={key} />
     ),
 })

@@ -89,9 +89,13 @@ func (h *hintSettings) hintSlots(prefix string) []*slot {
 		return nil
 	}
 
-	settings := slices.Clone(h.hintActions)
+	return []*slot{actionsSlot("hintActions", prefix, h.hintActions)}
+}
+
+func actionsSlot(name, prefix string, registrations []Prop[[]ActionGroupItem]) *slot {
+	settings := slices.Clone(registrations)
 	if slices.ContainsFunc(settings, func(setting Prop[[]ActionGroupItem]) bool { return setting.dynamic() }) {
-		return []*slot{newOwnedSlot("hintActions", prefix, Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
+		return newOwnedSlot(name, prefix, Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
 			var components []Component
 			for _, setting := range settings {
 				actions, err := setting.Resolve(ctx)
@@ -103,8 +107,8 @@ func (h *hintSettings) hintSlots(prefix string) []*slot {
 				}
 			}
 
-			return NewSchema(components), nil
-		}})}
+			return NewSchema(components...), nil
+		}})
 	}
 
 	var components []Component
@@ -114,7 +118,7 @@ func (h *hintSettings) hintSlots(prefix string) []*slot {
 		}
 	}
 
-	return []*slot{newOwnedSlot("hintActions", prefix, schemaSetting(components))}
+	return newOwnedSlot(name, prefix, schemaSetting(components))
 }
 
 // hasCallbacks reports whether the hint needs the server.
@@ -158,6 +162,9 @@ func newOwnedSlot(name, prefix string, schema Prop[*Schema]) *slot {
 	child.ComponentBase = NewComponentBase(child)
 	child.key = prefix + "@" + name
 	child.schema = schema
+	if name != "action" {
+		child.smallTriggers()
+	}
 
 	return child
 }

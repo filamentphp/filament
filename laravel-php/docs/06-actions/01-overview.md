@@ -4,40 +4,74 @@ title: Overview
 
 ## Adding actions to a schema
 
-Use `Action` to name something the user can do. The name is its local schema key. Filament turns `viewProjects` into “View projects” unless you override `label()`. Give each action at the same address a unique key, even when its label changes.
-
-Choose how to present the action independently of what it does. These alternatives navigate to the same URL:
+You may add an action to a schema to open a URL, run a server method or display a [modal](modals). Give each action a unique name within its container:
 
 ```php
-use Filament\Heroicon;
 use Filament\Actions\Action;
 
 Action::make('viewProjects')
-    ->url('/admin/projects');
-
-Action::make('view-projects')
     ->link()
-    ->url('/admin/projects');
-
-Action::make('view-projects')
-    ->iconButton()
-    ->icon(Heroicon::ArrowRight)
     ->url('/admin/projects');
 ```
 
-An icon button's label is its accessible name, even though it is not visible. `icon()` can also add an icon beside a visible label. Use `Heroicon::Trash` for a solid icon that follows the control's size or `Heroicon::OutlinedTrash` for its outline.
+Filament uses the name to generate a label, such as “View projects” for `viewProjects`. You may customize it using `label()`.
 
-Actions, groups and modals also accept [icon names](../../../ui/docs/10-icons.md) such as `'heroicon-trash'` and cases from your own string-backed enums, including in callbacks and expressions. An icon-only button displays its label for an unknown name. Call `icon(null)` to clear the icon.
+## Choosing a trigger style
 
-Buttons use the regular button appearance by default. Calling `button()`, `link()` or `iconButton()` replaces the previous presentation without changing the operation. A link-styled action still renders a button; a button-styled URL still renders a link. Icon presentation requires an icon. `label()`, `icon()`, `url()`, `hidden()` and `disabled()` accept callbacks or expressions. An action's `schema()` defines modal content, not inline children. A button does not accept named slots.
+Actions appear as buttons by default. You may use `button()`, `link()`, `iconButton()` or `badge()` to choose a different style.
 
-Use `color()` on a button, link or icon button to choose a semantic color such as `'danger'`, a Tailwind palette such as `Filament\Color::Indigo`, or a [custom stylesheet color](../../../ui/docs/09-colors.md#defining-stylesheet-values-and-surfaces) such as `'navy'`. You can also pass a case from your own string-backed enum. Call `color(null)` to restore the default for that action. Keep the label meaningful without relying on color alone.
+Actions in field and entry content slots and hints default to small links. The same applies to section slots before and after the label and above and below the content. Action groups in these slots default to small icon buttons.
+
+To customize the trigger, pass a `Button`, `Link`, `IconButton` or `Badge` to `trigger()`. You may also pass a callback to customize the current trigger:
+
+```php
+use Filament\Actions\Action;
+use Filament\Heroicon;
+use Filament\Schemas\Components\IconButton;
+use Filament\Schemas\Components\Trigger;
+use Filament\Size;
+
+Action::make('delete')
+    ->icon(Heroicon::Trash)
+    ->color('danger')
+    ->trigger(IconButton::make()
+        ->size(Size::Small)
+        ->tooltip('Delete this post'));
+
+Action::make('archive')
+    ->link()
+    ->trigger(static fn (Trigger $trigger): Trigger => $trigger->tooltip('Archive this post'));
+```
+
+An explicit trigger or shortcut overrides the default set by `defaultTrigger()`. Passing a new trigger replaces any earlier callbacks.
+
+In a [dropdown](grouping-actions), the callback always receives a `DropdownItem`. Use `Trigger` for a callback that accepts any trigger.
+
+### Setting an icon
+
+Use `icon()` to display an [icon](../../../ui/docs/icons) beside the label, such as `Heroicon::Trash`. An icon button requires an icon and uses the label as its accessible name.
+
+### Setting a color
+
+Use `color()` on the action to set the color of its trigger and the default modal submit button. You may use a semantic color like `'danger'`, a palette like `Color::Indigo` or a [custom color](../../../ui/docs/colors#defining-stylesheet-values-and-surfaces).
+
+Use `color(null)` to restore the default.
+
+### Registering keybindings
+
+Use `keyBindings(['alt+h'])` on the action to assign a keyboard shortcut. Avoid shortcuts used by browsers and assistive technology.
+
+### Opening a URL
+
+Use `openUrlInNewTab()` with `url()` to open a new tab. To send a POST request to a URL on the same origin, use `postToUrl()`.
+
+Use trusted URLs and authorize the destination route. Include a `csrf-token` meta tag in your root view for Laravel's CSRF check.
 
 <DynamicSetting language="php" methods="label() icon() color() url() hidden() disabled()" expressions="browser" />
 
 ## Running a server action
 
-A closure passed to `action()` is a writing method. Inside a form, it runs with pending field hooks and current draft state, without submitting or validating the surrounding form. Outside a form, it has no owner draft and does not rerender other components. Authorize the operation in your callback or application service. Visibility and confirmation are not permission checks.
+Use `action()` with a closure to update a draft without submitting the surrounding form. For example, place this action inside a form with a `title` field:
 
 ```php
 use Filament\Forms\Set;
@@ -49,15 +83,29 @@ Action::make('reset-title')
     });
 ```
 
-Place this example inside a form with a `title` field. The callback supports the same utility injection as other schema callbacks, including `Get`, `Set`, `Context`, the request, the bound subject and application services. The operation setters `action()`, `url()`, `submit()` and `close()` replace the previous operation; `action(null)` clears the operation. Modal configuration is independent: `modal()` or `requiresConfirmation()` wraps whichever operation is configured, in either call order. You may pass `Method::make(...)` for a reading method or `Method::write(...)` explicitly.
+Filament runs pending field hooks before a writing action. Use `Method::make()` for a read-only operation instead.
 
-The button prevents repeated execution while a request is pending. A failed writing request inside a form uses the form's error display; a reading action or standalone button displays a safe error beside itself. To show notifications, set `successNotificationTitle()` or `failureNotificationTitle()`. To redirect after success, pass a trusted URL to `successRedirectUrl('/admin/teams')`. `failureRedirectUrl()` redirects after a failure, but not after invalid input, so the user can correct it.
+`action()`, `url()`, `submit()` and `close()` replace one another. Use `action(null)` to clear the operation.
+
+### Passing arguments
+
+Use `arguments()` to set default arguments. Read them using `$arguments`.
+
+The browser can change or omit any argument. Validate them separately from form data and check access to each requested record.
+
+<DynamicSetting language="php" methods="arguments()" expressions="none" />
+
+### Sending notifications and redirecting
+
+Use `successNotificationTitle()` or `failureNotificationTitle()` to display a notification after the action runs.
+
+To redirect instead, pass a trusted URL to `successRedirectUrl()` or `failureRedirectUrl()`. Validation errors leave the form open for corrections.
 
 <DynamicSetting language="php" methods="successNotificationTitle() failureNotificationTitle() successRedirectUrl() failureRedirectUrl()" expressions="browser" />
 
 ### Authorizing and controlling execution
 
-Pass a Laravel Gate ability to `authorize()` to check the bound subject, or supply a boolean or callback returning a boolean or Laravel authorization response. Filament hides denied actions and checks again on requests, including preparation. Check any specific record selected by browser input in your handler, too.
+Use `authorize()` to hide an action and prevent unauthorized requests. You may pass a Laravel Gate ability, a boolean or a callback returning a boolean or authorization response. Hiding a trigger alone doesn't authorize the operation.
 
 ```php
 use Filament\Actions\Action;
@@ -77,21 +125,33 @@ Action::make('clearDraft')
     ->successNotificationTitle('Draft cleared');
 ```
 
-`rateLimit(5, decaySeconds: 60)` uses Laravel's rate limiter to allow five executions after validation per page path, action path and user (IP address for guests). The path includes the action's owners, so `billing.send` and `reports.send` have separate limits. All rows of a repeater share the limit for the same action. Pass `null` to remove the limit.
+### Rate limiting actions
 
-`before()` runs after validation and rate limiting. `after()` runs if the handler returns normally and can request `$result`. Both receive the same utilities as the handler. Both require a reading or writing `action()` handler. If you replace the handler with `url()`, `submit()` or `close()`, clear the hooks with `before(null)` and `after(null)`.
+Use `rateLimit(5, decaySeconds: 60)` to allow five executions per minute for each action and user, or IP address for guests. Repeater items share the same limit.
+
+### Running code before or after an action
+
+`before()` runs after validation and rate limiting. `after()` runs when the handler succeeds. Both hooks require a server handler set with `action()`.
+
+Call `$action->halt()` to stop the action and keep the modal open, or `$action->cancel()` to dismiss it. Neither applies changes to the draft.
+
+### Using a database transaction
+
+Use `databaseTransaction()` to wrap the handler and both hooks in a transaction. Exceptions, halting and cancelling roll back by default. Pass `shouldRollBackDatabaseTransaction: false` to `halt()` or `cancel()` to commit instead.
+
+The transaction doesn't cover parent field hooks, a modal form's own persistence or external effects like sending email.
 
 <DynamicSetting language="php" methods="authorize() rateLimit() databaseTransaction()" expressions="none" />
 
-Call `$action->halt()` to stop and leave the dialog open, or `$action->cancel()` to stop and dismiss it. Neither publishes action draft changes or signals success. `databaseTransaction()` wraps the hooks and handler on Laravel's default connection. Exceptions, halting and cancelling roll back by default. To commit writes made before stopping, use `halt(shouldRollBackDatabaseTransaction: false)` or `cancel(shouldRollBackDatabaseTransaction: false)`. The transaction does not cover parent field hooks, explicit modal form persistence, session changes or other external side effects.
+### Validating the parent form
 
-Use `validateParentForm()` on a writing action to require a valid parent draft. Filament validates before opening the action's modal and again when the action runs. A direct action validates once. Before validation, Filament runs pending field hooks and fills defaults for any fields they reveal. This never saves the parent or calls its `submitUsing()` handler. Errors appear on the parent form. Request `array $parentData` for the validated, transformed parent values, separately from the action's own `$data`.
+Use `validateParentForm()` on a writing action to validate the surrounding form without saving it. Filament validates before opening a modal and again when the action runs.
 
-For nested actions, `$context->getAncestorDrafts()` returns snapshots of earlier surface owners, outermost first, excluding the current owner. These are **unvalidated drafts**, not submitted data. Use `Get` for the immediate owner.
+Read the validated, transformed values using `array $parentData`. For nested actions, `$context->getAncestorDrafts()` returns **unvalidated drafts** of earlier owners, outermost first.
 
 ## Asking for confirmation
 
-Call `requiresConfirmation()` to ask before running an action. Filament provides the dialog and its Cancel and Confirm buttons:
+Use `requiresConfirmation()` to ask for confirmation before running an action:
 
 ```php
 use Filament\Actions\Action;
@@ -101,13 +161,13 @@ Action::make('leaveEditor')
     ->requiresConfirmation();
 ```
 
-Confirming follows the URL. Opening the default confirmation makes no request unless you enable `validateParentForm()` on a writing action. Cancelling makes no request. The dialog focuses Cancel first and returns focus on dismissal. While the operation runs, Filament blocks repeated submissions and dismissal. Failure leaves the dialog open with an error.
-
-To ask only in certain circumstances, pass a condition such as `requiresConfirmation(Expression::state('status')->is('published'))`. `false` skips a simple confirmation without clearing its settings. It never skips an action schema, a read-only dialog or a modal with its own content or form. Always authorize the operation on the server.
+You may pass a condition to skip a simple confirmation. A modal with content or a form still opens. See [customizing a modal](modals#customizing-a-modal) to change the heading or buttons.
 
 ## Collecting input before running an action
 
-Use `schema()` on the action when the operation needs input. Filament creates the modal and form, validates the input and passes the transformed `$data` to `action()`. You don't need to create a `Modal` or `Form`. You can mix fields, read-only content and nested actions. There is no direct method that skips validation.
+Use `schema()` on a writing action to collect input in a modal. Filament creates the form and passes the validated data to the handler.
+
+For example, use `fillForm()` to copy the current title from the surrounding form when the modal opens:
 
 ```php
 use Filament\Expression;
@@ -127,15 +187,11 @@ Action::make('editTitle')
     });
 ```
 
-Place this action inside a form with a `title` field. An array passed to `fillForm()` initializes the editor from the owner's current state using the same [binding rules](02-modals.md#initializing-from-the-current-owner-draft) as an explicit form.
+`Get` and `Set` read and write the surrounding draft. To [preview fields](../infolists/overview#showing-entries-alongside-fields) in the editor, pass a schema with `fromState()` to `schema()`.
 
-To [preview fields](../05-infolists/01-overview.md#showing-entries-alongside-fields) alongside the inputs, pass a `Schema` with `fromState()` to `schema()`. Its entries read the editor's draft and don't add anything to the submitted `$data`.
+### Filling the form on the server
 
-In the action handler, `Get`, `Set`, `$formState` and the subject refer to the immediate owner, so applying this edit changes only the parent's title. Throw `ValidationException::withMessages()` to reject the edit. Filament discards rejected draft writes and subject replacements, but cannot undo database writes, other side effects or in-place changes to objects.
-
-If your handler adds repeater items to the owner, check the owner's item limit **before** writing to the database. Filament checks that limit after the action transaction ends. If the change exceeds the limit, the user can retry the edit and repeat the write. Alternatively, save in an explicit form's `submitUsing()` and use `applyUsing()` only to update the draft.
-
-To prepare values in PHP instead, pass a callback to `fillForm()`. Its result goes through normal form filling, including field transformations and conversion to browser values. `schema()` accepts an array, a `Schema` or a callback returning either:
+Pass a callback to `fillForm()` to apply the form's normal fill transformations instead of [copying browser values](modals#initializing-from-the-current-owner-draft):
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -155,17 +211,15 @@ Action::make('editTitle')
     });
 ```
 
-Both callbacks can request the opening owner's `Get`, subject and mount `$arguments`. By default Filament prepares the schema when the modal opens. With `Modal::make()->lazy(false)`, PHP prepares it during rendering without opening arguments. Keep these callbacks read-only: they may run again on later requests. Treat arguments and draft values as untrusted and authorize access before loading data.
+Keep the callback read-only since it may run again on later requests. Authorize access before loading records.
 
-Use `arguments(['source' => 'teams'])` to provide browser defaults for direct execution or opening a modal. A submitter's arguments override matching mount arguments on submission. **The browser can change or omit every argument.** Validate `$arguments` separately from form input and never use their presence as proof that a particular button was clicked.
+If the handler adds repeater items, check the parent's item limit **before writing to the database**. Filament checks the limit after the transaction ends, so retrying a rejected edit could repeat the write.
 
-<DynamicSetting language="php" methods="arguments()" expressions="none" />
-
-`schema()` and `fillForm()` replace their own settings independently. Pass `null` to clear each one. `fillForm()` requires an action schema and a writing handler. Without an operation, an action schema shows [read-only content](02-modals.md#showing-read-only-content). Do not combine it with a URL, reading method, footer command or a modal's own `schema()`, `fill()` or `applyUsing()`. Use the explicit API below for more complex layouts.
+Without an operation, `schema()` displays [read-only content](modals#showing-read-only-content). For multiple forms or persistence, [define the forms on the modal](modals#editing-an-isolated-draft-in-a-modal) instead of combining the two schemas.
 
 ## Opening another action after success
 
-Call `$action->replace()` with a sibling action's local key and optional opening arguments. This opens the next dialog without running its handler. For example, collect an email address and replace the editor with a read-only preview:
+Use `$action->replace()` with a sibling action's key and opening arguments to open its modal without running its handler:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -173,7 +227,7 @@ use Filament\Heroicon;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Schemas\Components\Text;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 ActionGroup::make('tools')
     ->actions([
@@ -197,34 +251,32 @@ ActionGroup::make('tools')
     ]);
 ```
 
-Unlike `hidden()`, `hiddenTrigger()` hides only the dialog's button. Call `hiddenTrigger(false)` to restore it. Keep the preview lazy so its schema can read `$arguments` when it opens. **These arguments pass through the browser**, even when they came from validated data. Authorize the next action independently and check any record identifiers before loading data.
+Unlike `hidden()`, `hiddenTrigger()` hides only the trigger. Keep the preview lazy so it can read the opening arguments. These pass through the browser, so authorize the next action independently.
 
-You can request a replacement in the handler or its `before()` or `after()` hook. The last request applies only to that invocation. It doesn't change the result, skip hooks or interrupt a transaction. Failures, `halt()` and `cancel()` prevent replacement.
-
-A replacement opens instead of following `successRedirectUrl()`. A submitter with `resetFormAfterSubmit()` resets the editor instead of opening the next dialog.
+You may request a replacement in the handler or either hook. Failure, halting or cancelling prevents replacement. `resetFormAfterSubmit()` takes precedence over a replacement.
 
 ## Customizing repeater buttons
 
-Each customization callback receives a fresh `Action` with the repeater operation already configured. A required action form validates that invocation only. Users can still change the draft in other ways, so enforce rules about the final collection when validating or persisting the surrounding form.
+The [repeater's action callbacks](../forms/repeater#customizing-the-repeater-item-actions) receive an action with its operation already configured:
 
 ```php
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
 use Filament\Actions\Action;
-use Filament\Actions\Modal;
+use Filament\Schemas\Components\Modal;
 
 Repeater::make('members')
-    ->modifyAddActionUsing(static fn (Action $action): Action => $action
+    ->addAction(static fn (Action $action): Action => $action
         ->label('Invite member')
         ->icon(Heroicon::Plus)
         ->modal(Modal::make()->heading('Add a member to this draft?')))
-    ->modifyMoveUpActionUsing(static fn (Action $action): Action => $action
+    ->moveUpAction(static fn (Action $action): Action => $action
         ->iconButton()
         ->icon(Heroicon::ArrowUp))
     ->schema([TextInput::make('name')]);
 ```
 
-The available callbacks are `modifyAddActionUsing()`, `modifyAddBetweenActionUsing()`, `modifyMoveUpActionUsing()`, `modifyMoveDownActionUsing()`, `modifyDuplicateActionUsing()` and `modifyDeleteActionUsing()`. All defaults use `Action`; item toolbar buttons use its `link()` presentation. You may mutate the supplied button and return nothing, return it fluently, or return another schema component. Replacing the component or its `action()` also replaces its default operation.
+Replacing the action or its handler also replaces the default operation. Pass `null` to restore the default.
 
-Calling a customization method again replaces its callback; passing `null` restores its default. Item callbacks run inside the item's state scope, while the add callback runs inside the repeater's scope. They support utility injection and item context. The repeater's capability settings still control which buttons appear, and its default operations recheck those settings and processing limits on the server.
+Item callbacks run in the item's scope. The add action runs in the repeater's scope. Validate the final collection when submitting the form, since users can also change it without running the action.

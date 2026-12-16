@@ -29,7 +29,10 @@
                                     "$etc": true,
                                     "type": "collection-item",
                                     "key": "customs.checks.c",
-                                    "props": { "item": "c", "done": true }
+                                    "props": {
+                                        "item": "c",
+                                        "done": true
+                                    }
                                 }
                             ]
                         },
@@ -149,11 +152,9 @@
                                         {
                                             "key": "customs.rows",
                                             "props": {
-                                                "addActionLabel": "Add to rows",
-                                                "addActionAlignment": "start",
+                                                "addActionAlignment": "center",
                                                 "simple": false,
                                                 "addBetween": false,
-                                                "addBetweenActionLabel": "Insert between",
                                                 "addable": true,
                                                 "disabled": false,
                                                 "helperText": null,
@@ -161,7 +162,21 @@
                                                 "live": null,
                                                 "name": "rows",
                                                 "reorderable": true,
-                                                "required": false
+                                                "required": false,
+                                                "cloneable": false,
+                                                "reorderableWithDragAndDrop": true,
+                                                "reorderableWithButtons": false,
+                                                "minItems": null,
+                                                "maxItems": null,
+                                                "collapsible": false,
+                                                "collapsed": false,
+                                                "itemNumbers": false,
+                                                "itemHeaders": true,
+                                                "truncateItemLabel": true,
+                                                "labelBetweenItems": null,
+                                                "compact": false,
+                                                "addActionLabel": "Add to rows",
+                                                "addBetweenActionLabel": "Insert between"
                                             },
                                             "type": "repeater"
                                         },

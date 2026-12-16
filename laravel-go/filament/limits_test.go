@@ -23,8 +23,8 @@ func TestARepeaterHoldsAtMostItsMaxItemsForProcessingAndTheBrowsersItemKeysAsALi
 
 			return nil
 		}),
-		forms.NewRepeater("members").MaxItemsForProcessing(2).Schema([]filament.Component{forms.NewTextInput("name")}),
-		forms.NewRepeater("notes").Schema([]filament.Component{forms.NewTextInput("text")}),
+		forms.NewRepeater("members").DefaultItems(0).MaxItemsForProcessing(2).Schema([]filament.Component{forms.NewTextInput("name")}),
+		forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("text")}),
 	}))
 	state := func(keys any) map[string]any { return map[string]any{"title": "", "members": keys, "notes": []any{}} }
 
@@ -46,7 +46,7 @@ func TestARepeaterHoldsAtMostItsMaxItemsForProcessingAndTheBrowsersItemKeysAsALi
 		AssertInvalid("notes")
 
 	// Adding or duplicating at the most changes nothing.
-	for method, arguments := range map[string]map[string]any{"add": {}, "duplicate": {"item": "a"}} {
+	for method, arguments := range map[string]map[string]any{"add": {}, "clone": {"item": "a"}} {
 		client.PostJSON(methodsURL, call("form.members", method, arguments, holding(state([]string{"a", "b"}), map[string]any{"members.a.name": "", "members.b.name": ""}))).
 			AssertOK().
 			AssertJSONMissingPath("state")
@@ -76,8 +76,8 @@ func TestRepeatersSharingAPathRespectTheLowestMaxItemsForProcessingInEitherOrder
 		t.Run(fmt.Sprintf("strictFirst=%t", strictFirst), func(t *testing.T) {
 			var submitted map[string]any
 			fields := []filament.Component{
-				forms.NewRepeater("members").Key("strict").MaxItemsForProcessing(2),
-				forms.NewRepeater("members").Key("wide").MaxItemsForProcessing(4),
+				forms.NewRepeater("members").DefaultItems(0).Cloneable(true).Key("strict").MaxItemsForProcessing(2),
+				forms.NewRepeater("members").DefaultItems(0).Cloneable(true).Key("wide").MaxItemsForProcessing(4),
 			}
 			if !strictFirst {
 				slices.Reverse(fields)
@@ -85,7 +85,7 @@ func TestRepeatersSharingAPathRespectTheLowestMaxItemsForProcessingInEitherOrder
 
 			client := newRawInputPage(t, recordingForm(&submitted).Schema(fields))
 			state := map[string]any{"members": []string{"a", "b"}}
-			for method, arguments := range map[string]map[string]any{"add": {}, "duplicate": {"item": "a"}} {
+			for method, arguments := range map[string]map[string]any{"add": {}, "clone": {"item": "a"}} {
 				client.PostJSON(methodsURL, call("form.wide", method, arguments, state)).AssertOK().AssertJSONMissingPath("state")
 
 				response := client.PostJSON(methodsURL, call("form.wide", method, arguments, map[string]any{"members": []string{"a"}})).
@@ -108,13 +108,13 @@ func TestARepeaterRevealedAfterFillingStillLimitsTheSharedList(t *testing.T) {
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
 		forms.NewTextInput("mode"),
-		forms.NewRepeater("members").Key("wide").MaxItemsForProcessing(4),
+		forms.NewRepeater("members").DefaultItems(0).Cloneable(true).Key("wide").MaxItemsForProcessing(4),
 		schemas.NewSection("Extra").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			if ctx.String("mode") != "strict" {
 				return nil, nil
 			}
 
-			return []filament.Component{forms.NewRepeater("members").Key("strict").MaxItemsForProcessing(2)}, nil
+			return []filament.Component{forms.NewRepeater("members").DefaultItems(0).Cloneable(true).Key("strict").MaxItemsForProcessing(2)}, nil
 		}),
 	}))
 
@@ -129,8 +129,8 @@ func TestARepeaterAtTheFormsMaxItemsForProcessingAddsAndDuplicatesNothing(t *tes
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).MaxItemsForProcessing(4).Schema([]filament.Component{
-		forms.NewRepeater("a").Schema([]filament.Component{forms.NewTextInput("x")}),
-		forms.NewRepeater("b").Schema([]filament.Component{forms.NewTextInput("x")}),
+		forms.NewRepeater("a").DefaultItems(0).Cloneable(true).Schema([]filament.Component{forms.NewTextInput("x")}),
+		forms.NewRepeater("b").DefaultItems(0).Cloneable(true).Schema([]filament.Component{forms.NewTextInput("x")}),
 	}))
 
 	state := map[string]any{"a": []string{"a1", "a2"}, "a.a1.x": "", "a.a2.x": "", "b": []string{"b1", "b2"}, "b.b1.x": "", "b.b2.x": ""}
@@ -138,7 +138,7 @@ func TestARepeaterAtTheFormsMaxItemsForProcessingAddsAndDuplicatesNothing(t *tes
 	// Each repeater holds fewer than its own limit, but the form holds its
 	// most, as at a repeater's own limit.
 	client.PostJSON(methodsURL, call("form.a", "add", map[string]any{}, state)).AssertOK().AssertJSONMissingPath("state")
-	client.PostJSON(methodsURL, call("form.b", "duplicate", map[string]any{"item": "b1"}, state)).AssertOK().AssertJSONMissingPath("state")
+	client.PostJSON(methodsURL, call("form.b", "clone", map[string]any{"item": "b1"}, state)).AssertOK().AssertJSONMissingPath("state")
 
 	// Below it, they change the items.
 	delete(state, "b.b2.x")
@@ -167,8 +167,8 @@ func TestAFieldsAndAFormsMaxItemsForProcessingCallbacksDontReadTheFormsState(t *
 
 	client := newRawInputPage(t, recordingForm(&submitted).MaxItemsForProcessing(limit(100)).Schema([]filament.Component{
 		forms.NewTextInput("limit"),
-		forms.NewRepeater("members").MaxItemsForProcessing(limit(100)),
-		forms.NewRepeater("notes"),
+		forms.NewRepeater("members").DefaultItems(0).MaxItemsForProcessing(limit(100)),
+		forms.NewRepeater("notes").DefaultItems(0),
 	}))
 
 	state := func(members, notes []string) map[string]any {
@@ -202,11 +202,11 @@ func TestMaxItemsForProcessingCallbacksCannotPreviewASiblingCollectionsItems(t *
 			return 5, err
 		}
 	}
-	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(limit("form")).Schema(filament.NewSchema([]filament.Component{
-		forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}),
-		forms.NewRepeater("notes").MaxItemsForProcessing(limit("field")),
+	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(limit("form")).Schema(filament.NewSchema(
+		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
+		forms.NewRepeater("notes").DefaultItems(0).MaxItemsForProcessing(limit("field")),
 		infolists.NewRepeatableEntry("members").MaxItemsForProcessing(limit("entry")).Schema([]filament.Component{infolists.NewTextEntry("name")}),
-	}).FromState(true)))
+	).FromState(true)))
 	state := map[string]any{"members": []string{"a"}, "members.a.name": "Ada", "notes": []string{}}
 	client.PostJSON(methodsURL, call("form.notes", "add", map[string]any{}, state)).AssertOK().
 		AssertJSONPath("schema.2.schema.0.schema.0.props.state", "Ada")
@@ -263,7 +263,7 @@ func TestARequestRunsTheHooksOfAtMostMaxHookedChangesFields(t *testing.T) {
 	}
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		forms.NewRepeater("members").MaxItemsForProcessing(200).Schema([]filament.Component{
+		forms.NewRepeater("members").DefaultItems(0).MaxItemsForProcessing(200).Schema([]filament.Component{
 			forms.NewTextInput("name").AfterStateUpdated(hook),
 			forms.NewTextInput("role"),
 		}),
@@ -334,7 +334,7 @@ func TestARequestRunsARepeatersCallbacksOnceEachTimeTheValuesChangeNotOnceForEac
 		runs := 0
 		client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
 			forms.NewTextInput("title").Live(true),
-			forms.NewRepeater("members").
+			forms.NewRepeater("members").DefaultItems(0).
 				Disabled(func(*filament.Context) (bool, error) {
 					runs++
 
@@ -369,7 +369,7 @@ func TestAFormsFieldsWithItemsHoldAtMostItsMaxItemsForProcessingTogether(t *test
 	var submitted map[string]any
 
 	nested := func() *forms.Repeater {
-		return forms.NewRepeater("outer").Schema([]filament.Component{forms.NewRepeater("inner").Schema([]filament.Component{forms.NewTextInput("b")})})
+		return forms.NewRepeater("outer").DefaultItems(0).Schema([]filament.Component{forms.NewRepeater("inner").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("b")})})
 	}
 	client := newRawInputPage(t, recordingForm(&submitted).MaxItemsForProcessing(12).Schema([]filament.Component{nested()}))
 
@@ -393,13 +393,13 @@ func TestAFormsFieldsWithItemsHoldAtMostItsMaxItemsForProcessingTogether(t *test
 			return nil, nil
 		}
 
-		return []filament.Component{forms.NewRepeater("inner")}, nil
+		return []filament.Component{forms.NewRepeater("inner").DefaultItems(0)}, nil
 	})
 	client = newRawInputPage(t, recordingForm(&submitted).MaxItemsForProcessing(5).
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"outer": []any{map[string]any{}}}, nil
 		}).
-		Schema([]filament.Component{forms.NewTextInput("mode"), forms.NewRepeater("notes"), forms.NewRepeater("outer").Disabled(true).Schema([]filament.Component{inner})}))
+		Schema([]filament.Component{forms.NewTextInput("mode"), forms.NewRepeater("notes").DefaultItems(0), forms.NewRepeater("outer").DefaultItems(0).Disabled(true).Schema([]filament.Component{inner})}))
 
 	state = map[string]any{"mode": "tags", "notes": []string{"n1", "n2"}, "outer": []string{}, "outer.0.inner": []string{"a", "b"}}
 	client.PostJSON(methodsURL, update("notes", state)).AssertOK()
@@ -416,7 +416,7 @@ func TestTooManyItemsFromTheServerFailWithAnErrorNamingTheField(t *testing.T) {
 	// A fill with more items than the repeater holds is the app's mistake.
 	newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"members": three}, nil }).
-		Schema([]filament.Component{forms.NewRepeater("members").MaxItemsForProcessing(2)})).
+		Schema([]filament.Component{forms.NewRepeater("members").DefaultItems(0).MaxItemsForProcessing(2)})).
 		Get(editPage).AssertStatus(http.StatusInternalServerError)
 
 	// So is a hook that sets them.
@@ -426,7 +426,7 @@ func TestTooManyItemsFromTheServerFailWithAnErrorNamingTheField(t *testing.T) {
 
 			return nil
 		}),
-		forms.NewRepeater("members").MaxItemsForProcessing(2),
+		forms.NewRepeater("members").DefaultItems(0).MaxItemsForProcessing(2),
 	}))
 
 	client.PostJSON(methodsURL, update("seed", map[string]any{"seed": "x", "members": []any{}})).

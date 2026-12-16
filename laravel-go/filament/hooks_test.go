@@ -112,7 +112,7 @@ func TestHooksBubbleToEveryComponentAroundAFieldOnceInnermostFirst(t *testing.T)
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
 		schemas.NewSection("Team").
-			Schema([]filament.Component{forms.NewRepeater("members").
+			Schema([]filament.Component{forms.NewRepeater("members").DefaultItems(0).
 				Schema([]filament.Component{
 					forms.NewTextInput("name").AfterStateUpdated(record("name")),
 					forms.NewTextInput("role"),

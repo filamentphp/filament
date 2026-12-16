@@ -6,12 +6,13 @@ use std::time::Duration;
 use laravel::validation::Rule;
 use serde_json::{Map, Value, json};
 
+use super::file_upload::Storage;
 use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, ContentSlot, FieldName, FormState, Limit,
     RuleShortcut, item_keys, skeleton,
 };
-use crate::actions::Modal;
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
+use crate::schemas::Modal;
 use crate::schemas::{
     Component, CustomComponent, Hint, Inner, Method, Node, Responsive, Schema, SchemaLayout,
     Spacing, Span, Surfaces,
@@ -139,15 +140,28 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         self.supports_local_items()
     }
 
+    /// Whether adding, cloning or removing a sibling item requires rendering this field again.
+    fn depends_on_sibling_items(&self) -> bool {
+        false
+    }
+
     /// Whether [`Self::default_state`] always returns the same browser value without
     /// running application code, so it can be sent as a default for new items.
     fn has_fixed_default(&self) -> bool {
         false
     }
 
+    /// How many empty items a new surrounding item starts this field's items with in the
+    /// browser, or `None` when only the server can build them, for a field with
+    /// [`Field::item_schema`]. `Some(0)` by default.
+    fn local_default_item_count(&self) -> Option<usize> {
+        Some(0)
+    }
+
     /// The value the field starts with when the form fills none, in its browser representation.
     /// `null` by default. An app's `fill_using()` may transform it, after which
-    /// [`Field::browser_state`] normalizes the result.
+    /// [`Field::browser_state`] normalizes the result. A field with [`Field::item_schema`]
+    /// returns its starting items instead, as a list or keyed like a filled value.
     fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
         let _ = context;
         Box::pin(async { Ok(Value::Null) })
@@ -219,8 +233,9 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// by default. The form then holds the value as items keyed in order, fills them from a
     /// list or an object, sends the browser the item keys in order at the field's state path
     /// and each item's values under `<state path>.<item key>`, renders a [`Field::item_kind`] node
-    /// for each item, and submits them as a list. [`Field::browser_state`],
-    /// [`Field::default_state`] and [`Field::submitted_state`] aren't called.
+    /// for each item, and submits them as a list. [`Field::browser_state`] and
+    /// [`Field::submitted_state`] aren't called, and [`Field::default_state`] returns the items
+    /// the field starts with, none by default.
     /// Return `Some` even for an empty schema to keep collection semantics. Its columns and gap
     /// configure each item's children, not the list of items. A callback resolves inside each
     /// item, with its subject and current values, and is skipped during startup checks.
@@ -285,24 +300,15 @@ impl<F: Field> From<F> for Component {
     }
 }
 
-/// Binds a field's relationship with its order column, again whenever either changes.
-#[cfg(feature = "database")]
-#[derive(Clone)]
-struct BindRelationship(Arc<BindRelationshipFn>);
-
-#[cfg(feature = "database")]
-type BindRelationshipFn = dyn Fn(
-        Option<&crate::persistence::OrderColumn>,
-    ) -> Arc<crate::persistence::model::RelationshipSubject>
-    + Send
-    + Sync;
-
-#[cfg(feature = "database")]
-impl fmt::Debug for BindRelationship {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("BindRelationship")
-            .finish_non_exhaustive()
+/// Checks a field's setup: its [`Field::validate`] and the relationship settings every field
+/// with items shares.
+pub(crate) fn validate_field(field: &dyn Field) -> Result<(), Vec<String>> {
+    let mut problems = field.validate().err().unwrap_or_default();
+    problems.extend(field.base().relationship_problems());
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems)
     }
 }
 
@@ -318,9 +324,12 @@ pub struct FieldBase {
     #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
     #[cfg(feature = "database")]
-    bind_relationship: Option<BindRelationship>,
+    relationship_binding: crate::persistence::model::RelationshipBinding,
     #[cfg(feature = "database")]
     order_column: Option<crate::persistence::OrderColumn>,
+    /// What a repeater's settings allow, which saving its relationship checks.
+    #[cfg(feature = "database")]
+    pub(crate) item_permissions: Option<super::ItemPermissions>,
     #[doc(hidden)]
     pub subject: Option<Subject>,
     /// The `type` of the field's React component.
@@ -361,7 +370,7 @@ pub struct FieldBase {
     pub fill_using: Option<FieldTransform>,
     #[doc(hidden)]
     pub submit_using: Option<FieldTransform>,
-    pub(crate) store_uploads: Option<FieldTransform>,
+    pub(super) store_uploads: Option<Arc<Storage>>,
     /// Whether the field submits file IDs from `save_uploaded_file_using()`, rather than paths.
     pub(crate) saves_file_ids: bool,
     #[doc(hidden)]
@@ -437,6 +446,7 @@ pub struct FieldWrapper {
     /// The `slot` components of the content slots, such as `above_label()`, in the order they
     /// were first set.
     pub(crate) content_slots: Vec<(&'static str, Component)>,
+    pub(crate) affix_actions: Vec<(&'static str, Vec<Prop<Schema>>)>,
 }
 
 impl Default for FieldWrapper {
@@ -450,6 +460,7 @@ impl Default for FieldWrapper {
             autofocus: Prop::fixed(false),
             marked_as_required: None,
             content_slots: Vec::new(),
+            affix_actions: Vec::new(),
         }
     }
 }
@@ -500,8 +511,9 @@ impl FieldBase {
     /// others.
     #[doc(hidden)]
     pub fn content_slot<Kind>(&mut self, name: &'static str, content: ContentSlot<Kind>) {
-        let mut slot =
-            CustomComponent::new("slot", json!({ "slot": name })).key(format!("@{name}"));
+        let mut slot = CustomComponent::new("slot", json!({ "slot": name }))
+            .key(format!("@{name}"))
+            .small_action_triggers(name);
         slot.schema = content.0;
         let component = slot.into();
 
@@ -514,6 +526,28 @@ impl FieldBase {
             Some((_, existing)) => *existing = component,
             None => self.wrapper.content_slots.push((name, component)),
         }
+    }
+
+    #[doc(hidden)]
+    pub fn add_affix_actions(&mut self, name: &'static str, actions: Prop<Schema>) {
+        match self
+            .wrapper
+            .affix_actions
+            .iter_mut()
+            .find(|(slot, _)| *slot == name)
+        {
+            Some((_, registrations)) => registrations.push(actions),
+            None => self.wrapper.affix_actions.push((name, vec![actions])),
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn add_affix_schema<Kind>(
+        &mut self,
+        name: &'static str,
+        actions: crate::schemas::ComponentSchema<Kind>,
+    ) {
+        self.add_affix_actions(name, actions.0);
     }
 
     /// Removes the content slot `name`, such as `aboveLabel`.
@@ -586,6 +620,13 @@ impl FieldBase {
             .map(|(_, slot)| slot.clone())
             .collect();
 
+        for (name, actions) in &self.wrapper.affix_actions {
+            slots.extend(crate::schemas::actions_slot(
+                name,
+                format!("@{name}"),
+                actions,
+            ));
+        }
         slots.extend(self.wrapper.hint.actions_slot("@hintActions".to_owned()));
 
         slots
@@ -603,9 +644,11 @@ impl FieldBase {
             #[cfg(feature = "database")]
             relationship: None,
             #[cfg(feature = "database")]
-            bind_relationship: None,
+            relationship_binding: crate::persistence::model::RelationshipBinding::default(),
             #[cfg(feature = "database")]
             order_column: None,
+            #[cfg(feature = "database")]
+            item_permissions: None,
             subject: None,
             surfaces: Surfaces::default(),
             kind: kind.into(),
@@ -658,18 +701,35 @@ impl FieldBase {
 
     /// Connects the field's items to an owned collection relationship.
     #[cfg(feature = "database")]
-    pub fn relationship<M: laravel::model::Model, N: laravel::model::Model>(
-        &mut self,
-        relationship: impl Into<crate::persistence::Relationship<M, N>>,
-    ) {
-        let relationship = relationship.into();
-        self.bind_relationship = Some(BindRelationship(Arc::new(move |order| {
-            relationship
-                .clone()
-                .with_order_column(order)
-                .into_subject(true)
-        })));
+    pub fn relationship<M, N, R>(&mut self, relation: R)
+    where
+        M: laravel::model::Model,
+        N: laravel::model::Model,
+        R: laravel::model::Relation<M, Related = N> + Fn(&M) -> laravel::db::Builder<N>,
+    {
+        self.relationship_binding.relation(relation, true);
         self.bind();
+    }
+
+    /// Adds child checks, server values, hooks or a custom save to the field's relationship.
+    /// It may come before or after [`FieldBase::relationship`].
+    #[cfg(feature = "database")]
+    pub fn relationship_persistence<N: laravel::model::Model>(
+        &mut self,
+        persistence: crate::persistence::ModelPersistence<N>,
+    ) {
+        self.relationship_binding.persistence(persistence);
+        self.bind();
+    }
+
+    /// Problems with the relationship's persistence, which startup reports.
+    pub(crate) fn relationship_problems(&self) -> Vec<String> {
+        #[cfg(feature = "database")]
+        return self
+            .relationship_binding
+            .problems(self.order_column.as_ref());
+        #[cfg(not(feature = "database"))]
+        Vec::new()
     }
 
     /// Stores each item's position in `column` of the related model when the relationship
@@ -682,9 +742,9 @@ impl FieldBase {
 
     #[cfg(feature = "database")]
     fn bind(&mut self) {
-        if let Some(bind) = &self.bind_relationship {
-            self.relationship = Some((bind.0)(self.order_column.as_ref()));
-        }
+        self.relationship = self
+            .relationship_binding
+            .subject(self.order_column.as_ref());
     }
 
     /// Adds rules from `rules()`.
@@ -1088,6 +1148,20 @@ impl dyn Field {
                 }
                 self.browser_state(&context, value).await
             }
+            None => self.default_state(&context).await,
+        }
+    }
+
+    /// The items a field with items starts with when the form fills none: the value given to
+    /// `default()`, or [`Field::default_state`], before the form keys them.
+    pub(crate) async fn default_items(
+        &self,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Value> {
+        let context = context.with_state(state.snapshot());
+        match &self.base().default {
+            Some(default) => default.resolve(&context).await,
             None => self.default_state(&context).await,
         }
     }

@@ -56,6 +56,46 @@ class DocumentationCheckTest(unittest.TestCase):
     def test_valid_components_and_heading_references(self):
         self.check(0)
 
+    def test_action_settings_belong_to_their_trigger_or_dropdown(self):
+        for example, owner in (
+            ("Action::make('save')->label(__('Save'))->tooltip('Save')", "trigger"),
+            ('Action::new("save").trigger(Button::new()).icon_size(size)', "trigger"),
+            ('actions.NewAction("save").\n\tBadge(3)', "trigger"),
+            ('ActionGroup::new("more").actions([Action::new("save").outlined(true)])', "trigger"),
+            ("$action->badgeColor('success')", "trigger"),
+            ("ActionGroup::make('more')->dropdownWidth('sm')", "dropdown"),
+            ('actions.NewActionGroup("more").Placement("top")', "dropdown"),
+        ):
+            with self.subTest(example=example):
+                self.write(self.page, self.source + f"\n```php\n{example}\n```\n")
+                self.check(1, f"on the {owner}")
+
+    def test_action_shortcuts_and_nested_settings_are_allowed(self):
+        self.write(self.page, self.source + """
+```php
+use Filament\\Schemas\\Components\\Modal;
+Action::make('save')->badge()->icon('check')->color('success');
+ActionGroup::make('more')
+    ->trigger(Button::make()->tooltip('More')->badge(3))
+    ->dropdown(Dropdown::make()->width('sm'));
+TextEntry::make('status')->badge()->size('sm');
+```
+```rust
+use filament::{actions::Action, schemas::Modal};
+Action::new("save").badge()
+```
+```go
+actions.NewAction("save").Badge().Modal(schemas.NewModal())
+```
+""")
+        self.check(0)
+
+    def test_modal_from_actions_is_rejected(self):
+        for example in (r"use Filament\Actions\Modal;", "use filament::actions::{Action, Modal};", "actions.NewModal()", "*actions.Modal"):
+            with self.subTest(example=example):
+                self.write(self.page, self.source + f"\n`{example}`\n")
+                self.check(1, "import `Modal` from schemas")
+
     def test_invalid_component_is_rejected(self):
         self.write(self.page, self.source.replace('expressions="browser"', 'expressions="invalid"'))
         self.check(1, "invalid DynamicSetting")

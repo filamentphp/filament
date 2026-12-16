@@ -188,6 +188,31 @@
                                             }
                                         },
                                         {
+                                            "type": "text-entry",
+                                            "props": {
+                                                "$etc": true,
+                                                "limitList": 1,
+                                                "items": [
+                                                    {
+                                                        "$etc": true,
+                                                        "text": "Ada"
+                                                    },
+                                                    {
+                                                        "$etc": true,
+                                                        "text": "Grace"
+                                                    }
+                                                ]
+                                            },
+                                            "expressions": {
+                                                "bulleted": {
+                                                    "eq": [
+                                                        { "state": "city" },
+                                                        { "value": "York" }
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        {
                                             "type": "section",
                                             "props": {
                                                 "$etc": true,
@@ -463,6 +488,7 @@
                                 "label": "Location"
                             }
                         },
+                        "$any",
                         {
                             "$etc": true,
                             "schema": [
@@ -524,6 +550,14 @@
                                     "$etc": true,
                                     "state": "City: York",
                                     "label": "Office"
+                                }
+                            },
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "bulleted": true,
+                                    "limitList": 1
                                 }
                             },
                             {

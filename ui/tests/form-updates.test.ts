@@ -995,6 +995,57 @@ test('`FormUpdates.write()` copies nested rows within the combined limit and sub
     await submit
 })
 
+test("`FormUpdates.write()` creates a new row's nested default items from their template", async () => {
+    const list = (
+        key: string,
+        name: string,
+        items: string[],
+        schema?: (item: string) => SchemaComponent[],
+    ): SchemaComponent => ({
+        key,
+        type: 'list',
+        props: { name },
+        schema: items.map((item) => ({
+            key: `${key}.${item}`,
+            type: 'row',
+            props: { item },
+            ...(schema ? { schema: schema(item) } : {}),
+        })),
+    })
+    const teams = (items: string[]) =>
+        list('groups', 'teams', items, (item) => [
+            list(`groups.${item}.people`, `teams.${item}.members`, ['__fi__']),
+        ])
+    const form = harness({ teams: [] }, [teams([])], {
+        limit: 10,
+        fields: {
+            teams: { limit: 5, mode: 'create' },
+            'teams.__fi__.members': {
+                limit: 3,
+                mode: 'create',
+                defaultItems: 2,
+            },
+        },
+        schema: [teams(['__fi__'])],
+        state: {
+            'teams.__fi__.members': ['__fi__'],
+            'teams.__fi__.members.__fi__.name': 'New',
+        },
+    })
+    await form.updates.write('groups', 'add', {}, { edit: { name: 'teams' } })
+    const [team] = form.values().teams as string[]
+    const members = form.values()[`teams.${team}.members`] as string[]
+    assert.equal(members.length, 2)
+    assert.notEqual(members[0], members[1])
+    assert.deepEqual(form.values(), {
+        teams: [team],
+        [`teams.${team}.members`]: members,
+        [`teams.${team}.members.${members[0]}.name`]: 'New',
+        [`teams.${team}.members.${members[1]}.name`]: 'New',
+    })
+    assert.equal(form.requests.length, 0)
+})
+
 test('`FormUpdates.write()` refreshes a preview inside an unrelated row and skips undone edits to new fields', async () => {
     const list = { type: 'list', key: 'people', props: { name: 'people' } }
     const groups = (item: string, items: string[]) => ({

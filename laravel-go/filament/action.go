@@ -24,11 +24,11 @@ type actionBuilder[Self any] interface {
 	actionBase() *ActionBase[Self]
 }
 
-// ActionBase shares button presentation, execution and modal behaviour.
+// ActionBase shares an action's trigger, execution and modal behaviour.
 type ActionBase[Self any] struct {
 	ComponentBase[Self]
+	ActionTriggerBase[Self]
 	newFooter                                       footerBuilder[Self]
-	options                                         actionOptions
 	authorize, before, after                        func(*Context) error
 	limits                                          []rate.Limit
 	transaction, validateParent                     bool
@@ -37,7 +37,6 @@ type ActionBase[Self any] struct {
 	cancelParentActions, cancelParentActionsOnClose any
 	icon, url                                       Prop[string]
 	color                                           *Prop[Color]
-	presentation                                    string
 	handler                                         Method
 	submit                                          any
 	close                                           bool
@@ -51,10 +50,33 @@ type ActionBase[Self any] struct {
 
 // NewActionBase binds an action to its key and the builder for its modal controls.
 func NewActionBase[Self actionBuilder[Self]](self Self, key string, newAction func(string) Self) ActionBase[Self] {
-	action := ActionBase[Self]{ComponentBase: NewComponentBase(self), label: fixed(defaultLabel(key)), newFooter: footerActions(newAction)}
+	action := ActionBase[Self]{
+		ComponentBase: NewComponentBase(self), ActionTriggerBase: ActionTriggerBase[Self]{owner: self},
+		label: fixed(defaultLabel(key)), newFooter: footerActions(newAction),
+	}
 	action.key = key
 
 	return action
+}
+
+// Validate rejects layout and state settings inherited from ComponentBase.
+func (a *ActionBase[Self]) Validate() error {
+	return a.validateActionSettings()
+}
+
+func (c *componentSettings) validateActionSettings() error {
+	switch {
+	case c.childLayout != (schemaLayoutOverrides{}):
+		return errors.New("actions and action groups cannot set Columns, Gap or Dense")
+	case c.statePathSet:
+		return errors.New("actions and action groups cannot set StatePath")
+	case c.afterUpdatedSet:
+		return errors.New("actions and action groups cannot register or clear AfterStateUpdated hooks")
+	case c.relationship != nil || c.relationshipBinding.hasCondition || c.relationshipBinding.hasPersistence:
+		return errors.New("actions and action groups cannot configure a Relationship")
+	}
+
+	return nil
 }
 
 // Label also supplies the accessible name of an icon button.
@@ -152,60 +174,6 @@ func (a *ActionBase[Self]) Arguments(arguments map[string]any) Self {
 	return a.self
 }
 
-// Size sets the button size.
-func (a *ActionBase[Self]) Size[V Size | func(ctx *Context) (Size, error) | Expression[Size]](size V) Self {
-	a.options.set("size", actionChoice[Size]{NewProp[Size](size), []Size{SizeExtraSmall, SizeSmall, SizeMedium, SizeLarge, SizeExtraLarge}})
-	return a.self
-}
-
-// Outlined uses a border instead of a solid background.
-func (a *ActionBase[Self]) Outlined[V flagSetting](outlined V) Self {
-	a.options.set("outlined", NewProp[bool](outlined))
-	return a.self
-}
-
-// HiddenLabel hides the visible label, which stays the accessible name.
-func (a *ActionBase[Self]) HiddenLabel[V flagSetting](hidden V) Self {
-	a.options.set("hiddenLabel", NewProp[bool](hidden))
-	return a.self
-}
-
-// IconPosition places the icon before or after the label.
-func (a *ActionBase[Self]) IconPosition[V IconPosition | func(ctx *Context) (IconPosition, error) | Expression[IconPosition]](position V) Self {
-	a.options.set("iconPosition", actionChoice[IconPosition]{NewProp[IconPosition](position), []IconPosition{IconPositionBefore, IconPositionAfter}})
-	return a.self
-}
-
-// IconSize sets the icon size: small, medium or large.
-func (a *ActionBase[Self]) IconSize[V IconSize | func(ctx *Context) (IconSize, error) | Expression[IconSize]](size V) Self {
-	a.options.set("iconSize", actionChoice[IconSize]{NewProp[IconSize](size), []IconSize{IconSizeSmall, IconSizeMedium, IconSizeLarge}})
-	return a.self
-}
-
-// LabeledFrom shows the label from the breakpoint upwards: sm, md, lg, xl or 2xl.
-func (a *ActionBase[Self]) LabeledFrom[V textSetting](breakpoint V) Self {
-	a.options.set("labeledFrom", actionChoice[string]{NewProp[string](breakpoint), []string{"sm", "md", "lg", "xl", "2xl"}})
-	return a.self
-}
-
-// Tooltip supplements the accessible label with a hint.
-func (a *ActionBase[Self]) Tooltip[V textSetting](tooltip V) Self {
-	a.options.set("tooltip", MapProp(NewProp[string](tooltip), wire.TextOrNull))
-	return a.self
-}
-
-// Badge displays short status text alongside the label.
-func (a *ActionBase[Self]) Badge[V textSetting](badge V) Self {
-	a.options.set("badge", MapProp(NewProp[string](badge), wire.TextOrNull))
-	return a.self
-}
-
-// BadgeColor sets the badge color.
-func (a *ActionBase[Self]) BadgeColor[V Color | func(ctx *Context) (Color, error) | Expression[Color]](color V) Self {
-	a.options.set("badgeColor", NewProp[Color](color))
-	return a.self
-}
-
 // KeyBindings replaces the keyboard shortcuts for the action.
 func (a *ActionBase[Self]) KeyBindings(bindings ...string) Self {
 	a.options.set("keyBindings", slices.Clone(bindings))
@@ -272,26 +240,22 @@ func (a *ActionBase[Self]) FailureRedirectURL[V textSetting](url V) Self {
 	return a.self
 }
 
-// Button restores the default presentation without changing the operation.
-func (a *ActionBase[Self]) Button() Self { a.presentation = "button"; return a.self }
-
-// Link styles the action as a text link, even for server operations.
-func (a *ActionBase[Self]) Link() Self { a.presentation = "link"; return a.self }
-
-// IconButton shows only the icon and requires Icon.
-func (a *ActionBase[Self]) IconButton() Self { a.presentation = "icon"; return a.self }
-
 // Action replaces the operation. Use NewWriteMethod for a draft edit, NewMethod
-// for a read, or the zero Method to clear it. A form requires a write.
+// for a read. A form requires a write.
 func (a *ActionBase[Self]) Action(handler Method) Self {
 	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
 
 	return a.self
 }
 
+// WithoutAction clears the operation, including navigation, submission or dismissal.
+func (a *ActionBase[Self]) WithoutAction() Self {
+	return a.Action(Method{})
+}
+
 // URL replaces the operation with navigation to a trusted destination.
 func (a *ActionBase[Self]) URL[V string | func(ctx *Context) (string, error) | Expression[string]](url V) Self {
-	a.Action(Method{})
+	a.WithoutAction()
 	a.url = NewProp[string](url)
 
 	return a.self
@@ -300,7 +264,7 @@ func (a *ActionBase[Self]) URL[V string | func(ctx *Context) (string, error) | E
 // Submit submits the enclosing form, or the primary form or opening
 // operation in a modal footer.
 func (a *ActionBase[Self]) Submit() Self {
-	a.Action(Method{})
+	a.WithoutAction()
 	a.submit = true
 
 	return a.self
@@ -308,7 +272,7 @@ func (a *ActionBase[Self]) Submit() Self {
 
 // SubmitForm submits the local form with this exact key.
 func (a *ActionBase[Self]) SubmitForm(form string) Self {
-	a.Action(Method{})
+	a.WithoutAction()
 	a.submit = form
 
 	return a.self
@@ -316,7 +280,7 @@ func (a *ActionBase[Self]) SubmitForm(form string) Self {
 
 // Close dismisses the enclosing surface, subject to its discard guard.
 func (a *ActionBase[Self]) Close() Self {
-	a.Action(Method{})
+	a.WithoutAction()
 	a.close = true
 
 	return a.self
@@ -411,13 +375,15 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 	if err != nil {
 		return Node{}, err
 	}
-	if a.presentation == "icon" && icon == "" {
+	trigger, err := a.resolveTrigger(ctx, false)
+	if err != nil {
+		return Node{}, err
+	}
+	if _, iconButton := trigger.(*IconButton); iconButton && icon == "" {
 		return Node{}, errors.New("filament: an icon button needs an icon")
 	}
 	props := a.options.props(ctx, a.label, a.disabled)
-	if a.presentation != "" {
-		props["presentation"] = a.presentation
-	}
+	maps.Copy(props, triggerProps(trigger))
 	if a.icon.dynamic() || icon != "" {
 		props["icon"] = MapProp(Prop[string]{value: icon, expr: a.icon.expr, resolved: true}, wire.TextOrNull)
 	}
@@ -545,6 +511,9 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	}
 	if !a.opensModal() {
 		return a.surfaces, nil
+	}
+	if slices.Contains(browserOperations, a.handler.repeaterOperation) {
+		return nil, fmt.Errorf("filament: a repeater's %s action runs in the browser, so it can't open a modal", a.handler.repeaterOperation)
 	}
 
 	modal := a.configuredModal()

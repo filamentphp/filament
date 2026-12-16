@@ -6,11 +6,11 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::actions::{Action, ActionGroup, Modal};
+use filament::actions::{Action, ActionGroup};
 use filament::expression::{case, state, switch};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
-use filament::schemas::{Breakpoint, Component, Section, TableColumn, Text};
+use filament::schemas::{Breakpoint, Component, Modal, Section, TableColumn, Text};
 use filament::{Alignment, Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -184,6 +184,7 @@ async fn nested_previews_follow_visible_fields_by_key_without_submitting_display
 #[laravel::test]
 async fn empty_nested_previews_bind_only_the_template_to_the_example_rows() {
     let members = Repeater::new("members")
+        .default_items(0_usize)
         .max_items_for_processing(8)
         .table([TableColumn::new("Member"), TableColumn::new("Role")])
         .schema((
@@ -202,10 +203,14 @@ async fn empty_nested_previews_bind_only_the_template_to_the_example_rows() {
                 [case("member", "Member")],
             )),
         ])]);
-    let app = common::form_app(Form::new("settings").max_items_for_processing(25).schema((
-        Repeater::new("teams").schema([members]),
-        Section::new("Directory").schema(Schema::new([preview]).from_state(true)),
-    )));
+    let app = common::form_app(
+        Form::new("settings").max_items_for_processing(25).schema((
+            Repeater::new("teams")
+                .default_items(0_usize)
+                .schema([members]),
+            Section::new("Directory").schema(Schema::new([preview]).from_state(true)),
+        )),
+    );
     let response = app
         .get(PAGE)
         .header("X-Inertia", "true")
@@ -306,7 +311,9 @@ async fn unsupported_previews_keep_structural_edits_on_the_server() {
             Form::new("settings").schema(
                 Schema::new((
                     TextInput::new("title"),
-                    Repeater::new("teams").schema([TextInput::new("name")]),
+                    Repeater::new("teams")
+                        .default_items(0_usize)
+                        .schema([TextInput::new("name")]),
                     preview,
                 ))
                 .from_state(true),
@@ -392,7 +399,7 @@ async fn explicit_collections_and_defaults_replace_the_preview_source_and_reach_
     app.get(PAGE).await.assert_ok().assert_inertia()
         .equals("page.schema.0.schema.1.props", json!({
             "label": "Teams (2)", "inlineLabel": false, "hiddenLabel": true, "placeholder": null,
-            "contained": true, "table": [{"label":"Team, from Fallback", "wrapHeader":true, "hiddenHeaderLabel":true, "alignment":"end", "width":"8rem"}]
+            "contained": true, "table": [{"label":"Team, from Fallback", "wrapHeader":true, "hiddenHeaderLabel":true, "alignment":"end", "verticalAlignment":"start", "width":"8rem"}]
         }))
         .equals("page.schema.0.schema.1.schema.0.schema.0.props.state", "Fallback")
         .missing("page.schema.0.schema.1.schema.0.schema.0.expressions")

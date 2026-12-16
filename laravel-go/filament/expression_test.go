@@ -11,6 +11,22 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
+func TestAnyPropsResolveCallbacksAndExpressionsBeforeFixedValues(t *testing.T) {
+	ctx := &filament.Context{Context: t.Context(), State: filament.NewFormState(map[string]any{"name": "Ada"})}
+	for name, setting := range map[string]any{
+		"callback":   func(ctx *filament.Context) (any, error) { return ctx.Get("name"), nil },
+		"expression": filament.When[any](filament.State("name").Is("Ada"), "Ada", "Unknown"),
+	} {
+		prop := filament.NewProp[any](setting)
+		if _, fixed := prop.Value(); fixed {
+			t.Errorf("%s treated as fixed", name)
+		}
+		if value, err := prop.Resolve(ctx); err != nil || value != "Ada" {
+			t.Errorf("%s got %v, %v, want Ada, nil", name, value, err)
+		}
+	}
+}
+
 func TestExpressionsCompareLiteralJSONAndOperandValues(t *testing.T) {
 	other := filament.State("other")
 	country := filament.State("country")

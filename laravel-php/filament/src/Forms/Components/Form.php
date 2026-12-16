@@ -12,6 +12,7 @@ use Filament\Forms\FormState;
 use Filament\Forms\HookState;
 use Filament\Forms\Items;
 use Filament\Forms\LocalItems;
+use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Submission;
 use Filament\Http\UploadRequest;
 use Filament\Persistence\AfterSaveException;
@@ -70,6 +71,11 @@ class Form extends Component
         }
 
         return $this;
+    }
+
+    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null): static
+    {
+        throw new LogicException('A form starts a fresh state boundary. Put the relationship on a layout inside the form.');
     }
 
     public function persistence(?ModelPersistence $mapping): static
@@ -190,6 +196,11 @@ class Form extends Component
             ->withExpressionValues(static fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
         $surfaces = $this->renderOwnSurfaces($context, $state, $tree);
         $props = ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label];
+
+        if (($attributes = $this->getExtraAttributes($context->at(clone $state))) !== []) {
+            $props['extraAttributes'] = $attributes;
+        }
+
         $schema = $tree->render($context, $state);
 
         if ($withLocalItems && $tree->hasCollections() && ! $isDisabled && $this->isDisabled === false
@@ -761,7 +772,7 @@ class Form extends Component
                 $collectionUpdated = $collectionUpdated || $field->isCollectionField();
 
                 foreach ([...$field->ancestors, $field] as $ancestor) {
-                    if ($ancestor->component->getAfterStateUpdated() !== []) {
+                    if ($this->afterStateUpdated !== [] || $ancestor->component->getAfterStateUpdated() !== []) {
                         $hooked++;
                         $collectionHooked = $collectionHooked || $field->isCollectionField();
 
@@ -845,6 +856,20 @@ class Form extends Component
                     $actionResponse['outcome'] = 'halt';
                 }
             } else {
+                $itemInput = $request['state'];
+                $writing = $writing->withItemStateResolver(function (string $path, bool $validate) use ($context, $state, $key, $itemInput): array {
+                    $values = new FormState;
+                    $ignored = null;
+                    $response = $this->handleSubmit($context, $state, $key, $itemInput, $ignored, null, $values, onlyPath: $path, validate: $validate);
+
+                    if (isset($response['errors'])) {
+                        throw ValidationException::withMessages((array) $response['errors']);
+                    }
+                    $item = $values->get($path);
+
+                    return is_array($item) ? $item : [];
+                });
+
                 try {
                     $result = $method->call($writing, $request['arguments'], $entry->component);
                 } catch (ActionInterrupted $interruption) {
@@ -974,10 +999,19 @@ class Form extends Component
         }
 
         if ($isForm && $request['method'] === 'submit') {
+            $moves = new PendingUploadMoves;
+            $committed = false;
+
             try {
-                $errors = $this->handleSubmit($context, $state, $key, $request['state'], $result, $afterSubmit, arguments: $request['arguments']);
+                $errors = $this->handleSubmit($context, $state, $key, $request['state'], $result, $afterSubmit, arguments: $request['arguments'], moves: $moves);
             } catch (ActionInterrupted $interruption) {
                 $errors = ['outcome' => $interruption->outcome];
+            } catch (AfterSaveException $exception) {
+                $committed = true;
+
+                throw $exception;
+            } finally {
+                $moves->finish($committed || $context->request->attributes->get('filament.savedForm') === $key);
             }
 
             if ($errors === []) {
@@ -1095,6 +1129,7 @@ class Form extends Component
     protected function bubble(Context $context, FormState $state, string $key, array $updated, ?ResolvedComponent $changedComponent, ?array &$memo, array &$ran, ?string $pendingMethod = null): void
     {
         $limit = null;
+        $changed = false;
 
         for ($runs = 0; ; $runs++) {
             [, $tree, $fields] = $this->resolved($context, $state, $key, $memo);
@@ -1114,7 +1149,11 @@ class Form extends Component
 
             if ($changedComponent !== null && ($entry = $tree->survivingOwner($changedComponent))) {
                 $chains['method'] = [...$entry->ancestors, $entry];
-            } elseif ($pendingMethod !== null && ($entry = $tree->find($pendingMethod))) {
+            }
+
+            $changed = $changed || $chains !== [];
+
+            if ($pendingMethod !== null && ($entry = $tree->find($pendingMethod))) {
                 $chains['method'] = $entry->ancestors;
             }
 
@@ -1139,6 +1178,11 @@ class Form extends Component
             }
 
             if ($pending === []) {
+                if ($changed && $this->afterStateUpdated !== [] && ! isset($ran['form'])) {
+                    $ran['form'] = true;
+                    $this->callAfterStateUpdated($context->withoutItem()->at($state));
+                }
+
                 return;
             }
 
@@ -1164,11 +1208,14 @@ class Form extends Component
     }
 
     /**
+     * With `$validateOnly`, fills it with the submitted values instead of submitting. `$onlyPath` limits the fields to those
+     * under one path, and `$validate` false skips their rules.
+     *
      * @param  array<string, mixed>  $input
      * @param  array<string, mixed>  $arguments
      * @return array{errors?: object, formErrors?: list<string>}
      */
-    protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null, array $arguments = []): array
+    protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null, array $arguments = [], ?string $onlyPath = null, bool $validate = true, ?PendingUploadMoves $moves = null): array
     {
         $wireState = (array) ($context->wireRequest->state ?? $input);
         $tree = $this->tree($context, $state, $key);
@@ -1188,6 +1235,10 @@ class Form extends Component
         foreach ($tree->fields() as $entry) {
             /** @var Field $field */
             $field = $entry->component;
+
+            if ($onlyPath !== null && ! str_starts_with($entry->path, $onlyPath . '.')) {
+                continue;
+            }
 
             if ($field->getItemSchema() !== null) {
                 $itemPaths[$entry->path] = [];
@@ -1241,11 +1292,11 @@ class Form extends Component
             $here = $entry->context($context, $state);
             $protected = isset($locked[$entry->path]);
             $wireValue = ! $protected && $value === ($input[$entry->path] ?? null) ? ($wireState[$entry->path] ?? null) : null;
-            $submissionRules = isset($unvalidated[$entry->location]) || ($protected && isset($leftOut[$entry->location]))
+            $submissionRules = ! $validate || isset($unvalidated[$entry->location]) || ($protected && isset($leftOut[$entry->location]))
                 ? []
                 : $field->getSubmissionRules($here, $wireValue);
 
-            if ($submissionRules !== [] || (! $protected && ! isset($unvalidated[$entry->location]))) {
+            if ($validate && ($submissionRules !== [] || (! $protected && ! isset($unvalidated[$entry->location])))) {
                 // Validate against the field's container, so rule field names resolve relative to it, as `Get` does.
                 $name = $entry->container === '' ? $entry->path : substr($entry->path, strlen($entry->container) + 1);
                 $data = $entry->container === '' ? $validationValues->all() : $validationValues->get($entry->container);
@@ -1334,7 +1385,7 @@ class Form extends Component
                 $collections[$entry->path][] = $entry;
             } else {
                 $here = $entry->context($context, $state);
-                $here->isSubmitting = $isSubmitting;
+                $here->pendingUploadMoves = $isSubmitting ? $moves : null;
                 $values->set($entry->path, $field->submitValue($here, $value));
             }
         }
@@ -1468,7 +1519,7 @@ class Form extends Component
             $targets[$methodEntry->key] = $methodEntry;
 
             foreach ([...$methodEntry->ancestors, $methodEntry] as $ancestor) {
-                if ($ancestor->component->getAfterStateUpdated() !== []) {
+                if ($ancestor->component->getAfterStateUpdated() !== [] || $this->afterStateUpdated !== []) {
                     $full = true;
 
                     break;

@@ -14,6 +14,31 @@
     & > .fi-sc {
         @apply gap-0;
     }
+
+    /* A width replaces the default limit, as Classic's dropdown widths do. */
+    &[class*='fi-width-'] {
+        max-width: var(--available-width);
+    }
+}
+
+/* A group without its own dropdown is a divided section of its parent menu. */
+.fi-action-group-section {
+    & > .fi-sc {
+        @apply gap-0;
+    }
+
+    .fi-sc-item:not(:first-child) > & {
+        @apply mt-fi-option-list pt-fi-option-list;
+
+        border-top: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
+    .fi-sc-item:not(:last-child, :has(+ .fi-sc-item > .fi-action-group-section))
+        > & {
+        @apply mb-fi-option-list pb-fi-option-list;
+
+        border-bottom: var(--fi-border-width) solid var(--fi-divider-color);
+    }
 }
 
 .fi-btn.fi-action-group-item {
@@ -37,4 +62,9 @@
     &:dir(rtl) {
         transform: scaleX(-1);
     }
+}
+
+/* Hosts the menu items' tooltips outside the menu, without taking space. */
+.fi-action-group-tooltips {
+    display: contents;
 }

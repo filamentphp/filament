@@ -72,7 +72,7 @@ func conformanceFixture() *filament.Panel {
 			forms.NewSelect("country").Required(true).Options([]forms.SelectOption{
 				forms.NewSelectOption("fr", "France"),
 				forms.NewSelectOption("us", "United States"),
-				{Value: "de", Label: "Germany", Disabled: true},
+				forms.NewSelectOption("de", "Germany").Disabled(true),
 			}),
 			forms.NewSelect("tags").Multiple(true).Options([]forms.SelectOption{forms.NewSelectOption("a", "A"), forms.NewSelectOption("b", "B")}),
 			forms.NewSelect("owner").
@@ -119,9 +119,9 @@ func conformanceFixture() *filament.Panel {
 				return nil
 			}),
 			forms.NewTextInput("summary"),
-			forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name").Required(true)}),
+			forms.NewRepeater("members").DefaultItems(0).Cloneable(true).Schema([]filament.Component{forms.NewTextInput("name").Required(true)}),
 			schemas.NewSection("Locked").Key("locked").Disabled(true).Schema([]filament.Component{
-				forms.NewRepeater("archived").Schema([]filament.Component{forms.NewTextInput("name")}),
+				forms.NewRepeater("archived").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
 			}),
 		})
 
@@ -129,8 +129,8 @@ func conformanceFixture() *filament.Panel {
 	edges := forms.NewForm("edges").
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{
-			forms.NewRepeater("bare").AddActionLabel(""),
-			forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}),
+			forms.NewRepeater("bare").DefaultItems(0).AddActionLabel(""),
+			forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
 			forms.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.State.Set("members", []any{"a", "b"})
 				ctx.State.Set("members.a.name", "Ada")
@@ -166,7 +166,7 @@ func conformanceFixture() *filament.Panel {
 				Schema([]filament.Component{forms.NewTextInput("vat").Required(true)}),
 			forms.NewTextInput("age"),
 			forms.NewTextInput("guardian").Hidden(filament.State("age").IsGreaterThan(17)).Required(true),
-			forms.NewRepeater("rows").Schema([]filament.Component{
+			forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
 				forms.NewTextInput("qty"),
 				forms.NewTextInput("note").Visible(filament.State("qty").IsGreaterThan(0)).Required(true),
 			}),
@@ -254,8 +254,8 @@ func conformanceFixture() *filament.Panel {
 	limits := forms.NewForm("limits").MaxItemsForProcessing(4).
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{
-			forms.NewRepeater("members").MaxItemsForProcessing(2).Schema([]filament.Component{forms.NewTextInput("name")}),
-			forms.NewRepeater("notes").Schema([]filament.Component{forms.NewTextInput("text")}),
+			forms.NewRepeater("members").DefaultItems(0).Cloneable(true).MaxItemsForProcessing(2).Schema([]filament.Component{forms.NewTextInput("name")}),
+			forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("text")}),
 		})
 
 	custom := forms.NewForm("custom").
@@ -323,7 +323,7 @@ func conformanceFixture() *filament.Panel {
 		Schema([]filament.Component{
 			forms.NewSelect("count").Options([]forms.SelectOption{forms.NewSelectOption("3", "Three")}),
 			forms.NewSelect("ids").Multiple(true).Options([]forms.SelectOption{forms.NewSelectOption("1", "One"), forms.NewSelectOption("2", "Two")}),
-			forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}),
+			forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
 		})
 
 	// A form whose submit handler's type needs a hidden field.
@@ -387,7 +387,7 @@ func conformanceFixture() *filament.Panel {
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{
 			forms.NewTextInput("plan"),
-			forms.NewRepeater("seats").
+			forms.NewRepeater("seats").DefaultItems(0).
 				MaxItemsForProcessing(func(ctx *filament.Context) (int, error) {
 					if ctx.State.String("plan") == "pro" {
 						return 10, nil
@@ -430,7 +430,7 @@ func conformanceFixture() *filament.Panel {
 	// itself.
 	crowded := forms.NewForm("crowded").MaxItemsForProcessing(3).
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
-		Schema([]filament.Component{forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")})})
+		Schema([]filament.Component{forms.NewRepeater("members").DefaultItems(0).Cloneable(true).Schema([]filament.Component{forms.NewTextInput("name")})})
 
 	// A repeater whose items' field has a hook, and a text that counts the
 	// times it ran.
@@ -439,7 +439,7 @@ func conformanceFixture() *filament.Panel {
 	busy := forms.NewForm("busy").
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{
-			forms.NewRepeater("entries").MaxItemsForProcessing(200).Schema([]filament.Component{
+			forms.NewRepeater("entries").DefaultItems(0).MaxItemsForProcessing(200).Schema([]filament.Component{
 				forms.NewTextInput("text").AfterStateUpdated(func(*filament.Context) error {
 					runs.Add(1)
 
@@ -462,11 +462,11 @@ func conformanceFixture() *filament.Panel {
 	// its team's name relative to the member. Their helper texts show their
 	// values, which a case can't name by a new item's random key.
 	teams := recordingConformanceForm("teams",
-		forms.NewRepeater("teams").Schema([]filament.Component{
+		forms.NewRepeater("teams").DefaultItems(0).Cloneable(true).Schema([]filament.Component{
 			forms.NewTextInput("name").Required(true).HelperText(func(ctx *filament.Context) (string, error) {
 				return "Team " + ctx.String("name"), nil
 			}),
-			forms.NewRepeater("members").Schema([]filament.Component{
+			forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
 				forms.NewTextInput("who").Required(true).
 					HelperText(func(ctx *filament.Context) (string, error) { return "Member " + ctx.String("who"), nil }).
 					AfterStateUpdated(func(ctx *filament.Context) error {
@@ -515,9 +515,9 @@ func conformanceFixture() *filament.Panel {
 		Schema([]filament.Component{
 			schemas.NewSection("Address").StatePath("address").Schema([]filament.Component{
 				forms.NewTextInput("city"),
-				forms.NewRepeater("lines").Schema([]filament.Component{forms.NewTextInput("line")}),
+				forms.NewRepeater("lines").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("line")}),
 			}),
-			forms.NewRepeater("members").Schema([]filament.Component{
+			forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
 				forms.NewTextInput("name"),
 				schemas.NewSection("Meta").StatePath("meta").Schema([]filament.Component{forms.NewTextInput("role").Required(true)}),
 			}),
@@ -573,7 +573,7 @@ func conformanceFixture() *filament.Panel {
 				forms.NewTextInput("ordinary"),
 				forms.NewFileUpload("sibling").Upload(policy),
 				forms.NewFileUpload("photo").Key("archive.photo").Upload(policy),
-				forms.NewRepeater("rows").Key("archive.rows"),
+				forms.NewRepeater("rows").DefaultItems(0).Key("archive.rows"),
 			),
 			acceptingConformanceForm("files.archive", forms.NewFileUpload("documents").Upload(policy)),
 		}),
@@ -582,6 +582,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceSelectGroups(),
 		conformanceSelectSiblings(),
 		conformanceSelectCounts(),
+		conformanceRepeaterCounts(),
 		conformanceSections(),
 		conformanceSectionCollapse(),
 		conformanceUnorderedList(),
@@ -592,13 +593,15 @@ func conformanceFixture() *filament.Panel {
 		schemaLayoutConformancePage(),
 		dynamicItemsConformancePage(),
 		sectionSlotsConformancePage(),
+		sectionLabelsConformancePage(),
 		actionsConformancePage(),
 		entriesConformancePage(),
 		textEntriesConformancePage(),
 		repeatableEntriesConformancePage(),
+		formSettingsConformancePage(),
 		filament.NewPage("protected-defaults").Content([]filament.Component{
 			recordingConformanceForm("form",
-				forms.NewRepeater("items").Schema([]filament.Component{
+				forms.NewRepeater("items").DefaultItems(0).Schema([]filament.Component{
 					forms.NewTextInput("kind").Disabled(true).Default("K").SubmittedWhenDisabled(true),
 					forms.NewTextInput("code").Disabled(true).Default(func(ctx *filament.Context) (string, error) {
 						return "from-" + ctx.String("kind"), nil
@@ -613,7 +616,7 @@ func conformanceFixture() *filament.Panel {
 					ctx.Set("category", "hooked")
 					return nil
 				}),
-				forms.NewRepeater("items").Schema([]filament.Component{
+				forms.NewRepeater("items").DefaultItems(0).Schema([]filament.Component{
 					forms.NewTextInput("code").Disabled(true).Default(func(ctx *filament.Context) (string, error) {
 						return "from-" + ctx.String("/category"), nil
 					}),
@@ -631,7 +634,7 @@ func conformanceFixture() *filament.Panel {
 			settledDefaultsConformanceForm("settled-helper", false, true),
 			recordingConformanceForm("settled-label",
 				forms.NewTextInput("plan").Hidden(true).SubmittedWhenHidden(true),
-				forms.NewRepeater("items").Schema([]filament.Component{
+				forms.NewRepeater("items").DefaultItems(0).Schema([]filament.Component{
 					forms.NewTextInput("label").Default(func(ctx *filament.Context) (string, error) {
 						return "label-" + ctx.String("../../plan"), nil
 					}),
@@ -730,7 +733,7 @@ func conformanceFixture() *filament.Panel {
 								forms.NewSelect("pick").Options([]forms.SelectOption{{Value: "7", Label: "Seven"}}).Default("7"),
 								newConformanceEmptyList("cleared"),
 								forms.NewTextInput("confirmation").Required(true).Default("confirmed"),
-								forms.NewRepeater("rows").Schema([]filament.Component{
+								forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
 									forms.NewTextInput("name").Default("fallback").FillUsing(func(_ *filament.Context, value any) (any, error) { return "filled:" + value.(string), nil }),
 									forms.NewTextInput("clear").Default("fallback"),
 									forms.NewTextInput("derived").Default(func(ctx *filament.Context) (string, error) { return ctx.String("../../source"), nil }),
@@ -790,7 +793,7 @@ func conformanceFixture() *filament.Panel {
 					}).
 					Hidden(func(ctx *filament.Context) (bool, error) { return ctx.Get("mode") == "review", nil }).
 					SubmittedWhenHidden(true),
-				forms.NewRepeater("rows").
+				forms.NewRepeater("rows").DefaultItems(0).
 					Disabled(func(ctx *filament.Context) (bool, error) { return ctx.Get("mode") == "review", nil }).
 					SubmittedWhenDisabled(true).
 					Schema([]filament.Component{
@@ -857,14 +860,14 @@ func conformanceFixture() *filament.Panel {
 			forms.NewForm("form").Schema([]filament.Component{
 				schemas.NewSection("Dynamic").Schema(func(*filament.Context) ([]filament.Component, error) {
 					return []filament.Component{
-						forms.NewRepeater("items").Simple(forms.NewTextInput("value")).RecordIdentity(true),
+						forms.NewRepeater("items").DefaultItems(0).Simple(forms.NewTextInput("value")).RecordIdentity(true),
 					}, nil
 				}),
 			}),
 		}),
 		filament.NewPage("record-items").Content([]filament.Component{recordingConformanceForm("form",
-			forms.NewRepeater("notes").RecordIdentity(true).
-				Duplicable(filament.State("body").IsNot("locked")).
+			forms.NewRepeater("notes").DefaultItems(0).RecordIdentity(true).
+				Cloneable(filament.State("body").IsNot("locked")).
 				AfterStateUpdated(func(ctx *filament.Context) error {
 					if ctx.Request().Header.Get("X-Record-Items-Replace") == "true" {
 						ctx.Set("notes", []any{map[string]any{"_record": 13, "body": "First", "parts": []any{map[string]any{"_record": 22, "body": "Nested"}}}})
@@ -877,7 +880,7 @@ func conformanceFixture() *filament.Panel {
 				}).
 				SubmittedWhenDisabled(true).Schema([]filament.Component{
 				forms.NewTextInput("body").Required(true).Disabled(protectedItems).SubmittedWhenDisabled(true),
-				forms.NewRepeater("parts").RecordIdentity(true).
+				forms.NewRepeater("parts").DefaultItems(0).RecordIdentity(true).
 					Disabled(func(ctx *filament.Context) (bool, error) {
 						return ctx.Request().Header.Get("X-Record-Parts-Protected") == "true", nil
 					}).
@@ -994,8 +997,8 @@ func conformanceRegressionsPage() *filament.Page {
 				Visible(func(ctx *filament.Context) (bool, error) { return ctx.String("/mode") == owner, nil }).
 				Schema([]filament.Component{
 					forms.NewTextInput("value"),
-					forms.NewRepeater("groups").Schema([]filament.Component{
-						forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("value")}),
+					forms.NewRepeater("groups").DefaultItems(0).Schema([]filament.Component{
+						forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("value")}),
 					}),
 				}))
 		}
@@ -1013,9 +1016,9 @@ func conformanceRegressionsPage() *filament.Page {
 			if owner == "kept" {
 				name = "value"
 			}
-			schema = append(schema, forms.NewRepeater("groups").Key(owner).Submitted(owner == "kept").Schema([]filament.Component{
+			schema = append(schema, forms.NewRepeater("groups").DefaultItems(0).Key(owner).Submitted(owner == "kept").Schema([]filament.Component{
 				forms.NewTextInput(name).Rules([]validation.Rule{rule.Min(3)}),
-				forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput(name).Rules([]validation.Rule{rule.Min(3)})}),
+				forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput(name).Rules([]validation.Rule{rule.Min(3)})}),
 			}))
 		}
 
@@ -1038,7 +1041,7 @@ func conformanceRegressionsPage() *filament.Page {
 				return ctx.String("mode") != "on", nil
 			}).Schema([]filament.Component{
 				forms.NewTextInput("secret").Default("server-secret"),
-				forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("secret")}),
+				forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("secret")}),
 			}),
 			forms.NewTextInput("control").Default("control"),
 		}).FillUsing(func(*filament.Context) (any, error) {
@@ -1088,8 +1091,8 @@ func conformanceRegressionsPage() *filament.Page {
 			}),
 		}),
 		forms.NewForm("reject_rows").Schema([]filament.Component{
-			forms.NewRepeater("teams").Schema([]filament.Component{
-				forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("email")}),
+			forms.NewRepeater("teams").DefaultItems(0).Schema([]filament.Component{
+				forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("email")}),
 			}),
 		}).SubmitUsing(func(*filament.Context, map[string]any) error {
 			var invalid validation.Errors
@@ -1197,7 +1200,7 @@ func conformanceValidation() *forms.Form {
 
 			return nil, nil
 		}),
-		forms.NewRepeater("members").Schema([]filament.Component{
+		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
 			forms.NewTextInput("email"),
 			forms.NewTextInput("confirm_email").Rules([]validation.Rule{
 				rule.Func(func(_ context.Context, field validation.Field) error {
@@ -1328,7 +1331,7 @@ func textInputsConformancePage() *filament.Page {
 			forms.NewTextInput("notes"),
 		),
 		acceptingConformanceForm("vehicles",
-			forms.NewRepeater("cars").Schema([]filament.Component{
+			forms.NewRepeater("cars").DefaultItems(0).Schema([]filament.Component{
 				forms.NewTextInput("manufacturer").Live(true),
 				models(),
 			}),
@@ -1354,29 +1357,29 @@ func repeaterOperationsConformancePage() *filament.Page {
 	}
 
 	return filament.NewPage("repeater-operations").Content([]filament.Component{
-		acceptingConformanceForm("defaults", forms.NewRepeater("rows").Schema(name())).
+		acceptingConformanceForm("defaults", forms.NewRepeater("rows").DefaultItems(0).Schema(name())).
 			FillUsing(rows("Ada")),
 		recordingConformanceForm("fixed",
-			forms.NewRepeater("rows").
+			forms.NewRepeater("rows").DefaultItems(0).
 				Addable(false).
 				Deletable(false).
-				Duplicable(false).
+				Cloneable(false).
 				Reorderable(false).
 				AddActionAlignment(filament.AlignmentEnd).
 				Schema(name()),
 		).FillUsing(rows("Ada", "Grace")),
 		acceptingConformanceForm("per_item",
 			forms.NewTextInput("mode"),
-			forms.NewRepeater("rows").
+			forms.NewRepeater("rows").DefaultItems(0).
 				Addable(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") != "closed", nil }).
 				Deletable(func(ctx *filament.Context) (bool, error) { return ctx.String("status") != "locked", nil }).
-				Duplicable(filament.State("status").IsNot("locked")).
+				Cloneable(filament.State("status").IsNot("locked")).
 				Schema([]filament.Component{forms.NewTextInput("status")}),
 		).FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"rows": []any{map[string]any{"status": "open"}, map[string]any{"status": "locked"}}}, nil
 		}),
 		acceptingConformanceForm("between",
-			forms.NewRepeater("rows").
+			forms.NewRepeater("rows").DefaultItems(0).
 				AddBetween(true).
 				AddBetweenActionLabel("Add a row here").
 				MaxItemsForProcessing(4).
@@ -1427,7 +1430,7 @@ func settledDefaultsConformanceForm(key string, hiddenSibling, viaHelper bool) *
 	}
 
 	return recordingConformanceForm(key, append(components,
-		forms.NewRepeater("items").Schema(items),
+		forms.NewRepeater("items").DefaultItems(0).Schema(items),
 		forms.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {
 			ctx.Set("seen", ctx.String("items.n1.x"))
 
@@ -1447,16 +1450,16 @@ func repeaterSimpleConformancePage() *filament.Page {
 
 	return filament.NewPage("repeater-simple").Content([]filament.Component{
 		recordingConformanceForm("emails",
-			forms.NewRepeater("emails").
+			forms.NewRepeater("emails").DefaultItems(0).Cloneable(true).
 				Simple(forms.NewTextInput("email").Email().Required(true)).
 				MaxItemsForProcessing(3),
 		).FillUsing(fill(map[string]any{"emails": []any{"dan@example.com", "ryan@example.com"}})),
 		recordingConformanceForm("matrix",
-			forms.NewRepeater("rows").
-				Simple(forms.NewRepeater("cells").Simple(forms.NewTextInput("cell"))),
+			forms.NewRepeater("rows").DefaultItems(0).
+				Simple(forms.NewRepeater("cells").DefaultItems(0).Simple(forms.NewTextInput("cell"))),
 		).FillUsing(fill(map[string]any{"rows": []any{[]any{"a", "b"}, []any{"c"}}})),
 		recordingConformanceForm("ratings",
-			forms.NewRepeater("ratings").Simple(newConformanceStars("stars")),
+			forms.NewRepeater("ratings").DefaultItems(0).Simple(newConformanceStars("stars")),
 		).FillUsing(fill(map[string]any{"ratings": []any{4, 5}})),
 		recordingConformanceForm("hooked",
 			forms.NewTextInput("seed").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
@@ -1464,16 +1467,16 @@ func repeaterSimpleConformancePage() *filament.Page {
 
 				return nil
 			}),
-			forms.NewRepeater("tags").Simple(forms.NewTextInput("tag")),
+			forms.NewRepeater("tags").DefaultItems(0).Simple(forms.NewTextInput("tag")),
 		),
 		recordingConformanceForm("paths",
-			forms.NewRepeater("emails").Simple(forms.NewTextInput("contact.email")),
-			forms.NewRepeater("rows").Simple(forms.NewRepeater("meta.cells").Simple(forms.NewTextInput("value.cell"))),
-			forms.NewRepeater("contacts").Simple(forms.NewTextInput("obsolete")).
+			forms.NewRepeater("emails").DefaultItems(0).Simple(forms.NewTextInput("contact.email")),
+			forms.NewRepeater("rows").DefaultItems(0).Simple(forms.NewRepeater("meta.cells").DefaultItems(0).Simple(forms.NewTextInput("value.cell"))),
+			forms.NewRepeater("contacts").DefaultItems(0).Simple(forms.NewTextInput("obsolete")).
 				Schema(func(*filament.Context) ([]filament.Component, error) {
 					return []filament.Component{forms.NewTextInput("email")}, nil
 				}),
-			forms.NewRepeater("tags").Schema(func(*filament.Context) ([]filament.Component, error) {
+			forms.NewRepeater("tags").DefaultItems(0).Schema(func(*filament.Context) ([]filament.Component, error) {
 				return nil, errors.New("the replaced schema callback ran")
 			}).Simple(forms.NewTextInput("tag")),
 		).FillUsing(fill(map[string]any{
@@ -1609,7 +1612,7 @@ func conformanceSelectCounts() *filament.Page {
 		forms.NewSelectOption("b", "B"),
 		forms.NewSelectOption("c", "C"),
 		forms.NewSelectOption("d", "D"),
-		{Value: "x", Label: "X", Disabled: true},
+		forms.NewSelectOption("x", "X").Disabled(true),
 	}
 	strict := func() filament.Expression[bool] { return filament.State("mode").Is("strict") }
 
@@ -1650,6 +1653,37 @@ func conformanceSelectCounts() *filament.Page {
 
 				return resolved, nil
 			}),
+	)})
+}
+
+// conformanceRepeaterCounts returns repeaters with fixed, callback and expression item counts,
+// beside required, disabled, hidden, nested and processing-limited ones.
+func conformanceRepeaterCounts() *filament.Page {
+	repeater := func(name string) *forms.Repeater {
+		return forms.NewRepeater(name).DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")})
+	}
+
+	return filament.NewPage("repeater-counts").Content([]filament.Component{acceptingConformanceForm("counts",
+		forms.NewTextInput("mode"),
+		repeater("members").Cloneable(true).MinItems(1).MaxItems(3),
+		repeater("worded").
+			MinItems(2).
+			MaxItems(2).
+			ValidationMessages(map[string]string{"min": "Add at least :min.", "max": "Keep at most :max."}),
+		repeater("following").
+			MinItems(func(ctx *filament.Context) (int, error) {
+				if ctx.String("mode") == "strict" {
+					return 1, nil
+				}
+
+				return 0, nil
+			}).
+			MaxItems(filament.When(filament.State("mode").Is("strict"), 1, 3)),
+		repeater("needed").Required(true).MinItems(2),
+		repeater("locked").Disabled(true).MinItems(2),
+		repeater("concealed").Hidden(true).MinItems(2),
+		forms.NewRepeater("teams").DefaultItems(0).Schema([]filament.Component{repeater("members").MinItems(1)}),
+		repeater("capped").MaxItems(1).MaxItemsForProcessing(2),
 	)})
 }
 
@@ -1743,7 +1777,7 @@ func conformanceSelectGroups() *filament.Page {
 			}).
 			DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "review", nil }),
 		forms.NewSelect("grouped").Multiple(true).Options([]forms.SelectOption{
-			forms.NewSelectOptionGroup("Reviewed", forms.NewSelectOption("published", "Published"), forms.SelectOption{Value: "rejected", Label: "Rejected", Disabled: true}),
+			forms.NewSelectOptionGroup("Reviewed", forms.NewSelectOption("published", "Published"), forms.NewSelectOption("rejected", "Rejected").Disabled(true)),
 		}),
 		forms.NewSelect("remote").
 			GetSearchResultsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
@@ -1756,7 +1790,7 @@ func conformanceSelectGroups() *filament.Page {
 }
 
 func optionPredicatesConformancePage() *filament.Page {
-	options := []forms.SelectOption{forms.NewSelectOption("a", "Alpha"), forms.NewSelectOption("b", "Beta"), {Value: "x", Label: "Explicit", Disabled: true}}
+	options := []forms.SelectOption{forms.NewSelectOption("a", "Alpha"), forms.NewSelectOption("b", "Beta"), forms.NewSelectOption("x", "Explicit").Disabled(true)}
 	disable := func(ctx *filament.Context, value, label string) (bool, error) {
 		if value == "x" || value == "extra" || ctx.String("mode") == "predicate-error" {
 			return false, errors.New("predicate failed")
@@ -1780,11 +1814,11 @@ func optionPredicatesConformancePage() *filament.Page {
 				case "error":
 					return nil, errors.New("resolver failed")
 				case "conflict":
-					return []forms.SelectOption{options[0], {Value: "a", Label: "Alpha", Disabled: true}}, nil
+					return []forms.SelectOption{options[0], forms.NewSelectOption("a", "Alpha").Disabled(true)}, nil
 				case "conflict-label":
 					return []forms.SelectOption{options[0], forms.NewSelectOption("a", "Changed")}, nil
 				case "explicit":
-					return []forms.SelectOption{{Value: "b", Label: "Beta", Disabled: true}}, nil
+					return []forms.SelectOption{forms.NewSelectOption("b", "Beta").Disabled(true)}, nil
 				case "identities":
 					return []forms.SelectOption{{Value: "0", Label: "Zero"}, {Value: "00", Label: "Leading zero"}, {Value: "1", Label: "One"}, {Value: "01", Label: "Leading one"}}, nil
 				case "aliases":
@@ -1804,7 +1838,7 @@ func optionPredicatesConformancePage() *filament.Page {
 		forms.NewSelect("callback").Multiple(true).Options(source).DisableOptionWhen(disable),
 		forms.NewSelect("expression").Options(filament.When(filament.State("mode").Is("empty"), []forms.SelectOption{}, options)).DisableOptionWhen(disable),
 		remote("remote"), remote("remotes").Multiple(true),
-		forms.NewRepeater("rows").Schema([]filament.Component{
+		forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
 			forms.NewTextInput("mode").Live(true),
 			forms.NewSelect("local").Options(options).DisableOptionWhen(disable), remote("remote"),
 		}),
@@ -1843,9 +1877,9 @@ func conformanceSections() *filament.Page {
 			Compact(func(*filament.Context) (bool, error) { return true, nil }).
 			Contained(func(*filament.Context) (bool, error) { return false, nil }),
 		schemas.NewSection("Positions").Key("positions").Label("Owner").
-			AfterHeader([]filament.Component{schemas.NewText("After header")}).Footer([]filament.Component{schemas.NewText("Footer")}).
-			BeforeLabel([]filament.Component{schemas.NewText("Before label")}).AfterLabel([]filament.Component{schemas.NewText("After label")}).
-			AboveContent([]filament.Component{schemas.NewText("Above content")}).BelowContent([]filament.Component{schemas.NewText("Below content")}),
+			AfterHeader("After header").Footer(func(*filament.Context) (string, error) { return "Footer", nil }).
+			BeforeLabel("Before label").AfterLabel("After label").
+			AboveContent("Above content").BelowContent("Below content"),
 		forms.NewForm("presentation").Schema([]filament.Component{
 			forms.NewTextInput("layout").Default("card").Live(true),
 			schemas.NewSection("Billing").Key("expression").
@@ -2110,20 +2144,20 @@ func (*conformanceStars) ValidateState(_ *filament.Context, value any, field fil
 func dynamicItemsConformancePage() *filament.Page {
 	return filament.NewPage("dynamic-items").Content([]filament.Component{recordingConformanceForm("items",
 		forms.NewTextInput("prefix").Default("root"),
-		forms.NewRepeater("rows").AddBetween(true).Gap(true).Dense(true).Schema(func(ctx *filament.Context) (*filament.Schema, error) {
+		forms.NewRepeater("rows").DefaultItems(0).Cloneable(true).AddBetween(true).Gap(true).Dense(true).Schema(func(ctx *filament.Context) (*filament.Schema, error) {
 			kind := ctx.String("kind")
 			if kind == "duplicate-key" {
-				return filament.NewSchema([]filament.Component{forms.NewTextInput("same"), forms.NewTextInput("same")}), nil
+				return filament.NewSchema(forms.NewTextInput("same"), forms.NewTextInput("same")), nil
 			}
 			if kind == "overlap" {
-				return filament.NewSchema([]filament.Component{forms.NewTextInput("value"), forms.NewTextInput("value.child")}), nil
+				return filament.NewSchema(forms.NewTextInput("value"), forms.NewTextInput("value.child")), nil
 			}
 			parts := newConformanceChecklist("parts")
 			parts.schema = filament.NewProp[*filament.Schema](func(ctx *filament.Context) (*filament.Schema, error) {
-				return filament.NewSchema([]filament.Component{
+				return filament.NewSchema(
 					forms.NewTextInput("value").Default(ctx.String("../../kind")),
 					schemas.NewText(fmt.Sprintf("%s:%d", ctx.ItemKey(), ctx.ItemIndex())).Key("position"),
-				}), nil
+				), nil
 			})
 			branch := forms.NewTextInput("name").Default("Ada").Required(true).HelperText(func(ctx *filament.Context) (string, error) { return ctx.String("name"), nil })
 			columns := 1
@@ -2132,7 +2166,7 @@ func dynamicItemsConformancePage() *filament.Page {
 				columns = 2
 			}
 
-			return filament.NewSchema([]filament.Component{
+			return filament.NewSchema(
 				forms.NewTextInput("kind").Default("person").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
 					if ctx.String("kind") == "hook" {
 						ctx.Set("kind", "company")
@@ -2143,7 +2177,7 @@ func dynamicItemsConformancePage() *filament.Page {
 				schemas.NewText(fmt.Sprintf("%s:%d:%s", ctx.ItemKey(), ctx.ItemIndex(), ctx.String("../../prefix"))).Key("position"),
 				branch,
 				parts,
-			}).Columns(columns).Gap(false), nil
+			).Columns(columns).Gap(false), nil
 		}),
 	)})
 }
@@ -2159,7 +2193,7 @@ type conformanceChecklist struct {
 var _ filament.Field = (*conformanceChecklist)(nil)
 
 func newConformanceChecklist(name string, schema ...filament.Component) *conformanceChecklist {
-	checklist := &conformanceChecklist{schema: filament.NewProp[*filament.Schema](filament.NewSchema(schema))}
+	checklist := &conformanceChecklist{schema: filament.NewProp[*filament.Schema](filament.NewSchema(schema...))}
 	checklist.FieldBase = filament.NewFieldBase(checklist, "checklist", name)
 
 	return checklist
@@ -2228,7 +2262,7 @@ func conformanceValues() *forms.Form {
 		forms.NewSelect("one").Multiple(true).Options(options("x", "X")),
 		forms.NewSelect("many").Options(options("a", "A", "b", "B")),
 		newConformanceBag("bag"),
-		forms.NewRepeater("odd").Schema([]filament.Component{forms.NewTextInput("label")}),
+		forms.NewRepeater("odd").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("label")}),
 	).FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{
 			"empty_select": "",
@@ -2290,11 +2324,11 @@ func conformanceShapes() *forms.Form {
 		forms.NewTextInput("count"),
 		forms.NewSelect("tags").Multiple(true).Options(only),
 		forms.NewSelect("cleared").Multiple(true).Options(only),
-		forms.NewRepeater("listed").Schema([]filament.Component{forms.NewTextInput("name")}),
-		forms.NewRepeater("keyed").Schema([]filament.Component{forms.NewTextInput("name")}),
+		forms.NewRepeater("listed").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
+		forms.NewRepeater("keyed").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
 		forms.NewTextInput("secret").Hidden(conformanceHidden),
 		forms.NewTextInput("locked").Disabled(true),
-		forms.NewRepeater("rows").Schema([]filament.Component{
+		forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
 			forms.NewTextInput("qty").AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.Set("meta.note", ctx.String("qty")+" ordered")
 
@@ -2302,7 +2336,7 @@ func conformanceShapes() *forms.Form {
 			}),
 			schemas.NewSection("Meta").StatePath("meta").Schema([]filament.Component{forms.NewTextInput("note")}),
 		}),
-		forms.NewRepeater("list").AfterStateUpdated(conformanceLog("list")).Schema([]filament.Component{
+		forms.NewRepeater("list").DefaultItems(0).AfterStateUpdated(conformanceLog("list")).Schema([]filament.Component{
 			schemas.NewSection("Row").AfterStateUpdated(conformanceLog("row")).Schema([]filament.Component{
 				forms.NewTextInput("clear").AfterStateUpdated(func(ctx *filament.Context) error {
 					ctx.Set("../../list", []any{})
@@ -2325,7 +2359,7 @@ func conformanceShapes() *forms.Form {
 // section with a state path.
 func conformanceBranches() *forms.Form {
 	return acceptingConformanceForm("branches",
-		forms.NewRepeater("items").Schema([]filament.Component{
+		forms.NewRepeater("items").DefaultItems(0).Schema([]filament.Component{
 			forms.NewSelect("kind").Options([]forms.SelectOption{forms.NewSelectOption("person", "Person"), forms.NewSelectOption("company", "Company")}).Live(true),
 			forms.NewTextInput("summary"),
 			schemas.NewSection("Details").Key("details").StatePath("details").
@@ -2364,7 +2398,7 @@ func conformancePaths() *forms.Form {
 	return acceptingConformanceForm("paths",
 		forms.NewTextInput("title").Live(true),
 		forms.NewTextInput("dup"),
-		forms.NewRepeater("rows").Schema([]filament.Component{
+		forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
 			forms.NewTextInput("note"),
 			schemas.NewSection("Box").Key("box").Schema([]filament.Component{
 				forms.NewTextInput("a").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"../note", "/title"}),
@@ -2402,12 +2436,12 @@ func conformancePaths() *forms.Form {
 func conformanceContainers() *forms.Form {
 	return acceptingConformanceForm("containers",
 		schemas.NewSection("Team").Key("team").StatePath("team").Schema([]filament.Component{
-			forms.NewRepeater("members").Schema([]filament.Component{forms.NewTextInput("name")}),
+			forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
 		}),
-		forms.NewRepeater("groups").Schema([]filament.Component{
+		forms.NewRepeater("groups").DefaultItems(0).Cloneable(true).Schema([]filament.Component{
 			forms.NewTextInput("title"),
 			schemas.NewSection("Info").StatePath("info").Schema([]filament.Component{forms.NewTextInput("note")}),
-			forms.NewRepeater("subs").Schema([]filament.Component{forms.NewTextInput("x")}),
+			forms.NewRepeater("subs").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("x")}),
 			newConformanceNode("filler", "filler", map[string]filament.Method{
 				"fill": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
 					ctx.Set("title", "Filled")
@@ -2418,10 +2452,10 @@ func conformanceContainers() *forms.Form {
 			}),
 		}),
 		schemas.NewSection("Frozen").Key("frozen").Disabled(true).Schema([]filament.Component{
-			forms.NewRepeater("frozen_list").Schema([]filament.Component{forms.NewTextInput("x")}),
+			forms.NewRepeater("frozen_list").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("x")}),
 		}),
 		schemas.NewSection("Gone").Key("gone").Hidden(true).Schema([]filament.Component{
-			forms.NewRepeater("gone_list").Schema([]filament.Component{forms.NewTextInput("x")}),
+			forms.NewRepeater("gone_list").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("x")}),
 		}),
 	)
 }
@@ -2435,7 +2469,7 @@ func conformanceDefaults() *forms.Form {
 	return acceptingConformanceForm("defaults",
 		forms.NewSelect("picked").Options(only).Default("a"),
 		forms.NewSelect("unpicked").Options(only).Default("a"),
-		forms.NewRepeater("rows").Schema([]filament.Component{
+		forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
 			forms.NewTextInput("base").Default("b"),
 			forms.NewTextInput("derived").Default(func(ctx *filament.Context) (string, error) {
 				return ctx.String("base") + "!", nil
@@ -2458,7 +2492,7 @@ func conformanceDefaults() *forms.Form {
 func conformanceNestedSubmission() *forms.Form {
 	return recordingConformanceForm("nested_submission",
 		forms.NewTextInput("show").MaxLength(3),
-		forms.NewRepeater("rows").Schema([]filament.Component{
+		forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
 			forms.NewTextInput("code"),
 			forms.NewTextInput("name").SubmitUsing(func(ctx *filament.Context, value any) (any, error) {
 				text, _ := value.(string)
@@ -2469,7 +2503,7 @@ func conformanceNestedSubmission() *forms.Form {
 				forms.NewTextInput("note").Submitted(false),
 				forms.NewTextInput("kept"),
 			}),
-			forms.NewRepeater("drafts").Submitted(false).Schema([]filament.Component{forms.NewTextInput("d")}),
+			forms.NewRepeater("drafts").DefaultItems(0).Submitted(false).Schema([]filament.Component{forms.NewTextInput("d")}),
 			forms.NewTextInput("locked").Disabled(true).
 				SubmittedWhenDisabled(func(ctx *filament.Context) (bool, error) { return ctx.String("code") == "keep", nil }).
 				SubmitUsing(func(_ *filament.Context, value any) (any, error) {
@@ -2478,14 +2512,14 @@ func conformanceNestedSubmission() *forms.Form {
 					return strings.ToUpper(text), nil
 				}),
 		}),
-		forms.NewRepeater("extras").Hidden(filament.State("show").IsBlank()).SubmittedWhenHidden(true).
+		forms.NewRepeater("extras").DefaultItems(0).Hidden(filament.State("show").IsBlank()).SubmittedWhenHidden(true).
 			Schema([]filament.Component{forms.NewTextInput("e")}),
-		forms.NewRepeater("teams").Hidden(true).SubmittedWhenHidden(true).
+		forms.NewRepeater("teams").DefaultItems(0).Hidden(true).SubmittedWhenHidden(true).
 			Schema(func(*filament.Context) ([]filament.Component, error) {
 				return []filament.Component{
 					forms.NewTextInput("name"),
 					forms.NewTextInput("role").Default("Member").Submitted(false),
-					forms.NewRepeater("members").Schema(func(*filament.Context) ([]filament.Component, error) {
+					forms.NewRepeater("members").DefaultItems(0).Schema(func(*filament.Context) ([]filament.Component, error) {
 						return []filament.Component{forms.NewTextInput("name")}, nil
 					}),
 				}, nil
@@ -2493,7 +2527,7 @@ func conformanceNestedSubmission() *forms.Form {
 		infolists.NewTextEntry("preview").State(func(ctx *filament.Context) (any, error) { return ctx.Get("note"), nil }),
 		forms.NewTextInput("note").Default("Draft").
 			Visible(func(ctx *filament.Context) (bool, error) { return ctx.Get("teams.0.role") == "Member", nil }),
-		forms.NewRepeater("tags").
+		forms.NewRepeater("tags").DefaultItems(0).
 			SubmitUsing(func(_ *filament.Context, value any) (any, error) {
 				if items, ok := value.([]any); ok {
 					return fmt.Sprintf("%d items", len(items)), nil
@@ -2579,7 +2613,7 @@ func conformanceEverything() *forms.Form {
 		forms.NewSelect("flex").Options([]forms.SelectOption{forms.NewSelectOption("a", "A")}).
 			Multiple(filament.When(on(), true, false)).
 			Searchable(filament.When(on(), true, false)),
-		forms.NewRepeater("rows").AddActionLabel(filament.When(on(), "Add row", "")).Schema([]filament.Component{
+		forms.NewRepeater("rows").DefaultItems(0).AddActionLabel(filament.When(on(), "Add row", "")).Schema([]filament.Component{
 			schemas.NewText(filament.When(filament.State("../../mode").Is("on"), "Row on", "Row off")),
 		}),
 		schemas.NewSection("Head").Key("head").
@@ -2603,15 +2637,15 @@ func conformanceChoices() *forms.Form {
 		forms.NewSelect("plan").Options(func(ctx *filament.Context) ([]forms.SelectOption, error) {
 			return []forms.SelectOption{
 				forms.NewSelectOption("free", "Free"),
-				{Value: "pro", Label: "Pro", Disabled: ctx.String("tier") == "basic"},
+				forms.NewSelectOption("pro", "Pro").Disabled(ctx.String("tier") == "basic"),
 			}, nil
 		}),
 		forms.NewSelect("dup").Options([]forms.SelectOption{
-			{Value: "a", Label: "First", Disabled: true},
+			forms.NewSelectOption("a", "First").Disabled(true),
 			forms.NewSelectOption("a", "Second"),
 			forms.NewSelectOption("a", "Third"),
 		}),
-		forms.NewRepeater("orders").Schema([]filament.Component{
+		forms.NewRepeater("orders").DefaultItems(0).Schema([]filament.Component{
 			forms.NewSelect("country").Options([]forms.SelectOption{forms.NewSelectOption("fr", "France"), forms.NewSelectOption("gb", "United Kingdom")}).Live(true),
 			forms.NewSelect("city").Options(func(ctx *filament.Context) ([]forms.SelectOption, error) {
 				switch ctx.String("country") {
@@ -2668,7 +2702,7 @@ func conformanceCustoms() *forms.Form {
 			}),
 		forms.NewTextInput("summary"),
 		newConformanceChecklist("checks", forms.NewTextInput("entry")).MaxItemsForProcessing(2),
-		forms.NewRepeater("rows").Schema([]filament.Component{newConformanceBag("bag")}),
+		forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{newConformanceBag("bag")}),
 		newConformanceNode("card", "card", nil).StatePath("card").
 			Schema(func(*filament.Context) ([]filament.Component, error) {
 				return []filament.Component{forms.NewTextInput("title").Default("Untitled")}, nil
@@ -2685,21 +2719,35 @@ func conformanceCustoms() *forms.Form {
 func conformanceBubbling() *forms.Form {
 	return acceptingConformanceForm("bubbling",
 		forms.NewTextInput("log"),
-		schemas.NewSection("Outer").AfterStateUpdated(conformanceLog("outer")).Schema([]filament.Component{
+		schemas.NewSection("Outer").AfterStateUpdated(conformanceLog("old-section")).ClearAfterStateUpdatedHooks().AfterStateUpdated(conformanceLog("outer")).Schema([]filament.Component{
 			schemas.NewSection("Inner").AfterStateUpdated(conformanceLog("inner")).Schema([]filament.Component{
-				forms.NewTextInput("a").AfterStateUpdated(conformanceLog("a")),
+				forms.NewTextInput("a").AfterStateUpdated(conformanceLog("first")).AfterStateUpdated(conformanceLog("second")).
+					ClearAfterStateUpdatedHooks().AfterStateUpdated(conformanceLog("a")),
 				forms.NewTextInput("b").AfterStateUpdated(conformanceLog("b")),
 			}),
-			forms.NewRepeater("rows").PartiallyRenderComponentsAfterStateUpdated([]string{"/log"}).AfterStateUpdated(conformanceLog("rows")).Schema([]filament.Component{
+			forms.NewRepeater("rows").DefaultItems(0).PartiallyRenderComponentsAfterStateUpdated([]string{"/log"}).AfterStateUpdated(conformanceLog("rows")).Schema([]filament.Component{
 				schemas.NewSection("Row").AfterStateUpdated(conformanceLog("row")).Schema([]filament.Component{
 					forms.NewTextInput("x").Required(true).AfterStateUpdated(conformanceLog("x")),
 				}),
 			}),
 		}),
 		newConformanceNode("wrap", "wrap", nil).AfterStateUpdated(conformanceLog("wrap")).Schema([]filament.Component{
-			forms.NewRepeater("list").AfterStateUpdated(conformanceLog("list")).Schema([]filament.Component{forms.NewTextInput("y")}),
+			forms.NewRepeater("list").DefaultItems(0).AfterStateUpdated(conformanceLog("list")).Schema([]filament.Component{forms.NewTextInput("y")}),
 		}),
-	)
+	).AfterStateUpdated(conformanceLog("old-form")).ClearAfterStateUpdatedHooks().AfterStateUpdated(conformanceLog("form"))
+}
+
+// formSettingsConformancePage returns forms with a replaced key and extra
+// attributes, hidden, invisible and disabled.
+func formSettingsConformancePage() *filament.Page {
+	form := func(key string) *forms.Form { return acceptingConformanceForm(key, forms.NewTextInput("name")) }
+
+	return filament.NewPage("form-settings").Content([]filament.Component{
+		form("draft").Key("shown").ExtraAttributes(map[string]string{"class": "compact", "data-step": "one"}),
+		form("concealed").Hidden(true),
+		form("absent").Visible(false),
+		form("locked").Disabled(true),
+	})
 }
 
 // TestEveryConformanceCasePasses runs the shared cases in conformance/cases,
@@ -3047,13 +3095,20 @@ func navigationConformancePanel() *filament.Panel {
 }
 
 func entryWrapperConformancePage() *filament.Page {
-	return filament.NewPage("entry-wrapper").Content(filament.NewSchema([]filament.Component{
+	return filament.NewPage("entry-wrapper").Content(filament.NewSchema(
 		infolists.NewTextEntry("name").
 			Hint("Public").
 			HintIcon(filament.HeroiconOutlinedInformationCircle).
 			HintIconTooltip("Shown to customers").
 			HintColor(filament.ColorSuccess).
 			HintAction(actions.NewAction("copy").Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return "Copied", nil }))).
+			AfterLabel([]filament.Component{actions.NewAction("details")}).
+			SuffixAction(actions.NewAction("inspect").Icon(filament.HeroiconMagnifyingGlass)).
+			PrefixActions(func(*filament.Context) ([]filament.Component, error) {
+				return []filament.Component{actions.NewAction("first").Button()}, nil
+			}).
+			SuffixAction(actions.NewAction("open").Button()).
+			PrefixAction(actions.NewAction("second").Button()).
 			HelperText(func(ctx *filament.Context) (string, error) {
 				return fmt.Sprintf("Length: %d", len(fmt.Sprint(ctx.EntryState()))), nil
 			}).
@@ -3063,18 +3118,18 @@ func entryWrapperConformancePage() *filament.Page {
 			MergeExtraEntryWrapperAttributes(map[string]string{"class": "two"}),
 		infolists.NewTextEntry("nickname").Placeholder("None").Tooltip("Hidden").EmptyTooltip("No nickname yet"),
 		infolists.NewRepeatableEntry("teams").Hint("Teams").HelperText("Every team").Schema([]filament.Component{infolists.NewTextEntry("name")}),
-	}).Subject(filament.NewMapSubject(map[string]any{"name": "Ada", "teams": []any{map[string]any{"name": "Design"}}})))
+	).Subject(filament.NewMapSubject(map[string]any{"name": "Ada", "teams": []any{map[string]any{"name": "Design"}}})))
 }
 
 func fieldWrapperConformancePage() *filament.Page {
 	return filament.NewPage("field-wrapper").Content([]filament.Component{
-		forms.NewForm("wrapper").Schema(filament.NewSchema([]filament.Component{
+		forms.NewForm("wrapper").Schema(filament.NewSchema(
 			forms.NewTextInput("name").
 				Hint("Max 20").
 				HintIcon(filament.HeroiconOutlinedInformationCircle).
 				HintIconTooltip("Shown publicly").
 				HintColor(filament.ColorDanger).
-				HintAction(actions.NewAction("fill")).
+				HintAction(actions.NewAction("fill").Button()).
 				HintActions(func(*filament.Context) ([]filament.ActionGroupItem, error) {
 					return []filament.ActionGroupItem{actions.NewAction("clear")}, nil
 				}).
@@ -3087,15 +3142,23 @@ func fieldWrapperConformancePage() *filament.Page {
 				MergeExtraAttributes(map[string]string{"class": "two", "data-on": ""}).
 				ExtraFieldWrapperAttributes(map[string]string{"data-wrapper": "name"}).
 				AboveLabel("Above").
-				BelowContent([]filament.Component{schemas.NewText("Below"), schemas.NewText("More")}).
+				BelowContent([]filament.Component{schemas.NewText("Below"), schemas.NewText("More"), actions.NewAction("suggest")}).
 				AfterLabel("Removed").
 				WithoutAfterLabel().
 				BelowErrorMessage(func(ctx *filament.Context) (string, error) {
 					return "Status: " + ctx.String("status"), nil
 				}),
-			forms.NewTextInput("status").Default("draft").InlineLabel(false),
-		}).InlineLabel(true)),
-		schemas.NewSection("Details").ExtraAttributes(map[string]string{"data-section": "details"}).Schema([]filament.Component{
+			forms.NewTextInput("status").Default("draft").InlineLabel(false).
+				PrefixAction(actions.NewAction("inspect").Icon(filament.HeroiconOutlinedInformationCircle)).
+				PrefixActions(func(ctx *filament.Context) ([]filament.ActionGroupItem, error) {
+					return []filament.ActionGroupItem{actions.NewAction("check").Label("Check " + ctx.String("status")).Icon(filament.HeroiconCheckCircle)}, nil
+				}).InlinePrefix(true).
+				SuffixAction(actions.NewAction("reset").Icon(filament.HeroiconArrowPath).Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return "Reset", nil }))),
+			forms.NewSelect("category").SuffixActions([]filament.ActionGroupItem{actions.NewAction("add").Icon(filament.HeroiconPlus)}),
+		).InlineLabel(true)),
+		schemas.NewSection("Details").ExtraAttributes(map[string]string{"data-section": "details"}).
+			AboveContent([]filament.Component{actions.NewAction("expand"), actions.NewActionGroup("tools").Actions([]filament.Component{actions.NewAction("export")})}).
+			Footer([]filament.Component{actions.NewAction("save")}).Schema([]filament.Component{
 			schemas.NewText("Note").ExtraAttributes(map[string]string{"data-text": "note"}),
 			schemas.NewUnorderedList([]string{"Terms"}).ExtraAttributes(map[string]string{"data-list": "terms"}),
 		}),

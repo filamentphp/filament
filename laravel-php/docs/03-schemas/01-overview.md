@@ -25,74 +25,17 @@ Filament provides these components:
 - [Sections](sections) group components under a heading.
 - [Actions](../actions/overview) navigate, run server methods or open modal editors.
 - [Infolist entries](../infolists/overview) display labelled, read-only values.
-- [Text](primes) shows a paragraph, with `Text::make('...')`. Change it with `content()`. It has the `key()`, `hidden()` and `visible()` methods a section has.
+- [Text](primes) shows a paragraph.
 - [Unordered lists](primes#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 
-You may also build your own [custom components](custom-components).
+You may also build your own [custom components](custom-components), and arrange components in columns with [layouts](layouts).
 
 Schema components live in `Filament\Schemas\Components`; forms and fields live in `Filament\Forms\Components`.
 
-## Setting columns
-
-Call `columns()` and `gap()` on a section, unordered list, form, repeater or custom component to arrange its immediate children. For example, `columns(2)` puts these fields side by side at viewport widths of 64rem and above. On narrower screens they stack in one column:
-
-```php
-use Filament\Forms\Components\TextInput;
-use Filament\Schemas\Components\Section;
-
-Section::make('Address')
-    ->columns(2)
-    ->dense()
-    ->schema([
-        TextInput::make('city'),
-        TextInput::make('country'),
-    ]);
-```
-
-Each schema starts with one column and the usual spacing. Nested schemas and named slots have independent layouts. On a repeater, these methods arrange the fields inside each item, not the list of items. `Text`, `TextInput` and `Select` don't accept a child layout.
-
-You can also set `columns()` and `gap()` on a `Filament\Schema` and pass it to `schema()`, such as `Schema::make()->columns(2)->components([...])`. Use this approach for a page's layout or to reuse a layout. A schema doesn't add a key or state path. It inherits its [subject](../forms/subjects) unless you set `subject()` on it. Each form still owns its state and persistence independently.
-
-Each setting on the component overrides only the matching setting on the `Schema`, even if you call `schema()` later or return the `Schema` from a callback. For example, calling `columns(1)` on a section forces one column but keeps the schema's gap. The last call to each method wins.
-
-### Spanning columns at different widths
-
-Use `columnSpan()` on a component to set how many columns it occupies in its parent schema. You can set both counts and spans at specific breakpoints. This contact form has one column by default, two from 48rem and four from 80rem:
-
-```php
-use Filament\Forms\Components\Form;
-use Filament\Forms\Components\TextInput;
-
-Form::make('contact')
-    ->columns(['md' => 2, 'xl' => 4])
-    ->dense()
-    ->schema([
-        TextInput::make('first_name'),
-        TextInput::make('last_name'),
-        TextInput::make('email')
-            ->email()
-            ->columnSpan(['md' => 'full', 'xl' => 2]),
-        TextInput::make('street_address')
-            ->columnSpanFull(),
-    ]);
-```
-
-At `md` the email field fills its own row. At `xl` it shares a row with both names. `columnSpanFull()` gives the street address a full row at every width. You can also call these methods on the form itself to set its width in the surrounding schema.
-
-Each setting starts at one and applies from the specified viewport width until you override it at a larger breakpoint. Use `default` for all widths, `sm` for 40rem, `md` for 48rem, `lg` for 64rem, `xl` for 80rem or `2xl` for 96rem. A single number, such as `columnSpan(2)`, applies from `lg`. A component never spans more columns than its parent has.
-
-Each call replaces the previous setting, including all its breakpoints. Use `columns(1)` or `columnSpan(1)` to reset it, or specify one at a breakpoint to switch back to a single column from that width. Both methods reject zero counts and empty breakpoint arrays.
-
-### Adjusting the gap
-
-Use `dense()` to halve the usual spacing between rows and columns, or `gap(false)` to remove it. `dense(false)` and `gap()` undo them. The gap applies even in a single column.
-
-Columns, spans and gaps take fixed values. To change the layout with form state, return a `Schema` from a [schema callback](#working-out-components-from-the-forms-state).
-
 ## Setting component keys
 
-A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:
+The browser uses a component's key to call its [methods](custom-components) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Its absolute key joins the keys of the keyed components around it and its own key with `.`:
 
 ```php
 use Filament\Forms\Components\Form;
@@ -110,16 +53,16 @@ Form::make('settings')
     ]);
 ```
 
-- A form's key is the one you pass to `Form::make()`.
+- A form's key is the one you pass to `Form::make()`, unless you replace it with `key()`.
 - A field's key is its name, unless you set another with `key()`.
 - Components without a key, such as most sections, add nothing to the keys inside them.
 - The page is the root, with no key.
 
-Two components with the same absolute key couldn't be told apart, so Filament rejects them.
+Filament rejects two components with the same absolute key.
 
 ## Nesting state
 
-A field's state path says where its value lives in its form's state. It's the field's name, after the state paths of the components around it, and starts again at each form:
+A field's state path is where its value lives in its form's state. It's the field's name, after the state paths of the components around it:
 
 ```php
 use Filament\Forms\Components\Form;
@@ -137,11 +80,11 @@ Form::make('settings')
     ]);
 ```
 
-The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `statePath('address')`, the submit handler receives `['address' => ['city' => 'York']]`. A field's state path is its name, so fields and forms reject `statePath()`.
+The form's values, callbacks and validation errors all use state paths, so with `statePath('address')` the submit handler receives `['address' => ['city' => 'York']]`. Fields and forms reject `statePath()`.
 
-The same section also nests [read-only entries](../infolists/overview#sharing-a-subject-and-nesting-entries). A `city` entry reads `address.city` from an inherited subject, even outside a form. Binding a new subject on the section or its schema makes the entry read `city` from that subject instead, without changing the field's path.
+The section also nests [read-only entries](../infolists/overview#sharing-a-subject-and-nesting-entries), so a `city` entry reads `address.city` from an inherited subject, even outside a form. If you bind a new subject on the section or its schema, the entry reads `city` from that subject instead.
 
-A section can nest its fields' state without changing their keys, or have a key without nesting their state. Keys and state paths take fixed values, not callbacks or expressions.
+Keys and state paths are independent of each other, and take fixed values, not callbacks or expressions.
 
 ### Sharing a state path between fields
 
@@ -177,11 +120,11 @@ Section::make('Advanced')
     ->hidden();
 ```
 
-A hidden component keeps its place in the schema. Filament doesn't render its content, and you can't call its methods while it's hidden.
+Filament doesn't render a hidden component's content, and you can't call its methods while it's hidden.
 
 <DynamicSetting language="php" methods="hidden() visible()" expressions="browser" />
 
-For example, choose visibility from the current account type:
+For example, to show a section only for companies:
 
 ```php
 use Filament\Forms\Get;
@@ -213,7 +156,7 @@ Its fields keep their values, and their writing methods, such as a repeater's `a
 
 ## Working out components from the form's state
 
-The same `schema()` method on a section, unordered list or custom component accepts an array, a `Schema`, or a callback that returns either. It doesn't accept expressions. Use a callback to work out the components from the form's state, such as different fields for each type of account:
+To work out the components of a section, unordered list or custom component from the form's state, pass a callback to `schema()`. It returns an array or a `Schema`:
 
 ```php
 use Filament\Forms\Components\Select;
@@ -236,10 +179,10 @@ Section::make('Billing')
 
 Make the fields it reads [`live()`](../forms/live-updates) to show the change at once.
 
-To vary the [layout](#setting-columns) with the form's state, return a `Schema` instead of the array. Leave the setting you want to vary off the section itself.
+To vary the [layout](layouts#grid-system) with the form's state, return a `Schema` instead of the array. Leave the setting you want to vary off the section itself.
 
 Page and form schemas take fixed components only, so put a section inside them for components that change.
 
 <DynamicSetting language="php" methods="schema()" expressions="none" />
 
-A field that appears starts with its [default](../forms/overview#setting-the-default-value-of-a-field), or its stored attribute when editing a [persisted record](../forms/persistence#mapping-allowed-attributes). A field that disappears leaves the form's state, validation and submission. [Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept callbacks, resolved inside each item.
+A field that appears starts with its [default](../forms/overview#setting-the-default-value-of-a-field), or its stored attribute when editing a [persisted record](../forms/persistence#mapping-allowed-attributes), and a field that disappears leaves the form's state, validation and submission. [Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept callbacks, resolved inside each item.

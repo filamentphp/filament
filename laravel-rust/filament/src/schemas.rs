@@ -1,12 +1,20 @@
 //! Schemas: trees of components that make up a page's content.
 
+mod badge;
+mod button;
 mod display_items;
+mod dropdown;
+mod dropdown_item;
 mod hint;
+mod icon_button;
 mod layout;
+mod link;
+mod modal;
 mod section;
 mod surface;
 mod table_column;
 mod text;
+mod trigger;
 mod unordered_list;
 
 use std::collections::BTreeMap;
@@ -21,28 +29,64 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use crate::actions::{Modal, ParentForm};
+use crate::actions::ParentForm;
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 use crate::{Context, Subject, Upload};
 
+pub use badge::Badge;
+pub use button::Button;
 pub use display_items::{DisplayItem, DisplayItems};
+pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};
+pub use dropdown_item::DropdownItem;
 #[doc(hidden)]
 pub use hint::Hint;
 pub use hint::IntoHintAction;
+pub(crate) use hint::actions_slot;
+pub use icon_button::IconButton;
 pub(crate) use layout::SchemaLayout;
 pub(crate) use layout::Spacing;
 pub use layout::{Breakpoint, Responsive, Span};
+pub use link::Link;
+pub use modal::{FooterAction, Modal, ModalConfiguration};
 pub use section::{HeadingLevel, Section};
 pub(crate) use surface::{Dispatch, Surface, Surfaces};
-pub use table_column::TableColumn;
+pub use table_column::{TableColumn, TableColumnWidth};
 pub use text::Text;
+#[doc(hidden)]
+pub use trigger::TriggerChange;
+pub(crate) use trigger::Triggers;
+pub use trigger::{Trigger, TriggerConfiguration};
 pub use unordered_list::UnorderedList;
 
 // Optional settings must preserve explicit false values without sending defaults.
 macro_rules! optional_settings {
-    ($owner:ident, $settings:ident, $($(#[$documentation:meta])* $field:ident: $kind:ty => $name:literal),+ $(,)?) => {
+    // Settings several owners share, each holding them in its `$holder` field.
+    ([$($owner:ident),+].$holder:ident, $settings:ident, $($fields:tt)+) => {
+        crate::schemas::optional_settings!(@settings $settings, $($fields)+);
+        crate::schemas::optional_settings!(@owners [$($owner),+] $holder, $($fields)+);
+    };
+    (@owners [$owner:ident $(, $rest:ident)*] $holder:ident, $($fields:tt)+) => {
+        crate::schemas::optional_settings!(@setters $owner.$holder, $($fields)+);
+        crate::schemas::optional_settings!(@owners [$($rest),*] $holder, $($fields)+);
+    };
+    (@owners [] $holder:ident, $($fields:tt)+) => {};
+    (@setters $owner:ident.$holder:ident, $($(#[$documentation:meta])* $field:ident: $kind:ty => $name:literal),+ $(,)?) => {
+        impl $owner {
+            $($(#[$documentation])*
+            #[must_use]
+            pub fn $field(mut self, value: impl Into<Prop<$kind>>) -> Self {
+                self.$holder.$field = Some(value.into());
+                self
+            })+
+        }
+    };
+    ($owner:ident, $settings:ident, $($fields:tt)+) => {
+        crate::schemas::optional_settings!(@settings $settings, $($fields)+);
+        crate::schemas::optional_settings!(@setters $owner.settings, $($fields)+);
+    };
+    (@settings $settings:ident, $($(#[$documentation:meta])* $field:ident: $kind:ty => $name:literal),+ $(,)?) => {
         #[derive(Clone, Debug, Default)]
         struct $settings {
             $($field: Option<Prop<$kind>>,)+
@@ -63,15 +107,6 @@ macro_rules! optional_settings {
                 })+
                 Ok(props)
             }
-        }
-
-        impl $owner {
-            $($(#[$documentation])*
-            #[must_use]
-            pub fn $field(mut self, value: impl Into<Prop<$kind>>) -> Self {
-                self.settings.$field = Some(value.into());
-                self
-            })+
         }
     };
 }
@@ -105,7 +140,7 @@ impl Schema {
         }
     }
 
-    /// Replaces the column counts with a number for [`Breakpoint::Lg`] or an array of
+    /// Updates column counts with a number for [`Breakpoint::Lg`] or an array of
     /// `(Breakpoint, usize)` pairs. Before the first breakpoint the schema has one column.
     ///
     /// # Panics
@@ -113,7 +148,7 @@ impl Schema {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.layout.columns = columns.into().checked();
+        self.layout.columns.merge_columns(columns.into());
         self
     }
 
@@ -367,6 +402,13 @@ macro_rules! component_builders {
                 self
             }
 
+            /// Removes all hooks added to this component with `after_state_updated()`.
+            #[must_use]
+            pub fn clear_after_state_updated_hooks(mut self) -> Self {
+                self.component = self.component.clear_after_state_updated_hooks();
+                self
+            }
+
             /// Sets whether every field inside the component is disabled, as
             /// [`CustomComponent::disabled`]($crate::schemas::CustomComponent::disabled) takes it.
             #[must_use]
@@ -376,11 +418,11 @@ macro_rules! component_builders {
             }
         }
     };
-    (@display $type:ty) => {
+    (@scope $type:ty) => {
         impl $type {
             /// Replaces a named modal owned by this component.
             #[must_use]
-            pub fn surface(mut self, name: impl Into<String>, modal: $crate::actions::Modal) -> Self {
+            pub fn surface(mut self, name: impl Into<String>, modal: $crate::schemas::Modal) -> Self {
                 self.component = self.component.surface(name, modal);
                 self
             }
@@ -405,7 +447,11 @@ macro_rules! component_builders {
                 self.component = self.component.without_subject();
                 self
             }
-
+        }
+    };
+    (@display $type:ty) => {
+        $crate::component_builders!(@scope $type);
+        impl $type {
             /// Sets the key that addresses the component on its page and nests the keys of the
             /// components inside it, as [`CustomComponent::key`]($crate::schemas::CustomComponent::key)
             /// does.
@@ -415,7 +461,7 @@ macro_rules! component_builders {
                 self
             }
 
-            /// Replaces the span in the parent schema, as
+            /// Updates the span in the parent schema, as
             /// [`CustomComponent::column_span`]($crate::schemas::CustomComponent::column_span) does.
             #[must_use]
             pub fn column_span(
@@ -426,7 +472,7 @@ macro_rules! component_builders {
                 self
             }
 
-            /// Spans the whole row at every width.
+            /// Spans the whole row by default, retaining larger breakpoints.
             #[must_use]
             pub fn column_span_full(mut self) -> Self {
                 self.component = self.component.column_span_full();
@@ -547,7 +593,7 @@ impl Component {
     pub(crate) fn validate(&self) -> Result<(), Vec<String>> {
         match &*self.0 {
             Inner::Node(node) => node.validate(),
-            Inner::Field(field) => field.validate(),
+            Inner::Field(field) => crate::forms::validate_field(&**field),
             Inner::Form(_) => Ok(()),
         }
     }
@@ -579,6 +625,8 @@ pub struct CustomComponent {
     #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
     #[cfg(feature = "database")]
+    pub(crate) relationship_binding: crate::persistence::model::RelationshipBinding,
+    #[cfg(feature = "database")]
     pub(crate) relationship_condition: Option<Arc<Prop<bool>>>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
@@ -600,7 +648,10 @@ pub struct CustomComponent {
     pub(crate) surfaces: Surfaces,
     pub(crate) uses_item_context: bool,
     pub(crate) is_action: bool,
-    pub(crate) parent_form: Option<ParentForm>,
+    /// What only actions and action groups hold, behind one pointer so other components stay small.
+    pub(crate) action: Option<Box<ActionNode>>,
+    /// The triggers a slot gives the actions and action groups directly inside it.
+    pub(crate) default_triggers: Option<Box<(Trigger, Trigger)>>,
     upload: Option<Arc<Upload>>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
     pub(crate) authorized: Option<Arc<Prop<bool>>>,
@@ -610,9 +661,45 @@ pub struct CustomComponent {
     pub(crate) disabled: Prop<bool>,
     /// The checks that `validate_using()` added.
     validators: Validators,
+    /// The check that `validate_item_schema_using()` set.
+    item_schema_validator: ItemSchemaValidator,
+}
+
+/// The settings of an action or action group node.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ActionNode {
+    pub(crate) parent_form: Option<ParentForm>,
+    /// For an action group, whether it draws its actions in a dropdown menu, as it does unless
+    /// it's a button group or has no dropdown.
+    pub(crate) menu: Option<bool>,
+}
+
+impl CustomComponent {
+    pub(crate) fn action_node(&mut self) -> &mut ActionNode {
+        self.action.get_or_insert_default()
+    }
+
+    pub(crate) fn parent_form(&self) -> Option<&ParentForm> {
+        self.action
+            .as_ref()
+            .and_then(|action| action.parent_form.as_ref())
+    }
 }
 
 type Validator = Arc<dyn Fn(&CustomComponent) -> Result<(), Vec<String>> + Send + Sync>;
+
+type ItemSchemaCheck =
+    dyn Fn(usize, Option<&Map<String, Value>>) -> laravel::Result<()> + Send + Sync;
+
+/// A custom component's `validate_item_schema_using()` check.
+#[derive(Clone, Default)]
+struct ItemSchemaValidator(Option<Arc<ItemSchemaCheck>>);
+
+impl fmt::Debug for ItemSchemaValidator {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(if self.0.is_some() { "Some(..)" } else { "None" })
+    }
+}
 
 /// A custom component's `validate_using()` checks, in the order they were added.
 #[derive(Clone, Default)]
@@ -655,6 +742,8 @@ impl CustomComponent {
             #[cfg(feature = "database")]
             relationship: None,
             #[cfg(feature = "database")]
+            relationship_binding: crate::persistence::model::RelationshipBinding::default(),
+            #[cfg(feature = "database")]
             relationship_condition: None,
             subject: None,
             kind: kind.into(),
@@ -673,13 +762,15 @@ impl CustomComponent {
             surfaces: Surfaces::default(),
             uses_item_context: false,
             is_action: false,
-            parent_form: None,
+            action: None,
+            default_triggers: None,
             upload: None,
             after_state_updated: None,
             authorized: None,
             hidden: Prop::fixed(false),
             disabled: Prop::fixed(false),
             validators: Validators::default(),
+            item_schema_validator: ItemSchemaValidator::default(),
         }
     }
 
@@ -697,15 +788,45 @@ impl CustomComponent {
         self
     }
 
+    /// Checks the immediate child count of each item that [`Self::display_items`] renders,
+    /// including hidden children, as Laravel PHP's `validateItemSchema()` does. A fixed schema is
+    /// checked without props at startup. Rendering supplies the component's resolved props,
+    /// once for a fixed schema or for each item's schema from a callback.
+    #[must_use]
+    pub fn validate_item_schema_using(
+        mut self,
+        validate: impl Fn(usize, Option<&Map<String, Value>>) -> laravel::Result<()>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        self.item_schema_validator = ItemSchemaValidator(Some(Arc::new(validate)));
+        self
+    }
+
+    pub(crate) fn validate_item_schema(
+        &self,
+        count: usize,
+        props: Option<&Map<String, Value>>,
+    ) -> laravel::Result<()> {
+        match &self.item_schema_validator.0 {
+            Some(validate) => validate(count, props),
+            None => Ok(()),
+        }
+    }
+
     /// Runs every check that `validate_using()` added.
     pub(crate) fn validate(&self) -> Result<(), Vec<String>> {
-        let problems: Vec<String> = self
+        #[cfg_attr(not(feature = "database"), expect(unused_mut))]
+        let mut problems: Vec<String> = self
             .validators
             .0
             .iter()
             .filter_map(|validate| validate(self).err())
             .flatten()
             .collect();
+        #[cfg(feature = "database")]
+        problems.extend(self.relationship_binding.problems(None));
         if problems.is_empty() {
             Ok(())
         } else {
@@ -772,6 +893,21 @@ impl CustomComponent {
         self
     }
 
+    /// Gives the actions directly inside it the trigger `action`, and the action groups
+    /// directly inside it `group`, unless they set their own.
+    pub(crate) fn default_triggers(mut self, action: Trigger, group: Trigger) -> Self {
+        self.default_triggers = Some(Box::new((action, group)));
+        self
+    }
+
+    pub(crate) fn small_action_triggers(self, name: &str) -> Self {
+        let action = match name {
+            "prefixActions" | "suffixActions" => IconButton::new().size(crate::Size::Small).into(),
+            _ => Link::new().size(crate::Size::Small).into(),
+        };
+        self.default_triggers(action, IconButton::new().size(crate::Size::Small).into())
+    }
+
     pub(crate) fn with_action_behavior(mut self) -> Self {
         self.is_action = true;
         self.with_item_context()
@@ -801,11 +937,27 @@ impl CustomComponent {
     /// Connects this component's state path and descendants to an owned singular relationship.
     #[cfg(feature = "database")]
     #[must_use]
-    pub fn relationship<M: laravel::model::Model, N: laravel::model::Model>(
+    pub fn relationship<M, N, R>(mut self, relation: R) -> Self
+    where
+        M: laravel::model::Model,
+        N: laravel::model::Model,
+        R: laravel::model::Relation<M, Related = N> + Fn(&M) -> laravel::db::Builder<N>,
+    {
+        self.relationship_binding.relation(relation, false);
+        self.relationship = self.relationship_binding.subject(None);
+        self
+    }
+
+    /// Adds child checks, server values, hooks or a custom save to the component's
+    /// relationship. It may come before or after [`CustomComponent::relationship`].
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn relationship_persistence<N: laravel::model::Model>(
         mut self,
-        relationship: impl Into<crate::persistence::Relationship<M, N>>,
+        persistence: crate::persistence::ModelPersistence<N>,
     ) -> Self {
-        self.relationship = Some(relationship.into().into_subject(false));
+        self.relationship_binding.persistence(persistence);
+        self.relationship = self.relationship_binding.subject(None);
         self
     }
 
@@ -922,7 +1074,7 @@ impl CustomComponent {
         self
     }
 
-    /// Replaces the span in the parent schema with a number for [`Breakpoint::Lg`]
+    /// Updates the span in the parent schema with a number for [`Breakpoint::Lg`]
     /// or an array of `(Breakpoint, Span)` pairs.
     ///
     /// # Panics
@@ -930,11 +1082,11 @@ impl CustomComponent {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
-        self.column_span = span.into();
+        self.column_span.merge(span.into());
         self
     }
 
-    /// Spans the whole row at every width.
+    /// Spans the whole row by default, retaining larger breakpoints.
     #[must_use]
     pub fn column_span_full(self) -> Self {
         self.column_span([(Breakpoint::Default, Span::Full)])
@@ -1042,6 +1194,13 @@ impl CustomComponent {
         self
     }
 
+    /// Removes all hooks added to this component with `after_state_updated()`.
+    #[must_use]
+    pub fn clear_after_state_updated_hooks(mut self) -> Self {
+        self.after_state_updated = None;
+        self
+    }
+
     /// Sets the components inside this one: an array, a vector, a tuple of up to 16 components of
     /// different types, a [`Schema`], or a closure that returns `Vec<Component>` or [`Schema`] from the
     /// [`Context`] each time the form renders, submits or runs a method, such as different fields for
@@ -1077,7 +1236,9 @@ impl CustomComponent {
     /// Panics for a zero count or an empty array.
     #[must_use]
     pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.columns = Some(columns.into().checked());
+        self.columns
+            .get_or_insert_default()
+            .merge_columns(columns.into());
         self
     }
 
@@ -1107,11 +1268,22 @@ impl CustomComponent {
     /// digits, underscores or hyphens.
     #[must_use]
     pub fn slot<Kind>(
-        mut self,
+        self,
         name: impl Into<String>,
         components: impl Into<ComponentSchema<Kind>>,
     ) -> Self {
-        let name = name.into();
+        self.with_slot(&name.into(), components.into().0, false)
+    }
+
+    pub(crate) fn small_slot<Kind>(
+        self,
+        name: &str,
+        components: impl Into<ComponentSchema<Kind>>,
+    ) -> Self {
+        self.with_slot(name, components.into().0, true)
+    }
+
+    fn with_slot(mut self, name: &str, components: Prop<Schema>, small: bool) -> Self {
         assert!(
             name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
                 && name
@@ -1121,19 +1293,44 @@ impl CustomComponent {
                         || character == b'-'),
             "invalid slot name"
         );
+        if matches!(self.kind.as_str(), "text-entry" | "repeatable-entry") {
+            assert!(
+                matches!(
+                    name,
+                    "aboveLabel"
+                        | "belowLabel"
+                        | "beforeLabel"
+                        | "afterLabel"
+                        | "aboveContent"
+                        | "belowContent"
+                        | "beforeContent"
+                        | "afterContent"
+                ) || (self.kind == "text-entry"
+                    && matches!(name, "prefixActions" | "suffixActions")),
+                "unsupported slot [{name}] on [{}]",
+                self.kind
+            );
+        }
         let mut slot = CustomComponent::new("slot", serde_json::json!({ "slot": name }))
-            .key(&name)
-            .state_path(&name);
-        slot.schema = components.into().0;
-        let component = slot.into();
+            .key(name)
+            .state_path(name);
+        if small {
+            slot = slot.small_action_triggers(name);
+        }
+        slot.schema = components;
         if let Some(existing) = self
             .slots
             .iter_mut()
-            .find(|component| matches!(&*component.0, Inner::Node(node) if node.key.as_deref() == Some(&name)))
+            .find(|component| matches!(&*component.0, Inner::Node(node) if node.key.as_deref() == Some(name)))
         {
-            *existing = component;
+            if small && matches!(name, "prefixActions" | "suffixActions")
+                && let Inner::Node(previous) = &*existing.0
+            {
+                slot.schema = hint::action_schema(&[previous.schema.clone(), slot.schema]);
+            }
+            *existing = slot.into();
         } else {
-            self.slots.push(component);
+            self.slots.push(slot.into());
         }
         self
     }

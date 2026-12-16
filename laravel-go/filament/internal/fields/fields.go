@@ -12,3 +12,17 @@ var SiblingRepeaterItemStates func(ctx context.Context, field any) map[string]an
 // DistinctWhen adds field's distinct rule, which applies while condition, a
 // filament.Prop[bool], holds. Package filament sets it.
 var DistinctWhen func(field any, condition any)
+
+// CollectionActionUsing binds configure to the built-in button of operation on
+// collection, a field embedding filament.CollectionBase, or restores the
+// default with a nil configure. label is a *filament.Prop[string] for add and
+// addBetween, newAction makes the button's action, and configure returns a
+// replacement component, or nil to keep the action. Package filament sets it.
+var CollectionActionUsing func(collection any, operation string, label any, newAction func() any, configure func(ctx context.Context, action any) (any, error))
+
+// CollectionGuards gives collection, a field embedding
+// filament.CollectionBase, the checks its own methods make before deleting an
+// item, in the item's *filament.Context, and reordering items, in the
+// collection's, so saving its relationship applies them to the submitted
+// items. Package filament sets it.
+var CollectionGuards func(collection any, canDeleteItem func(itemContext context.Context) (bool, error), canReorderItems func(ctx context.Context) (bool, error))

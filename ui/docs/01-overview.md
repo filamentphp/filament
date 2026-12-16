@@ -24,26 +24,20 @@ The `@filament-hq/ui` package has these entry points:
 
 The React entry points import no CSS. Panel pages load their [theme](themes) instead.
 
-## Configuring the Vite plugin
+## Installing the frontend
 
-The `@filament-hq/ui-vite-plugin` package copies Filament's React components and styles into `node_modules/@filament-hq/ui`. Add it to your Vite configuration, with `path` set to the `ui` directory of your Filament checkout, relative to the Vite root:
+From your application's root, install the Vite plugin from the Filament checkout beside your application, along with its dependencies:
 
-```ts
-import filament from '@filament-hq/ui-vite-plugin'
-import { defineConfig } from 'vite'
-
-export default defineConfig({
-    plugins: [filament({ path: '../filament/ui' })],
-})
+```bash
+npm install --save-dev file:../filament/ui/vite-plugin
+npm install --save-dev @tailwindcss/node@^4.1.0 tailwindcss@^4.1.0
+npm install --save-exact @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
+npm install dompurify@^3.5.1 marked@^18.4.2
 ```
-
-The plugin compiles Filament's CSS with its own Tailwind compiler. If your own CSS uses Tailwind, configure `@tailwindcss/vite` separately. See [controlling the cascade](themes#controlling-the-cascade) when combining the stylesheets.
-
-`@filament-hq/ui` lists React, Inertia, UI SDK and Tailwind CSS as peer dependencies. Your app installs them, and the plugin fails with the `npm install` command to run when the installed versions don't match.
 
 ### Copying the package on install
 
-Run the `filament-ui` command after `npm install` so the copy exists before you check types or start Vite. Pass it the same `path` as the plugin:
+Add the plugin's `filament-ui` command to the `postinstall` script in `package.json`. It copies Filament's React components into `node_modules/@filament-hq/ui` after each installation:
 
 ```json
 {
@@ -53,7 +47,34 @@ Run the `filament-ui` command after `npm install` so the copy exists before you 
 }
 ```
 
-Set `path` in every app. The Rust crate and Go module don't include the `ui` directory yet, and the plugin doesn't look in Composer packages.
+Run `npm install` after adding the script. If your dependencies don't match Filament's requirements, the plugin prints the command that fixes them.
+
+## Configuring the Vite plugin
+
+Add `filament()` to your `vite.config.ts`, with the same `path` you passed to `filament-ui`, relative to the Vite root. Keep every application stylesheet your root view requests in `input` so Vite includes it in the production manifest:
+
+```ts
+import filament from '@filament-hq/ui-vite-plugin'
+import inertia from '@inertiajs/vite'
+import react from '@vitejs/plugin-react'
+import laravel from 'laravel-vite-plugin'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+    plugins: [
+        filament({ path: '../filament/ui' }),
+        laravel({
+            input: ['resources/css/app.css', 'resources/js/app.tsx'],
+        }),
+        inertia(),
+        react(),
+    ],
+})
+```
+
+The plugin compiles Filament's CSS and adds the default theme to the build. If your own CSS uses Tailwind, keep your Tailwind plugin too.
+
+Keep application stylesheets out of your JavaScript imports so they don't load on panel pages. In `resources/js/app.tsx`, [wrap your Inertia page resolver](pages-and-schemas#resolving-filaments-pages) with `createPageResolver()`.
 
 ### Copying Filament packages
 

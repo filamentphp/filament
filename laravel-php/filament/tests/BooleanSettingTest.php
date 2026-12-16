@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Actions\Action;
+use Filament\Actions\ActionTrigger;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
@@ -17,7 +18,9 @@ use Illuminate\Http\Request;
  * @var array<string, string>
  */
 const UNEXERCISED_BOOLEAN_SETTINGS = [
+    ActionTrigger::class . '::relationship' => 'Actions and action groups reject relationships before evaluating their conditions.',
     Field::class . '::relationship' => 'A field rejects any relationship condition, so its condition never holds an expression.',
+    Form::class . '::relationship' => 'A form rejects any relationship, which goes on a layout inside it.',
 ];
 
 function isUnexercisedBooleanSetting(string $class, string $method): bool
@@ -103,6 +106,7 @@ function placeholderArgument(ReflectionParameter $parameter): mixed
         in_array('bool', $names, true) => true,
         in_array('int', $names, true) => 1,
         in_array('array', $names, true) => [],
+        in_array(Action::class, $names, true) => Action::make('probe'),
         default => throw new LogicException("No placeholder for [{$parameter->getDeclaringClass()?->getName()}::{$parameter->getDeclaringFunction()->getName()}()] parameter [\${$parameter->getName()}]."),
     };
 }
@@ -207,7 +211,7 @@ it('rejects an expression that returns a non-boolean in a dormant branch', funct
 it('finds the boolean settings it guards', function (): void {
     expect(booleanSettings())
         ->toHaveKey('Filament\Schemas\Components\Section::aside($condition)')
-        ->toHaveKey('Filament\Actions\Modal::stickyHeader($condition)')
+        ->toHaveKey('Filament\Schemas\Components\Modal::stickyHeader($condition)')
         ->toHaveKey('Filament\Forms\Components\TextInput::required($condition)')
         ->toHaveKey('Filament\Schemas\Components\Section::collapsible($condition)')
         ->not->toHaveKey('Filament\Forms\Components\TextInput::autocomplete($autocomplete)');

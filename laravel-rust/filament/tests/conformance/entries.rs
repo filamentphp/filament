@@ -23,6 +23,12 @@ pub(super) fn page() -> Page {
                 })
                 .label(when(state("city").is("York"), "Office", "Location"))
                 .into(),
+            TextEntry::new("authors")
+                .state(json!(["Ada", "Grace"]))
+                .bulleted(state("city").is("York"))
+                .limit_list(1)
+                .expandable_limited_list(true)
+                .into(),
             preview().into(),
         ],
         Arc::clone(&received),
@@ -202,6 +208,7 @@ pub(super) fn repeatable() -> Page {
     let teams = RepeatableEntry::new("account.teams")
         .grid(2)
         .columns(2)
+        .above_label([Text::new("Our teams")])
         .schema((
             TextEntry::new("name"),
             RepeatableEntry::new("members")
@@ -214,6 +221,7 @@ pub(super) fn repeatable() -> Page {
         .schema(
             Schema::new((
                 Repeater::new("teams")
+                    .default_items(0)
                     .label(when(state("teams").is_filled(), "Teams", "Groups"))
                     .partially_render_after_state_updated(true)
                     .table([TableColumn::new("Team").mark_as_required(true)])
@@ -228,7 +236,9 @@ pub(super) fn repeatable() -> Page {
 
     let conditional = Form::new("conditional").schema(
         Schema::new((
-            Repeater::new("teams").schema([TextInput::new("name")]),
+            Repeater::new("teams")
+                .default_items(0)
+                .schema([TextInput::new("name")]),
             Section::new("Directory").schema(|context: Context| async move {
                 if context
                     .get("teams")
@@ -252,21 +262,33 @@ pub(super) fn repeatable() -> Page {
         TextInput::new("owner")
             .disabled(true)
             .label(|_: Context| async { Ok("Owner".to_owned()) }),
-        Repeater::new("contacts").schema([TextInput::new("name").default("New")]),
-        Repeater::new("codes").schema([
+        Repeater::new("contacts")
+            .default_items(0)
+            .schema([TextInput::new("name").default("New")]),
+        Repeater::new("codes").default_items(0).schema([
             TextInput::new("code").default(|_: Context| async { Ok("Generated".to_owned()) })
         ]),
-        Repeater::new("records").record_identity(true),
-        Repeater::new("approvals").deletable(|_: Context| async { Ok(true) }),
-        Repeater::new("steps").reorderable(|_: Context| async { Ok(true) }),
+        Repeater::new("records")
+            .default_items(0)
+            .record_identity(true),
+        Repeater::new("approvals")
+            .default_items(0)
+            .deletable(|_: Context| async { Ok(true) }),
+        Repeater::new("steps")
+            .default_items(0)
+            .reorderable(|_: Context| async { Ok(true) }),
     ));
 
     let pinned = Form::new("pinned")
         .fill_using(|_| async { Ok(json!({"contacts": [{"name": "Ada"}]})) })
         .schema(
             Schema::new((
-                Repeater::new("contacts").schema([TextInput::new("name")]),
-                Repeater::new("teams").schema([TextInput::new("title")]),
+                Repeater::new("contacts")
+                    .default_items(0)
+                    .schema([TextInput::new("name")]),
+                Repeater::new("teams")
+                    .default_items(0)
+                    .schema([TextInput::new("title")]),
                 RepeatableEntry::new("teams").schema([TextEntry::new("/contacts.0.name")]),
             ))
             .from_state(true),

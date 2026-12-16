@@ -1,0 +1,169 @@
+{
+    "description": "Section label slots follow the label in its own scope. Blank labels hide fields, preserve hidden submission opt-ins and leave other slots alone.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/section-labels",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "mode": "",
+                                            "aboveContent.other": "",
+                                            "shipping.afterLabel.street": "",
+                                            "afterLabel.code": ""
+                                        }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "labels.expression",
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "hiddenWhen": {
+                                                        "not": {
+                                                            "filled": {
+                                                                "if": [
+                                                                    {
+                                                                        "eq": [
+                                                                            {
+                                                                                "state": "mode"
+                                                                            },
+                                                                            {
+                                                                                "value": "show"
+                                                                            }
+                                                                        ]
+                                                                    },
+                                                                    {
+                                                                        "value": "Address"
+                                                                    },
+                                                                    {
+                                                                        "value": " "
+                                                                    }
+                                                                ]
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        "$any",
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-labels",
+                "json": {
+                    "component": "labels",
+                    "method": "submit",
+                    "state": { "mode": "hide" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "aboveContent.other": "$any",
+                        "afterLabel.code": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-labels",
+                "json": {
+                    "component": "labels",
+                    "method": "submit",
+                    "state": {
+                        "mode": "show",
+                        "aboveContent.other": "Set",
+                        "afterLabel.code": "A"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "details.beforeLabel.name": "$any",
+                        "shipping.afterLabel.street": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-labels",
+                "json": {
+                    "component": "labels",
+                    "method": "submit",
+                    "state": {
+                        "mode": "hide",
+                        "aboveContent.other": "Set",
+                        "afterLabel.code": "A",
+                        "beforeLabel.kept": "Changed",
+                        "afterLabel.missing": "Ignored",
+                        "details.beforeLabel.name": "Previous",
+                        "shipping.afterLabel.street": "Previous"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "key": "labels.received",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "aboveContent.other: \"Set\", afterLabel.code: \"A\", beforeLabel.kept: \"Server\", mode: \"hide\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

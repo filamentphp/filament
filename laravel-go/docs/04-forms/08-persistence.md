@@ -4,7 +4,7 @@ title: Model persistence
 
 ## Introduction
 
-Use `Persistence()` to load and save Laravel Go model attributes from your fields and owned relationships. The `filament.NewModelPersistence()` type parameter names its model: without a record, the form creates one, and an existing record from the form's `Subject()` is updated. Each form saves independently, even when two forms use the same model. Use a [subject](subjects) with manual handlers for plain Go values.
+You may load and save Laravel Go model attributes from your fields and owned relationships using the `Persistence()` method. The `filament.NewModelPersistence()` type parameter names its model: without a record, the form creates one, and an existing record from the form's `Subject()` is updated. For plain Go values, use a [subject](subjects) with your own handlers.
 
 ```go
 import (
@@ -17,11 +17,7 @@ import (
 	"app/models"
 )
 
-type User struct {
-	ID int64
-}
-
-func ManagePosts(ctx context.Context, user *User) error {
+func ManagePosts(ctx context.Context, user *models.User) error {
 	// Check the user's permission...
 	return auth.Allow(false)
 }
@@ -37,7 +33,7 @@ forms.NewForm("post").
 	})
 ```
 
-The root persistence requires `AuthorizeUsing()`. It grants access by returning `nil`, and denies it by returning an error, such as `auth.Authorize()`'s. Filament doesn't call your policies itself. The `filament.PersistenceOperation` is `PersistenceOperationRead` when loading, and `PersistenceOperationCreate`, `PersistenceOperationUpdate` or `PersistenceOperationDelete` for each record a submission changes. Root permission covers the record's owned relationships too.
+The root persistence requires `AuthorizeUsing()`, which grants access by returning `nil`, and covers the record's owned relationships too. The `filament.PersistenceOperation` is `PersistenceOperationRead` when loading, and `PersistenceOperationCreate`, `PersistenceOperationUpdate` or `PersistenceOperationDelete` for each record a submission changes.
 
 Persistence fills and submits the form, so you can't combine it with the form's `FillUsing()` or `SubmitUsing()`.
 
@@ -72,11 +68,11 @@ forms.NewForm("post").
 		AuthorizeUsing(models.AuthorizePost))
 ```
 
-Open this page with a query such as `/admin/posts?post=123`. The lookup and read authorization run on each request, and a missing or denied record keeps its status instead of becoming a creation form. Callbacks read the record with `ctx.Subject[models.Post]()`, which is `nil` when creating.
+Open this page with a query such as `/admin/posts?post=123`. A missing or denied record keeps its status. Callbacks read the record with `ctx.Subject[models.Post]()`, which is `nil` when creating.
 
 ## Mapping allowed attributes
 
-Each field reads and writes the attribute with its name. Use `Attribute()` when they differ, such as `forms.NewTextInput("headline").Attribute("title")`. A section's `StatePath()` nests the form's state without changing the attribute. Filament writes only mapped fields, never the whole submitted state.
+Each field reads and writes the attribute with its name. Use `Attribute()` when they differ, such as `forms.NewTextInput("headline").Attribute("title")`. A section's `StatePath()` doesn't change the attribute, and Filament writes only mapped fields.
 
 When a schema callback adds a field, the field starts with the record's stored value, or its default for a new record. Use `Submitted(false)` to load a field without writing it.
 
@@ -90,10 +86,12 @@ import (
 )
 
 filament.NewModelPersistence[models.Post]().
-	Value("user_id", func(ctx *filament.Context) (any, error) {
+	Value("user_id", func(ctx *filament.Context) (int64, error) {
 		return models.CurrentUser(ctx).ID, nil
 	})
 ```
+
+When the server value matches the model field's type, Filament assigns it directly. This lets you use values such as `crypt.Encrypted[string]` that can't be encoded as JSON.
 
 <DynamicSetting language="go" methods="Value()" expressions="server" />
 
@@ -117,16 +115,18 @@ forms.NewRepeater("comments").
 	})
 ```
 
-For a has-one relationship, call `Relationship[models.Post, models.PostMetadata]("Metadata")` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name, such as `metadata`.
+For a has-one relationship, call `Relationship[models.Post, models.PostMetadata]("Metadata")` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name, such as `metadata`. A form has no `Relationship()` of its own: it starts a fresh state boundary, so put the relationship on a section inside it.
 
 The relationship must be a `has_one` or `has_many` field declared with the `model` tag on the owning model. The form around it needs root persistence, or the relationship only gives callbacks the related records without saving them.
 
 > [!WARNING]
 > Submitting an empty repeater deletes all its records.
 
+Permission to save the main record covers the relationship. Each item holds its record's key in `_record`, which is untrusted input, so Filament looks it up through the relationship. If a hook switches an item to a different record, replace the whole item, since changing only `_record` could save its other values to the wrong record.
+
 ### Authorizing related records
 
-You may add authorization for the related records by passing a `filament.ModelPersistence` to `Relationship()`. It can only restrict what the root's authorization allows:
+You may add authorization for the related records by passing a `ModelPersistence` to `RelationshipPersistence()`. It can only restrict what the root's authorization allows:
 
 ```go
 import (
@@ -137,14 +137,12 @@ import (
 )
 
 forms.NewRepeater("comments").
-	Relationship[models.Post](
-		"Comments",
-		filament.NewModelPersistence[models.Comment]().
-			AuthorizeUsing(models.AuthorizeComment),
-	)
+	Relationship[models.Post, models.Comment]("Comments").
+	RelationshipPersistence(filament.NewModelPersistence[models.Comment]().
+		AuthorizeUsing(models.AuthorizeComment))
 ```
 
-The same value accepts `Value()` and `SaveUsing()` for the related records. It can't use `AfterSave()`.
+The same `ModelPersistence` accepts `Value()` and `SaveUsing()` for the related records, but not `AfterSave()`.
 
 ### Making a singular relationship optional
 
@@ -181,7 +179,7 @@ Each deletion is authorized first. Use `Submitted(false)` on a repeater to show 
 
 ### Saving related row order
 
-You may save the order of a repeater's records to an integer column using the repeater's [`OrderColumn()`](repeater#reordering-items-in-a-relationship) method:
+You may save the order of a repeater's records to an integer column using the repeater's `OrderColumn()` method:
 
 ```go
 import (
@@ -199,7 +197,261 @@ forms.NewRepeater("comments").
 	})
 ```
 
-Filament writes positions from `1` in the submitted order, and loads the records in that order. Without an order column, records load by primary key and reordering isn't saved.
+Filament writes positions from `1` in the submitted order, and loads the records in that order. Without an order column, records load in the order of the relationship's query, then by primary key, and reordering isn't saved.
+
+When saving a relationship, Filament checks `Deletable()` against each removed item's stored data. With an `OrderColumn()`, it also rejects changes to the relative order of saved items when `Reorderable()` returns `false`.
+
+### Editing pivot records
+
+The repeater saves its items to the related model, not to the pivot table, so it can't use a `belongs_to_many` relationship. To edit each row of a pivot table as an item, use a `has_many` relationship to a pivot model, such as an `OrderProducts` relationship on an `Order` model.
+
+The pivot model needs its own primary key column, such as `ID`, so Filament can tell which rows to create, update and delete.
+
+Then use that relationship with the repeater:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+forms.NewRepeater("order_products").
+	Relationship[models.Order, models.OrderProduct]("OrderProducts").
+	Schema([]filament.Component{
+		forms.NewTextInput("product_id").
+			Integer().
+			Required(true),
+		forms.NewTextInput("quantity").
+			Integer().
+			Required(true),
+	})
+```
+
+### Mutating related item data before filling the field
+
+You may mutate the data for a related item before it is filled into the field using the `MutateDataBeforeFillUsing()` method. It receives the item's data and returns the modified map:
+
+```go
+import (
+	"strings"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+forms.NewRepeater("comments").
+	Relationship[models.Post, models.Comment]("Comments").
+	RelationshipPersistence(filament.NewModelPersistence[models.Comment]().
+		MutateDataBeforeFillUsing(func(ctx *filament.Context, data map[string]any) (map[string]any, error) {
+			body, _ := data["body"].(string)
+			data["body"] = strings.TrimSpace(body)
+
+			return data, nil
+		})).
+	Schema([]filament.Component{
+		// ...
+	})
+```
+
+### Mutating related item data before creating
+
+You may mutate the data for a new related item before it is created using the `MutateDataBeforeCreateUsing()` method. It receives the item's data and returns the modified map:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+forms.NewRepeater("comments").
+	Relationship[models.Post, models.Comment]("Comments").
+	RelationshipPersistence(filament.NewModelPersistence[models.Comment]().
+		MutateDataBeforeCreateUsing(func(ctx *filament.Context, data map[string]any) (map[string]any, error) {
+			data["body"] = "New: " + ctx.String("body")
+
+			return data, nil
+		})).
+	Schema([]filament.Component{
+		// ...
+	})
+```
+
+Only mapped attributes are written, so use [`Value()`](#mapping-allowed-attributes) for a server-controlled column, such as the current user's ID.
+
+### Mutating related item data before saving
+
+You may mutate the data for an existing related item before it is saved using the `MutateDataBeforeSaveUsing()` method. It receives the item's data and returns the modified map:
+
+```go
+import (
+	"strings"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+forms.NewRepeater("comments").
+	Relationship[models.Post, models.Comment]("Comments").
+	RelationshipPersistence(filament.NewModelPersistence[models.Comment]().
+		MutateDataBeforeSaveUsing(func(ctx *filament.Context, data map[string]any) (map[string]any, error) {
+			body, _ := data["body"].(string)
+			data["body"] = strings.TrimSpace(body)
+
+			return data, nil
+		})).
+	Schema([]filament.Component{
+		// ...
+	})
+```
+
+These callbacks run after authorization, before the attributes are written or [`SaveUsing()`](#replacing-the-native-write) runs.
+
+### Running code after creating a related item
+
+You may run code after a new related item is created using the `AfterCreate()` method. It receives the data that created the record and the record:
+
+```go
+import (
+	"log/slog"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+forms.NewRepeater("comments").
+	Relationship[models.Post, models.Comment]("Comments").
+	RelationshipPersistence(filament.NewModelPersistence[models.Comment]().
+		AfterCreate(func(ctx *filament.Context, data map[string]any, comment *models.Comment) error {
+			slog.InfoContext(ctx, "Created a comment.", "id", comment.ID)
+
+			return nil
+		})).
+	Schema([]filament.Component{
+		// ...
+	})
+```
+
+`AfterCreate()`, `AfterUpdate()` and `AfterDelete()` run once the save's transaction commits, like [`AfterSave()`](#continuing-after-a-save).
+
+### Running code after updating a related item
+
+You may run code after an existing related item is updated using the `AfterUpdate()` method. It receives the data that updated the record and the record:
+
+```go
+import (
+	"log/slog"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+forms.NewRepeater("comments").
+	Relationship[models.Post, models.Comment]("Comments").
+	RelationshipPersistence(filament.NewModelPersistence[models.Comment]().
+		AfterUpdate(func(ctx *filament.Context, data map[string]any, comment *models.Comment) error {
+			slog.InfoContext(ctx, "Updated a comment.", "id", comment.ID)
+
+			return nil
+		})).
+	Schema([]filament.Component{
+		// ...
+	})
+```
+
+### Running code after deleting a related item
+
+You may run code after a related item is deleted using the `AfterDelete()` method. It receives the deleted record, whose fields you can still read:
+
+```go
+import (
+	"log/slog"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+forms.NewRepeater("comments").
+	Relationship[models.Post, models.Comment]("Comments").
+	RelationshipPersistence(filament.NewModelPersistence[models.Comment]().
+		AfterDelete(func(ctx *filament.Context, comment *models.Comment) error {
+			slog.InfoContext(ctx, "Deleted a comment.", "id", comment.ID)
+
+			return nil
+		})).
+	Schema([]filament.Component{
+		// ...
+	})
+```
+
+### Modifying the related records query
+
+You may limit which related records the repeater loads using the `ModifyQueryUsing()` method. It receives the relationship query and returns the query to use:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+forms.NewRepeater("pinned_comments").
+	Relationship[models.Post, models.Comment]("Comments").
+	RelationshipPersistence(filament.NewModelPersistence[models.Comment]().
+		ModifyQueryUsing(func(ctx *filament.Context, query *model.Builder[models.Comment]) *model.Builder[models.Comment] {
+			return query.Where("position", "<", 3)
+		})).
+	Schema([]filament.Component{
+		// ...
+	})
+```
+
+Records outside the query are never loaded, selected or deleted by the repeater.
+
+### Modifying related records after retrieval
+
+You may filter or reorder the related records after they are retrieved using the `ModifyRecordsUsing()` method. It receives the records and returns the records to fill the repeater with:
+
+```go
+import (
+	"slices"
+	"strings"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+forms.NewRepeater("comments").
+	Relationship[models.Post, models.Comment]("Comments").
+	RelationshipPersistence(filament.NewModelPersistence[models.Comment]().
+		ModifyRecordsUsing(func(ctx *filament.Context, comments []models.Comment) ([]models.Comment, error) {
+			return slices.DeleteFunc(comments, func(comment models.Comment) bool {
+				return strings.TrimSpace(comment.Body) == ""
+			}), nil
+		})).
+	Schema([]filament.Component{
+		// ...
+	})
+```
+
+Saving only deletes removed items whose records this callback returns, so two repeaters can split one relationship between them.
 
 ### Keeping writes in one transaction
 

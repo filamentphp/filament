@@ -7,7 +7,7 @@ const pages = import.meta.glob<{ default: ResolvedComponent }>('./pages/**/*.tsx
 
 void createInertiaApp({
     resolve: createPageResolver(async (name) => (await pages[`./pages/${name}.tsx`]()).default, {
-        components: { rating: (props: RatingFieldProps) => <RatingField {...props} /> },
+        components: { rating: (props: RatingFieldProps, { slots }) => <RatingField {...props} slots={slots} /> },
     }),
     progress: {
         color: 'var(--primary, var(--primary-500))',

@@ -4,11 +4,10 @@ use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use laravel::db::{self, Builder, IntoExpr};
-use laravel::model::{Column, CreateBuilder, Model, Relation, UpdateBuilder};
+use laravel::model::{Column, CreateBuilder, Model, ModelNotFound, Relation, UpdateBuilder};
 use laravel::validation::InvalidInput;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -16,7 +15,8 @@ use serde_json::{Map, Value};
 
 use super::PersistentForm;
 use crate::forms::{
-    CallbackFuture, FormState, RESOLVE_LIMIT, get_path, set_path, submitted_anyway,
+    CallbackFuture, FormState, ItemPermissions, RESOLVE_LIMIT, get_path, join, set_path,
+    submitted_anyway,
 };
 use crate::infolists::EntryScope;
 use crate::props::Prop;
@@ -29,60 +29,131 @@ type ReadCheck = dyn Fn(Context) -> CallbackFuture<()> + Send + Sync;
 type AfterSave = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 type Save<M> = Arc<dyn Fn(Context, Value) -> CallbackFuture<M> + Send + Sync>;
 type LoadRelated<M> = Arc<dyn Fn(Context, M) -> CallbackFuture<Value> + Send + Sync>;
-type SaveRelated<M> = Arc<dyn Fn(Context, M, Value) -> CallbackFuture<()> + Send + Sync>;
+type PrepareRelated<M> =
+    Arc<dyn Fn(Context, M, Value) -> CallbackFuture<CallbackFuture<()>> + Send + Sync>;
 type RemoveRelated<M> = Arc<dyn Fn(Context, M) -> CallbackFuture<()> + Send + Sync>;
 type Check = Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>;
+type AfterWrite = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
+type MutateData =
+    Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Map<String, Value>> + Send + Sync>;
+type ModifyQuery<M> = Arc<dyn Fn(Builder<M>) -> Builder<M> + Send + Sync>;
+type ModifyRecords<M> = Arc<dyn Fn(Vec<M>) -> Vec<M> + Send + Sync>;
 
-/// An owned native relationship with optional additional persistence rules.
-#[derive(Clone)]
-pub struct Relationship<M: Model, N: Model> {
-    bind: Arc<dyn Fn(ModelPersistence<N>, bool) -> RelationshipSubject + Send + Sync>,
-    persistence: ModelPersistence<N>,
-    parent: PhantomData<fn(M)>,
+/// A component's owned native relationship and the [`ModelPersistence`] that
+/// `relationship_persistence()` gives it, in either order. Both keep their model types
+/// erased, so a persistence for another model than the related one is a startup problem.
+#[derive(Clone, Default)]
+pub(crate) struct RelationshipBinding(Option<Arc<Binding>>);
+
+/// Behind one pointer, since every layout component holds a [`RelationshipBinding`].
+#[derive(Clone, Default)]
+struct Binding {
+    bind: Option<Arc<BindRelationship>>,
+    persistence: Option<ErasedPersistence>,
 }
 
-impl<M: Model, N: Model> Relationship<M, N> {
-    /// Infers the related model from the native relationship.
-    #[must_use]
-    pub fn new<R>(relation: R) -> Self
+type BindRelationship = dyn Fn(Option<&OrderColumn>, Option<&ErasedPersistence>) -> (RelationshipSubject, Option<String>)
+    + Send
+    + Sync;
+
+/// A `ModelPersistence` of some model, with the model's name for problems.
+#[derive(Clone)]
+struct ErasedPersistence(Arc<dyn Any + Send + Sync>, &'static str);
+
+impl RelationshipBinding {
+    /// Sets the native relationship, a collection's or a singular one's.
+    pub(crate) fn relation<M: Model, N: Model, R>(&mut self, relation: R, collection: bool)
     where
         R: Relation<M, Related = N> + Fn(&M) -> Builder<N>,
     {
-        Self {
-            bind: Arc::new(move |persistence, collection| {
-                RelationshipSubject::new(relation, persistence, collection)
-            }),
-            persistence: ModelPersistence::new(),
-            parent: PhantomData,
+        Arc::make_mut(self.0.get_or_insert_default()).bind = Some(Arc::new(
+            move |order, persistence| {
+                let (mut persistence, problem) = match persistence {
+                    None => (ModelPersistence::<N>::new(), None),
+                    Some(ErasedPersistence(persistence, model)) => {
+                        match persistence.downcast_ref::<ModelPersistence<N>>() {
+                            Some(persistence) => (persistence.clone(), None),
+                            None => (
+                                ModelPersistence::new(),
+                                Some(format!(
+                                    "its relationship_persistence() is for the {model} model, but the relationship's related model is {}",
+                                    short_type_name::<N>()
+                                )),
+                            ),
+                        }
+                    }
+                };
+                // A filtered-out record would leave a singular relationship looking empty, so
+                // saving would add a second record.
+                let problem = problem.or_else(|| {
+                    (!collection
+                        && (persistence.modify_query.is_some()
+                            || persistence.modify_records.is_some()))
+                    .then(|| {
+                        "a singular relationship doesn't support modify_query_using() or modify_records_using()".to_owned()
+                    })
+                });
+                persistence.order_column = order
+                    .and_then(|order| order.0.downcast_ref::<Arc<dyn Attribute<N>>>().cloned());
+                let problem = problem.or_else(|| {
+                    (order.is_some() && persistence.order_column.is_none()).then(|| {
+                        "order_column() needs a column of the relationship's related model"
+                            .to_owned()
+                    })
+                });
+                (
+                    RelationshipSubject::new(relation, persistence, collection),
+                    problem,
+                )
+            },
+        ));
+    }
+
+    /// Adds child checks, server values, hooks or a custom save to the relationship.
+    pub(crate) fn persistence<N: Model>(&mut self, persistence: ModelPersistence<N>) {
+        Arc::make_mut(self.0.get_or_insert_default()).persistence = Some(ErasedPersistence(
+            Arc::new(persistence),
+            short_type_name::<N>(),
+        ));
+    }
+
+    /// The bound relationship, with `order` as its persistence's order column, or `None`
+    /// without a relationship.
+    pub(crate) fn subject(&self, order: Option<&OrderColumn>) -> Option<Arc<RelationshipSubject>> {
+        let binding = self.0.as_deref()?;
+        let bind = binding.bind.as_ref()?;
+        Some(Arc::new(bind(order, binding.persistence.as_ref()).0))
+    }
+
+    /// Problems with the persistence or order column for this relationship.
+    pub(crate) fn problems(&self, order: Option<&OrderColumn>) -> Vec<String> {
+        let Some(binding) = self.0.as_deref() else {
+            return Vec::new();
+        };
+        match (&binding.bind, &binding.persistence) {
+            (None, Some(_)) => {
+                vec!["it has relationship_persistence() without relationship()".to_owned()]
+            }
+            (Some(bind), persistence) if persistence.is_some() || order.is_some() => {
+                bind(order, persistence.as_ref()).1.into_iter().collect()
+            }
+            _ => Vec::new(),
         }
     }
+}
 
-    /// Adds child checks, server values or a custom save without replacing the root gate.
-    #[must_use]
-    pub fn persistence(mut self, persistence: ModelPersistence<N>) -> Self {
-        self.persistence = persistence;
-        self
+impl fmt::Debug for RelationshipBinding {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RelationshipBinding")
+            .finish_non_exhaustive()
     }
+}
 
-    pub(crate) fn into_subject(self, collection: bool) -> Arc<RelationshipSubject> {
-        Arc::new((self.bind)(self.persistence, collection))
-    }
-
-    /// The relationship with `order` as its persistence's order column.
-    ///
-    /// # Panics
-    ///
-    /// Panics when `order` is a column of another model than the related one.
-    pub(crate) fn with_order_column(mut self, order: Option<&OrderColumn>) -> Self {
-        self.persistence.order_column = order.map(|order| {
-            order
-                .0
-                .downcast_ref::<Arc<dyn Attribute<N>>>()
-                .expect("order_column() needs a column of the relationship's related model")
-                .clone()
-        });
-        self
-    }
+/// The name of the type `T` without its module path, such as `Comment`.
+fn short_type_name<T>() -> &'static str {
+    let name = std::any::type_name::<T>();
+    name.rsplit("::").next().unwrap_or(name)
 }
 
 /// An integer column of a repeater's related model that stores each item's position, which
@@ -114,23 +185,6 @@ impl fmt::Debug for OrderColumn {
     }
 }
 
-impl<M: Model, N: Model, R> From<R> for Relationship<M, N>
-where
-    R: Relation<M, Related = N> + Fn(&M) -> Builder<N>,
-{
-    fn from(relation: R) -> Self {
-        Self::new(relation)
-    }
-}
-
-impl<M: Model, N: Model> fmt::Debug for Relationship<M, N> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("Relationship")
-            .finish_non_exhaustive()
-    }
-}
-
 /// Record access checked by the root or an optional child persistence authorizer.
 /// These operations are not UI modes or application-defined policy abilities.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -155,11 +209,22 @@ pub struct ModelPersistence<M: Model> {
     related: Vec<Related<M>>,
     save: Option<Save<M>>,
     after_save: Option<AfterSave>,
+    after_create: Option<AfterWrite>,
+    after_update: Option<AfterWrite>,
+    after_delete: Option<AfterSave>,
+    mutate_data_before_fill: Option<MutateData>,
+    mutate_data_before_create: Option<MutateData>,
+    mutate_data_before_save: Option<MutateData>,
+    modify_query: Option<ModifyQuery<M>>,
+    modify_records: Option<ModifyRecords<M>>,
     schema: RetainedSchema,
     source: Option<Source>,
     plans: Vec<Plan>,
     order_column: Option<Arc<dyn Attribute<M>>>,
     position: Option<usize>,
+    /// Where this mapping's values are in the submitted form, by position, which its
+    /// relationships' validation errors are keyed under.
+    values_path: String,
     collection: bool,
 }
 
@@ -175,11 +240,20 @@ impl<M: Model> ModelPersistence<M> {
             related: Vec::new(),
             save: None,
             after_save: None,
+            after_create: None,
+            after_update: None,
+            after_delete: None,
+            mutate_data_before_fill: None,
+            mutate_data_before_create: None,
+            mutate_data_before_save: None,
+            modify_query: None,
+            modify_records: None,
             schema: RetainedSchema::fixed(Schema::default()),
             source: None,
             plans: Vec::new(),
             order_column: None,
             position: None,
+            values_path: String::new(),
             collection: false,
         }
     }
@@ -264,57 +338,72 @@ impl<M: Model> ModelPersistence<M> {
                 let mapping = Arc::clone(&load);
                 let context = related_context::<N>(&context, &load_path, None);
                 Box::pin(async move {
-                    let record = relation(&parent).first().await?;
+                    let record = mapping
+                        .loaded(relation(&parent), false)
+                        .await?
+                        .into_iter()
+                        .next();
                     match record {
                         Some(record) => mapping.load(context, record).await.map(Value::Object),
                         None => Ok(Value::Null),
                     }
                 })
             }),
-            save: Arc::new(move |context, parent, value| {
-                let mut mapping = (*mapping).clone();
-                let source = mapping
-                    .source
-                    .as_ref()
-                    .map_or_else(|| context.clone(), |source| source.context(&context));
-                let context = related_context::<N>(&source, &save_path, None);
-                if let Some(source) = &mut mapping.source {
-                    source.container = context.container_levels().to_vec();
-                    source.item = None;
-                }
-                let mapping = Arc::new(mapping);
-                Box::pin(async move {
-                    let query = relation(&parent);
-                    let record = query.first().await?;
-                    match value {
-                        Value::Null => {
-                            if let Some(record) = record {
-                                mapping.delete(context, record).await?;
+            prepare: prepare_related_save(
+                relation,
+                Arc::clone(&mapping),
+                false,
+                move |context, parent, value, records| {
+                    let mut mapping = (*mapping).clone();
+                    let source = mapping
+                        .source
+                        .as_ref()
+                        .map_or_else(|| context.clone(), |source| source.context(&context));
+                    let context = related_context::<N>(&source, &save_path, None);
+                    if let Some(source) = &mut mapping.source {
+                        source.container = context.container_levels().to_vec();
+                        source.item = None;
+                    }
+                    let mapping = Arc::new(mapping);
+                    Box::pin(async move {
+                        let record = records.into_iter().next();
+                        match value {
+                            Value::Null => {
+                                if let Some(record) = record {
+                                    mapping.delete(context, record, None).await?;
+                                }
+                            }
+                            Value::Object(values) => {
+                                // Creating and checking ownership use the unmodified relationship.
+                                let saved = mapping
+                                    .write(
+                                        context,
+                                        record,
+                                        values,
+                                        relation(&parent).create().into(),
+                                    )
+                                    .await?;
+                                relation(&parent)
+                                    .find_or_fail(N::META.key.get(&saved).clone())
+                                    .await?;
+                            }
+                            _ => {
+                                return Err(laravel::Error::msg(
+                                    "a singular relationship requires an object or null",
+                                ));
                             }
                         }
-                        Value::Object(values) => {
-                            let saved = mapping
-                                .write(context, record, values, query.create().into())
-                                .await?;
-                            relation(&parent)
-                                .find_or_fail(N::META.key.get(&saved).clone())
-                                .await?;
-                        }
-                        _ => {
-                            return Err(laravel::Error::msg(
-                                "a singular relationship requires an object or null",
-                            ));
-                        }
-                    }
-                    Ok(())
-                })
-            }),
+                        Ok(())
+                    })
+                },
+            ),
             remove: Arc::new(move |context, parent| {
                 let mapping = Arc::clone(&remove);
                 let context = related_context::<N>(&context, &remove_path, None);
                 Box::pin(async move {
-                    if let Some(record) = relation(&parent).first().await? {
-                        mapping.delete(context, record).await?;
+                    // Deleting a record deletes all its children, including those the relationship's query filters out.
+                    for record in relation(&parent).get().await? {
+                        mapping.delete(context.clone(), record, None).await?;
                     }
                     Ok(())
                 })
@@ -368,11 +457,7 @@ impl<M: Model> ModelPersistence<M> {
                 let path = load_path.clone();
                 Box::pin(async move {
                     let mut values = Vec::new();
-                    let mut query = relation(&parent);
-                    if let Some(column) = &mapping.order_column {
-                        query = query.order_by(db::col(column.column()).asc());
-                    }
-                    for record in query.order_by(N::META.key.asc()).get().await? {
+                    for record in mapping.loaded(relation(&parent), true).await? {
                         let key = serde_json::to_value(N::META.key.get(&record))?;
                         let source = related_context::<N>(
                             &context,
@@ -386,104 +471,157 @@ impl<M: Model> ModelPersistence<M> {
                     Ok(Value::Array(values))
                 })
             }),
-            save: Arc::new(move |context, parent, value| {
-                let mapping = Arc::clone(&mapping);
-                let path = save_path.clone();
-                let source = mapping
-                    .source
-                    .as_ref()
-                    .map_or_else(|| context.clone(), |source| source.context(&context));
-                Box::pin(async move {
-                    let Value::Array(items) = value else {
-                        return Err(laravel::Error::msg(
-                            "a collection relationship requires a list",
-                        ));
-                    };
-                    let mut retained = HashSet::new();
-                    let mut consumed = HashSet::new();
-                    for (position, value) in items.into_iter().enumerate() {
-                        let Value::Object(mut values) = value else {
-                            return Err(laravel::Error::msg("a related item requires an object"));
+            prepare: prepare_related_save(
+                relation,
+                Arc::clone(&mapping),
+                true,
+                move |context, parent, value, loaded| {
+                    let mapping = Arc::clone(&mapping);
+                    let path = save_path.clone();
+                    let source = mapping
+                        .source
+                        .as_ref()
+                        .map_or_else(|| context.clone(), |source| source.context(&context));
+                    Box::pin(async move {
+                        let Value::Array(items) = value else {
+                            return Err(laravel::Error::msg(
+                                "a collection relationship requires a list",
+                            ));
                         };
-                        let selector = values.remove("_record").filter(|value| !value.is_null());
-                        let plan = mapping.plans.iter().enumerate().find(|(index, plan)| {
-                            !consumed.contains(index)
-                                && match (
-                                    selector.as_ref(),
-                                    plan.selector.as_ref().filter(|value| !value.is_null()),
-                                ) {
-                                    (None, None) => true,
-                                    (Some(selector), Some(original)) => record_key::<N>(selector)
-                                        .ok()
-                                        .zip(record_key::<N>(original).ok())
-                                        .is_some_and(|(selector, original)| selector == original),
-                                    _ => false,
-                                }
-                        });
-                        let plan = plan.map(|(index, plan)| {
-                            consumed.insert(index);
-                            plan.clone()
-                        });
-                        let record = match selector {
-                            Some(value) => {
-                                let key = record_key::<N>(&value)?;
-                                if !retained.insert(key.clone()) {
-                                    return Err(InvalidInput::new()
-                                        .with("_record", "A record may only appear once.")
-                                        .into());
-                                }
-                                Some(relation(&parent).find_or_fail(key).await?)
+                        // Only records the form loaded can be updated or deleted, so a forged `_record`
+                        // can't reach one that `modify_records_using()` hides.
+                        let loaded_by_key: HashMap<N::Key, N> = loaded
+                            .iter()
+                            .map(|record| (N::META.key.get(record).clone(), record.clone()))
+                            .collect();
+                        // A submission can't drop or reorder saved items past the repeater's
+                        // settings, as its own methods can't.
+                        let permissions = mapping.schema.item_permissions.as_ref();
+                        if let Some(permissions) = permissions
+                            && mapping.order_column.is_some()
+                            && !permissions.can_reorder_items(&source).await?
+                        {
+                            let submitted: Vec<N::Key> = items
+                                .iter()
+                                .filter_map(|item| record_key::<N>(item.get("_record")?).ok())
+                                .filter(|key| loaded_by_key.contains_key(key))
+                                .collect();
+                            if loaded
+                                .iter()
+                                .map(|record| N::META.key.get(record))
+                                .filter(|key| submitted.contains(key))
+                                .ne(submitted.iter())
+                            {
+                                return Err(InvalidInput::new()
+                                    .with(&mapping.values_path, "The items cannot be reordered.")
+                                    .into());
                             }
-                            None => None,
-                        };
-                        let mut item_mapping = (*mapping).clone();
-                        item_mapping.position = Some(position + 1);
-                        item_mapping.source = Some(if let Some(plan) = &plan {
-                            Source {
-                                values: source.state().snapshot(),
-                                container: plan.container.clone(),
-                                item: plan.item.clone(),
-                            }
-                        } else {
-                            let created = related_context::<N>(
-                                &source,
-                                &path,
-                                Some((&Value::Null, format!("__created_{position}"), position)),
-                            );
-                            Source::new(&created)
-                        });
-                        item_mapping.plans = plan.into_iter().collect();
-                        let record = Arc::new(item_mapping)
-                            .write(
-                                context.clone(),
-                                record,
-                                values,
-                                relation(&parent).create().into(),
-                            )
-                            .await?;
-                        relation(&parent)
-                            .find_or_fail(N::META.key.get(&record).clone())
-                            .await?;
-                        retained.insert(N::META.key.get(&record).clone());
-                    }
-                    for (position, record) in relation(&parent).get().await?.into_iter().enumerate()
-                    {
-                        if !retained.contains(N::META.key.get(&record)) {
-                            let key = serde_json::to_value(N::META.key.get(&record))?;
-                            let context = related_context::<N>(
-                                &source,
-                                &path,
-                                Some((&key, format!("__deleted_{position}"), position)),
-                            );
-                            mapping.delete(context, record).await?;
                         }
-                    }
-                    Ok(())
-                })
-            }),
+                        let guard = permissions
+                            .map(|permissions| (permissions.clone(), mapping.values_path.clone()));
+                        let mut retained = HashSet::new();
+                        let mut consumed = HashSet::new();
+                        for (position, value) in items.into_iter().enumerate() {
+                            let Value::Object(mut values) = value else {
+                                return Err(laravel::Error::msg(
+                                    "a related item requires an object",
+                                ));
+                            };
+                            let selector =
+                                values.remove("_record").filter(|value| !value.is_null());
+                            let plan = mapping.plans.iter().enumerate().find(|(index, plan)| {
+                                !consumed.contains(index)
+                                    && match (
+                                        selector.as_ref(),
+                                        plan.selector.as_ref().filter(|value| !value.is_null()),
+                                    ) {
+                                        (None, None) => true,
+                                        (Some(selector), Some(original)) => {
+                                            record_key::<N>(selector)
+                                                .ok()
+                                                .zip(record_key::<N>(original).ok())
+                                                .is_some_and(|(selector, original)| {
+                                                    selector == original
+                                                })
+                                        }
+                                        _ => false,
+                                    }
+                            });
+                            let plan = plan.map(|(index, plan)| {
+                                consumed.insert(index);
+                                plan.clone()
+                            });
+                            let record = match selector {
+                                Some(value) => {
+                                    let key = record_key::<N>(&value)?;
+                                    if !retained.insert(key.clone()) {
+                                        return Err(InvalidInput::new()
+                                            .with("_record", "A record may only appear once.")
+                                            .into());
+                                    }
+                                    let record =
+                                        loaded_by_key.get(&key).cloned().ok_or_else(|| {
+                                            laravel::Error::from(ModelNotFound {
+                                                model: N::META.name,
+                                                key: Some(key.to_string()),
+                                            })
+                                        })?;
+                                    Some(record)
+                                }
+                                None => None,
+                            };
+                            let mut item_mapping = (*mapping).clone();
+                            item_mapping.position = Some(position + 1);
+                            item_mapping.values_path =
+                                join(&mapping.values_path, &position.to_string());
+                            item_mapping.source = Some(if let Some(plan) = &plan {
+                                Source {
+                                    values: source.state().snapshot(),
+                                    container: plan.container.clone(),
+                                    item: plan.item.clone(),
+                                }
+                            } else {
+                                let created = related_context::<N>(
+                                    &source,
+                                    &path,
+                                    Some((&Value::Null, format!("__created_{position}"), position)),
+                                );
+                                Source::new(&created)
+                            });
+                            item_mapping.plans = plan.into_iter().collect();
+                            let record = Arc::new(item_mapping)
+                                .write(
+                                    context.clone(),
+                                    record,
+                                    values,
+                                    relation(&parent).create().into(),
+                                )
+                                .await?;
+                            relation(&parent)
+                                .find_or_fail(N::META.key.get(&record).clone())
+                                .await?;
+                            retained.insert(N::META.key.get(&record).clone());
+                        }
+                        // Only the loaded records can be removed, so repeaters can split a relationship.
+                        for (position, record) in loaded.into_iter().enumerate() {
+                            if !retained.contains(N::META.key.get(&record)) {
+                                let key = serde_json::to_value(N::META.key.get(&record))?;
+                                let context = related_context::<N>(
+                                    &source,
+                                    &path,
+                                    Some((&key, format!("__deleted_{position}"), position)),
+                                );
+                                mapping.delete(context, record, guard.clone()).await?;
+                            }
+                        }
+                        Ok(())
+                    })
+                },
+            ),
             remove: Arc::new(move |context, parent| {
                 let (mapping, path) = (Arc::clone(&remove), remove_path.clone());
                 Box::pin(async move {
+                    // Deleting a record deletes all its children, including those the relationship's query filters out.
                     for (position, record) in relation(&parent).get().await?.into_iter().enumerate()
                     {
                         let key = serde_json::to_value(N::META.key.get(&record))?;
@@ -492,7 +630,7 @@ impl<M: Model> ModelPersistence<M> {
                             &path,
                             Some((&key, format!("__deleted_{position}"), position)),
                         );
-                        mapping.delete(source, record).await?;
+                        mapping.delete(source, record, None).await?;
                     }
                     Ok(())
                 })
@@ -535,6 +673,143 @@ impl<M: Model> ModelPersistence<M> {
     {
         self.after_save = Some(Arc::new(move |context| Box::pin(callback(context))));
         self
+    }
+
+    /// Runs once the transaction that created a record commits, with the data it wrote and the
+    /// record in [`Context::subject`]. An error here cannot roll back committed data.
+    #[must_use]
+    pub fn after_create<F, Fut>(mut self, callback: F) -> Self
+    where
+        F: Fn(Context, Map<String, Value>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        self.after_create = Some(Arc::new(move |context, data| {
+            Box::pin(callback(context, data))
+        }));
+        self
+    }
+
+    /// Runs once the transaction that updated a record commits, with the data it wrote and the
+    /// record in [`Context::subject`]. An error here cannot roll back committed data.
+    #[must_use]
+    pub fn after_update<F, Fut>(mut self, callback: F) -> Self
+    where
+        F: Fn(Context, Map<String, Value>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        self.after_update = Some(Arc::new(move |context, data| {
+            Box::pin(callback(context, data))
+        }));
+        self
+    }
+
+    /// Runs once the transaction that deleted a record commits, with the deleted record in
+    /// [`Context::subject`]. An error here cannot roll back committed data.
+    #[must_use]
+    pub fn after_delete<F, Fut>(mut self, callback: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        self.after_delete = Some(Arc::new(move |context| Box::pin(callback(context))));
+        self
+    }
+
+    /// Receives a loaded record's data, with the record in [`Context::subject`], and returns
+    /// what fills the form.
+    #[must_use]
+    pub fn mutate_data_before_fill_using<F, Fut>(mut self, mutate: F) -> Self
+    where
+        F: Fn(Context, Map<String, Value>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Map<String, Value>>> + Send + 'static,
+    {
+        self.mutate_data_before_fill = Some(Arc::new(move |context, data| {
+            Box::pin(mutate(context, data))
+        }));
+        self
+    }
+
+    /// Receives a new record's submitted data once its creation is authorized, and returns what
+    /// to write, before any attribute is written or [`Self::save_using`] runs.
+    #[must_use]
+    pub fn mutate_data_before_create_using<F, Fut>(mut self, mutate: F) -> Self
+    where
+        F: Fn(Context, Map<String, Value>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Map<String, Value>>> + Send + 'static,
+    {
+        self.mutate_data_before_create = Some(Arc::new(move |context, data| {
+            Box::pin(mutate(context, data))
+        }));
+        self
+    }
+
+    /// Receives an existing record's submitted data once its update is authorized, with the
+    /// record in [`Context::subject`], and returns what to write, before any attribute is
+    /// written or [`Self::save_using`] runs.
+    #[must_use]
+    pub fn mutate_data_before_save_using<F, Fut>(mut self, mutate: F) -> Self
+    where
+        F: Fn(Context, Map<String, Value>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Map<String, Value>>> + Send + 'static,
+    {
+        self.mutate_data_before_save = Some(Arc::new(move |context, data| {
+            Box::pin(mutate(context, data))
+        }));
+        self
+    }
+
+    /// Edits the related query that loads, selects and removes this mapping's records, such
+    /// as with a `where`. Creating a record, checking that it belongs to its owner and deleting
+    /// the children of a deleted parent use the unmodified relationship.
+    #[must_use]
+    pub fn modify_query_using<F>(mut self, modify: F) -> Self
+    where
+        F: Fn(Builder<M>) -> Builder<M> + Send + Sync + 'static,
+    {
+        self.modify_query = Some(Arc::new(modify));
+        self
+    }
+
+    /// Filters or reorders the loaded related records that fill the form. Saving only selects
+    /// and removes records that pass it, so two repeaters can split one relationship.
+    #[must_use]
+    pub fn modify_records_using<F>(mut self, modify: F) -> Self
+    where
+        F: Fn(Vec<M>) -> Vec<M> + Send + Sync + 'static,
+    {
+        self.modify_records = Some(Arc::new(modify));
+        self
+    }
+
+    /// The related `query` after [`Self::modify_query_using`].
+    fn query(&self, query: Builder<M>) -> Builder<M> {
+        match &self.modify_query {
+            Some(modify) => modify(query),
+            None => query,
+        }
+    }
+
+    /// The records of the related `query` that fill the form: one for a singular relationship,
+    /// or all of a collection in order, after [`Self::modify_records_using`].
+    async fn loaded(&self, query: Builder<M>, many: bool) -> laravel::Result<Vec<M>> {
+        let query = self.query(query);
+        let records = if many {
+            let query = match &self.order_column {
+                Some(column) => query.order_by(db::col(column.column()).asc()),
+                None => query,
+            };
+            query.order_by(M::META.key.asc()).get().await?
+        } else {
+            query.first().await?.into_iter().collect()
+        };
+        let records = match &self.modify_records {
+            Some(modify) => modify(records),
+            None => records,
+        };
+        for record in &records {
+            check_record_connection(record)?;
+        }
+        Ok(records)
     }
 
     pub(crate) fn into_form(self) -> PersistentForm {
@@ -738,10 +1013,17 @@ impl<M: Model> ModelPersistence<M> {
                 set_path(&mut values, &relation.path, value);
             }
 
-            Ok(values)
+            match &mapping.mutate_data_before_fill {
+                Some(mutate) => mutate(context, values).await,
+                None => Ok(values),
+            }
         })
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "hooks, attributes, related writes and deletion share one write in order"
+    )]
     fn write(
         self: &Arc<Self>,
         parent: Context,
@@ -764,6 +1046,19 @@ impl<M: Model> ModelPersistence<M> {
             let context =
                 mapping.record_context(&parent.with_state(values.clone()), record.clone());
             authorize_record(mapping.authorize.as_ref(), context.clone(), operation).await?;
+            let mutate = match operation {
+                Operation::Create => &mapping.mutate_data_before_create,
+                _ => &mapping.mutate_data_before_save,
+            };
+            let (values, context) = match mutate {
+                Some(mutate) => {
+                    let values = mutate(context, values).await?;
+                    let context =
+                        mapping.record_context(&parent.with_state(values.clone()), record.clone());
+                    (values, context)
+                }
+                None => (values, context),
+            };
 
             let mut mapping = (*mapping).clone();
             let schema_context = if mapping.plans.is_empty() {
@@ -839,6 +1134,16 @@ impl<M: Model> ModelPersistence<M> {
 
             let context =
                 mapping.record_context(&parent.with_state(values.clone()), Some(record.clone()));
+            let after = match operation {
+                Operation::Create => &mapping.after_create,
+                _ => &mapping.after_update,
+            };
+            if let Some(after) = after {
+                let (after, context, data) = (Arc::clone(after), context.clone(), values.clone());
+                db::after_commit(move || async move { after(context, data).await }).await?;
+            }
+            // A sibling may create or move a record into another repeater's filter during this save.
+            let mut pending = Vec::new();
             for relation in &mapping.related {
                 if let Some(value) = get_path(&values, &relation.path) {
                     let value = if relation.condition {
@@ -846,8 +1151,11 @@ impl<M: Model> ModelPersistence<M> {
                     } else {
                         Value::Null
                     };
-                    (relation.save)(context.clone(), record.clone(), value).await?;
+                    pending.push((relation.prepare)(context.clone(), record.clone(), value).await?);
                 }
+            }
+            for save in pending {
+                save.await?;
             }
 
             // Keep the returned model native; loading related values is a separate read.
@@ -855,7 +1163,14 @@ impl<M: Model> ModelPersistence<M> {
         })
     }
 
-    fn delete(self: &Arc<Self>, parent: Context, record: M) -> CallbackFuture<()> {
+    /// Deletes `record` and its children. With `guard`, a repeater's permissions and the path
+    /// of its items, it first checks the item, refilled from `record`, may be deleted.
+    fn delete(
+        self: &Arc<Self>,
+        parent: Context,
+        record: M,
+        guard: Option<(ItemPermissions, String)>,
+    ) -> CallbackFuture<()> {
         let mut mapping = (**self).clone();
         mapping.plans.clear();
         mapping.source = Some(Source::new(&parent));
@@ -871,6 +1186,13 @@ impl<M: Model> ModelPersistence<M> {
             )
             .await?;
             let context = mapping.reconstruct(&context, Map::new(), true).await?;
+            if let Some((permissions, path)) = guard
+                && !permissions.can_delete_item(&context).await?
+            {
+                return Err(InvalidInput::new()
+                    .with(&path, "The items cannot be deleted.")
+                    .into());
+            }
             let mut mapping = (*mapping).clone();
             mapping.source = Some(Source::new(&context));
             let mapping = mapping
@@ -881,7 +1203,12 @@ impl<M: Model> ModelPersistence<M> {
                 (relation.remove)(context.clone(), record.clone()).await?;
             }
 
-            laravel::model::__delete(record).await
+            laravel::model::__delete(record).await?;
+            if let Some(after) = &mapping.after_delete {
+                let after = Arc::clone(after);
+                db::after_commit(move || async move { after(context).await }).await?;
+            }
+            Ok(())
         })
     }
 
@@ -1037,6 +1364,7 @@ impl<M: Model> ModelPersistence<M> {
                     schema,
                     if writing { children } else { Vec::new() },
                     self.source.clone(),
+                    &self.values_path,
                 );
                 relation.condition = entry.condition;
                 mapping.related.push(relation);
@@ -1077,8 +1405,25 @@ struct Related<M> {
     connection: Option<&'static str>,
     check: Check,
     load: LoadRelated<M>,
-    save: SaveRelated<M>,
+    prepare: PrepareRelated<M>,
     remove: RemoveRelated<M>,
+}
+
+fn prepare_related_save<M: Model, N: Model>(
+    relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
+    mapping: Arc<ModelPersistence<N>>,
+    many: bool,
+    save: impl Fn(Context, M, Value, Vec<N>) -> CallbackFuture<()> + Send + Sync + 'static,
+) -> PrepareRelated<M> {
+    let save = Arc::new(save);
+    Arc::new(move |context, parent, value| {
+        let mapping = Arc::clone(&mapping);
+        let save = Arc::clone(&save);
+        Box::pin(async move {
+            let records = mapping.loaded(relation(&parent), many).await?;
+            Ok(save(context, parent, value, records))
+        })
+    })
 }
 
 enum Write<'a, M: Model> {
@@ -1101,8 +1446,9 @@ struct MappedColumn<M, T> {
 }
 
 type AttributeFactory<M> = Arc<dyn Fn(String) -> Arc<dyn Attribute<M>> + Send + Sync>;
-type RelatedFactory<M> =
-    Arc<dyn Fn(String, RetainedSchema, Vec<Plan>, Option<Source>) -> Related<M> + Send + Sync>;
+type RelatedFactory<M> = Arc<
+    dyn Fn(String, RetainedSchema, Vec<Plan>, Option<Source>, &str) -> Related<M> + Send + Sync,
+>;
 
 #[derive(Clone)]
 struct RetainedSchema {
@@ -1114,6 +1460,8 @@ struct RetainedSchema {
     hidden: Prop<bool>,
     inherited_hidden: bool,
     may_submit_when_hidden: bool,
+    /// The owning repeater's `deletable()` and `reorderable()`, which saving checks.
+    item_permissions: Option<ItemPermissions>,
 }
 
 impl RetainedSchema {
@@ -1126,6 +1474,7 @@ impl RetainedSchema {
             hidden: Prop::fixed(false),
             inherited_hidden: false,
             may_submit_when_hidden: false,
+            item_permissions: None,
         }
     }
 
@@ -1145,6 +1494,7 @@ impl RetainedSchema {
                 inherited_hidden: inherited_hidden
                     || entry.parent.is_some_and(|parent| hidden.contains(&parent)),
                 may_submit_when_hidden: entry.may_submit_when_hidden,
+                item_permissions: None,
             },
             Some(Inner::Field(field)) => Self {
                 owner: None,
@@ -1157,6 +1507,7 @@ impl RetainedSchema {
                 hidden: Prop::fixed(false),
                 inherited_hidden: inherited_hidden || hidden.contains(&index),
                 may_submit_when_hidden: entry.may_submit_when_hidden,
+                item_permissions: field.base().item_permissions.clone(),
             },
             _ => Self::fixed(Schema::default()),
         }
@@ -1519,8 +1870,9 @@ impl RelationshipSubject {
                 Ok(record)
             }
         });
-        let factory: RelatedFactory<M> = Arc::new(move |path, schema, plans, source| {
+        let factory: RelatedFactory<M> = Arc::new(move |path, schema, plans, source, values| {
             let mut persistence = persistence.clone();
+            persistence.values_path = join(values, &path);
             persistence.schema = schema;
             persistence.source = source;
             persistence.plans = plans;
@@ -1542,7 +1894,7 @@ impl RelationshipSubject {
         Self {
             factory: Box::new(factory),
             load_items: Box::new(move |context, path, schema| {
-                let related = load(path, schema, Vec::new(), None);
+                let related = load(path, schema, Vec::new(), None, "");
                 Box::pin(async move {
                     let Some(parent) = context.subject::<M>()? else {
                         return Ok(None);

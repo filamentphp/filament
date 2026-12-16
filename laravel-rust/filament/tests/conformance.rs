@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use filament::actions::Action;
+use filament::actions::{Action, ActionGroup};
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
     BoxFuture, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, InputType, Repeater,
@@ -136,11 +136,16 @@ fn fixture() -> Panel {
                     Ok(())
                 }),
             TextInput::new("summary"),
-            Repeater::new("members").schema([TextInput::new("name").required(true)]),
+            Repeater::new("members")
+                .default_items(0)
+                .cloneable(true)
+                .schema([TextInput::new("name").required(true)]),
             Section::new("Locked")
                 .key("locked")
                 .disabled(true)
-                .schema([Repeater::new("archived").schema([TextInput::new("name")])]),
+                .schema([Repeater::new("archived")
+                    .default_items(0)
+                    .schema([TextInput::new("name")])]),
         ))
         .submit_using(move |_, values: Value| {
             *submitted.lock().expect("lock") = values;
@@ -184,10 +189,12 @@ fn fixture() -> Panel {
         schema_layout(),
         dynamic_items(),
         section_slots::page(),
+        section_slots::labels(),
         actions::page(),
         entries::page(),
         entries::text(),
         entries::repeatable(),
+        form_settings(),
         subjects::page(),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
@@ -198,6 +205,7 @@ fn fixture() -> Panel {
         select_groups(),
         select_siblings(),
         select_counts(),
+        repeater_counts(),
         option_predicates(),
         text_inputs(),
         field_bases(),
@@ -219,7 +227,7 @@ fn fixture() -> Panel {
                 FileUpload::new("photo")
                     .key("archive.photo")
                     .upload(documents.clone()),
-                Repeater::new("rows").key("archive.rows"),
+                Repeater::new("rows").default_items(0).key("archive.rows"),
             )),
             Form::new("files.archive")
                 .schema([FileUpload::new("documents").upload(documents.clone())]),
@@ -253,6 +261,7 @@ fn fixture() -> Panel {
         .schema(|_| async {
             Ok(vec![Component::from(
                 Repeater::new("items")
+                    .default_items(0)
                     .simple(TextInput::new("value"))
                     .record_identity(true),
             )])
@@ -271,6 +280,7 @@ fn fixture() -> Panel {
                 "form",
                 vec![
                     Repeater::new("items")
+                        .default_items(0)
                         .schema((
                             TextInput::new("kind")
                                 .disabled(true)
@@ -309,14 +319,16 @@ fn fixture() -> Panel {
                     context.set("category", "hooked");
                     Ok(())
                 }),
-                Repeater::new("items").schema([TextInput::new("code").disabled(true).default(
-                    |context: Context| async move {
-                        Ok(format!(
-                            "from-{}",
-                            context.get_string("/category").unwrap_or_default()
-                        ))
-                    },
-                )]),
+                Repeater::new("items")
+                    .default_items(0)
+                    .schema([TextInput::new("code").disabled(true).default(
+                        |context: Context| async move {
+                            Ok(format!(
+                                "from-{}",
+                                context.get_string("/category").unwrap_or_default()
+                            ))
+                        },
+                    )]),
             )),
             recording(
                 "editable",
@@ -352,6 +364,7 @@ fn fixture() -> Panel {
                         .submitted_when_hidden(true)
                         .into(),
                     Repeater::new("items")
+                        .default_items(0)
                         .schema((
                             TextInput::new("label").default(|context: Context| async move {
                                 Ok(format!(
@@ -521,6 +534,7 @@ fn fixture() -> Panel {
                                                 .default("confirmed")
                                                 .into(),
                                             Repeater::new("rows")
+                                                .default_items(0)
                                                 .schema([
                                                     TextInput::new("name")
                                                         .default("fallback")
@@ -631,6 +645,7 @@ fn fixture() -> Panel {
                         .submitted_when_hidden(true)
                         .into(),
                     Repeater::new("rows")
+                        .default_items(0)
                         .disabled(
                             |context: Context| async move { Ok(context.get("mode") == "review") },
                         )
@@ -707,6 +722,7 @@ fn schema_layout() -> Page {
                 .hidden(true)
                 .schema(Schema::new([Text::new("Never sent")]).columns(4)),
             Form::new("layout")
+                .column_span(2)
                 .column_span_full()
                 .fill_using(|_| async { Ok(json!({ "contacts": { "i1": {} } })) })
                 .columns([(Breakpoint::Md, 2)])
@@ -734,10 +750,14 @@ fn schema_layout() -> Page {
                                 schema
                             })
                         }),
-                    Repeater::new("contacts").columns(2).schema([
-                        TextInput::new("city").default("York"),
-                        TextInput::new("country").default("GB"),
-                    ]),
+                    Repeater::new("contacts")
+                        .default_items(0)
+                        .cloneable(true)
+                        .columns(2)
+                        .schema([
+                            TextInput::new("city").default("York"),
+                            TextInput::new("country").default("GB"),
+                        ]),
                 )),
             Form::new("other").schema([TextInput::new("first").default("Separate")]),
         ))
@@ -800,6 +820,46 @@ fn select_counts() -> Page {
                         .map(|value| SelectOption::new(value.clone(), value))
                         .collect())
                 }),
+        ),
+    )])
+}
+
+/// Repeaters with fixed, callback and expression item counts, beside required, disabled, hidden,
+/// nested and processing-limited ones.
+fn repeater_counts() -> Page {
+    let repeater = |name: &str| {
+        Repeater::new(name)
+            .default_items(0)
+            .schema([TextInput::new("name")])
+    };
+
+    Page::new("repeater-counts").content([accepting(
+        "counts",
+        (
+            TextInput::new("mode"),
+            repeater("members")
+                .cloneable(true)
+                .min_items(1)
+                .max_items(3),
+            repeater("worded")
+                .min_items(2)
+                .max_items(2)
+                .validation_messages([
+                    ("min", "Add at least :min."),
+                    ("max", "Keep at most :max."),
+                ]),
+            repeater("following")
+                .min_items(|context: Context| async move {
+                    Ok((context.get_string("mode").as_deref() == Some("strict")).then_some(1))
+                })
+                .max_items(when(state("mode").is("strict"), Some(1), Some(3))),
+            repeater("needed").required(true).min_items(2),
+            repeater("locked").disabled(true).min_items(2),
+            repeater("concealed").hidden(true).min_items(2),
+            Repeater::new("teams")
+                .default_items(0)
+                .schema([repeater("members").min_items(1)]),
+            repeater("capped").max_items(1).max_items_for_processing(2),
         ),
     )])
 }
@@ -1034,6 +1094,7 @@ fn option_predicates() -> Page {
             remote("remote").into(),
             remote("remotes").multiple(true).into(),
             Repeater::new("rows")
+                .default_items(0)
                 .schema((
                     TextInput::new("mode").live(true),
                     Select::new("local")
@@ -1072,7 +1133,10 @@ fn regressions_page() -> Page {
                     .schema((
                         TextInput::new("value"),
                         Repeater::new("groups")
-                            .schema([Repeater::new("members").schema([TextInput::new("value")])]),
+                            .default_items(0)
+                            .schema([Repeater::new("members")
+                                .default_items(0)
+                                .schema([TextInput::new("value")])]),
                     ))
                     .into(),
             );
@@ -1093,11 +1157,13 @@ fn regressions_page() -> Page {
             };
             schema.push(
                 Repeater::new("groups")
+                    .default_items(0)
                     .key(owner)
                     .submitted(owner == "kept")
                     .schema((
                         TextInput::new(name).rules([Rule::min_length(3)]),
                         Repeater::new("members")
+                            .default_items(0)
                             .schema([TextInput::new(name).rules([Rule::min_length(3)])]),
                     ))
                     .into(),
@@ -1120,7 +1186,7 @@ fn regressions_page() -> Page {
                 .hidden(|context: Context| async move { Ok(context.get_string("mode").as_deref() != Some("on")) })
                 .schema((
                     TextInput::new("secret").default("server-secret"),
-                    Repeater::new("rows").schema([TextInput::new("secret")]),
+                    Repeater::new("rows").default_items(0).schema([TextInput::new("secret")]),
                 )),
             TextInput::new("control").default("control"),
         )).fill_using(|_| async { Ok(json!({"rows": [{"secret": "server-row"}]})) }),
@@ -1145,12 +1211,17 @@ fn regressions_page() -> Page {
 fn reject_rows() -> Form {
     Form::new("reject_rows")
         .schema([Repeater::new("teams")
-            .schema([Repeater::new("members").schema([TextInput::new("email")])])])
+            .default_items(0)
+            .schema([Repeater::new("members")
+                .default_items(0)
+                .schema([TextInput::new("email")])])])
         .submit_using(|_, _: Value| async {
-            Err(InvalidInput::new()
-                .with("teams.0.members.1.email", "Already taken.")
-                .with("teams.4.members.0.email", "Unknown team.")
-                .into())
+            Err::<(), _>(
+                InvalidInput::new()
+                    .with("teams.0.members.1.email", "Already taken.")
+                    .with("teams.4.members.0.email", "Unknown team.")
+                    .into(),
+            )
         })
 }
 
@@ -1407,7 +1478,9 @@ fn text_inputs() -> Page {
         accepting(
             "vehicles",
             vec![
-                Repeater::new("cars").schema((TextInput::new("manufacturer").live(true), models())),
+                Repeater::new("cars")
+                    .default_items(0)
+                    .schema((TextInput::new("manufacturer").live(true), models())),
             ],
         ),
     ))
@@ -1422,16 +1495,21 @@ fn repeater_operations() -> Page {
     Page::new("repeater-operations").content((
         accepting(
             "defaults",
-            vec![Repeater::new("rows").schema([TextInput::new("name")])],
+            vec![
+                Repeater::new("rows")
+                    .default_items(0)
+                    .schema([TextInput::new("name")]),
+            ],
         )
         .fill_using(|_| async { Ok(json!({ "rows": [{ "name": "Ada" }] })) }),
         recording(
             "fixed",
             vec![
                 Repeater::new("rows")
+                    .default_items(0)
                     .addable(false)
                     .deletable(false)
-                    .duplicable(false)
+                    .cloneable(false)
                     .reorderable(false)
                     .add_action_alignment(Alignment::End)
                     .schema([TextInput::new("name")])
@@ -1447,13 +1525,14 @@ fn repeater_operations() -> Page {
             (
                 TextInput::new("mode"),
                 Repeater::new("rows")
+                    .default_items(0)
                     .addable(|context: Context| async move {
                         Ok(context.get_string("mode").as_deref() != Some("closed"))
                     })
                     .deletable(|context: Context| async move {
                         Ok(context.get_string("status").as_deref() != Some("locked"))
                     })
-                    .duplicable(state("status").is_not("locked"))
+                    .cloneable(state("status").is_not("locked"))
                     .schema([TextInput::new("status")]),
             ),
         )
@@ -1464,6 +1543,7 @@ fn repeater_operations() -> Page {
             "between",
             (
                 Repeater::new("rows")
+                    .default_items(0)
                     .add_between(true)
                     .add_between_action_label("Add a row here")
                     .max_items_for_processing(4)
@@ -1490,6 +1570,8 @@ fn repeater_simple() -> Page {
             "emails",
             vec![
                 Repeater::new("emails")
+                    .default_items(0)
+                    .cloneable(true)
                     .simple(TextInput::new("email").email().required(true))
                     .max_items_for_processing(3)
                     .into(),
@@ -1500,14 +1582,24 @@ fn repeater_simple() -> Page {
             "matrix",
             vec![
                 Repeater::new("rows")
-                    .simple(Repeater::new("cells").simple(TextInput::new("cell")))
+                    .default_items(0)
+                    .simple(
+                        Repeater::new("cells")
+                            .default_items(0)
+                            .simple(TextInput::new("cell")),
+                    )
                     .into(),
             ],
         )
         .fill_using(|_| async { Ok(json!({ "rows": [["a", "b"], ["c"]] })) }),
         recording(
             "ratings",
-            vec![Repeater::new("ratings").simple(Stars::new("stars")).into()],
+            vec![
+                Repeater::new("ratings")
+                    .default_items(0)
+                    .simple(Stars::new("stars"))
+                    .into(),
+            ],
         )
         .fill_using(|_| async { Ok(json!({ "ratings": [4, 5] })) }),
         recording(
@@ -1520,23 +1612,34 @@ fn repeater_simple() -> Page {
                         Ok(())
                     })
                     .into(),
-                Repeater::new("tags").simple(TextInput::new("tag")).into(),
+                Repeater::new("tags")
+                    .default_items(0)
+                    .simple(TextInput::new("tag"))
+                    .into(),
             ],
         ),
         recording(
             "paths",
             vec![
                 Repeater::new("emails")
+                    .default_items(0)
                     .simple(TextInput::new("contact.email"))
                     .into(),
                 Repeater::new("rows")
-                    .simple(Repeater::new("meta.cells").simple(TextInput::new("value.cell")))
+                    .default_items(0)
+                    .simple(
+                        Repeater::new("meta.cells")
+                            .default_items(0)
+                            .simple(TextInput::new("value.cell")),
+                    )
                     .into(),
                 Repeater::new("contacts")
+                    .default_items(0)
                     .simple(TextInput::new("obsolete"))
                     .schema(|_| async { Ok(vec![Component::from(TextInput::new("email"))]) })
                     .into(),
                 Repeater::new("tags")
+                    .default_items(0)
                     .schema(|_| async {
                         Err::<Vec<Component>, _>(laravel::Error::msg(
                             "The replaced schema callback ran.",
@@ -1676,9 +1779,9 @@ fn record_items() -> Page {
     Page::new("record-items").content([recording(
         "form",
         vec![
-            Repeater::new("notes")
+            Repeater::new("notes").default_items(0)
                 .record_identity(true)
-                .duplicable(state("body").is_not("locked"))
+                .cloneable(state("body").is_not("locked"))
                 .after_state_updated(|context| async move {
                     if context.request().header("x-record-items-replace") == Some("true") {
                         context.set(
@@ -1697,7 +1800,7 @@ fn record_items() -> Page {
                             .required(true)
                             .disabled(protected_items)
                             .submitted_when_disabled(true),
-                    Repeater::new("parts")
+                    Repeater::new("parts").default_items(0)
                         .record_identity(true)
                         .disabled(|context: Context| async move {
                             Ok(context.request().header("x-record-parts-protected") == Some("true"))
@@ -1792,12 +1895,14 @@ fn lifecycle() -> Form {
             }),
         )
         .submit_using(|_, values: Value| async move {
-            Err(InvalidInput::new()
-                .with("name", values["name"].as_str().expect("name"))
-                .with("fallback", values["fallback"].as_str().expect("fallback"))
-                .with("editable", values["editable"].as_str().expect("editable"))
-                .with("trace", values["trace"].as_str().expect("trace"))
-                .into())
+            Err::<(), _>(
+                InvalidInput::new()
+                    .with("name", values["name"].as_str().expect("name"))
+                    .with("fallback", values["fallback"].as_str().expect("fallback"))
+                    .with("editable", values["editable"].as_str().expect("editable"))
+                    .with("trace", values["trace"].as_str().expect("trace"))
+                    .into(),
+            )
         })
 }
 
@@ -1829,6 +1934,7 @@ fn validation() -> Form {
                 })
                 .into(),
             Repeater::new("members")
+                .default_items(0)
                 .schema([
                     TextInput::new("email"),
                     TextInput::new("confirm_email")
@@ -2024,7 +2130,7 @@ fn settled_defaults(key: &str, hidden_sibling: bool, via_helper: bool) -> Form {
         );
     }
     schema.extend::<[Component; 3]>([
-        Repeater::new("items").schema(items).into(),
+        Repeater::new("items").default_items(0).schema(items).into(),
         TextInput::new("trigger")
             .after_state_updated(|context: Context| async move {
                 let seen = context.get_string("items.n1.x").unwrap_or_default();
@@ -2086,12 +2192,12 @@ fn sections() -> Page {
         Section::new("Positions")
             .key("positions")
             .label("Owner")
-            .after_header([Text::new("After header")])
-            .footer([Text::new("Footer")])
-            .before_label([Text::new("Before label")])
-            .after_label([Text::new("After label")])
-            .above_content([Text::new("Above content")])
-            .below_content([Text::new("Below content")]),
+            .after_header(Text::new("After header"))
+            .footer(|_| async { Ok(String::from("Footer")) })
+            .before_label("Before label")
+            .after_label(Text::new("After label"))
+            .above_content(["Above content"])
+            .below_content("Below content"),
         Form::new("presentation").schema((
             TextInput::new("layout").default("card").live(true),
             Section::new("Billing")
@@ -2275,6 +2381,13 @@ fn entry_wrapper() -> Page {
                     .hint_action(Action::new("copy").action(Method::new(
                         |_: Context, _: IgnoredAny| async { Ok("Copied") },
                     )))
+                    .after_label([Action::new("details")])
+                    .suffix_action(Action::new("inspect").icon(Heroicon::MagnifyingGlass))
+                    .prefix_actions(|_: Context| async {
+                        Ok(vec![Action::new("first").button().into()])
+                    })
+                    .suffix_action(Action::new("open").button())
+                    .prefix_action(Action::new("second").button())
                     .helper_text(|context: Context| async move {
                         let length = context.entry_state().as_str().map_or(0, str::len);
                         Ok(format!("Length: {length}"))
@@ -2307,40 +2420,70 @@ fn field_wrapper() -> Page {
         Component::from(
             Form::new("wrapper").schema(
                 Schema::new([
-                    TextInput::new("name")
-                        .hint("Max 20")
-                        .hint_icon(Heroicon::OutlinedInformationCircle)
-                        .hint_icon_tooltip("Shown publicly")
-                        .hint_color(Color::Danger)
-                        .hint_action(Action::new("fill"))
-                        .hint_action(|_: Context| async { Ok(Action::new("clear")) })
-                        .hidden_label(true)
-                        .autofocus(true)
-                        .required(true)
-                        .mark_as_required(false)
-                        .extra_attributes([("data-replaced", "yes")])
-                        .extra_attributes([("class", "one")])
-                        .merge_extra_attributes(json!({ "class": "two", "data-on": true }))
-                        .extra_field_wrapper_attributes([("data-wrapper", "name")])
-                        .above_label("Above")
-                        .below_content([Text::new("Below"), Text::new("More")])
-                        .after_label("Removed")
-                        .without_after_label()
-                        .below_error_message(|context: Context| async move {
-                            Ok(format!(
-                                "Status: {}",
-                                context.get_string("status").unwrap_or_default()
-                            ))
-                        }),
+                    Component::from(
+                        TextInput::new("name")
+                            .hint("Max 20")
+                            .hint_icon(Heroicon::OutlinedInformationCircle)
+                            .hint_icon_tooltip("Shown publicly")
+                            .hint_color(Color::Danger)
+                            .hint_action(Action::new("fill").button())
+                            .hint_action(|_: Context| async { Ok(Action::new("clear")) })
+                            .hidden_label(true)
+                            .autofocus(true)
+                            .required(true)
+                            .mark_as_required(false)
+                            .extra_attributes([("data-replaced", "yes")])
+                            .extra_attributes([("class", "one")])
+                            .merge_extra_attributes(json!({ "class": "two", "data-on": true }))
+                            .extra_field_wrapper_attributes([("data-wrapper", "name")])
+                            .above_label("Above")
+                            .below_content([
+                                Component::from(Text::new("Below")),
+                                Text::new("More").into(),
+                                Action::new("suggest").into(),
+                            ])
+                            .after_label("Removed")
+                            .without_after_label()
+                            .below_error_message(|context: Context| async move {
+                                Ok(format!(
+                                    "Status: {}",
+                                    context.get_string("status").unwrap_or_default()
+                                ))
+                            }),
+                    ),
                     TextInput::new("status")
                         .default("draft")
-                        .inline_label(false),
+                        .inline_label(false)
+                        .prefix_action(
+                            Action::new("inspect").icon(Heroicon::OutlinedInformationCircle),
+                        )
+                        .prefix_action(|context: Context| async move {
+                            let status = context.get_string("status").unwrap_or_default();
+                            Ok(Action::new("check")
+                                .label(format!("Check {status}"))
+                                .icon(Heroicon::CheckCircle))
+                        })
+                        .inline_prefix(true)
+                        .suffix_action(Action::new("reset").icon(Heroicon::ArrowPath).action(
+                            Method::new(|_: Context, _: IgnoredAny| async { Ok("Reset") }),
+                        ))
+                        .into(),
+                    Select::new("category")
+                        .suffix_actions([Action::new("add").icon(Heroicon::Plus)])
+                        .into(),
                 ])
                 .inline_label(true),
             ),
         ),
         Section::new("Details")
             .extra_attributes([("data-section", "details")])
+            .above_content([
+                Component::from(Action::new("expand")),
+                ActionGroup::new("tools")
+                    .actions([Action::new("export")])
+                    .into(),
+            ])
+            .footer([Action::new("save")])
             .schema([
                 Component::from(Text::new("Note").extra_attributes([("data-text", "note")])),
                 UnorderedList::new(["Terms"])
@@ -2476,6 +2619,8 @@ fn dynamic_items() -> Page {
         vec![
             TextInput::new("prefix").default("root").into(),
             Repeater::new("rows")
+                .default_items(0)
+                .cloneable(true)
                 .add_between(true)
                 .gap(true)
                 .dense(true)
@@ -2659,9 +2804,13 @@ fn limits() -> Form {
         .max_items_for_processing(4)
         .schema((
             Repeater::new("members")
+                .default_items(0)
+                .cloneable(true)
                 .max_items_for_processing(2)
                 .schema([TextInput::new("name")]),
-            Repeater::new("notes").schema([TextInput::new("text")]),
+            Repeater::new("notes")
+                .default_items(0)
+                .schema([TextInput::new("text")]),
         ))
         .submit_using(|_, _: Value| async { Ok(()) })
 }
@@ -2719,7 +2868,7 @@ fn converted() -> Form {
             Select::new("ids")
                 .multiple(true)
                 .options([("1", "One"), ("2", "Two")]),
-            Repeater::new("members")
+            Repeater::new("members").default_items(0)
                 .schema([TextInput::new("name")]),
         ))
         .submit_using(|_, _: Value| async { Ok(()) })
@@ -2819,6 +2968,7 @@ fn plans() -> Form {
         .schema((
             TextInput::new("plan"),
             Repeater::new("seats")
+                .default_items(0)
                 .max_items_for_processing(|context: Context| async move {
                     Ok(
                         if context.state().get_string("plan").as_deref() == Some("pro") {
@@ -2897,7 +3047,10 @@ fn concealed() -> Form {
 fn crowded() -> Form {
     Form::new("crowded")
         .max_items_for_processing(3)
-        .schema([Repeater::new("members").schema([TextInput::new("name")])])
+        .schema([Repeater::new("members")
+            .default_items(0)
+            .cloneable(true)
+            .schema([TextInput::new("name")])])
         .submit_using(|_, _: Value| async { Ok(()) })
 }
 
@@ -2909,6 +3062,7 @@ fn busy() -> Form {
     Form::new("busy")
         .schema((
             Repeater::new("entries")
+                .default_items(0)
                 .max_items_for_processing(200)
                 .schema([
                     TextInput::new("text").after_state_updated(move |_: Context| {
@@ -2946,13 +3100,13 @@ fn teams() -> Form {
     recording(
         "teams",
         vec![Component::from(
-            Repeater::new("teams").schema((
+            Repeater::new("teams").default_items(0).cloneable(true).schema((
                 TextInput::new("name")
                         .required(true)
                         .helper_text(|context: Context| async move {
                             Ok(format!("Team {}", context.get_string("name").unwrap_or_default()))
                         }),
-                Repeater::new("members")
+                Repeater::new("members").default_items(0)
                     .schema((
                         TextInput::new("who")
                                 .required(true)
@@ -3025,9 +3179,11 @@ fn addresses() -> Form {
         .schema((
             Section::new("Address").state_path("address").schema((
                 TextInput::new("city"),
-                Repeater::new("lines").schema([TextInput::new("line")]),
+                Repeater::new("lines")
+                    .default_items(0)
+                    .schema([TextInput::new("line")]),
             )),
-            Repeater::new("members").schema((
+            Repeater::new("members").default_items(0).schema((
                 TextInput::new("name"),
                 Section::new("Meta")
                     .state_path("meta")
@@ -3053,8 +3209,10 @@ fn addresses() -> Form {
 fn edges() -> Form {
     Form::new("edges")
         .schema((
-            Repeater::new("bare").add_action_label(""),
-            Repeater::new("members").schema([TextInput::new("name")]),
+            Repeater::new("bare").default_items(0).add_action_label(""),
+            Repeater::new("members")
+                .default_items(0)
+                .schema([TextInput::new("name")]),
             TextInput::new("trigger").after_state_updated(|context: Context| async move {
                 context.state().set("members", json!(["a", "b"]));
                 context.state().set("members.a.name", "Ada");
@@ -3102,7 +3260,7 @@ fn expressions() -> Form {
             TextInput::new("guardian")
                 .hidden(state("age").is_greater_than(17.0))
                 .required(true),
-            Repeater::new("rows").schema((
+            Repeater::new("rows").default_items(0).schema((
                 TextInput::new("qty"),
                 TextInput::new("note")
                     .visible(state("qty").is_greater_than(0.0))
@@ -3406,6 +3564,7 @@ fn values() -> Form {
             Select::new("many").options([("a", "A"), ("b", "B")]).into(),
             Bag::new("bag").into(),
             Repeater::new("odd")
+                .default_items(0)
                 .schema([TextInput::new("label")])
                 .into(),
         ],
@@ -3481,9 +3640,11 @@ fn shapes() -> Form {
                 .options([("a", "A")])
                 .into(),
             Repeater::new("listed")
+                .default_items(0)
                 .schema([TextInput::new("name")])
                 .into(),
             Repeater::new("keyed")
+                .default_items(0)
                 .schema([TextInput::new("name")])
                 .into(),
             TextInput::new("secret")
@@ -3491,6 +3652,7 @@ fn shapes() -> Form {
                 .into(),
             TextInput::new("locked").disabled(true).into(),
             Repeater::new("rows")
+                .default_items(0)
                 .schema((
                     TextInput::new("qty").after_state_updated(|context: Context| async move {
                         let qty = context.get_string("qty").unwrap_or_default();
@@ -3504,6 +3666,7 @@ fn shapes() -> Form {
                 ))
                 .into(),
             Repeater::new("list")
+                .default_items(0)
                 .after_state_updated(log("list"))
                 .schema(
                     [Section::new("Row").after_state_updated(log("row")).schema((
@@ -3538,7 +3701,7 @@ fn branches() -> Form {
     accepting(
         "branches",
         (
-            Repeater::new("items").schema((
+            Repeater::new("items").default_items(0).schema((
                 Select::new("kind")
                     .options([("person", "Person"), ("company", "Company")])
                     .live(true),
@@ -3594,7 +3757,7 @@ fn paths() -> Form {
         (
             TextInput::new("title").live(true),
             TextInput::new("dup"),
-            Repeater::new("rows").schema((
+            Repeater::new("rows").default_items(0).schema((
                 TextInput::new("note"),
                 Section::new("Box").key("box").schema([TextInput::new("a")
                     .live(true)
@@ -3643,30 +3806,41 @@ fn containers() -> Form {
             Section::new("Team")
                 .key("team")
                 .state_path("team")
-                .schema([Repeater::new("members").schema([TextInput::new("name")])]),
-            Repeater::new("groups").schema((
-                TextInput::new("title"),
-                Section::new("Info")
-                    .state_path("info")
-                    .schema([TextInput::new("note")]),
-                Repeater::new("subs").schema([TextInput::new("x")]),
-                CustomComponent::new("filler", json!({}))
-                    .key("filler")
-                    .write_method("fill", |context: Context, _: IgnoredAny| async move {
-                        context.set("title", "Filled");
-                        context.set("info.note", "Noted");
+                .schema([Repeater::new("members")
+                    .default_items(0)
+                    .schema([TextInput::new("name")])]),
+            Repeater::new("groups")
+                .default_items(0)
+                .cloneable(true)
+                .schema((
+                    TextInput::new("title"),
+                    Section::new("Info")
+                        .state_path("info")
+                        .schema([TextInput::new("note")]),
+                    Repeater::new("subs")
+                        .default_items(0)
+                        .schema([TextInput::new("x")]),
+                    CustomComponent::new("filler", json!({}))
+                        .key("filler")
+                        .write_method("fill", |context: Context, _: IgnoredAny| async move {
+                            context.set("title", "Filled");
+                            context.set("info.note", "Noted");
 
-                        Ok(())
-                    }),
-            )),
+                            Ok(())
+                        }),
+                )),
             Section::new("Frozen")
                 .key("frozen")
                 .disabled(true)
-                .schema([Repeater::new("frozen_list").schema([TextInput::new("x")])]),
+                .schema([Repeater::new("frozen_list")
+                    .default_items(0)
+                    .schema([TextInput::new("x")])]),
             Section::new("Gone")
                 .key("gone")
                 .hidden(true)
-                .schema([Repeater::new("gone_list").schema([TextInput::new("x")])]),
+                .schema([Repeater::new("gone_list")
+                    .default_items(0)
+                    .schema([TextInput::new("x")])]),
         ),
     )
 }
@@ -3679,7 +3853,7 @@ fn defaults() -> Form {
         (
             Select::new("picked").options([("a", "A")]).default("a"),
             Select::new("unpicked").options([("a", "A")]).default("a"),
-            Repeater::new("rows").schema((
+            Repeater::new("rows").default_items(0).schema((
                 TextInput::new("base").default("b"),
                 TextInput::new("derived").default(|context: Context| async move {
                     Ok(format!(
@@ -3714,6 +3888,7 @@ fn nested_submission() -> Form {
         vec![
             Component::from(TextInput::new("show").max_length(3)),
             Repeater::new("rows")
+                .default_items(0)
                 .schema((
                     TextInput::new("code"),
                     TextInput::new("name").submit_using(
@@ -3731,6 +3906,7 @@ fn nested_submission() -> Form {
                         TextInput::new("kept"),
                     )),
                     Repeater::new("drafts")
+                        .default_items(0)
                         .submitted(false)
                         .schema([TextInput::new("d")]),
                     TextInput::new("locked")
@@ -3746,11 +3922,13 @@ fn nested_submission() -> Form {
                 ))
                 .into(),
             Repeater::new("extras")
+                .default_items(0)
                 .hidden(state("show").is_blank())
                 .submitted_when_hidden(true)
                 .schema([TextInput::new("e")])
                 .into(),
             Repeater::new("teams")
+                .default_items(0)
                 .hidden(true)
                 .submitted_when_hidden(true)
                 .schema(|_| async {
@@ -3761,6 +3939,7 @@ fn nested_submission() -> Form {
                             .submitted(false)
                             .into(),
                         Repeater::new("members")
+                            .default_items(0)
                             .schema(|_| async { Ok(vec![Component::from(TextInput::new("name"))]) })
                             .into(),
                     ])
@@ -3776,6 +3955,7 @@ fn nested_submission() -> Form {
                 )
                 .into(),
             Repeater::new("tags")
+                .default_items(0)
                 .submit_using(|_, value: Value| async move {
                     Ok(Value::from(match value {
                         Value::Array(items) => format!("{} items", items.len()),
@@ -3911,6 +4091,7 @@ fn everything() -> Form {
                 .searchable(when(on(), true, false))
                 .into(),
             Repeater::new("rows")
+                .default_items(0)
                 .add_action_label(when(on(), "Add row", ""))
                 .schema([Text::new(when(
                     state("../../mode").is("on"),
@@ -3960,7 +4141,7 @@ fn choices() -> Form {
                 SelectOption::new("a", "Second"),
                 SelectOption::new("a", "Third"),
             ]),
-            Repeater::new("orders").schema((
+            Repeater::new("orders").default_items(0).schema((
                 Select::new("country")
                     .options([("fr", "France"), ("gb", "United Kingdom")])
                     .live(true),
@@ -4038,7 +4219,10 @@ fn customs() -> Form {
             Checklist::new("checks", vec![TextInput::new("entry")])
                 .max_items_for_processing(2)
                 .into(),
-            Repeater::new("rows").schema([Bag::new("bag")]).into(),
+            Repeater::new("rows")
+                .default_items(0)
+                .schema([Bag::new("bag")])
+                .into(),
             CustomComponent::new("card", json!({}))
                 .key("card")
                 .state_path("card")
@@ -4061,15 +4245,22 @@ fn bubbling() -> Form {
         (
             TextInput::new("log"),
             Section::new("Outer")
+                .after_state_updated(log("old-section"))
+                .clear_after_state_updated_hooks()
                 .after_state_updated(log("outer"))
                 .schema((
                     Section::new("Inner")
                         .after_state_updated(log("inner"))
                         .schema((
-                            TextInput::new("a").after_state_updated(log("a")),
+                            TextInput::new("a")
+                                .after_state_updated(log("first"))
+                                .after_state_updated(log("second"))
+                                .clear_after_state_updated_hooks()
+                                .after_state_updated(log("a")),
                             TextInput::new("b").after_state_updated(log("b")),
                         )),
                     Repeater::new("rows")
+                        .default_items(0)
                         .partially_render_components_after_state_updated(["/log"])
                         .after_state_updated(log("rows"))
                         .schema(
@@ -4084,10 +4275,32 @@ fn bubbling() -> Form {
                 .key("wrap")
                 .after_state_updated(log("wrap"))
                 .schema([Repeater::new("list")
+                    .default_items(0)
                     .after_state_updated(log("list"))
                     .schema([TextInput::new("y")])]),
         ),
     )
+    .after_state_updated(log("old-form"))
+    .clear_after_state_updated_hooks()
+    .after_state_updated(log("form"))
+}
+
+/// Forms with a replaced key and extra attributes, hidden, invisible and disabled.
+fn form_settings() -> Page {
+    let form = |key: &str| {
+        Form::new(key)
+            .schema([TextInput::new("name")])
+            .submit_using(|_, _: Value| async { Ok(()) })
+    };
+
+    Page::new("form-settings").content([
+        form("draft")
+            .key("shown")
+            .extra_attributes([("class", "compact"), ("data-step", "one")]),
+        form("concealed").hidden(true),
+        form("absent").visible(false),
+        form("locked").disabled(true),
+    ])
 }
 
 /// The second fixture panel, whose pages sort, group and hide their navigation items.

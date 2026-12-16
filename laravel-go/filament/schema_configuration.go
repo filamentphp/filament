@@ -87,7 +87,7 @@ type Schema struct {
 }
 
 // NewSchema returns a one-column schema containing components.
-func NewSchema(components []Component) *Schema {
+func NewSchema(components ...Component) *Schema {
 	return (&Schema{}).Components(components)
 }
 
@@ -98,11 +98,10 @@ func (s *Schema) Components(components []Component) *Schema {
 	return s
 }
 
-// Columns replaces the column counts. An int applies from 64rem, with one
-// restoring the default. [Columns] sets individual breakpoints instead.
+// Columns updates individual breakpoints. An int sets the count from 64rem.
 // Empty maps, unknown breakpoints and non-positive counts panic.
 func (s *Schema) Columns[V int | Columns](columns V) *Schema {
-	s.layout.Columns = NewColumns(columns)
+	s.layout.Columns = mergeColumns(&s.layout.Columns, columns)
 
 	return s
 }
@@ -219,7 +218,7 @@ func NewColumns[V int | Columns](columns V) Columns {
 
 func (s *Schema) snapshot() *Schema {
 	if s == nil {
-		return NewSchema(nil)
+		return NewSchema()
 	}
 
 	// Setters replace the layout's private map, never mutating it in place.
@@ -237,18 +236,34 @@ func (s *Schema) children() []Component {
 	return s.components
 }
 
-func columnSpan[V int | ColumnSpans](span V) wireColumnSpan {
+func mergeColumns[V int | Columns](previous *Columns, columns V) Columns {
+	next := NewColumns(columns)
+	if next == nil {
+		next = Columns{"lg": 1}
+	}
+	if previous != nil {
+		for breakpoint, count := range *previous {
+			if _, set := next[breakpoint]; !set {
+				next[breakpoint] = count
+			}
+		}
+	}
+
+	return next
+}
+
+func columnSpan[V int | ColumnSpans](previous wireColumnSpan, span V) wireColumnSpan {
+	resolved := make(wireColumnSpan, len(previous))
+	maps.Copy(resolved, previous)
 	switch span := any(span).(type) {
 	case int:
 		checkCount(span)
-		if span == 1 {
-			return nil
-		}
+		resolved["default"] = 1
+		resolved["lg"] = span
 
-		return wireColumnSpan{"lg": span}
+		return resolved
 	case ColumnSpans:
 		checkBreakpoints(span)
-		resolved := make(wireColumnSpan, len(span))
 		for breakpoint, value := range span {
 			if value.Full {
 				if value.Count != 0 {
@@ -290,7 +305,7 @@ func checkBreakpoints[V any](values map[string]V) {
 func fixedSchema[V []Component | *Schema](value V) *Schema {
 	switch value := any(value).(type) {
 	case []Component:
-		return NewSchema(value)
+		return NewSchema(value...)
 	case *Schema:
 		return value.snapshot()
 	}
@@ -301,13 +316,13 @@ func fixedSchema[V []Component | *Schema](value V) *Schema {
 func schemaSetting[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](value V) Prop[*Schema] {
 	switch value := any(value).(type) {
 	case []Component:
-		return fixed(NewSchema(value))
+		return fixed(NewSchema(value...))
 	case *Schema:
 		return fixed(value.snapshot())
 	case func(*Context) ([]Component, error):
 		return Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
 			components, err := value(ctx)
-			return NewSchema(components), err
+			return NewSchema(components...), err
 		}}
 	case func(*Context) (*Schema, error):
 		return Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
