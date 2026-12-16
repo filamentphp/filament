@@ -117,8 +117,8 @@ class Toggle extends Field implements HasEmbeddedView
         if ($this->isInline()) {
             return $this->wrapEmbeddedHtml(
                 '',
-                labelPrefix: new HtmlString($toggleHtml),
                 inlineLabelVerticalAlignment: VerticalAlignment::Center,
+                labelPrefix: new HtmlString($toggleHtml),
             );
         }
 

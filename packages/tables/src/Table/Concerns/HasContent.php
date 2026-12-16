@@ -129,7 +129,7 @@ trait HasContent
                             </tbody>
                         </table>
                     <?php } ?>
-                <?php } elseif ((! ($content || $this->hasColumnsLayout())) && ($records !== null)) {
+                <?php } elseif ((! $content && ! $this->hasColumnsLayout()) && ($records !== null)) {
                     $sortableColumns = $this->isStackedOnMobile() ? array_filter(
                         $this->getVisibleColumns(),
                         fn (Column $column): bool => $column->isSortable(),

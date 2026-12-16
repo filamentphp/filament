@@ -528,8 +528,8 @@ class ScopePestTestHelpersRector extends AbstractRector
             && ! $callback instanceof String_
             && ! $callback instanceof Array_
             && ! ($callback instanceof FuncCall && $callback->name instanceof Name && $callback->isFirstClassCallable())
-            && ! ($callback instanceof StaticCall && $callback->isFirstClassCallable())
-            && ! ($callback instanceof MethodCall && $callback->isFirstClassCallable());
+            && (! $callback instanceof StaticCall || ! $callback->isFirstClassCallable())
+            && (! $callback instanceof MethodCall || ! $callback->isFirstClassCallable());
     }
 
     private function stringMatchesHelperName(string $value, string $helperName): bool

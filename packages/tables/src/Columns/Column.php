@@ -101,7 +101,7 @@ class Column extends ViewComponent
 
     public function hasTable(): bool
     {
-        return isset($this->table) || ($this->getGroup()?->hasTable() ?? false) || ($this->getLayout()?->hasTable() ?? false);
+        return $this->table instanceof Table || ($this->getGroup()?->hasTable() ?? false) || ($this->getLayout()?->hasTable() ?? false);
     }
 
     /**

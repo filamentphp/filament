@@ -57,7 +57,7 @@ trait CanAskForResource
             fn (string $resource): bool => str($resource)->startsWith("{$resourcesNamespace}\\"),
         );
 
-        if (! $resourceFqns) {
+        if ($resourceFqns === []) {
             return (string) str(text(
                 label: "No resources were found within [{$resourcesNamespace}]. {$question}",
                 placeholder: app()->getNamespace() . 'Filament\\Resources\\Posts\\PostResource',

@@ -50,8 +50,8 @@ class SimpleMethodChangesRector extends AbstractRector
         $prependNullablePanelParamModifier = static function (ClassMethod $node): void {
             $panelParam = new Param(
                 var: new Variable('panel'),
-                type: new Node\NullableType(new FullyQualified('Filament\\Panel')),
                 default: new Node\Expr\ConstFetch(new Node\Name('null')),
+                type: new Node\NullableType(new FullyQualified('Filament\\Panel')),
             );
 
             foreach ($node->getParams() as $param) {
