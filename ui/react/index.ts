@@ -47,6 +47,7 @@ export type {
     TextContent,
     TextEntryProps,
     TextInputFieldProps,
+    CheckboxFieldProps,
     TextProps,
     TextSize,
     FontWeight,
@@ -101,4 +102,5 @@ export {
     type InputWrapperProps,
 } from './input-wrapper'
 export { TextInput, type TextInputProps } from './text-input'
+export { CheckboxField } from './checkbox'
 export { FieldWrapper, type FieldWrapperProps } from './field-wrapper'
