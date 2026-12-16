@@ -1,4 +1,9 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import {
+    useLayoutEffect,
+    useRef,
+    type ReactElement,
+    type ReactNode,
+} from 'react'
 
 import type {
     ModalProps,
@@ -10,14 +15,19 @@ import { FooterTargets } from './footer-action'
 import { Modal, modalFieldSelector } from './modal'
 import { OperationScopeContext } from './operation-scope'
 import { Schema } from './schema'
+import type { ModalActions } from './surface-context'
 
 export function ModalSurface({
     props,
     submitActionColor,
-    definition,
+    definition = {},
     content,
+    contentClassName,
     children,
-    close,
+    trigger,
+    afterHeader,
+    onOpenChange,
+    modalActions,
     finalFocus,
     pending,
     open,
@@ -25,14 +35,18 @@ export function ModalSurface({
 }: {
     props: ModalProps
     submitActionColor?: string | null
-    definition: ModalSurfaceDefinition
+    definition?: Pick<ModalSurfaceDefinition, 'action' | 'defaultFooter'>
     content: SurfaceContent | null
-    children: ReactNode
-    close: () => boolean
+    contentClassName?: string
+    children?: ReactNode
+    trigger?: ReactElement
+    afterHeader?: ReactNode
+    onOpenChange: (open: boolean) => boolean | void
+    modalActions?: ModalActions
     finalFocus: 'none' | (() => HTMLElement | null)
     pending: boolean
     open: boolean
-    onClosed: () => void
+    onClosed?: () => void
 }) {
     const fieldset = useRef<HTMLFieldSetElement>(null)
     const preparing = useRef(!content)
@@ -68,10 +82,13 @@ export function ModalSurface({
     return (
         <Modal
             open={open}
+            trigger={trigger}
+            afterHeader={afterHeader}
+            disabled={pending}
             onOpenChangeComplete={(next) => {
-                if (!next) onClosed()
+                if (!next) onClosed?.()
             }}
-            onOpenChange={(next) => next || close()}
+            onOpenChange={onOpenChange}
             {...props}
             width={width}
             alignment={props.alignment ?? (centered ? 'center' : 'start')}
@@ -85,7 +102,9 @@ export function ModalSurface({
                     {body.length > 0 && (
                         <fieldset
                             ref={fieldset}
-                            className="fi-surface-content"
+                            className={['fi-surface-content', contentClassName]
+                                .filter(Boolean)
+                                .join(' ')}
                             disabled={pending}
                         >
                             <Schema
@@ -99,6 +118,7 @@ export function ModalSurface({
                             <ButtonScopeContext.Provider
                                 value={{
                                     modalLabels: props,
+                                    modalActions,
                                     defaultFooter: definition.defaultFooter,
                                     submitActionColor,
                                 }}

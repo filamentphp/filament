@@ -783,7 +783,8 @@ function MountedSurface({
                                     definition={definition}
                                     content={content}
                                     pending={pending}
-                                    close={() => {
+                                    onOpenChange={(next) => {
+                                        if (next) return true
                                         activity.close()
                                         return false
                                     }}

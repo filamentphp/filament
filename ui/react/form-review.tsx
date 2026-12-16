@@ -1,19 +1,25 @@
-import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio'
 import { useEffect, useId, useRef } from 'react'
 import { flushSync } from 'react-dom'
 
-import type { FormValue, SchemaComponent } from '../core/contract'
+import type {
+    BuiltInSchemaComponent,
+    FormValue,
+    SchemaComponent,
+} from '../core/contract'
 import { evaluate } from '../core/expression'
 import { ownValue } from '../core/object'
 import { Badge } from './badge'
 import { Button } from './button'
+import { FieldStateContext, FormContext } from './form'
 import {
     type EditReview,
     type FormUpdates,
     replacedItems,
 } from './form-updates'
 import { Icon } from './icon'
-import { Modal } from './modal'
+import { ModalSurface } from './modal-surface'
+import type { RadioCardsProps } from './radio-cards'
+import { Schema } from './schema'
 import { componentProps } from './schema-values'
 
 function labelsFor(
@@ -115,81 +121,71 @@ export function FormReview({
             {remaining ? `${remaining} to review` : 'Ready to save'}
         </Badge>
     )
-    const comparisons = fields.length > 0 && (
-        <div className="fi-fo-review-fields">
-            {fields.map(({ path, draft, saved, choice }, index) => {
-                const label = labels.get(path)
-                const options = { draft: display(draft), saved: display(saved) }
-                const compare =
-                    label &&
-                    !refilled &&
-                    draft !== undefined &&
-                    saved !== undefined &&
-                    options.draft !== undefined &&
-                    options.saved !== undefined
-                const before =
-                    compare &&
-                    Object.hasOwn(original, path) &&
-                    !replaced.some((prefix) => path.startsWith(prefix)) &&
-                    display(ownValue(original, path))
-                const title = label ?? ['Changed field']
-                const originalId = `${description}-original-${index}`
-                return (
-                    <div key={path} className="fi-fo-review-field">
-                        <div className="fi-fo-review-label">
-                            <span dir="auto">
-                                {title.length > 1 && (
-                                    <small>
-                                        {title.slice(0, -1).join(' › ')} ›{' '}
-                                    </small>
-                                )}
-                                {title.at(-1)}
-                            </span>
-                            {before && (
-                                <small id={originalId}>
-                                    <bdi>
-                                        Originally: <bdi>{before}</bdi>
-                                    </bdi>
-                                </small>
-                            )}
-                        </div>
-                        <RadioGroup
-                            aria-label={title.join(' › ')}
-                            aria-describedby={before ? originalId : undefined}
-                            className="fi-fo-review-options"
-                            value={choice ?? null}
-                            disabled={disabled}
-                            onValueChange={(value) => {
-                                if (value === 'draft' || value === 'saved')
-                                    choose(path, value)
-                            }}
-                        >
-                            {(['draft', 'saved'] as const).map((option) => (
-                                <label key={option}>
-                                    <Radio
-                                        value={option}
-                                        className="fi-fo-review-radio"
-                                    >
-                                        <RadioIndicator />
-                                    </Radio>
-                                    <span>
-                                        <span className="fi-fo-review-source">
-                                            {option === 'draft'
-                                                ? 'Your draft'
-                                                : 'Saved version'}
-                                        </span>
-                                        {compare && (
-                                            <bdi>{options[option]}</bdi>
-                                        )}
-                                    </span>
-                                </label>
-                            ))}
-                        </RadioGroup>
-                    </div>
-                )
-            })}
-        </div>
-    )
+    const comparisons = fields.map(({ path, draft, saved }) => {
+        const label = labels.get(path)
+        const draftText = display(draft)
+        const savedText = display(saved)
+        const compare =
+            label &&
+            !refilled &&
+            draft !== undefined &&
+            saved !== undefined &&
+            draftText !== undefined &&
+            savedText !== undefined
+        const before =
+            compare &&
+            Object.hasOwn(original, path) &&
+            !replaced.some((prefix) => path.startsWith(prefix)) &&
+            display(ownValue(original, path))
+        return {
+            type: 'radio-cards',
+            key: path,
+            props: {
+                name: path,
+                label: label?.at(-1) ?? 'Changed field',
+                prefix:
+                    label && label.length > 1
+                        ? `${label.slice(0, -1).join(' › ')} › `
+                        : undefined,
+                hint: before && (
+                    <bdi>
+                        Originally: <bdi>{before}</bdi>
+                    </bdi>
+                ),
+                disabled,
+                options: [
+                    {
+                        value: 'draft',
+                        label: 'Your draft',
+                        description: compare && draftText,
+                    },
+                    {
+                        value: 'saved',
+                        label: 'Saved version',
+                        description: compare && savedText,
+                    },
+                ],
+            } satisfies RadioCardsProps,
+        }
+    })
+    const footer: BuiltInSchemaComponent[] = [
+        {
+            type: 'button',
+            key: 'footer.cancel',
+            props: { label: 'Cancel', modalLabel: 'cancel', close: true },
+        },
+    ]
+    if (retryLabel)
+        footer.push({
+            type: 'button',
+            key: 'footer.submit',
+            props: {
+                label: 'Confirm',
+                modalLabel: 'submit',
+                submit: true,
+                disabled: remaining > 0,
+            },
+        })
 
     const changed = again
         ? 'This record changed again'
@@ -220,82 +216,105 @@ export function FormReview({
             'Your choices will apply when you save. Editing a field resets its choice.'
     }
 
+    const dialog = hasDialog && (
+        <ModalSurface
+            open={open}
+            pending={disabled}
+            onOpenChange={onOpenChange}
+            trigger={
+                <Button type="button" color="gray" ref={trigger}>
+                    Review changes
+                </Button>
+            }
+            finalFocus={() => trigger.current}
+            props={{
+                heading: changed,
+                description: again
+                    ? 'Nothing was saved. Review the latest changes. We kept the choices that still apply.'
+                    : 'Nothing was saved. Choose a value for each field. Your other edits will be kept.',
+                width: '5xl',
+                stickyHeader: true,
+                stickyFooter: true,
+                autofocus: false,
+                cancelActionLabel: 'Back to form',
+                submitActionLabel: retryLabel ?? 'Save changes',
+            }}
+            afterHeader={progress}
+            contentClassName="fi-fo-review-fields"
+            content={{
+                schemaLayout: { gap: 'none' },
+                schema: [
+                    ...comparisons,
+                    {
+                        type: 'slot',
+                        key: 'footer',
+                        props: { slot: 'footer' },
+                        schemaLayout: { alignment: 'end', gap: 'compact' },
+                        schema: footer,
+                    },
+                ],
+            }}
+            modalActions={{
+                applyForm: null,
+                close: () => {
+                    onOpenChange(false)
+                    return true
+                },
+                submit: async () => {
+                    // Restore focus before validation or another dialog takes over.
+                    flushSync(() => onOpenChange(false))
+                    onRetry()
+                },
+            }}
+        />
+    )
+
     return (
-        <div className="fi-fo-review">
-            <div className="fi-fo-review-header">
-                <Icon alias="forms::review" size="lg" />
-                <div>
-                    <h2
-                        tabIndex={-1}
-                        ref={heading}
-                        aria-describedby={description}
-                    >
-                        <bdi>{title}</bdi>
-                    </h2>
-                    <p
-                        id={description}
-                        role={hasDialog && open ? undefined : 'status'}
-                    >
-                        <bdi>
-                            {refilled
-                                ? 'Your earlier changes were saved. Your latest edits are still here. '
-                                : 'Nothing was saved. '}
-                            {guidance}
-                        </bdi>
-                    </p>
-                </div>
-                {hasDialog ? (
-                    <Modal
-                        open={open}
-                        disabled={disabled}
-                        onOpenChange={onOpenChange}
-                        trigger={
-                            <Button type="button" color="gray" ref={trigger}>
-                                Review changes
-                            </Button>
-                        }
-                        finalFocus={() => trigger.current}
-                        heading={changed}
-                        description={
-                            again
-                                ? 'Nothing was saved. Review the latest changes. We kept the choices that still apply.'
-                                : 'Nothing was saved. Choose a value for each field. Your other edits will be kept.'
-                        }
-                        afterHeader={progress}
-                        width="5xl"
-                        stickyHeader
-                        stickyFooter
-                        closeButton
-                    >
-                        {comparisons}
-                        <div className="fi-modal-footer">
-                            <Button
-                                type="button"
-                                color="gray"
-                                onClick={() => onOpenChange(false)}
+        <FormContext.Provider value={null}>
+            <FieldStateContext.Provider
+                value={{
+                    values: Object.fromEntries(
+                        fields.map(({ path, choice }) => [
+                            path,
+                            choice ?? null,
+                        ]),
+                    ),
+                    errors: {},
+                    setValue: (path, choice) => {
+                        if (choice === 'draft' || choice === 'saved')
+                            choose(path, choice)
+                        return undefined
+                    },
+                }}
+            >
+                <div className="fi-fo-review">
+                    <div className="fi-fo-review-header">
+                        <Icon alias="forms::review" size="lg" />
+                        <div>
+                            <h2
+                                tabIndex={-1}
+                                ref={heading}
+                                aria-describedby={description}
                             >
-                                Back to form
-                            </Button>
-                            {retryLabel && (
-                                <Button
-                                    type="button"
-                                    disabled={disabled || remaining > 0}
-                                    onClick={() => {
-                                        // Restore focus before validation or another dialog takes over.
-                                        flushSync(() => onOpenChange(false))
-                                        onRetry()
-                                    }}
-                                >
-                                    {retryLabel}
-                                </Button>
-                            )}
+                                <bdi>{title}</bdi>
+                            </h2>
+                            <p
+                                id={description}
+                                role={hasDialog && open ? undefined : 'status'}
+                            >
+                                <bdi>
+                                    {refilled
+                                        ? 'Your earlier changes were saved. Your latest edits are still here. '
+                                        : 'Nothing was saved. '}
+                                    {guidance}
+                                </bdi>
+                            </p>
                         </div>
-                    </Modal>
-                ) : (
-                    progress
-                )}
-            </div>
-            {!hasDialog && comparisons}
-        </div>
+                        {dialog || progress}
+                    </div>
+                    {!hasDialog && <Schema schema={comparisons} unwrapped />}
+                </div>
+            </FieldStateContext.Provider>
+        </FormContext.Provider>
     )
 }

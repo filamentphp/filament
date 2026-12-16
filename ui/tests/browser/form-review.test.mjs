@@ -80,9 +80,10 @@ test('review distinguishes repeated fields, withholds private values and keeps o
     await addTheme(page)
     const save = page.getByRole('button', { name: 'Save', exact: true })
     const member = page.getByRole('textbox', { name: 'Member name' }).last()
+    const passcode = page.locator('form').getByLabel('Passcode')
     await member.fill('My edit')
     await page.getByRole('textbox').first().fill('Unrelated edit')
-    await page.getByLabel('Passcode').fill('private edit')
+    await passcode.fill('private edit')
     await save.click()
     const review = page.getByRole('dialog', { name: /record changed/ })
     const retry = review.getByRole('button', { name: 'Save changes' })
@@ -105,6 +106,7 @@ test('review distinguishes repeated fields, withholds private values and keeps o
     const reopen = page.getByRole('button', { name: 'Review changes' })
     await expect(reopen).toBeFocused()
     await expect(member).toHaveValue('My edit')
+    await expect(passcode).toHaveValue('private edit')
     await expect(save).toBeDisabled()
     await reopen.click()
     await expect(privateDraft).toBeChecked()
@@ -131,6 +133,8 @@ test('review distinguishes repeated fields, withholds private values and keeps o
         ['start', 'start', 'start'],
     )
     assert.equal('resolutions' in requests[0], false)
+    assert.deepEqual(requests[1].state, requests[0].state)
+    assert.deepEqual(requests[2].state, requests[0].state)
     assert.deepEqual(requests[1].resolutions, {
         'members.second.name': { token: 'one', choice: 'draft' },
         passcode: { token: 'private-token', choice: 'draft' },
@@ -139,7 +143,6 @@ test('review distinguishes repeated fields, withholds private values and keeps o
         'members.second.name': { token: 'two', choice: 'saved' },
         passcode: { token: 'private-token', choice: 'draft' },
     })
-    assert.equal(requests[2].state['members.second.name'], 'My edit')
     await save.click()
     await expect.poll(() => requests.length).toBe(4)
     assert.equal(requests[3].editBaseline, 'next')

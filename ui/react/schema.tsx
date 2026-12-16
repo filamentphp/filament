@@ -35,6 +35,7 @@ import { withAttributes } from './input-attributes'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
+import { RadioCards, type RadioCardsProps } from './radio-cards'
 import { RepeatableItem } from './repeatable-table'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { componentProps, renderKeys } from './schema-values'
@@ -139,6 +140,7 @@ registerBuiltIns({
         )) satisfies ComponentRenderer<SchemaComponentProps['text-input']>,
         { convertValue: convertTextInputValue },
     ),
+    'radio-cards': (props: RadioCardsProps) => <RadioCards {...props} />,
     'file-upload': Object.assign(
         ((props, { key, slots }) => (
             <FileUpload {...props} componentKey={key} slots={slots} />

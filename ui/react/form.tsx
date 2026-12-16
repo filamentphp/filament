@@ -115,6 +115,12 @@ interface FormContextValue {
 
 export const FormContext = createContext<FormContextValue | null>(null)
 
+// A local schema can bind fields without owning a second form or its write queue.
+export const FieldStateContext = createContext<Pick<
+    FormContextValue,
+    'values' | 'errors' | 'setValue'
+> | null>(null)
+
 export function useFormContext(): FormContextValue {
     const form = useContext(FormContext)
 

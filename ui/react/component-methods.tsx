@@ -3,7 +3,7 @@ import { useContext, useEffect, useId, useRef } from 'react'
 import type { FieldProps, FormValue, MethodResponse } from '../core/contract'
 import { ownValue } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
-import { FormContext, type FormWriteOptions, useFormContext } from './form'
+import { FieldStateContext, FormContext, type FormWriteOptions } from './form'
 import {
     MethodTransportContext,
     SurfaceActivityContext,
@@ -104,7 +104,10 @@ export function useField({
     live,
     extraInputAttributes,
 }: Pick<FieldProps, 'name' | 'live' | 'extraInputAttributes'>) {
-    const form = useFormContext()
+    const owner = useContext(FormContext)
+    const local = useContext(FieldStateContext)
+    const form = owner ?? local
+    if (!form) throw new Error('Filament fields must be inside a form.')
     const generatedId = useId()
     const id = extraInputAttributes?.id
     const timer = useRef<ReturnType<typeof setTimeout>>(undefined)

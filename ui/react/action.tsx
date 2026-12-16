@@ -43,7 +43,7 @@ import {
     type OperationScope,
     OperationScopeContext,
 } from './operation-scope'
-import { SurfaceActivityContext } from './surface-context'
+import { type ModalActions, SurfaceActivityContext } from './surface-context'
 import { useSurface } from './use-surface'
 
 interface ButtonScope {
@@ -51,6 +51,7 @@ interface ButtonScope {
     /** A drag handle invokes its action on drop instead of on click. */
     drop?: Ref<(items: string[]) => void>
     modalLabels?: ModalProps
+    modalActions?: ModalActions
     footerForm?: string
     defaultFooter?: boolean
     submitActionColor?: string | null
@@ -164,6 +165,7 @@ export function Action({
     const surfaces = useSurface(componentKey)
     const targets = useContext(FormTargetsContext)
     const activity = useContext(SurfaceActivityContext)
+    const modal = scope.modalActions ?? activity
     const form = useContext(FormContext)
     const methods = useComponentMethod(action?.component ?? componentKey)
     const [pending, setPending] = useState(false)
@@ -196,7 +198,7 @@ export function Action({
     ])
 
     const formKey =
-        submit === true ? (form?.componentKey ?? activity?.applyForm) : submit
+        submit === true ? (form?.componentKey ?? modal?.applyForm) : submit
     const primary =
         (scope.modalLabels || scope.footerForm) && address === 'footer.submit'
     const blocked =
@@ -337,11 +339,11 @@ export function Action({
             const invoke = async (): Promise<MethodResponse> => {
                 if (submit) {
                     if (formKey == null) {
-                        if (!activity)
+                        if (!modal)
                             throw new Error(
                                 'This button must be inside a surface.',
                             )
-                        await activity.submit(supplied)
+                        await modal.submit(supplied)
                         return { result: null }
                     }
                     const target = targets?.forms.get(formKey)
@@ -375,9 +377,9 @@ export function Action({
                 }
 
                 if (close) {
-                    if (!activity)
+                    if (!modal)
                         throw new Error('This button must be inside a surface.')
-                    if (!activity.close())
+                    if (!modal.close())
                         throw new Error(
                             'Wait for the current change to finish.',
                         )
