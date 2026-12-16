@@ -433,6 +433,31 @@ describe('validation', function (): void {
             ->assertHasFormErrors(['value']);
     });
 
+    it('counts `step()` from the minimum value', function (int | float $value, bool $isValid): void {
+        $component = livewire(TestComponentWithStepSliderOffsetMinimum::class)
+            ->fillForm(['value' => $value])
+            ->call('save');
+
+        $isValid ? $component->assertHasNoFormErrors() : $component->assertHasFormErrors(['value']);
+    })->with([
+        'first step' => [1, true],
+        'third step' => [5, true],
+        'last step' => [9, true],
+        'multiple of the step but not a step' => [2, false],
+        'between two steps' => [4.5, false],
+    ]);
+
+    it('counts `step()` from the minimum value when multiple', function (array $value, bool $isValid): void {
+        $component = livewire(TestComponentWithStepSliderOffsetMinimumMultiple::class)
+            ->fillForm(['value' => $value])
+            ->call('save');
+
+        $isValid ? $component->assertHasNoFormErrors() : $component->assertHasFormErrors(['value.1']);
+    })->with([
+        'on steps' => [[1, 7], true],
+        'off steps' => [[1, 6], false],
+    ]);
+
     it('rejects values below min with padding', function (): void {
         livewire(TestComponentWithPaddedSlider::class)
             ->fillForm(['value' => 5])
@@ -656,6 +681,47 @@ class TestComponentWithStepSliderDecimal extends Livewire
                     ->minValue(0)
                     ->maxValue(10)
                     ->step(0.5),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+}
+
+class TestComponentWithStepSliderOffsetMinimum extends Livewire
+{
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Slider::make('value')
+                    ->minValue(1)
+                    ->maxValue(9)
+                    ->step(2),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+}
+
+class TestComponentWithStepSliderOffsetMinimumMultiple extends Livewire
+{
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Slider::make('value')
+                    ->minValue(1)
+                    ->maxValue(9)
+                    ->step(2)
+                    ->default([1, 9]),
             ])
             ->statePath('data');
     }

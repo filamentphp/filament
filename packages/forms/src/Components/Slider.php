@@ -103,14 +103,8 @@ class Slider extends Field implements Contracts\HasNestedRecursiveValidationRule
             return "max:{$value}";
         }, static fn (Slider $component): bool => ! $component->isMultiple());
 
-        $this->rule(static function (Slider $component): string {
-            $step = $component->getStep();
-
-            if ($step === 1) {
-                return 'integer';
-            }
-
-            return "multiple_of:{$step}";
+        $this->rule(static function (Slider $component): string | Closure {
+            return $component->getStepValidationRule();
         }, static fn (Slider $component): bool => (! $component->isMultiple()) && filled($component->getStep()));
 
         $this->rule('array', static fn (Slider $component): bool => $component->isMultiple());
@@ -130,15 +124,40 @@ class Slider extends Field implements Contracts\HasNestedRecursiveValidationRule
             return "max:{$value}";
         }, static fn (Slider $component): bool => $component->isMultiple());
 
-        $this->nestedRecursiveRule(static function (Slider $component): string {
-            $step = $component->getStep();
+        $this->nestedRecursiveRule(static function (Slider $component): string | Closure {
+            return $component->getStepValidationRule();
+        }, static fn (Slider $component): bool => $component->isMultiple() && filled($component->getStep()));
+    }
 
-            if ($step === 1) {
-                return 'integer';
+    protected function getStepValidationRule(): string | Closure
+    {
+        $step = $this->getStep();
+        $minValue = $this->getMinValue();
+
+        if (! is_numeric($step) || ((float) $step <= 0)) {
+            return "multiple_of:{$step}";
+        }
+
+        // The slider counts its steps from the minimum value, so the rules below only fit when it is a multiple of the step.
+        $isAlignedWithStep = abs(($minValue / $step) - round($minValue / $step)) < 1e-9;
+
+        if ($isAlignedWithStep) {
+            return ($step === 1) ? 'integer' : "multiple_of:{$step}";
+        }
+
+        return static function (string $attribute, mixed $value, Closure $fail) use ($minValue, $step): void {
+            if (! is_numeric($value)) {
+                return;
             }
 
-            return "multiple_of:{$step}";
-        }, static fn (Slider $component): bool => $component->isMultiple() && filled($component->getStep()));
+            $steps = (($value - $minValue) / $step);
+
+            if (abs($steps - round($steps)) < 1e-9) {
+                return;
+            }
+
+            $fail('validation.multiple_of')->translate(['value' => $step]);
+        };
     }
 
     public function getRequiredValidationRule(): string | Closure
