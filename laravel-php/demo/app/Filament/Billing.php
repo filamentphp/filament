@@ -6,6 +6,7 @@ use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
@@ -51,6 +52,22 @@ class Billing extends Page
                             Text::make(new HtmlString('<strong>Prices exclude tax.</strong> Check your <a href="/admin/contact">contact details</a> before ordering.')),
                         ]),
                 ]),
+            Section::make('Recent invoices')
+                ->columns(3)
+                ->schema(Schema::make()->subject([
+                    'invoices' => [['amount' => 89500], ['amount' => 33950]],
+                    'reference' => 'INV-2048',
+                    'issued_at' => '2026-03-04T00:30:00Z',
+                    'services' => ['Hosting', 'Support', 'Storage'],
+                ])->components([
+                    TextEntry::make('invoice_count')->counts('invoices'),
+                    TextEntry::make('total')->sum('invoices', 'amount')->money('EUR', divideBy: 100, locale: 'de-DE')->copyable(),
+                    TextEntry::make('issued_at')->label('Last issued')->timezone('America/New_York')->date()->dateTimeTooltip(),
+                    TextEntry::make('reference')->label('Latest reference')->copyable()
+                        ->formatStateUsing(static fn (string $state): HtmlString => new HtmlString('<strong>' . e($state) . '</strong>')),
+                    TextEntry::make('services')->bulleted()->limitList(2)->expandableLimitedList(),
+                    TextEntry::make('terms')->state('**Due** in 30 days')->markdown()->copyable(),
+                ])),
         ]);
     }
 }

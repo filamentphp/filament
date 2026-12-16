@@ -1,3 +1,4 @@
+mod aggregate;
 mod format;
 
 use std::fmt;
@@ -12,9 +13,10 @@ use super::entry::{Settings, blank};
 use crate::forms::CallbackFuture;
 use crate::props::{Prop, Props, non_empty};
 use crate::schemas::{Component, ComponentSchema, CustomComponent};
-use crate::{Color, Context, FontFamily, FontWeight, IconPosition, TextSize};
+use crate::{Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, TextSize};
+use aggregate::Operation;
 
-type FormatFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
+type FormatFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<FormattedState> + Send + Sync>;
 
 const DATE: &str = "%b %-d, %Y";
 const DATE_TIME: &str = "%b %-d, %Y %H:%M:%S";
@@ -44,7 +46,17 @@ impl TextEntry {
     /// Panics if any path segment or the generated label is blank.
     #[must_use]
     pub fn new(path: impl Into<String>) -> Self {
-        let mut component = Entry::custom(path, CustomComponent::new("text-entry", ()));
+        Self::custom(path, CustomComponent::new("text-entry", ()))
+    }
+
+    /// Adds the text entry's formatting and presentation settings to a custom component.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any path segment or the generated label is blank.
+    #[must_use]
+    pub fn custom(path: impl Into<String>, component: CustomComponent) -> Self {
+        let mut component = Entry::custom(path, component);
         component.text_mut();
         Self { component }
     }
@@ -53,21 +65,80 @@ impl TextEntry {
         self.component.text_mut()
     }
 
+    fn aggregate(mut self, operation: Operation, relationship: Prop<Value>) -> Self {
+        self.component = self.component.with_state(operation.state(relationship));
+        self
+    }
+
+    /// Counts rows already loaded on the current JSON subject. A callback may return a
+    /// name or the rows as JSON. Missing or null collections give no state, not zero.
+    #[must_use]
+    pub fn counts(self, relationship: impl Into<Prop<Value>>) -> Self {
+        self.aggregate(Operation::Count, relationship.into())
+    }
+
+    /// Sums the non-null values of a column in the rows described by [`Self::counts`].
+    #[must_use]
+    pub fn sum(
+        self,
+        relationship: impl Into<Prop<Value>>,
+        column: impl Into<Prop<String>>,
+    ) -> Self {
+        self.aggregate(Operation::Sum(column.into()), relationship.into())
+    }
+
+    /// Averages the non-null values of a column in the rows described by [`Self::counts`].
+    #[must_use]
+    pub fn avg(
+        self,
+        relationship: impl Into<Prop<Value>>,
+        column: impl Into<Prop<String>>,
+    ) -> Self {
+        self.aggregate(Operation::Avg(column.into()), relationship.into())
+    }
+
+    /// Takes the least non-null value of a column in the rows described by [`Self::counts`].
+    #[must_use]
+    pub fn min(
+        self,
+        relationship: impl Into<Prop<Value>>,
+        column: impl Into<Prop<String>>,
+    ) -> Self {
+        self.aggregate(Operation::Min(column.into()), relationship.into())
+    }
+
+    /// Takes the greatest non-null value of a column in the rows described by [`Self::counts`].
+    #[must_use]
+    pub fn max(
+        self,
+        relationship: impl Into<Prop<Value>>,
+        column: impl Into<Prop<String>>,
+    ) -> Self {
+        self.aggregate(Operation::Max(column.into()), relationship.into())
+    }
+
     /// Formats each value on the server. The callback receives the value, which
-    /// [`Context::entry_state`] also holds, and returns what to display.
+    /// [`Context::entry_state`] also holds, and returns a scalar or [`HtmlString`].
     /// Replaces [`Self::date`], [`Self::numeric`], [`Self::money`] and the other formats.
     #[must_use]
     pub fn format_state_using<F, Fut, T>(mut self, callback: F) -> Self
     where
         F: Fn(Context, Value) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<T>> + Send + 'static,
-        T: Into<Value>,
+        T: Into<FormattedState>,
     {
         let callback: FormatFn = Arc::new(move |context, state| {
             let future = callback(context, state);
             Box::pin(async move { future.await.map(Into::into) })
         });
         self.text().format = Some(Format::Using(callback));
+        self
+    }
+
+    /// Removes the current formatter, including a date, number or money format.
+    #[must_use]
+    pub fn without_format_state_using(mut self) -> Self {
+        self.text().format = None;
         self
     }
 
@@ -186,6 +257,20 @@ impl TextEntry {
         self
     }
 
+    /// Displays numbers in this locale unless a custom separator is set.
+    #[must_use]
+    pub fn numeric_locale(mut self, locale: impl Into<Prop<String>>) -> Self {
+        self.text().numeric.locale = unless_empty(locale.into());
+        self
+    }
+
+    /// Restores English number formatting.
+    #[must_use]
+    pub fn without_numeric_locale(mut self) -> Self {
+        self.text().numeric.locale = None;
+        self
+    }
+
     /// Shows exactly this many decimal places in [`Self::numeric`].
     #[must_use]
     pub fn numeric_decimal_places(mut self, places: impl Into<Prop<usize>>) -> Self {
@@ -200,10 +285,24 @@ impl TextEntry {
         self
     }
 
+    /// Clears the custom decimal separator.
+    #[must_use]
+    pub fn without_numeric_decimal_separator(mut self) -> Self {
+        self.text().numeric.decimal_separator = None;
+        self
+    }
+
     /// Replaces `,` between thousands in [`Self::numeric`]. Empty text removes it.
     #[must_use]
     pub fn numeric_thousands_separator(mut self, separator: impl Into<Prop<String>>) -> Self {
         self.text().numeric.thousands_separator = Some(separator.into());
+        self
+    }
+
+    /// Clears the custom thousands separator.
+    #[must_use]
+    pub fn without_numeric_thousands_separator(mut self) -> Self {
+        self.text().numeric.thousands_separator = None;
         self
     }
 
@@ -221,6 +320,20 @@ impl TextEntry {
     #[must_use]
     pub fn money(mut self, currency: impl Into<Prop<String>>) -> Self {
         self.text().format = Some(Format::Money(currency.into()));
+        self
+    }
+
+    /// Displays monetary amounts in this locale.
+    #[must_use]
+    pub fn money_locale(mut self, locale: impl Into<Prop<String>>) -> Self {
+        self.text().money.locale = unless_empty(locale.into());
+        self
+    }
+
+    /// Restores English money formatting.
+    #[must_use]
+    pub fn without_money_locale(mut self) -> Self {
+        self.text().money.locale = None;
         self
     }
 
@@ -485,6 +598,27 @@ impl From<TextEntry> for Component {
     }
 }
 
+/// What a [`TextEntry::format_state_using`] callback returns.
+#[derive(Debug)]
+pub enum FormattedState {
+    /// Text, a number, a boolean, or null.
+    Scalar(Value),
+    /// HTML to sanitize and render without applying character or word limits.
+    Html(HtmlString),
+}
+
+impl<T: Into<Value>> From<T> for FormattedState {
+    fn from(value: T) -> Self {
+        Self::Scalar(value.into())
+    }
+}
+
+impl From<HtmlString> for FormattedState {
+    fn from(html: HtmlString) -> Self {
+        Self::Html(html)
+    }
+}
+
 /// Which date format an entry's text or tooltip uses.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum DateFormat {
@@ -540,6 +674,7 @@ impl DateFormats {
 /// The settings `numeric()` reads.
 #[derive(Clone, Debug, Default)]
 struct NumericSettings {
+    locale: Option<Prop<String>>,
     decimal_places: Option<Prop<usize>>,
     decimal_separator: Option<Prop<String>>,
     thousands_separator: Option<Prop<String>>,
@@ -549,6 +684,7 @@ struct NumericSettings {
 /// The settings `money()` reads besides its currency.
 #[derive(Clone, Debug)]
 struct MoneySettings {
+    locale: Option<Prop<String>>,
     divide_by: Prop<u32>,
     decimal_places: Option<Prop<usize>>,
 }
@@ -653,6 +789,7 @@ impl TextSettings {
             ),
             (
                 count(numeric.decimal_places.as_ref())
+                    || text(&numeric.locale)
                     || set(numeric.decimal_separator.as_ref())
                     || set(numeric.thousands_separator.as_ref())
                     || count(numeric.max_decimal_places.as_ref()),
@@ -660,6 +797,7 @@ impl TextSettings {
             ),
             (
                 self.money.divide_by.is_expression()
+                    || text(&self.money.locale)
                     || count(self.money.decimal_places.as_ref()),
                 "a text entry's money settings take values or closures, not expressions",
             ),
@@ -801,7 +939,8 @@ impl TextSettings {
         entry: &Settings,
     ) -> laravel::Result<Props> {
         let is_list = state.is_array();
-        let html = self.html.resolve(context).await? || self.markdown.resolve(context).await?;
+        let markdown = self.markdown.resolve(context).await?;
+        let html = self.html.resolve(context).await? || markdown;
         let list_limit = if is_list {
             self.limit_list.resolve(context).await?
         } else {
@@ -876,7 +1015,7 @@ impl TextSettings {
             .prop("wrap", &self.wrap, context)
             .await?
             .insert("html", html)
-            .insert("markdown", self.markdown.resolve(context).await?)
+            .insert("markdown", markdown)
             .prop("prose", &self.prose, context)
             .await?
             .resolved("copyable", copyable, &self.copyable, context);
@@ -976,35 +1115,33 @@ impl TextSettings {
         item: &Value,
         html: bool,
     ) -> laravel::Result<TextItem> {
-        let formatted = match &self.format {
+        let mut formatted = match &self.format {
             Some(format) => self.apply(format, context, item).await?,
-            None => item.clone(),
+            None => TextItem::from(format::text(item)?),
         };
-        let mut text = format::text(&formatted)?;
 
-        if !html {
+        if !html && let Value::String(text) = &mut formatted.text {
             if let Some(limit) = &self.limit
                 && let length @ 1.. = limit.resolve(context).await?
+                && let Some(shortened) =
+                    format::limit(text, length, &self.limit_end.resolve(context).await?)
             {
-                text = format::limit(&text, length, &self.limit_end.resolve(context).await?);
+                *text = shortened;
+                formatted.number_locale = None;
+                formatted.currency = None;
             }
             if let Some(words) = &self.words
                 && let words @ 1.. = words.resolve(context).await?
             {
-                text = format::words(&text, words, &self.words_end.resolve(context).await?);
+                *text = format::words(text, words, &self.words_end.resolve(context).await?);
             }
         }
 
         Ok(TextItem {
             prefix: optional_text(self.prefix.as_ref(), context).await?,
-            text,
             suffix: optional_text(self.suffix.as_ref(), context).await?,
             copyable_state: optional_text(self.copyable_state.as_ref(), context).await?,
-            color: None,
-            icon: None,
-            icon_color: None,
-            url: None,
-            tooltip: None,
+            ..formatted
         })
     }
 
@@ -1050,16 +1187,25 @@ impl TextSettings {
         format: &Format,
         context: &Context,
         item: &Value,
-    ) -> laravel::Result<Value> {
+    ) -> laravel::Result<TextItem> {
         match format {
-            Format::Using(callback) => callback(context.clone(), item.clone()).await,
-            Format::Date(date) => Ok(self
+            Format::Using(callback) => match callback(context.clone(), item.clone()).await? {
+                FormattedState::Scalar(value) => Ok(format::text(&value)?.into()),
+                FormattedState::Html(html) => Ok(TextItem {
+                    text: json!(html),
+                    ..TextItem::default()
+                }),
+            },
+            Format::Date(date) => match self
                 .format_date(&self.date_formats, *date, context, item)
                 .await?
-                .map_or_else(|| item.clone(), Value::String)),
+            {
+                Some(text) => Ok(text.into()),
+                None => Ok(format::text(item)?.into()),
+            },
             Format::Numeric => {
-                let Some(number) = format::numeric(item) else {
-                    return Ok(item.clone());
+                let Some(number) = format::decimal(item) else {
+                    return Ok(format::text(item)?.into());
                 };
                 let numeric = &self.numeric;
                 let (minimum, maximum) = match (
@@ -1074,11 +1220,16 @@ impl TextSettings {
                     optional(numeric.decimal_separator.as_ref(), context).await?;
                 let thousands_separator =
                     optional(numeric.thousands_separator.as_ref(), context).await?;
-                let text = format::number(number, minimum, maximum);
                 if decimal_separator.is_none() && thousands_separator.is_none() {
-                    return Ok(Value::String(text));
+                    let locale = optional_text(numeric.locale.as_ref(), context).await?;
+                    return Ok(TextItem {
+                        text: format::digits(&number, minimum, maximum, locale.is_none()).into(),
+                        number_locale: locale,
+                        ..TextItem::default()
+                    });
                 }
 
+                let text = format::digits(&number, minimum, maximum, true);
                 let mut separated = String::with_capacity(text.len());
                 for character in text.chars() {
                     match character {
@@ -1087,11 +1238,11 @@ impl TextSettings {
                         character => separated.push(character),
                     }
                 }
-                Ok(Value::String(separated))
+                Ok(separated.into())
             }
             Format::Money(currency) => {
-                let Some(mut amount) = format::numeric(item) else {
-                    return Ok(item.clone());
+                let Some(mut amount) = format::decimal(item) else {
+                    return Ok(format::text(item)?.into());
                 };
                 let mut currency = currency.resolve(context).await?.to_uppercase();
                 if currency.is_empty() {
@@ -1099,14 +1250,23 @@ impl TextSettings {
                 }
                 let divide_by = self.money.divide_by.resolve(context).await?;
                 if divide_by != 0 {
-                    amount /= f64::from(divide_by);
+                    amount /= divide_by;
+                }
+                let places = optional(self.money.decimal_places.as_ref(), context)
+                    .await?
+                    .unwrap_or_else(|| format::currency_places(&currency));
+                let locale = optional_text(self.money.locale.as_ref(), context).await?;
+                let text = format::digits(&amount, places, places, locale.is_none());
+                if locale.is_some() {
+                    return Ok(TextItem {
+                        text: text.into(),
+                        number_locale: locale,
+                        currency: Some(currency),
+                        ..TextItem::default()
+                    });
                 }
 
-                Ok(Value::String(format::money(
-                    amount,
-                    &currency,
-                    optional(self.money.decimal_places.as_ref(), context).await?,
-                )))
+                Ok(format::money(&text, &currency).into())
             }
         }
     }
@@ -1121,6 +1281,7 @@ impl Default for TextSettings {
             tooltip_date_formats: DateFormats::default(),
             numeric: NumericSettings::default(),
             money: MoneySettings {
+                locale: None,
                 divide_by: 0.into(),
                 decimal_places: None,
             },
@@ -1202,11 +1363,15 @@ fn invalid_state() -> laravel::Error {
 }
 
 /// One displayed value of a text entry.
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TextItem {
     prefix: Option<String>,
-    text: String,
+    text: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    number_locale: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    currency: Option<String>,
     suffix: Option<String>,
     copyable_state: Option<String>,
     color: Option<Color>,
@@ -1214,4 +1379,13 @@ struct TextItem {
     icon_color: Option<Color>,
     url: Option<String>,
     tooltip: Option<String>,
+}
+
+impl From<String> for TextItem {
+    fn from(text: String) -> Self {
+        Self {
+            text: text.into(),
+            ..Self::default()
+        }
+    }
 }

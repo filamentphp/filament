@@ -18,6 +18,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Method;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\LazyCollection;
 
 it('only accepts custom slot positions on custom entries', function (): void {
     $fields = [TextInput::make('note')->required()];
@@ -513,6 +514,65 @@ it('formats enums, dates and collections on the server and passes each raw item 
         ->and(TextEntry::make('status')->state(EntryTestStatus::Draft)->getProps($context)['items'][0]['text'])->toBe('draft');
 });
 
+it('summarizes only loaded orders and leaves the Eloquent subject untouched', function (): void {
+    $account = new class extends Model
+    {
+        public function invoices(): never
+        {
+            throw new RuntimeException('Unloaded relationship queried');
+        }
+    };
+    $order = (new class extends Model
+    {
+        public function getTotalAttribute(): never
+        {
+            throw new RuntimeException('Accessor invoked');
+        }
+    })->forceFill(['total' => '1234.50', 'note' => 'Private']);
+    $account->setRelation('orders', collect([$order]));
+    $account->setAttribute('orders_count', 15);
+    $calls = 0;
+    $schema = Schema::make()->subject($account)->components([
+        TextEntry::make('orders_count')->counts('orders'),
+        TextEntry::make('invoices_count')->counts('invoices')->placeholder('Not loaded'),
+        TextEntry::make('total')->sum(static function (Model $subject) use (&$calls) {
+            $calls++;
+
+            return $subject->getRelation('orders');
+        }, static fn (): string => 'total')->money('EUR', locale: 'de-DE'),
+        TextEntry::make('all_orders')->counts(static fn () => throw new RuntimeException('Replaced source'))
+            ->state(static fn (Model $subject): int => $subject->orders_count),
+    ]);
+    $nodes = Schema::render($schema, new Context(Request::create('/')));
+
+    expect($nodes[0]['props']->state)->toBe(1)
+        ->and($nodes[1]['props']->state)->toBeNull()
+        ->and(data_get($nodes, '2.props.items.0.text'))->toBe("1.234,50\u{00a0}€")
+        ->and($nodes[3]['props']->state)->toBe(15)
+        ->and($calls)->toBe(1)
+        ->and($order->getAttributes()['total'])->toBe('1234.50')
+        ->and(json_encode($nodes))->not->toContain('Private');
+});
+
+it('rejects incomplete relationship summaries instead of silently dropping rows', function (array $row): void {
+    TextEntry::make('total')->sum(static fn (): array => [['total' => 5], $row], 'total')
+        ->getState(new Context(Request::create('/')));
+})->with([[[]], [['total' => 'invalid']], [['total' => false]]])->throws(LogicException::class, 'summary column');
+
+it('rejects deferred relationship rows without iterating them', function (): void {
+    TextEntry::make('count')->counts(static fn () => LazyCollection::make(static fn () => throw new RuntimeException('Query executed')))
+        ->getState(new Context(Request::create('/')));
+})->throws(LogicException::class, 'eager collection');
+
+it('retains fractional amounts while summarizing loaded rows', function (): void {
+    $rows = static fn (): array => [['total' => '9007199254740992.25'], ['total' => 0.01], ['total' => '-9007199254740992.25']];
+    $context = new Context(Request::create('/'));
+
+    expect(TextEntry::make('total')->sum($rows, 'total')->getState($context))->toBe(0.01)
+        ->and(TextEntry::make('highest')->max($rows, 'total')->getState($context))->toBe('9007199254740992.25')
+        ->and(TextEntry::make('average')->avg($rows, 'total')->getState($context))->toBe(0.01 / 3);
+});
+
 it('formats ISO dates, relative dates and numbers with Carbon and the locale', function (): void {
     $context = new Context(Request::create('/'));
     Carbon\Carbon::setTestNow('2026-03-06 05:06:07');
@@ -524,6 +584,8 @@ it('formats ISO dates, relative dates and numbers with Carbon and the locale', f
             ->and($text(TextEntry::make('at')->since()))->toBe('2 days ago')
             ->and(TextEntry::make('at')->sinceTooltip()->state('2026-03-04 05:06:07')->getProps($context)['tooltip'])->toBe('2 days ago')
             ->and(TextEntry::make('total')->state(1234.5)->numeric(2, locale: 'de')->getProps($context)['items'][0]['text'])->toBe('1.234,50')
+            ->and(TextEntry::make('total')->state('9007199254740993')->numeric(locale: 'de')->getProps($context)['items'][0]['text'])->toBe('9.007.199.254.740.993')
+            ->and(TextEntry::make('total')->state(123450)->money('EUR', divideBy: 100, locale: static fn (int $state): string => $state === 123450 ? 'de-DE' : 'en', decimalPlaces: 3)->getProps($context)['items'][0]['text'])->toBe("1.234,500\u{00a0}€")
             ->and(TextEntry::make('total')->state('n/a')->numeric()->getProps($context)['items'][0]['text'])->toBe('n/a');
     } finally {
         Carbon\Carbon::setTestNow();

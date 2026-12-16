@@ -632,9 +632,13 @@ export interface TextEntryProps extends EntryProps {
 /** One displayed value of a `text-entry`, with its own decorations. */
 export interface TextEntryItem {
     prefix: string | null
-    text: string
+    text: TextContent
+    /** Localize already rounded, ungrouped decimal text in the browser. */
+    numberLocale?: string
+    /** ISO 4217 code for a localized monetary amount. */
+    currency?: string
     suffix: string | null
-    /** Copied instead of `text`. */
+    /** Copied instead of the displayed plain text and affixes. */
     copyableState: string | null
     color: Color | null
     icon: string | null

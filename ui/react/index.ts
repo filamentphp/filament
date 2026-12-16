@@ -45,6 +45,7 @@ export type {
     SelectOptionGroup,
     TableColumn,
     TextContent,
+    TextEntryProps,
     TextInputFieldProps,
     TextProps,
     TextSize,

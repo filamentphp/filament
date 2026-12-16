@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,26 +32,42 @@ var currencyDecimalPlaces = map[string]int{
 	"CLF": 4, "UYW": 4,
 }
 
-// formatNumber groups thousands with commas and rounds the shortest decimal
-// form of value half to even, keeping at least minimum and at most maximum
-// decimal places.
-func formatNumber(value float64, minimum, maximum int) string {
-	digits := strconv.FormatFloat(value, 'f', -1, 64)
-	negative := strings.HasPrefix(digits, "-")
-	digits = strings.TrimPrefix(digits, "-")
-	integer, fraction, _ := strings.Cut(digits, ".")
-	integer, fraction = roundHalfEven(integer, fraction, max(maximum, 0))
+type localizedNumber struct {
+	digits, locale, currency string
+}
+
+// Round the decimal amount half to even before the browser localizes it.
+// Dividing minor units as a float would lose cents on large integers.
+func formatNumber(value *big.Rat, minimum, maximum int, grouped bool) string {
+	maximum = max(maximum, 0)
+	if places, exact := value.FloatPrec(); exact {
+		maximum = min(maximum, places)
+	}
+	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(maximum)), nil)
+	scaled := new(big.Int).Mul(scale, value.Num())
+	kept, remainder := new(big.Int).QuoRem(scaled.Abs(scaled), value.Denom(), new(big.Int))
+	comparison := remainder.Lsh(remainder, 1).Cmp(value.Denom())
+	if comparison > 0 || comparison == 0 && kept.Bit(0) == 1 {
+		kept.Add(kept, big.NewInt(1))
+	}
+
+	digits := kept.String()
+	if len(digits) <= maximum {
+		digits = strings.Repeat("0", maximum+1-len(digits)) + digits
+	}
+	split := len(digits) - maximum
+	integer, fraction := digits[:split], digits[split:]
 	fraction = strings.TrimRight(fraction, "0")
 	if len(fraction) < minimum {
 		fraction += strings.Repeat("0", minimum-len(fraction))
 	}
 
 	var text strings.Builder
-	if negative && strings.Trim(integer+fraction, "0") != "" {
+	if value.Sign() < 0 && kept.Sign() != 0 {
 		text.WriteByte('-')
 	}
 	for index, digit := range integer {
-		if index > 0 && (len(integer)-index)%3 == 0 {
+		if grouped && index > 0 && (len(integer)-index)%3 == 0 {
 			text.WriteByte(',')
 		}
 		text.WriteRune(digit)
@@ -62,35 +79,7 @@ func formatNumber(value float64, minimum, maximum int) string {
 	return text.String()
 }
 
-// roundHalfEven rounds the decimal digits integer.fraction to places decimal places.
-func roundHalfEven(integer, fraction string, places int) (string, string) {
-	if len(fraction) <= places {
-		return integer, fraction
-	}
-
-	kept := []byte(integer + fraction[:places])
-	next, rest := fraction[places], strings.Trim(fraction[places+1:], "0")
-	last := kept[len(kept)-1]
-	if next > '5' || next == '5' && (rest != "" || (last-'0')%2 == 1) {
-		index := len(kept) - 1
-		for ; index >= 0 && kept[index] == '9'; index-- {
-			kept[index] = '0'
-		}
-		if index < 0 {
-			kept = append([]byte{'1'}, kept...)
-		} else {
-			kept[index]++
-		}
-	}
-
-	split := len(kept) - places
-
-	return string(kept[:split]), string(kept[split:])
-}
-
-// formatMoney writes an amount of currency, an uppercase ISO 4217 code, with
-// its English symbol, or its code and a no-break space, before the amount.
-func formatMoney(amount float64, currency string, decimalPlaces *int) string {
+func formatMoney(amount *big.Rat, currency string, decimalPlaces *int, locale string) any {
 	places, found := currencyDecimalPlaces[currency]
 	if !found {
 		places = 2
@@ -98,7 +87,10 @@ func formatMoney(amount float64, currency string, decimalPlaces *int) string {
 	if decimalPlaces != nil {
 		places = *decimalPlaces
 	}
-	text := formatNumber(amount, places, places)
+	text := formatNumber(amount, places, places, locale == "")
+	if locale != "" {
+		return localizedNumber{digits: text, locale: locale, currency: currency}
+	}
 	sign := ""
 	if digits, negative := strings.CutPrefix(text, "-"); negative {
 		sign, text = "-", digits

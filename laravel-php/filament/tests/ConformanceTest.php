@@ -679,6 +679,8 @@ class ConformanceFixture
             'published_at' => '2026-03-04 05:06:07', 'price' => 123456, 'total' => 1234.5, 'status' => 'draft',
             'bio' => 'The quick brown fox jumps over the lazy dog', 'tags' => 'red,green', 'notes' => '**Bold**',
             'authors' => ['Ada', 'Grace', 'Hedy', 'Joan'],
+            'orders' => [['total' => 0], ['total' => -2], ['total' => '12.50'], ['total' => null]],
+            'returns' => [],
         ]);
 
         return Page::make('text-entries')->content($schema->components([
@@ -702,6 +704,17 @@ class ConformanceFixture
                 ->iconPosition(IconPosition::After)->size(TextSize::Large)->weight(FontWeight::Bold)->fontFamily(FontFamily::Mono)->lineClamp(2)->wrap(false)
                 ->copyable()->copyMessage('Done')->copyMessageDuration(500),
             TextEntry::make('none')->state([])->placeholder('None'),
+            TextEntry::make('orders_count')->counts('orders'),
+            TextEntry::make('subtotal')->sum('orders', 'total')->money('USD'),
+            TextEntry::make('average')->avg('orders', 'total'),
+            TextEntry::make('lowest')->min('orders', 'total'),
+            TextEntry::make('highest')->max('orders', 'total'),
+            TextEntry::make('returns_count')->counts('returns')->default(42),
+            TextEntry::make('refunds')->sum('returns', 'total')->placeholder('None'),
+            TextEntry::make('invoices_count')->counts('invoices')->placeholder('Not loaded'),
+            TextEntry::make('status')->key('rich')->limit(1)->copyable()
+                ->formatStateUsing(static fn (string $state): HtmlString => new HtmlString('<strong>' . e($state) . '</strong>')),
+            TextEntry::make('published_at')->key('zoned')->timezone('America/New_York')->time('H:i')->dateTimeTooltip('Y-m-d H:i'),
         ]));
     }
 

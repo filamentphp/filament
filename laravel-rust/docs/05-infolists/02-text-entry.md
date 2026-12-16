@@ -106,7 +106,9 @@ TextEntry::new("status")
     })
 ```
 
-Other callbacks, such as `color()` and `tooltip()`, still read the original state with `context.entry_state()`. Formatting runs on the server, so a formatted entry doesn't follow a [browser expression](overview#showing-entries-alongside-fields). Each entry has one format, so `format_state_using()`, the date methods, `numeric()` and `money()` replace each other.
+Other callbacks, such as `color()` and `tooltip()`, still read the original state with `context.entry_state()`. Formatting runs on the server, so a formatted entry doesn't follow a [browser expression](overview#showing-entries-alongside-fields).
+
+Each entry has one format, so `format_state_using()`, the date methods, `numeric()` and `money()` replace each other. Use `without_format_state_using()` to remove the format.
 
 <DynamicSetting language="rust" methods="format_state_using()" expressions="none" />
 
@@ -195,7 +197,17 @@ TextEntry::new("stock")
     .numeric_decimal_places(0)
 ```
 
-Number formatting is always English. You may set `numeric_decimal_separator()` and `numeric_thousands_separator()` yourself, and an empty thousands separator removes it:
+Use `numeric_locale()` to display numbers in another locale, or `without_numeric_locale()` to restore English:
+
+```rust
+use filament::infolists::TextEntry;
+
+TextEntry::new("stock")
+    .numeric()
+    .numeric_locale("de-DE")
+```
+
+Setting `numeric_decimal_separator()` or `numeric_thousands_separator()` overrides the locale. An empty thousands separator removes it:
 
 ```rust
 use filament::infolists::TextEntry;
@@ -207,7 +219,9 @@ TextEntry::new("stock")
     .numeric_thousands_separator(".")
 ```
 
-<DynamicSetting language="rust" methods="numeric_decimal_places() numeric_max_decimal_places() numeric_decimal_separator() numeric_thousands_separator()" expressions="none" />
+Use `without_numeric_decimal_separator()` and `without_numeric_thousands_separator()` to clear inherited overrides. Once both are clear, `numeric_locale()` applies again.
+
+<DynamicSetting language="rust" methods="numeric_decimal_places() numeric_max_decimal_places() numeric_locale() numeric_decimal_separator() numeric_thousands_separator()" expressions="none" />
 
 ### Money formatting
 
@@ -220,7 +234,7 @@ TextEntry::new("price")
     .money("EUR")
 ```
 
-Use `money_divide_by()` to convert stored minor units, such as cents:
+Use `money_divide_by()` to convert stored minor units, such as cents, and `money_locale()` to display the amount in another locale:
 
 ```rust
 use filament::infolists::TextEntry;
@@ -228,11 +242,29 @@ use filament::infolists::TextEntry;
 TextEntry::new("price")
     .money("EUR")
     .money_divide_by(100)
+    .money_locale("de-DE")
 ```
 
-An empty currency uses USD. Amounts are formatted in English, with each currency's own number of decimal places unless you set `money_decimal_places()`. Values that aren't numeric display unchanged.
+This displays `123450` as `1.234,50 €`. Use `without_money_locale()` to restore English or `money_decimal_places()` to override the currency's precision.
 
-<DynamicSetting language="rust" methods="money() money_divide_by() money_decimal_places()" expressions="none" />
+An empty currency uses USD. Values that aren't numeric display unchanged.
+
+Both `numeric_locale()` and `money_locale()` accept a callback. For example, you can use the locale saved in the user's session:
+
+```rust
+use filament::Context;
+use filament::infolists::TextEntry;
+
+TextEntry::new("price")
+    .money("EUR")
+    .money_locale(|context: Context| async move {
+        Ok(context.request().session()?.get::<String>("locale").unwrap_or_default())
+    })
+```
+
+With a locale set, the browser formats the rounded number. If a character limit shortens it, the entry displays the shortened digits without localization.
+
+<DynamicSetting language="rust" methods="money() money_divide_by() money_decimal_places() money_locale()" expressions="none" />
 
 ### Rendering Markdown
 
@@ -263,6 +295,31 @@ Use `prose(true)` to give the rendered content typographic styles for headings, 
 <DynamicSetting language="rust" methods="prose()" expressions="browser" />
 
 <DynamicSetting language="rust" methods="markdown() html()" expressions="none" />
+
+#### Returning HTML from a formatter
+
+Strings display literally by default. To mark an individual result as HTML, return an `HtmlString` from `format_state_using()`:
+
+```rust
+use filament::HtmlString;
+use filament::infolists::TextEntry;
+
+TextEntry::new("reference")
+    .format_state_using(|_context, state| async move {
+        let reference = state.as_str().unwrap_or_default()
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+
+        Ok(HtmlString::new(format!("<strong>{reference}</strong>")))
+    })
+```
+
+Escape values you insert into the markup. Filament sanitizes `HtmlString` too, without parsing it as Markdown.
+
+For rich editor content, render the document to HTML in your application first. Filament removes images and inline styles.
+
+Links inside the content become plain text when the entry has a URL, an action or copying enabled.
 
 ## Listing multiple values
 
@@ -330,6 +387,76 @@ TextEntry::new("tags")
 ```
 
 <DynamicSetting language="rust" methods="limit_list() expandable_limited_list() separator()" expressions="none" />
+
+## Aggregating relationships
+
+Use `counts()` to count records in a loaded relationship, or `sum()`, `avg()`, `min()` and `max()` to summarize a numeric column. Load only the rows the user may see on the [subject](overview#reading-a-subject-and-related-data):
+
+```rust
+use filament::infolists::TextEntry;
+
+TextEntry::new("orders_count")
+    .counts("orders")
+    .placeholder("Not loaded");
+
+TextEntry::new("subtotal")
+    .sum("orders", "total")
+    .money("EUR")
+```
+
+Filament reads a list or keyed object from the current JSON subject without querying for more rows. A missing or `null` relationship has no value. An empty collection has a count of zero.
+
+Column summaries skip `null` and have no value if no numbers remain. Missing or nonnumeric columns fail the request.
+
+For a typed subject or a subset of rows, return the rows as a `serde_json::Value` from a callback. The column name may also come from a callback:
+
+```rust
+use filament::Context;
+use filament::infolists::TextEntry;
+use laravel::OrAbort;
+use serde_json::json;
+
+struct Customer {
+    orders: Vec<Order>,
+}
+
+struct Order {
+    paid: bool,
+    total: i64,
+}
+
+TextEntry::new("paid_total")
+    .sum(
+        |context: Context| async move {
+            let customer = context.subject::<Customer>()?.or_abort(404)?;
+
+            Ok(customer.orders.iter()
+                .filter(|order| order.paid)
+                .map(|order| json!({ "total": order.total }))
+                .collect())
+        },
+        "total",
+    )
+```
+
+<DynamicSetting language="rust" methods="counts() sum() avg() min() max()" expressions="none" />
+
+If you load one page of orders, the summary covers only that page. For a total across all authorized orders, calculate it in your query and pass the result through `state()` instead:
+
+```rust
+use filament::Context;
+use filament::infolists::TextEntry;
+use laravel::OrAbort;
+use serde_json::Value;
+
+TextEntry::new("total")
+    .state(|context: Context| async move {
+        let subject = context.subject::<Value>()?.or_abort(404)?;
+
+        Ok(subject["orders_sum_total"].clone())
+    })
+    .money("EUR")
+```
 
 ## Customizing the text size
 
@@ -410,6 +537,25 @@ Use `without_limit()` to remove a character limit or `without_words()` to remove
 
 <DynamicSetting language="rust" methods="limit() limit_end() words() words_end()" expressions="none" />
 
+The entry sends only the shortened text by default. If the user may see the full value, you can show it on hover and keyboard focus and let them copy it:
+
+```rust
+use filament::Context;
+use filament::infolists::TextEntry;
+
+let full_text = |context: Context| async move {
+    Ok(context.entry_state().as_str().unwrap_or_default().to_owned())
+};
+
+TextEntry::new("description")
+    .words(10)
+    .tooltip(full_text)
+    .copyable(true)
+    .copyable_state(full_text)
+```
+
+Keep essential details visible in the entry or its helper text, since touch users may miss a tooltip.
+
 ### Limiting text to a specific number of lines
 
 You may clamp the text to a number of lines using `line_clamp()`:
@@ -420,6 +566,8 @@ use filament::infolists::TextEntry;
 TextEntry::new("description")
     .line_clamp(2)
 ```
+
+Clamping only changes what is visible. The browser still receives and copies the full text.
 
 ### Preventing text wrapping
 
@@ -464,7 +612,7 @@ TextEntry::new("api_key")
     .copy_message_duration(1500)
 ```
 
-`copyable_state()` copies a different value from the one displayed. Copying needs a secure (HTTPS) connection, and an entry with a [URL](overview#presenting-the-value) opens the link instead.
+By default, copying uses the displayed plain text, including the prefix and suffix, without Markdown or HTML tags. `copyable_state()` overrides it. Copying needs a secure (HTTPS) connection. A [URL](overview#presenting-the-value) or action on the value takes precedence.
 
 <DynamicSetting language="rust" methods="copyable() copy_message()" expressions="browser" />
 

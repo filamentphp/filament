@@ -582,7 +582,7 @@ async fn a_simple_repeater_with_record_identity_is_reported() {
 #[laravel::test]
 async fn text_entry_settings_the_server_resolves_reject_expressions() {
     let wide = || state("wide").is_true();
-    for (entry, problem) in [
+    for (entry, problem) in vec![
         (
             TextEntry::new("bio").line_clamp(when(wide(), 1_usize, 2)),
             "line_clamp() takes a count or a closure",
@@ -614,6 +614,26 @@ async fn text_entry_settings_the_server_resolves_reject_expressions() {
         (
             TextEntry::new("price").money(when(wide(), "eur", "usd")),
             "money() takes text or a closure",
+        ),
+        (
+            TextEntry::new("price")
+                .numeric()
+                .numeric_locale(when(wide(), "en", "de")),
+            "numeric settings take values or closures",
+        ),
+        (
+            TextEntry::new("price")
+                .money("EUR")
+                .money_locale(when(wide(), "en", "de")),
+            "money settings take values or closures",
+        ),
+        (
+            TextEntry::new("count").counts(when(wide(), "orders", "returns")),
+            "a relationship summary takes names or closures",
+        ),
+        (
+            TextEntry::new("total").sum("orders", when(wide(), "total", "price")),
+            "a relationship summary takes names or closures",
         ),
     ] {
         let page = Page::new("settings").content(Schema::new([entry]));

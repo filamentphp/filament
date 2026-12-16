@@ -128,10 +128,19 @@
 }
 
 .fi-in-text {
-    @apply min-w-0;
+    @apply relative min-w-0;
 
-    &:not(.fi-wrapped) {
-        @apply truncate;
+    /* Keep comma-separated values together and anchor feedback outside the clipping box. */
+    &:is(:not(.fi-wrapped), .fi-in-text-line-clamped)
+        > div:first-child
+        .fi-in-text-item {
+        @apply static inline;
+    }
+
+    &:not(.fi-wrapped) > div:first-child,
+    &:not(.fi-wrapped) > .fi-in-text-item > :first-child,
+    &:not(.fi-wrapped) li > .fi-in-text-item > :first-child {
+        @apply block truncate;
     }
 
     &.fi-size-xs {
@@ -218,12 +227,20 @@
         );
     }
 
-    &.fi-in-text-line-clamped {
+    &.fi-in-text-line-clamped > div:first-child,
+    &.fi-in-text-line-clamped > .fi-in-text-item > :first-child,
+    &.fi-in-text-line-clamped li > .fi-in-text-item > :first-child {
         @apply overflow-hidden;
 
         display: -webkit-box;
         -webkit-box-orient: vertical;
         -webkit-line-clamp: var(--line-clamp);
+    }
+
+    & > div:first-child:focus-within {
+        @apply overflow-visible whitespace-normal;
+
+        -webkit-line-clamp: unset;
     }
 
     & ul {
@@ -301,10 +318,6 @@
     /* A colored value keeps its color as a link, as in Classic. */
     .fi-in-entry-content &.fi-color a {
         color: inherit;
-    }
-
-    .fi-in-text:not(.fi-wrapped) > & {
-        @apply inline;
     }
 
     .fi-prose & {

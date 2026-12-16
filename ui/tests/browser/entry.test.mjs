@@ -26,7 +26,7 @@ function entry(label, state, settings = {}) {
     }
 }
 
-async function renderEntries(context, schema) {
+async function renderEntries(context, schema, { secure = false } = {}) {
     const dependencies = resolve('laravel-go/demo/node_modules')
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/entry.tsx'],
@@ -42,8 +42,12 @@ async function renderEntries(context, schema) {
     })
     const browser = await chromium.launch()
     context.after(() => browser.close())
-    const page = await browser.newPage({ reducedMotion: 'reduce' })
-    await page.route('http://filament.test/', (route) =>
+    const page = await browser.newPage({
+        reducedMotion: 'reduce',
+        permissions: secure ? ['clipboard-read', 'clipboard-write'] : [],
+    })
+    const url = `${secure ? 'https' : 'http'}://filament.test/`
+    await page.route(url, (route) =>
         route.request().method() === 'POST'
             ? route.fulfill({ json: { result: null } })
             : route.fulfill({
@@ -51,7 +55,7 @@ async function renderEntries(context, schema) {
                   body: '<!doctype html><html lang="en"><title>Entries</title><body><header><h1>Entries</h1></header><div id="root"></div></body></html>',
               }),
     )
-    await page.goto('http://filament.test/')
+    await page.goto(url)
     await page.evaluate((schema) => {
         window.exampleSchema = schema
     }, schema)
@@ -59,6 +63,175 @@ async function renderEntries(context, schema) {
     await page.addScriptTag({ content: bundle.outputFiles[0].text })
     return page
 }
+
+test('`TextEntry` names and copies the displayed plain value, including formatted custom entries', async (context) => {
+    const page = await renderEntries(
+        context,
+        [
+            entry('Title', '**A & B** [guide](/guide)', {
+                copyable: true,
+                markdown: true,
+            }),
+            entry('Author', null, {
+                copyable: true,
+                markdown: true,
+                items: [
+                    {
+                        prefix: 'By ',
+                        text: {
+                            html: '<strong>**Ada**</strong><br>Lee',
+                            plain: 'Unused',
+                        },
+                        suffix: '!',
+                        copyableState: 'ID:42',
+                    },
+                ],
+            }),
+            entry('Summary', '<p>One</p><p>Two</p>', {
+                html: true,
+                copyable: true,
+            }),
+            entry('Website', '<a href="/nested">Read</a>', {
+                html: true,
+                url: '/outer',
+            }),
+            entry('Links', '[Guide](/guide)', { markdown: true }),
+            entry('Empty', '<p><br></p>', { html: true, copyable: true }),
+            entry('Limited', null, {
+                html: true,
+                items: [{ text: '<br>' }],
+                moreListItemsCount: 1,
+            }),
+            entry('Labels', null, {
+                html: true,
+                items: [
+                    { text: '<b>A</b>' },
+                    { text: '<br>' },
+                    { text: '<b>B</b>' },
+                ],
+            }),
+            entry('Products', null, {
+                html: true,
+                bulleted: true,
+                limitList: 2,
+                items: [{ text: 'A' }, { text: '<br>' }, { text: 'B' }],
+            }),
+            {
+                ...entry('Total', null, {
+                    copyable: true,
+                    items: [
+                        {
+                            text: '1234.500',
+                            numberLocale: 'de-DE',
+                            currency: 'EUR',
+                        },
+                        { text: '9007199254740993', numberLocale: 'en-IN' },
+                        {
+                            text: '0.00',
+                            numberLocale: 'bad_locale',
+                            currency: 'USD',
+                        },
+                    ],
+                }),
+                type: 'summary',
+                key: 'total',
+            },
+        ],
+        { secure: true },
+    )
+
+    await expect(page.getByRole('link')).toHaveCount(2)
+    await expect(
+        page.getByRole('group', { name: 'Empty' }).getByRole('button'),
+    ).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'Empty' })).toContainText(
+        'Unknown',
+    )
+    await expect(
+        page
+            .getByRole('group', { name: 'Limited' })
+            .locator('.fi-in-entry-content'),
+    ).toHaveText('1 more')
+    await expect(page.getByRole('group', { name: 'Labels' })).toContainText(
+        'A, B',
+    )
+    const products = page.getByRole('group', { name: 'Products' })
+    await expect(products.getByRole('listitem')).toHaveText(['A', 'B'])
+    await expect(products.getByRole('button')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Read' })).toHaveAttribute(
+        'href',
+        '/outer',
+    )
+    await expect(page.getByRole('link', { name: 'Guide' })).toHaveAttribute(
+        'href',
+        '/guide',
+    )
+    for (const [label, copied] of [
+        ['A & B guide', 'A & B guide'],
+        ['By **Ada** Lee!', 'ID:42'],
+        ['One Two', 'One Two'],
+        ['1.234,500 €', '1.234,500\u00a0€'],
+        ['9,00,71,99,25,47,40,993', '9,00,71,99,25,47,40,993'],
+        ['USD 0.00', 'USD 0.00'],
+    ]) {
+        const button = page.getByRole('button', {
+            name: `Copy ${label}`,
+            exact: true,
+        })
+        await button.press('Enter')
+        await expect
+            .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+            .toBe(copied)
+        await expect(button).toBeFocused()
+    }
+})
+
+test('`TextEntry` clamps long values without clipping the copy confirmation or name', async (context) => {
+    const items = Array.from({ length: 12 }, (_, index) => ({
+        text: `Product ${index}`,
+    }))
+    const description =
+        'A long product description with several lines of text. '
+            .repeat(10)
+            .trim()
+    const page = await renderEntries(
+        context,
+        [
+            entry('Title', 'Running shoes'),
+            entry('Description', description, { lineClamp: 2, copyable: true }),
+            entry('Notes', description, { wrap: false, tooltip: description }),
+            entry('Details', description, { lineClamp: 3 }),
+            entry('Orders', null, { items, lineClamp: 1, copyable: true }),
+            entry('Returns', null, { items, wrap: false }),
+        ],
+        { secure: true },
+    )
+    await page.setViewportSize({ width: 390, height: 640 })
+    const button = page.getByRole('button', { name: `Copy ${description}` })
+    await button.press('Enter')
+    await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(description)
+    const lines = (label) =>
+        page
+            .getByRole('group', { name: label })
+            .locator('.fi-in-text')
+            .evaluate(
+                (element) =>
+                    element.offsetHeight /
+                    parseFloat(getComputedStyle(element).lineHeight),
+            )
+    expect(await lines('Description')).toBe(2)
+    await expect(page.getByRole('status').first()).toBeInViewport({ ratio: 1 })
+    expect(await lines('Notes')).toBe(1)
+    expect(await lines('Details')).toBe(3)
+    expect(await lines('Orders')).toBe(1)
+    expect(await lines('Returns')).toBe(1)
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('tooltip')).toHaveText(description)
+    await page.getByRole('button', { name: 'Copy Product 11' }).press('Enter')
+    await expect(page.getByRole('status').last()).toBeInViewport({ ratio: 1 })
+})
 
 test('`TextEntry` anchors copy feedback above the value', async (context) => {
     const page = await renderEntries(context, [
@@ -790,7 +963,8 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
     })
     const page = await renderEntries(context, [
         {
-            ...entry('Customer', 'Ada', {
+            ...entry('Customer', '<a href="/nested">Ada</a>', {
+                html: true,
                 hint: 'Public',
                 hintIcon: 'heroicon-o-information-circle',
                 hintIconTooltip: 'Shown to customers',
@@ -870,6 +1044,7 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
     await expect(customer.getByText('Primary contact')).toBeVisible()
     await expect(customer.locator('[data-value="customer"]')).toHaveText('Ada')
     await expect(customer.getByRole('button', { name: 'Copy' })).toBeVisible()
+    await expect(customer.getByRole('link')).toHaveCount(0)
 
     // The value is the action's button, named by the value it shows.
     const value = customer.getByRole('button', { name: 'Ada' })

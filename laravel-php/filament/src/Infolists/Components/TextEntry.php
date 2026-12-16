@@ -11,10 +11,13 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\FontFamily;
 use Filament\FontWeight;
+use Filament\Html;
 use Filament\IconPosition;
+use Filament\Infolists\Concerns\CanAggregateRelatedModels;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasTextSize;
 use Filament\TextSize;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Number;
 use Illuminate\Support\Str;
@@ -25,6 +28,7 @@ use UnitEnum;
 
 class TextEntry extends Entry
 {
+    use CanAggregateRelatedModels;
     use HasTextSize;
 
     protected const array DEFAULT_TEXT_PROPS = [
@@ -238,12 +242,12 @@ class TextEntry extends Entry
 
             if (($decimalSeparator !== null) || ($thousandsSeparator !== null)) {
                 return strtr(
-                    (string) Number::format((float) $state, $decimalPlaces, $maxDecimalPlaces, 'en'),
+                    (string) Number::format($state + 0, $decimalPlaces, $maxDecimalPlaces, 'en'),
                     [',' => $thousandsSeparator ?? ',', '.' => $decimalSeparator ?? '.'],
                 );
             }
 
-            return Number::format((float) $state, $decimalPlaces, $maxDecimalPlaces, $component->resolveLocale($locale, $context, $parameters));
+            return Number::format($state + 0, $decimalPlaces, $maxDecimalPlaces, $component->resolveLocale($locale, $context, $parameters));
         });
     }
 
@@ -719,15 +723,15 @@ class TextEntry extends Entry
         ];
     }
 
-    /** @return array{prefix: ?string, text: string, suffix: ?string, copyableState: ?string} */
+    /** @return array{prefix: ?string, text: string | array{html: string, plain: string}, suffix: ?string, copyableState: ?string} */
     protected function formatItem(Context $context, mixed $item, bool $isHtml): array
     {
         $parameters = ['state' => $item];
         $context = $context->inside('');
         $text = $this->formatStateUsing === null ? $item : $this->evaluate($this->formatStateUsing, $context, $parameters);
-        $text = $this->stringify($text);
+        $text = $text instanceof Htmlable ? Html::content($text) : $this->stringify($text);
 
-        if (! $isHtml) {
+        if (! $isHtml && is_string($text)) {
             if ($limit = $this->evaluateInteger($this->characterLimit, $context, $parameters)) {
                 $text = Str::limit($text, $limit, $this->evaluateString($this->characterLimitEnd, $context, $parameters) ?? '');
             }

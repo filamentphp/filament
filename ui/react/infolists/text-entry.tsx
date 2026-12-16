@@ -1,5 +1,3 @@
-import DOMPurify from 'dompurify'
-import { marked } from 'marked'
 import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 
 import type { TextEntryItem, TextEntryProps } from '../../core/contract'
@@ -7,6 +5,7 @@ import { Badge } from '../badge'
 import { useClipboard } from '../clipboard'
 import { useComponentColor } from '../colors'
 import { Icon } from '../icon'
+import { sanitizeRichContent } from '../rich-content'
 import { textColors, textSizeClass } from '../text'
 import {
     EntryLayout,
@@ -55,15 +54,8 @@ export function TextEntry({
     const listId = useId()
     // A server-built single value leaves its color, icon, link and tooltip to
     // the entry's props, which follow their expressions in the browser.
-    const values: TextEntryItem[] =
-        items?.map((value) => ({
-            ...value,
-            color: value.color ?? color ?? null,
-            icon: value.icon ?? icon ?? null,
-            iconColor: value.iconColor ?? iconColor ?? null,
-            url: value.url ?? url,
-            tooltip: value.tooltip ?? tooltip,
-        })) ??
+    const source: TextEntryItem[] =
+        items ??
         (state === null
             ? []
             : [
@@ -79,14 +71,43 @@ export function TextEntry({
                       tooltip,
                   },
               ])
-    const item = (value: TextEntryItem) => (
+    const values = source
+        .map((value) => {
+            const { text, numberLocale, currency, prefix, suffix } = value
+            const links = !copyable && !action && !(value.url ?? url)
+            let displayed: { html: string | null; plain: string }
+
+            if (typeof text !== 'string') {
+                displayed = sanitizeRichContent(text.html, { links })
+            } else if (numberLocale) {
+                displayed = {
+                    plain: localizeNumber(text, numberLocale, currency),
+                    html: null,
+                }
+            } else if (html || markdown) {
+                displayed = sanitizeRichContent(text, { markdown, links })
+            } else {
+                displayed = { plain: text, html: null }
+            }
+
+            return {
+                ...value,
+                text: displayed,
+                plain: [prefix, displayed.plain, suffix].join(''),
+                color: value.color ?? color ?? null,
+                icon: value.icon ?? icon ?? null,
+                iconColor: value.iconColor ?? iconColor ?? null,
+                url: value.url ?? url,
+                tooltip: value.tooltip ?? tooltip,
+            }
+        })
+        .filter((value) => value.plain.trim())
+    const item = (value: (typeof values)[number]) => (
         <TextEntryValue
             {...value}
             iconPosition={iconPosition}
             badge={badge}
             size={size}
-            html={html}
-            markdown={markdown}
             openUrlInNewTab={openUrlInNewTab}
             copyable={copyable}
             copyMessage={copyMessage}
@@ -122,13 +143,14 @@ export function TextEntry({
         moreListItemsCount ?? (hasLineBreaks ? 0 : values.length - shown.length)
     const moreListItems = hiddenCount ? (
         <div className="fi-in-text-list-limited-message">
-            and {hiddenCount} more
+            {values.length > 0 && 'and '}
+            {hiddenCount} more
         </div>
     ) : null
     let value: ReactNode
 
     if (!values.length) {
-        value = (
+        value = moreListItems ?? (
             <EntryPlaceholder
                 placeholder={placeholder}
                 url={url}
@@ -146,12 +168,14 @@ export function TextEntry({
     } else if (!isList) {
         value = (
             <div className={className} style={style}>
-                {shown.map((value, index) => (
-                    <span key={index}>
-                        {index > 0 && ', '}
-                        {item(value)}
-                    </span>
-                ))}
+                <div>
+                    {shown.map((value, index) => (
+                        <span key={index}>
+                            {index > 0 && ', '}
+                            {item(value)}
+                        </span>
+                    ))}
+                </div>
                 {moreListItems}
             </div>
         )
@@ -164,20 +188,22 @@ export function TextEntry({
                     ))}
                 </ul>
                 {moreListItems}
-                {hasLineBreaks && limitList !== undefined && (
-                    <div className="fi-in-text-list-limited-message">
-                        <button
-                            type="button"
-                            aria-expanded={isExpanded}
-                            aria-controls={listId}
-                            onClick={() => setExpanded(!isExpanded)}
-                        >
-                            {isExpanded
-                                ? `Show ${values.length - limitList} less`
-                                : `Show ${values.length - limitList} more`}
-                        </button>
-                    </div>
-                )}
+                {hasLineBreaks &&
+                    limitList !== undefined &&
+                    values.length > limitList && (
+                        <div className="fi-in-text-list-limited-message">
+                            <button
+                                type="button"
+                                aria-expanded={isExpanded}
+                                aria-controls={listId}
+                                onClick={() => setExpanded(!isExpanded)}
+                            >
+                                {isExpanded
+                                    ? `Show ${values.length - limitList} less`
+                                    : `Show ${values.length - limitList} more`}
+                            </button>
+                        </div>
+                    )}
             </div>
         )
     }
@@ -211,18 +237,30 @@ export function TextEntry({
     )
 }
 
-/** Renders sanitized HTML, converting Markdown first when asked. */
-function renderHtml(text: string, markdown: boolean) {
-    const html = markdown
-        ? (marked.parse(text, { async: false }) as string)
-        : text
+function localizeNumber(text: string, locale: string, currency?: string) {
+    const places = text.split('.')[1]?.length ?? 0
 
-    return DOMPurify.sanitize(html)
+    try {
+        const formatter = new Intl.NumberFormat(locale, {
+            style: currency ? 'currency' : 'decimal',
+            currency,
+            minimumFractionDigits: places,
+            maximumFractionDigits: places,
+        })
+
+        // Passing decimal text avoids another rounding step for large amounts.
+        return formatter.format(text as `${number}`)
+    } catch (error) {
+        if (!(error instanceof RangeError)) throw error
+
+        return currency ? `${currency} ${text}` : text
+    }
 }
 
 function TextEntryValue({
     prefix,
     text,
+    plain,
     suffix,
     copyableState,
     color,
@@ -233,25 +271,19 @@ function TextEntryValue({
     iconPosition,
     badge,
     size,
-    html,
-    markdown,
     openUrlInNewTab,
     copyable,
     copyMessage,
     copyMessageDuration,
     action,
-}: TextEntryItem & {
+}: Omit<TextEntryItem, 'text'> & {
+    text: { html: string | null; plain: string }
+    plain: string
     /** The entry's `action` slot, which makes the value its button. */
     action?: ReactNode
 } & Pick<
         TextEntryProps,
-        | 'iconPosition'
-        | 'badge'
-        | 'size'
-        | 'html'
-        | 'markdown'
-        | 'openUrlInNewTab'
-        | 'copyable'
+        'iconPosition' | 'badge' | 'size' | 'openUrlInNewTab' | 'copyable'
     > &
     Partial<Pick<TextEntryProps, 'copyMessage' | 'copyMessageDuration'>>) {
     const reference = useComponentColor(badge ? null : color, textColors)
@@ -273,23 +305,18 @@ function TextEntryValue({
             }
         />
     )
-    let content: ReactNode =
-        html || markdown ? (
-            <span
-                className="fi-in-text-html"
-                dangerouslySetInnerHTML={{
-                    __html: renderHtml(text, markdown === true),
-                }}
-            />
-        ) : (
-            text
-        )
-
-    content = (
+    let content: ReactNode = (
         <>
             {iconPosition === 'before' && iconNode}
             {prefix}
-            {content}
+            {text.html !== null ? (
+                <span
+                    className="fi-in-text-html"
+                    dangerouslySetInnerHTML={{ __html: text.html }}
+                />
+            ) : (
+                text.plain
+            )}
             {suffix}
             {iconPosition === 'after' && iconNode}
         </>
@@ -298,8 +325,6 @@ function TextEntryValue({
     if (badge) {
         content = <Badge color={color ?? 'primary'}>{content}</Badge>
     }
-
-    const plain = [prefix, text, suffix].filter(Boolean).join('')
 
     return (
         <span

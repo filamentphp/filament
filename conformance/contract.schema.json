@@ -2684,7 +2684,15 @@
                     ]
                 },
                 "text": {
-                    "type": "string"
+                    "$ref": "#/definitions/TextContent"
+                },
+                "numberLocale": {
+                    "type": "string",
+                    "description": "Localize already rounded, ungrouped decimal text in the browser."
+                },
+                "currency": {
+                    "type": "string",
+                    "description": "ISO 4217 code for a localized monetary amount."
                 },
                 "suffix": {
                     "type": [
@@ -2697,7 +2705,7 @@
                         "string",
                         "null"
                     ],
-                    "description": "Copied instead of `text`."
+                    "description": "Copied instead of the displayed plain text and affixes."
                 },
                 "color": {
                     "anyOf": [
