@@ -1,5 +1,5 @@
 {
-    "description": "Action feedback is separate from application data. A rejected input stays correctable and an uncertain delivery never completes the editor.",
+    "description": "The last report across the handler and hooks determines feedback. A rejected input stays correctable and an uncertain delivery never completes the editor.",
     "steps": [
         {
             "request": {
@@ -14,6 +14,17 @@
                     "outcome": "partialSuccess",
                     "message": "Order saved. Receipt not sent."
                 }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/outcomes",
+                "json": { "component": "deliver", "method": "action" }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": 42 }
             }
         },
         {

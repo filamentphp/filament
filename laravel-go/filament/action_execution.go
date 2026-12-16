@@ -50,7 +50,7 @@ func (a *ActionBase[Self]) Before(before func(ctx *Context) error) Self {
 	return a.self
 }
 
-// After runs only when the handler succeeds.
+// After runs when the handler returns a nil error, even if it reports a failure.
 func (a *ActionBase[Self]) After(after func(ctx *Context) error) Self {
 	a.after = after
 	return a.self
@@ -61,9 +61,6 @@ type actionOutcome struct {
 	message string
 	errors  *submissionErrors
 }
-
-// A failure travels through the transaction as an error to roll it back.
-func (o *actionOutcome) Error() string { return o.message }
 
 type actionReplacement struct {
 	Action    string         `json:"action"`
@@ -115,30 +112,27 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 		here.actionReplacement = nil
 		here.actionFeedback = &actionOutcome{}
 
-		var result any
-		var err error
 		if a.before != nil {
-			err = a.before(&here)
+			if err := a.before(&here); err != nil {
+				return nil, err
+			}
 		}
-		if err == nil && here.actionFeedback.outcome == "" {
-			result, err = a.handler.call(&here, arguments)
-		}
-		if err == nil && here.actionFeedback.outcome == "" && a.after != nil {
-			err = a.after(&here)
-		}
+		result, err := a.handler.call(&here, arguments)
 		if err != nil {
 			return nil, err
 		}
-		if feedback := here.actionFeedback; feedback.outcome != "" {
-			if feedback.outcome == "failure" {
-				return nil, feedback
+		if a.after != nil {
+			if err := a.after(&here); err != nil {
+				return nil, err
 			}
+		}
 
-			return *feedback, nil
+		if here.actionFeedback.outcome != "" {
+			return *here.actionFeedback, nil
 		}
 		if a.handler.writes && a.actionSchema == nil {
-			// Commit itself can fail after the write, in an after-commit callback.
-			memoOf(ctx).method.terminal = &actionOutcome{outcome: "unknown", message: "Check the result before continuing."}
+			// A later form hook or render can fail after this write is permanent.
+			markActionUncertain(ctx)
 		}
 		if here.actionReplacement != nil {
 			return actionResult{result: result, replacement: here.actionReplacement}, nil
@@ -154,25 +148,32 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	} else {
 		result, err = run(ctx.Context)
 	}
-
-	// Only partial and unknown outcomes return as values. Releasing a
-	// savepoint doesn't commit the enclosing transaction.
-	if feedback, ok := result.(actionOutcome); ok && err == nil {
-		if db.InTransaction(ctx) {
-			feedback = actionOutcome{outcome: "unknown", message: "The transaction has not committed yet. Check the result before continuing."}
-		}
-		request, _ := memoOf(ctx).method.innermost()
-		request.terminal = &feedback
-
-		return feedback, nil
+	if err != nil {
+		return resolveActionOutcome(nil, err)
 	}
 
-	return resolveActionOutcome(result, err)
+	feedback, reported := result.(actionOutcome)
+	if !reported || feedback.outcome == "failure" {
+		return result, nil
+	}
+	// Releasing a savepoint doesn't commit the enclosing transaction.
+	if db.InTransaction(ctx) {
+		feedback = actionOutcome{outcome: "unknown", message: "The transaction has not committed yet. Check the result before continuing."}
+	}
+	request, _ := memoOf(ctx).method.innermost()
+	request.terminal = &feedback
+
+	return feedback, nil
+}
+
+func markActionUncertain(ctx *Context) {
+	request, _ := memoOf(ctx).method.innermost()
+	request.terminal = &actionOutcome{outcome: "unknown", message: "Check the result before continuing."}
 }
 
 // TransactionValue reports after-commit failures but returns success. Commit
 // returns the failure so the action can't confirm work that didn't finish.
-func runActionTransaction(ctx context.Context, run func(context.Context) (any, error)) (result any, err error) {
+func runActionTransaction(ctx *Context, run func(context.Context) (any, error)) (result any, err error) {
 	transaction, err := db.From(ctx).Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -189,6 +190,8 @@ func runActionTransaction(ctx context.Context, run func(context.Context) (any, e
 		return nil, err
 	}
 	if err := transaction.Commit(ctx); err != nil {
+		markActionUncertain(ctx)
+
 		return nil, err
 	}
 
@@ -196,13 +199,6 @@ func runActionTransaction(ctx context.Context, run func(context.Context) (any, e
 }
 
 func resolveActionOutcome(result any, err error) (any, error) {
-	if err == nil {
-		return result, nil
-	}
-	if feedback, ok := err.(*actionOutcome); ok { //nolint:errorlint // Only the exact callback error confirms a successful rollback.
-		return *feedback, nil
-	}
-
 	// A rollback failure is joined to the callback error. A join of
 	// ordinary client errors alone still carries the application's status.
 	group, joined := errors.AsType[interface {

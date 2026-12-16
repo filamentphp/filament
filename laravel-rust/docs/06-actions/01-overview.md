@@ -143,7 +143,7 @@ Pass a trusted cache key and a Laravel `Limit` to `rate_limit()`. Include the au
 
 ### Running code before or after an action
 
-`before()` runs after validation and rate limiting. `after()` runs when the handler succeeds. Both hooks require a server handler set with `action()`.
+`before()` runs after validation and rate limiting. Use `after()` to extend an action without replacing its handler. It runs whenever the handler returns `Ok`, even if it reports a failure. Both hooks require a server handler set with `action()`.
 
 Return `Err(context.halt())` to stop the action and keep the modal open, or `Err(context.cancel())` to dismiss it. Neither applies changes to the draft.
 
@@ -207,11 +207,11 @@ where
 }
 ```
 
-Report outcomes in the action handler or its `before()` or `after()` hook. The last report in each callback wins, and `context.success()` clears an earlier report.
+Reporting an outcome doesn't stop the action or roll back its transaction. Filament uses the last outcome reported across `before()`, the handler and `after()`. Call `context.success()` to clear an earlier report.
 
-If the callback returns `Err`, Filament handles the error instead. Otherwise, a failure, partial success or unknown outcome shows the message and skips later action hooks, draft changes, configured notifications, redirects and action replacements.
+If a callback returns `Err`, Filament handles the error instead. Otherwise, a final failure, partial success or unknown outcome shows the message and skips draft changes, configured notifications, redirects and action replacements.
 
-With `database_transaction(true)`, `failure()` rolls back the action's writes, while `partial_success()` and `unknown()` commit them. If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
+If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
 
 Enable Filament's `database` feature to detect an outer Laravel transaction even when the action doesn't start its own.
 

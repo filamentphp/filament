@@ -58,74 +58,74 @@ impl Lifecycle {
                     }
                     let action = Arc::default();
                     context.action = Some(Arc::clone(&action));
-                    #[cfg(feature = "database")]
-                    if lifecycle.transaction {
-                        lock(&action).transactional = true;
-                    }
                     let execute = async {
                         if let Some(before) = &lifecycle.before {
                             before.call(context.clone(), Map::new()).await?;
                         }
-                        let result = method.call(context.clone(), arguments).await;
-                        if result.is_ok()
-                            && let Some(after) = &lifecycle.after
-                        {
+                        let response = method.call(context.clone(), arguments).await?;
+                        if let Some(after) = &lifecycle.after {
                             after.call(context.clone(), Map::new()).await?;
                         }
 
-                        // Commit callbacks can fail after the write is permanent. Only direct
-                        // actions need this fallback; a submitted form tracks its own save.
-                        if !validated
-                            && method.mode.writes()
-                            && (result.is_ok()
-                                || result
-                                    .as_ref()
-                                    .is_err_and(laravel::Error::is::<ResultSerializationError>))
-                        {
-                            context.mark_terminal_action(None);
-                        }
-                        let mut response = result?;
-                        response.replacement = lock(&action).replacement.take();
-                        Ok::<_, laravel::Error>(response)
+                        Ok::<_, laravel::Error>((response, mem::take(&mut *lock(&action))))
                     };
                     #[cfg(not(feature = "database"))]
-                    return execute.await;
-
+                    let (mut response, state) = execute.await?;
                     #[cfg(feature = "database")]
-                    {
-                        // Return terminal feedback as data so Laravel commits these writes.
-                        let run = async {
-                            let result = execute.await;
-                            if let Err(error) = &result
-                                && error
-                                    .downcast_ref::<ActionStop>()
-                                    .is_some_and(ActionStop::is_terminal)
+                    let (mut response, state) = if lifecycle.transaction {
+                        let mut completed = false;
+                        let result = db::transaction(async |_| {
+                            let (response, state) = execute.await?;
+                            // Roll back only if the action needs the unencodable result.
+                            if state.feedback.is_none()
+                                && let Some(error) = state.serialization_error
                             {
-                                return Ok(result);
+                                return Err(error.into());
                             }
-                            result.map(Ok)
-                        };
-                        let result = if lifecycle.transaction {
-                            db::transaction(async move |_| run.await).await?
-                        } else {
-                            run.await?
-                        };
-                        if result.is_err() {
-                            // Laravel runs this immediately unless an enclosing transaction is open.
-                            let committed = Arc::new(AtomicBool::new(false));
-                            let flag = Arc::clone(&committed);
-                            db::after_commit(move || async move {
-                                flag.store(true, Ordering::Relaxed);
-                                Ok(())
-                            })
-                            .await?;
-                            if !committed.load(Ordering::Relaxed) {
-                                let message = "The transaction has not committed yet. Check the result before continuing.";
-                                return Err(ActionStop::Unknown(message.to_owned()).into());
-                            }
+                            completed = true;
+                            Ok((response, state))
+                        })
+                        .await;
+                        // Report commit errors at the submitting surface, not its owner.
+                        if completed && let Err(error) = result {
+                            laravel::report(error);
+                            return Err(ActionStop::Unknown(
+                                "Check the result before continuing.".to_owned(),
+                            )
+                            .into());
                         }
-                        result
+                        result?
+                    } else {
+                        execute.await?
+                    };
+
+                    let Some(feedback) = state.feedback else {
+                        // Only direct actions need this fallback; a submitted form tracks its own save.
+                        if !validated && method.mode.writes() {
+                            context.mark_terminal_action(None);
+                        }
+                        if let Some(error) = state.serialization_error {
+                            return Err(ResultSerializationError(error).into());
+                        }
+                        response.replacement = state.replacement;
+                        return Ok(response);
+                    };
+                    #[cfg(feature = "database")]
+                    if feedback.is_terminal() {
+                        // Laravel runs this immediately unless an enclosing transaction is open.
+                        let committed = Arc::new(AtomicBool::new(false));
+                        let flag = Arc::clone(&committed);
+                        db::after_commit(move || async move {
+                            flag.store(true, Ordering::Relaxed);
+                            Ok(())
+                        })
+                        .await?;
+                        if !committed.load(Ordering::Relaxed) {
+                            let message = "The transaction has not committed yet. Check the result before continuing.";
+                            return Err(ActionStop::Unknown(message.to_owned()).into());
+                        }
                     }
+                    Err(feedback.into())
                 })
             }),
         }
@@ -399,7 +399,7 @@ impl Action {
         self
     }
 
-    /// Runs after the handler succeeds, before committing.
+    /// Runs before committing whenever the handler returns `Ok`, even if it reports a failure.
     #[must_use]
     pub fn after<F, Fut>(mut self, hook: F) -> Self
     where

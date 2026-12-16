@@ -564,9 +564,20 @@ class ConformanceFixture
             ])]),
             static::actionsPage(),
             Page::make('outcomes')->content([
-                Action::make('checkout')->action(static function (Action $action): void {
-                    $action->partialSuccess('Order saved. Receipt not sent.');
-                }),
+                Action::make('checkout')
+                    ->action(static fn (): int => 42)
+                    ->after(static function (Action $action): void {
+                        $action->partialSuccess('Order saved. Receipt not sent.');
+                    }),
+                Action::make('deliver')
+                    ->action(static function (Action $action): int {
+                        $action->partialSuccess('Order saved. Receipt not sent.');
+
+                        return 42;
+                    })
+                    ->after(static function (Action $action): void {
+                        $action->success();
+                    }),
                 Action::make('refuse')->action(static function (Action $action): void {
                     $action->failure('Order not saved.');
                 }),

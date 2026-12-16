@@ -1544,23 +1544,15 @@ impl Method {
             let future = method(context, arguments);
 
             Box::pin(async move {
-                let result = future.await?;
-                // Callback errors take precedence. Don't serialize a discarded result.
-                if let Some(action) = action {
-                    let mut state = lock(&action);
-                    if let Some(feedback) = state.feedback.take() {
-                        return Err(feedback.into());
+                match serde_json::to_value(future.await?) {
+                    Ok(result) => Ok(result.into()),
+                    // Only the final outcome after `after()` determines whether the result is used.
+                    Err(error) if let Some(action) = action => {
+                        lock(&action).serialization_error = Some(error);
+                        Ok(Value::Null.into())
                     }
-                    // A serialization error here rolls back the action. Only a completed
-                    // write can be recovered as a save without a reload.
-                    if state.transactional {
-                        drop(state);
-                        return Ok(serde_json::to_value(result)?.into());
-                    }
+                    Err(error) => Err(ResultSerializationError(error).into()),
                 }
-                Ok(serde_json::to_value(result)
-                    .map_err(ResultSerializationError)?
-                    .into())
             })
         });
 

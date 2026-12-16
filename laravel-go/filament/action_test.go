@@ -356,13 +356,10 @@ func TestDirectAndValidatedActionsAuthorizeThrottleAndRollBackInterruptedTransac
 }
 
 func TestAnActionReportsFeedbackOnlyAfterItsTransactionSettles(t *testing.T) {
-	var after []string
 	client := newPage(t, actions.NewAction("publish").DatabaseTransaction(true).
 		Before(func(ctx *filament.Context) error {
 			ctx.ReplaceAction("review", nil)
-			if ctx.MountArguments()["title"] == "blocked" {
-				ctx.Failure("Cannot publish.")
-			}
+			ctx.Failure("Publication pending.")
 
 			return nil
 		}).
@@ -371,36 +368,37 @@ func TestAnActionReportsFeedbackOnlyAfterItsTransactionSettles(t *testing.T) {
 				return "", err
 			}
 			switch data["title"] {
-			case "rejected":
+			case "rejected", "sent":
 				ctx.Failure("Not published.")
 			case "timeout":
 				ctx.Unknown("Published. Delivery unknown.")
-			case "refused", "halt":
+			case "refused", "halt", "cancel":
 				ctx.PartialSuccess("Published. Email not sent.")
 				if data["title"] == "halt" {
 					return "", filament.ErrHalt
 				}
-			case "sent":
-				ctx.Failure("Not published.")
-				ctx.Success()
 			}
 
 			return "Done", nil
 		})).
 		After(func(ctx *filament.Context) error {
 			title := ctx.MountArguments()["title"].(string)
-			after = append(after, title)
-			if title == "withdrawn" {
+			switch title {
+			case "withdrawn":
 				ctx.Failure("Withdrawn.")
+			case "sent":
+				ctx.Success()
+			case "cancel":
+				return filament.ErrCancel
 			}
 
-			return nil
+			return model.Create(ctx, &persistedArticle{Title: title + "-after", Owner: "editor"})
 		}))
 	publish := func(title string) map[string]any {
 		return call("publish", "action", map[string]any{"title": title}, nil)
 	}
 	for _, test := range []struct{ title, outcome, message string }{
-		{"blocked", "failure", "Cannot publish."},
+		{"pending", "failure", "Publication pending."},
 		{"rejected", "failure", "Not published."},
 		{"withdrawn", "failure", "Withdrawn."},
 		{"timeout", "unknown", "Published. Delivery unknown."},
@@ -410,13 +408,18 @@ func TestAnActionReportsFeedbackOnlyAfterItsTransactionSettles(t *testing.T) {
 			"result": nil, "outcome": test.outcome, "message": test.message,
 		})
 	}
-	client.PostJSON(methodsURL, publish("halt")).AssertOK().AssertExactJSON(map[string]any{"result": nil, "outcome": "halt"})
+	for _, outcome := range []string{"halt", "cancel"} {
+		client.PostJSON(methodsURL, publish(outcome)).AssertOK().AssertExactJSON(map[string]any{"result": nil, "outcome": outcome})
+	}
 	ctx := client.Context()
 	transaction, err := db.From(ctx).Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	within := client.WithContext(func(request context.Context) context.Context { return transaction.Context(request) })
+	within.PostJSON(methodsURL, publish("rejected")).AssertOK().AssertExactJSON(map[string]any{
+		"result": nil, "outcome": "failure", "message": "Not published.",
+	})
 	for _, title := range []string{"refused", "timeout"} {
 		within.PostJSON(methodsURL, publish(title)).AssertOK().AssertExactJSON(map[string]any{
 			"result": nil, "outcome": "unknown", "message": "The transaction has not committed yet. Check the result before continuing.",
@@ -428,10 +431,10 @@ func TestAnActionReportsFeedbackOnlyAfterItsTransactionSettles(t *testing.T) {
 	client.PostJSON(methodsURL, publish("sent")).AssertOK().AssertExactJSON(map[string]any{
 		"result": "Done", "replacement": map[string]any{"action": "review"},
 	})
-	assertJSONEqual(t, after, []string{"withdrawn", "sent"})
-	client.AssertDatabaseCount("persisted_articles", 3)
-	for _, title := range []string{"timeout", "refused", "sent"} {
+	client.AssertDatabaseCount("persisted_articles", 12)
+	for _, title := range []string{"pending", "rejected", "withdrawn", "timeout", "refused", "sent"} {
 		client.AssertDatabaseHas("persisted_articles", db.Values{"title": title})
+		client.AssertDatabaseHas("persisted_articles", db.Values{"title": title + "-after"})
 	}
 }
 
@@ -526,24 +529,38 @@ func TestAnActionCannotReportSuccessWhenAfterCommitFails(t *testing.T) {
 	var invalid validation.Errors
 	invalid.Add("title", "Late rejection.")
 	failure := &web.InputError{Fields: invalid}
-	client := newPage(t, forms.NewForm("editor").Schema([]filament.Component{
-		forms.NewTextInput("title"),
-		actions.NewAction("publish").DatabaseTransaction(true).
-			Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
-				if err := model.Create(ctx, &persistedArticle{Title: "Published", Owner: "editor"}); err != nil {
-					return "", err
-				}
+	publish := filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (string, error) {
+		if err := model.Create(ctx, &persistedArticle{Title: data["title"], Owner: "editor"}); err != nil {
+			return "", err
+		}
+		if data["title"] == "Partial" {
+			ctx.PartialSuccess("Published. Email not sent.")
+		}
 
-				return "Done", db.AfterCommit(ctx, func(context.Context) error { return failure })
-			})),
-	}))
-	response := client.PostJSON(methodsURL, call("editor.publish", "action", nil, map[string]any{"title": "Draft"}))
-	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Published"})
-	response.AssertOK().AssertExactJSON(map[string]any{
-		"result": nil, "outcome": "unknown", "message": "Check the result before continuing.",
+		return "Done", db.AfterCommit(ctx, func(context.Context) error { return failure })
 	})
-	if len(response.Reported) != 1 || !errors.Is(response.Reported[0], failure) {
-		t.Fatalf("got reports %v, want the after-commit failure", response.Reported)
+	for _, method := range []string{"action", "applySurface"} {
+		t.Run(method, func(t *testing.T) {
+			action := actions.NewAction("publish").DatabaseTransaction(true).Action(publish)
+			if method == "applySurface" {
+				action.Schema([]filament.Component{forms.NewTextInput("title")})
+			}
+			client := newPage(t, forms.NewForm("editor").Schema([]filament.Component{forms.NewTextInput("title"), action}))
+			for _, title := range []string{"Published", "Partial"} {
+				arguments := map[string]any{"title": title}
+				want := map[string]any{"result": nil, "outcome": "unknown", "message": "Check the result before continuing."}
+				if method == "applySurface" {
+					arguments = map[string]any{"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, arguments)}
+					want = map[string]any{"result": want}
+				}
+				request := call("editor.publish", method, arguments, map[string]any{"title": "Draft"})
+				response := client.PostJSON(methodsURL, request).AssertOK().AssertExactJSON(want)
+				client.AssertDatabaseHas("persisted_articles", db.Values{"title": title})
+				if len(response.Reported) != 1 || !errors.Is(response.Reported[0], failure) {
+					t.Fatalf("got reports %v, want the after-commit failure", response.Reported)
+				}
+			}
+		})
 	}
 }
 
@@ -604,6 +621,27 @@ func TestACommittedDirectWriteReportsAnUnknownOutcomeOnlyOnLateErrors(t *testing
 				t.Fatalf("got reports %v, want the late %s error", response.Reported, stage)
 			}
 		})
+	}
+}
+
+func TestAReportedFailureDoesNotMarkAnActionAsTerminal(t *testing.T) {
+	late := errors.New("cannot render the form")
+	client := newPage(t, forms.NewForm("editor").AfterStateUpdated(func(*filament.Context) error {
+		return late
+	}).Schema([]filament.Component{
+		forms.NewTextInput("title"),
+		actions.NewAction("publish").DatabaseTransaction(true).
+			Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+				ctx.Failure("Not published.")
+
+				return nil, nil
+			})),
+	}))
+	request := call("editor.publish", "action", nil, map[string]any{"title": "Draft"})
+	request["updated"] = []string{"title"}
+	response := client.PostJSON(methodsURL, request).AssertStatus(http.StatusInternalServerError).AssertJSONMissingPath("outcome")
+	if len(response.Reported) != 1 || !errors.Is(response.Reported[0], late) {
+		t.Fatalf("got reports %v, want the late form error", response.Reported)
 	}
 }
 

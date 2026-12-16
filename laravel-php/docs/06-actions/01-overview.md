@@ -151,7 +151,7 @@ Use `rateLimit(5, decaySeconds: 60)` to allow five executions per minute for eac
 
 ### Running code before or after an action
 
-`before()` runs after validation and rate limiting. `after()` runs when the handler succeeds. Both hooks require a server handler set with `action()`.
+`before()` runs after validation and rate limiting. Use `after()` to extend an action without replacing its handler. It runs whenever the handler returns normally, even if it reports a failure. Both hooks require a server handler set with `action()`.
 
 Call `$action->halt()` to stop the action and keep the modal open, or `$action->cancel()` to dismiss it. Neither applies changes to the draft.
 
@@ -207,11 +207,11 @@ Action::make('placeForCustomer')
     });
 ```
 
-Report outcomes in the action handler or its `before()` or `after()` hook. The last report in each callback wins, and `$action->success()` clears an earlier report.
+Reporting an outcome doesn't stop the action or roll back its transaction. Filament uses the last outcome reported across `before()`, the handler and `after()`. Call `$action->success()` to clear an earlier report.
 
-If the callback throws an exception, Filament handles the exception instead. Otherwise, a failure, partial success or unknown outcome shows the message and skips later action hooks, draft changes, configured notifications, redirects and action replacements.
+If a callback throws an exception, Filament handles the exception instead. Otherwise, a final failure, partial success or unknown outcome shows the message and skips draft changes, configured notifications, redirects and action replacements.
 
-With `databaseTransaction()`, `failure()` rolls back the action's writes, while `partialSuccess()` and `unknown()` commit them. If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
+If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
 
 After a direct writing action succeeds, Filament reports an unknown outcome if a form hook or an after-commit callback fails, or if Filament can't build the response.
 

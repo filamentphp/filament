@@ -17,7 +17,7 @@ use crate::upload::UploadTarget;
 pub(crate) struct ActionState {
     pub(crate) replacement: Option<Value>,
     pub(crate) feedback: Option<ActionStop>,
-    pub(crate) transactional: bool,
+    pub(crate) serialization_error: Option<serde_json::Error>,
 }
 
 #[derive(Clone, Debug)]
@@ -276,7 +276,7 @@ impl Context {
         ActionStop::Cancel.into()
     }
 
-    /// Restores the default successful outcome, clearing feedback set in this callback.
+    /// Clears feedback reported earlier in the handler or either action hook.
     ///
     /// # Errors
     /// Returns an error outside an action.
@@ -284,7 +284,7 @@ impl Context {
         self.report_outcome(None)
     }
 
-    /// Reports a failure when the callback returns and rolls back the action transaction.
+    /// Reports a failure without stopping the action or rolling back its transaction.
     ///
     /// # Errors
     /// Returns an error outside an action.
@@ -292,7 +292,7 @@ impl Context {
         self.report_outcome(Some(ActionStop::Failure(message.into())))
     }
 
-    /// Reports that only part of the action succeeded, keeping its database writes.
+    /// Reports that only part of the action succeeded without stopping the action.
     ///
     /// # Errors
     /// Returns an error outside an action.
@@ -300,7 +300,7 @@ impl Context {
         self.report_outcome(Some(ActionStop::PartialSuccess(message.into())))
     }
 
-    /// Reports that the result is uncertain, keeping the action's database writes.
+    /// Reports an uncertain result without stopping the action.
     ///
     /// # Errors
     /// Returns an error outside an action.

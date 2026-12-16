@@ -454,12 +454,15 @@ it('withholds confirmation when middleware owns the transaction', function (?str
 })->with([null, 'orders']);
 
 it('publishes feedback only after the action transaction settles', function (): void {
-    DB::statement('create table orders (name text)');
+    DB::statement('create table attempts (name text)');
     Panel::make('admin')->pages([Page::make('dashboard')->content([
         Action::make('place')->databaseTransaction()
+            ->before(static function (Action $action): void {
+                $action->failure('Order pending.');
+            })
             ->action(static function (Action $action, array $arguments): string {
                 $action->replace('review');
-                DB::table('orders')->insert(['name' => $arguments['name']]);
+                DB::table('attempts')->insert(['name' => $arguments['name']]);
 
                 match ($arguments['name']) {
                     'rejected' => $action->failure('Order not saved.'),
@@ -474,7 +477,7 @@ it('publishes feedback only after the action transaction settles', function (): 
 
                 return 'Done';
             })->after(static function (): void {
-                DB::table('orders')->insert(['name' => 'after']);
+                DB::table('attempts')->insert(['name' => 'after']);
             }),
     ])])->register();
 
@@ -488,7 +491,7 @@ it('publishes feedback only after the action transaction settles', function (): 
     $place('timeout')->assertJsonPath('outcome', 'unknown')->assertJsonMissing(['message' => 'Order saved. Receipt delivery unknown.']);
     DB::rollBack();
     $place('sent')->assertExactJson(['result' => 'Done', 'replacement' => ['action' => 'review']]);
-    expect(DB::table('orders')->pluck('name')->all())->toBe(['timeout', 'refused', 'sent', 'after']);
+    expect(DB::table('attempts')->pluck('name')->all())->toBe(['rejected', 'after', 'timeout', 'after', 'refused', 'after', 'sent', 'after']);
 });
 
 it('preserves validation exceptions without editable errors after rolling back', function (int $status): void {
@@ -510,25 +513,39 @@ it('preserves validation exceptions without editable errors after rolling back',
     expect(DB::table('orders')->count())->toBe(0);
 })->with([422, 409]);
 
-it('does not invite a second save when a commit callback rejects input', function (): void {
+it('does not invite a second save when a commit callback rejects input', function (bool $editor, bool $partial): void {
     DB::statement('create table orders (name text)');
+    $place = Action::make('place')->databaseTransaction()
+        ->action(static function (): void {
+            DB::table('orders')->insert(['name' => 'Ada']);
+            DB::afterCommit(static function (): void {
+                throw ValidationException::withMessages(['email' => 'Invalid recipient.']);
+            });
+        });
+
+    if ($partial) {
+        $place->after(static function (Action $action): void {
+            $action->partialSuccess('Order saved. Receipt not sent.');
+        });
+    }
+
+    if ($editor) {
+        $place->schema([TextInput::make('email')]);
+    }
+
     Panel::make('admin')->pages([Page::make('dashboard')->content([
-        Form::make('order')->schema([
-            TextInput::make('email'),
-            Action::make('place')->databaseTransaction()->action(static function (Action $action): void {
-                DB::table('orders')->insert(['name' => 'Ada']);
-                DB::afterCommit(static function (): void {
-                    throw ValidationException::withMessages(['email' => 'Invalid recipient.']);
-                });
-                $action->partialSuccess('Order saved. Receipt not sent.');
-            }),
-        ]),
+        Form::make('order')->schema([TextInput::make('email'), $place]),
     ])])->register();
 
-    $this->postJson('/admin/dashboard', ['component' => 'order.place', 'method' => 'action', 'state' => ['email' => 'ada@example.org']])
-        ->assertOk()->assertJsonPath('outcome', 'unknown')->assertJsonMissingPath('errors')->assertDontSee('Invalid recipient.');
+    $this->postJson('/admin/dashboard', [
+        'component' => 'order.place', 'method' => $editor ? 'applySurface' : 'action', 'state' => ['email' => 'ada@example.org'],
+        'arguments' => $editor ? ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['email' => 'ada@example.org'], 'arguments' => (object) [],
+        ]] : (object) [],
+    ])->assertOk()->assertJsonPath($editor ? 'result.outcome' : 'outcome', 'unknown')
+        ->assertJsonMissingPath('errors')->assertJsonMissingPath('result.errors')->assertDontSee('Invalid recipient.');
     expect(DB::table('orders')->count())->toBe(1);
-});
+})->with([false, true])->with([false, true]);
 
 it('does not turn a completed write into a validation rejection when a later form hook fails', function (string $outcome): void {
     DB::statement('create table orders (name text)');
@@ -537,6 +554,7 @@ it('does not turn a completed write into a validation rejection when a later for
             TextInput::make('email'),
             Action::make('place')->databaseTransaction()->action(static function (Action $action) use ($outcome): void {
                 DB::table('orders')->insert(['name' => 'Ada']);
+
                 if ($outcome === 'partialSuccess') {
                     $action->partialSuccess('Order saved. Receipt not sent.');
                 } elseif ($outcome === 'success') {

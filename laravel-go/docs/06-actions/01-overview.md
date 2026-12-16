@@ -142,7 +142,7 @@ Pass Laravel rate limits to `RateLimit()`. Each action has a separate limit per 
 
 ### Running code before or after an action
 
-`Before()` runs after validation and rate limiting. `After()` runs when the handler succeeds. Both hooks require a server handler set with `Action()`.
+`Before()` runs after validation and rate limiting. Use `After()` to extend an action without replacing its handler. It runs whenever the handler returns a `nil` error, even if it reports a failure. Both hooks require a server handler set with `Action()`.
 
 Return `filament.ErrHalt` to stop the action and keep the modal open, or `filament.ErrCancel` to dismiss it. Neither applies changes to the draft.
 
@@ -224,11 +224,11 @@ func OrderActions(placeOrder func(context.Context, string) (OrderResult, error))
 
 Report outcomes in the action handler or its `Before()` or `After()` hook. Calling these methods outside an action, such as in `SubmitUsing()`, panics.
 
-The last report in each callback wins, and `ctx.Success()` clears an earlier report.
+Reporting an outcome doesn't stop the action or roll back its transaction. Filament uses the last outcome reported across `Before()`, the handler and `After()`. Call `ctx.Success()` to clear an earlier report.
 
-If the callback returns an error, Filament handles the error instead. Otherwise, a failure, partial success or unknown outcome shows the message and skips later action hooks, draft changes, configured notifications, redirects and action replacements.
+If a callback returns an error, Filament handles the error instead. Otherwise, a final failure, partial success or unknown outcome shows the message and skips draft changes, configured notifications, redirects and action replacements.
 
-With `DatabaseTransaction(true)`, `Failure()` rolls back the action's writes, while `PartialSuccess()` and `Unknown()` commit them. If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
+If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
 
 After a direct writing action succeeds, Filament reports an unknown outcome if a form hook or an after-commit callback fails, or if Filament can't build the response.
 

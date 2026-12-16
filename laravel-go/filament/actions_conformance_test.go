@@ -192,11 +192,24 @@ func actionsConformancePage() *filament.Page {
 
 func outcomesConformancePage() *filament.Page {
 	return filament.NewPage("outcomes").Content([]filament.Component{
-		actions.NewAction("checkout").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
-			ctx.PartialSuccess("Order saved. Receipt not sent.")
+		actions.NewAction("checkout").
+			Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (int, error) { return 42, nil })).
+			After(func(ctx *filament.Context) error {
+				ctx.PartialSuccess("Order saved. Receipt not sent.")
 
-			return nil, nil
-		})),
+				return nil
+			}),
+		actions.NewAction("deliver").
+			Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (int, error) {
+				ctx.PartialSuccess("Order saved. Receipt not sent.")
+
+				return 42, nil
+			})).
+			After(func(ctx *filament.Context) error {
+				ctx.Success()
+
+				return nil
+			}),
 		actions.NewAction("refuse").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
 			ctx.Failure("Order not saved.")
 

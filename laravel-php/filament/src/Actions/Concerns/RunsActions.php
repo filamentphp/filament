@@ -119,7 +119,7 @@ trait RunsActions
 
     public function failure(string $message): void
     {
-        $this->feedback = new ActionInterrupted('failure', true, $message);
+        $this->feedback = new ActionInterrupted('failure', false, $message);
     }
 
     public function partialSuccess(string $message): void
@@ -130,13 +130,6 @@ trait RunsActions
     public function unknown(string $message): void
     {
         $this->feedback = new ActionInterrupted('unknown', false, $message);
-    }
-
-    private function interruptIfReported(): void
-    {
-        if ($this->feedback !== null) {
-            throw $this->feedback;
-        }
     }
 
     /** @param array<string, mixed> $arguments */
@@ -186,13 +179,12 @@ trait RunsActions
 
         $run = static function () use ($action, $context, $arguments, $parameters): mixed {
             $action->evaluate($action->before, $context, $parameters);
-            $action->interruptIfReported();
-
             $result = $action->action?->call($context, $arguments, $action, $parameters);
-            $action->interruptIfReported();
-
             $action->evaluate($action->after, $context, [...$parameters, 'result' => $result]);
-            $action->interruptIfReported();
+
+            if ($action->feedback !== null) {
+                return $action->feedback;
+            }
 
             return $action->replacement === null ? $result : new ActionResult($result, $action->replacement);
         };
@@ -200,6 +192,10 @@ trait RunsActions
         $result = ($this->usesDatabaseTransaction !== false && $action->evaluate($this->usesDatabaseTransaction, $context->inside(''), $parameters))
             ? $action->runInTransaction($run)
             : $run();
+
+        if ($result instanceof ActionInterrupted) {
+            throw $result;
+        }
 
         if ($action->action?->isWriting()) {
             // A later form hook or render can fail after this write is permanent.
@@ -212,7 +208,7 @@ trait RunsActions
     private function runInTransaction(Closure $run): mixed
     {
         try {
-            $result = DB::transaction(function () use ($run): mixed {
+            return DB::transaction(function () use ($run): mixed {
                 try {
                     return $run();
                 } catch (Throwable $exception) {
@@ -235,7 +231,5 @@ trait RunsActions
 
             throw new ActionInterrupted('unknown', false, 'Check the result before continuing.');
         }
-
-        return $result instanceof ActionInterrupted ? throw $result : $result;
     }
 }

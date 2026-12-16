@@ -73,21 +73,22 @@ func (c *Context) MountArguments() map[string]any {
 	return arguments
 }
 
-// Success clears feedback set earlier in the same action callback. It is the default.
+// Success clears earlier feedback from the action's handler or hooks. It is the default.
+// The last report wins without stopping the action or rolling back its transaction.
 // Like Failure, PartialSuccess and Unknown, it panics outside an action handler or hook.
 func (c *Context) Success() { c.reportOutcome("", "") }
 
-// Failure reports that the action failed and rolls back its transaction. See [Context.Success].
+// Failure reports that the action failed. See [Context.Success].
 func (c *Context) Failure(message string) {
 	c.reportOutcome("failure", message)
 }
 
-// PartialSuccess keeps the action's writes and reports what failed. See [Context.Success].
+// PartialSuccess reports that only part of the action succeeded. See [Context.Success].
 func (c *Context) PartialSuccess(message string) {
 	c.reportOutcome("partialSuccess", message)
 }
 
-// Unknown keeps the action's writes and reports what is uncertain. See [Context.Success].
+// Unknown reports what could not be confirmed. See [Context.Success].
 func (c *Context) Unknown(message string) {
 	c.reportOutcome("unknown", message)
 }
