@@ -363,7 +363,7 @@ TextInput::new("quantity")
     .max_value(100)
 ```
 
-A closure returns `Some(value)` to set a limit or `None` to remove it. For example, you may limit the quantity only for express delivery:
+A closure may return a number, such as `Ok(10.0)`. If the limit doesn't always apply, return `Ok(Some(value))` to set it or `Ok(None)` to remove it:
 
 ```rust
 use filament::Context;

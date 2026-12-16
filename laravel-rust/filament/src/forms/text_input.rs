@@ -5,7 +5,48 @@ use serde_json::{Map, Value};
 
 use super::{Affixes, BoxFuture, Field, FieldBase, ResolvedField, RuleShortcut, to_text};
 use crate::Context;
+use crate::expression::Expression;
 use crate::props::{Prop, Props, non_empty};
+
+/// A numeric bound that may be absent. `Kind` is inferred.
+pub trait IntoNumericBound<Kind> {
+    #[doc(hidden)]
+    fn into_numeric_bound(self) -> Prop<Option<f64>>;
+}
+
+impl<T: Into<Prop<f64>>> IntoNumericBound<f64> for T {
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self.into().optional()
+    }
+}
+
+impl<F, Fut> IntoNumericBound<Option<f64>> for F
+where
+    F: Fn(Context) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<Option<f64>>> + Send + 'static,
+{
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self.into()
+    }
+}
+
+impl IntoNumericBound<Option<f64>> for Option<f64> {
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self.into()
+    }
+}
+
+impl IntoNumericBound<Option<f64>> for Expression<Option<f64>> {
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self.into()
+    }
+}
+
+impl IntoNumericBound<Option<f64>> for Prop<Option<f64>> {
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self
+    }
+}
 
 /// What a [`TextInput`] holds, which sets its HTML input type and how it validates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -224,19 +265,19 @@ impl TextInput {
     }
 
     /// Sets the lowest number a numeric or integer input accepts, which it also validates: a
-    /// number, a closure returning `Some` number or `None` for no minimum, or an
-    /// [`Expression`](crate::expression::Expression) that the browser follows. Steps count from it.
+    /// number, a closure returning `f64` or `Option<f64>` (`None` for no minimum), or an
+    /// [`Expression`] that the browser follows. Steps count from it.
     #[must_use]
-    pub fn min_value(mut self, min: impl Into<Prop<Option<f64>>>) -> Self {
-        self.min_value = min.into();
+    pub fn min_value<Kind>(mut self, min: impl IntoNumericBound<Kind>) -> Self {
+        self.min_value = min.into_numeric_bound();
         self
     }
 
     /// Sets the highest number a numeric or integer input accepts, as
     /// [`min_value()`](Self::min_value) takes it.
     #[must_use]
-    pub fn max_value(mut self, max: impl Into<Prop<Option<f64>>>) -> Self {
-        self.max_value = max.into();
+    pub fn max_value<Kind>(mut self, max: impl IntoNumericBound<Kind>) -> Self {
+        self.max_value = max.into_numeric_bound();
         self
     }
 

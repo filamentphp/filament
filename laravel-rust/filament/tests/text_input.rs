@@ -2,6 +2,7 @@
 
 mod common;
 
+use filament::expression::{state, when};
 use filament::forms::{Form, InputType, TextInput};
 use filament::{Color, Context, Heroicon, Schema};
 use laravel::testing::prelude::*;
@@ -103,6 +104,43 @@ async fn a_text_input_sends_its_props() {
                 "live": null,
             }),
         );
+}
+
+#[laravel::test]
+async fn numeric_bounds_accept_plain_callbacks_and_optional_or_integer_expressions() {
+    let trial = state("plan").is("trial");
+    let app = common::form_app(
+        Submitted::default().form().schema([
+            TextInput::new("plan"),
+            TextInput::new("quantity")
+                .integer()
+                .min_value(|_| async { Ok(1.0) })
+                .max_value(when(trial.clone(), 10, 100)),
+            TextInput::new("weight")
+                .numeric()
+                .min_value(0)
+                .max_value(when(trial.clone(), 1.5, 3.5)),
+            TextInput::new("price")
+                .numeric()
+                .min_value(when(trial, Some(2.0), None))
+                .max_value(|_| async { Ok(50.0) }),
+        ]),
+    );
+
+    for (quantity, price, weight) in [(0, 51, -1), (11, 1, 2)] {
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "plan": "trial", "quantity": quantity, "price": price, "weight": weight,
+            })))
+            .await
+            .assert_errors(&["quantity", "price", "weight"]);
+    }
+    app.post(METHODS)
+        .json(common::submit(json!({
+            "plan": "paid", "quantity": 11, "price": 1, "weight": 2,
+        })))
+        .await
+        .assert_submitted();
 }
 
 #[laravel::test]

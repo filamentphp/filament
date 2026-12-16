@@ -828,7 +828,7 @@ pub use rule_shortcut::{DatabaseRuleSettings, ModifyRule};
 pub use select::{Select, SelectDefault, SelectOption};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
-pub use text_input::{InputType, TextInput};
+pub use text_input::{InputType, IntoNumericBound, TextInput};
 
 pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send>>;
 
