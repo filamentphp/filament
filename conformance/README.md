@@ -14,6 +14,8 @@ Shared HTTP cases keep Filament's implementations aligned with each other and wi
 - The `section-collapse` page exercises independent fixed, callback and expression collapse settings, default omission and replacement. Its collapsed section retains body, header and footer fields through fill, validation and submission; browser storage and interaction are covered by the shared UI tests.
 - On `/admin/upload-access`, the `files.documents` and `files.receipts` components accept PNG files up to 68 bytes (the size of the fixture image) for the same member, without an existing file resolver. Each accepts only its own temporary references. The `documents` link callbacks return empty and whitespace-only strings, so neither URL appears in the metadata. `receipts` allows one upload and two metadata requests per minute. Other components cover denied, hidden, disabled and ordinary fields. Native tests exercise direct uploads, application handoff and storage.
 
+`action-inputs.json` describes the input defaults for a fixed action schema without a page or HTTP request. Each backend's action tests compare the same required project name, optional fixed-length reference and optional notes against it. Display content and fields that are never submitted contribute no inputs.
+
 ## A case
 
 Each file in `cases/<area>/` is one case, with steps that run in order against a fresh app:

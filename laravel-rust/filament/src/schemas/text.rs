@@ -142,7 +142,7 @@ impl Text {
 impl From<Text> for Component {
     fn from(text: Text) -> Self {
         let Text {
-            component,
+            mut component,
             settings,
         } = text;
 
@@ -156,6 +156,7 @@ impl From<Text> for Component {
             "text does not support child schemas"
         );
 
+        component.is_display_text = true;
         let component = if let Some(props) = settings.fixed() {
             component.props(props)
         } else {

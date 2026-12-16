@@ -6,10 +6,12 @@ use Closure;
 use Filament\Actions\Concerns\RunsActions;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Components\Field;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Modal;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Trigger;
 use Filament\Schemas\Method;
 use Illuminate\Contracts\Support\Htmlable;
@@ -185,6 +187,43 @@ class Action extends ActionTrigger
         $this->actionSchema = $components === null || $components instanceof Closure ? $components : Schema::from($components);
 
         return $this;
+    }
+
+    /** @return array<string, array{type: string, required: bool, minLength?: int, maxLength?: int}> */
+    public function getInputDefaults(): array
+    {
+        if (! $this->actionSchema instanceof Schema) {
+            throw new LogicException("Define input explicitly for action [{$this->key}] without a fixed schema.");
+        }
+
+        $inputs = [];
+        $names = [];
+
+        foreach ($this->actionSchema->getComponents() as $component) {
+            if ($component instanceof Text) {
+                continue;
+            }
+
+            if (! $component instanceof Field) {
+                throw new LogicException("Define input explicitly for action [{$this->key}] with a non-field component.");
+            }
+
+            // Even a field with `submitted(false)` can validate another field's state.
+            $name = $component->getName();
+
+            if (isset($names[$name]) || ! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_-]*\z/', $name)) {
+                throw new LogicException("Define input explicitly for action [{$this->key}]. Each input needs a unique, flat name, got [{$name}].");
+            }
+
+            $names[$name] = true;
+            $input = $component->getActionInput();
+
+            if ($input !== null) {
+                $inputs[$name] = $input;
+            }
+        }
+
+        return $inputs;
     }
 
     /** @param array<string, mixed> | Closure | null $data */

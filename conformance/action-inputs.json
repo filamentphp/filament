@@ -1,0 +1,5 @@
+{
+    "name": { "type": "string", "required": true, "minLength": 2, "maxLength": 80 },
+    "reference": { "type": "string", "required": false, "minLength": 6, "maxLength": 6 },
+    "notes": { "type": "string", "required": false }
+}

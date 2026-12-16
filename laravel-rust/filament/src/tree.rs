@@ -1147,7 +1147,7 @@ impl Tree {
                         props = props.insert("extraAttributes", attributes);
                     }
 
-                    if node.is_action {
+                    if node.action.is_some() {
                         props = props.insert("disabled", own.disabled || inherited.disabled);
                         if let Some(expression) = inherited.disabled_expression(&own) {
                             props.expressions.insert("disabled".to_owned(), expression);
@@ -1774,7 +1774,7 @@ fn check_component(
             "display items cannot contain fields or forms",
         ));
     };
-    if node.is_action || !node.methods.is_empty() || !node.surfaces.is_empty() {
+    if node.action.is_some() || !node.methods.is_empty() || !node.surfaces.is_empty() {
         return Err(laravel::Error::msg(
             "display items cannot contain actions, component methods or surfaces",
         ));

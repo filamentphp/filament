@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -483,7 +484,9 @@ func (f *FieldBase[Self]) Trim[V bool | func(ctx *Context) (bool, error)](trim V
 
 // HasStateCleanup reports whether StripCharacters or Trim is configured,
 // without running callbacks while rendering the field.
-func (f *FieldBase[Self]) HasStateCleanup() bool {
+func (f *FieldBase[Self]) HasStateCleanup() bool { return f.hasStateCleanup() }
+
+func (f *fieldSettings) hasStateCleanup() bool {
 	return f.stripCharacters.value != nil || f.trim.value || HasCallbacks(f.stripCharacters, f.trim)
 }
 
@@ -934,6 +937,44 @@ func (f *fieldSettings) maySubmitWhenHidden() bool {
 	submit, fixed := f.submittedHidden.Value()
 
 	return !fixed || submit
+}
+
+func (f *fieldSettings) actionInput(field Field) (*ActionInput, error) {
+	// A slot can hold inputs even when its owner never submits.
+	hasContent := slices.ContainsFunc(f.contentSlots, func(child *slot) bool {
+		registrations := f.affixActions[child.name]
+
+		return len(registrations) == 0 || slices.ContainsFunc(registrations, func(actions Prop[[]ActionGroupItem]) bool {
+			return actions.dynamic() || len(actions.value) > 0
+		})
+	})
+	if hasContent || len(f.suffixActions) > 0 || f.hints != nil && slices.ContainsFunc(f.hints.hintActions, Prop[[]ActionGroupItem].dynamic) {
+		return nil, fmt.Errorf("filament: define input explicitly for field %q with nested content", f.name)
+	}
+	if !f.submitted.dynamic() && !f.submitted.value ||
+		f.hidden.value && !f.maySubmitWhenHidden() ||
+		f.disabled.value && !f.submittedDisabled.dynamic() && !f.submittedDisabled.value {
+		return nil, nil
+	}
+
+	hasRules := slices.ContainsFunc(f.rules, func(rules Prop[[]validation.Rule]) bool {
+		return rules.dynamic() || len(rules.value) > 0
+	})
+	provider, ok := field.(interface{ ActionInputConstraints() (Field, ActionInput) })
+	if !ok || f.submitted.dynamic() || f.hidden.dynamic() || f.hidden.value || f.disabled.dynamic() || f.disabled.value ||
+		f.required.dynamic() || hasRules || f.regex != nil || f.in.dynamic() || f.in.value != nil ||
+		f.hasStateCleanup() || f.submitUsing != nil || f.relationship != nil {
+		return nil, fmt.Errorf("filament: define input explicitly for field %q", f.name)
+	}
+
+	// A wrapper may change validation or submission without overriding this method.
+	owner, input := provider.ActionInputConstraints()
+	if !reflect.ValueOf(field).Comparable() || owner != field {
+		return nil, fmt.Errorf("filament: define input explicitly for field %q", f.name)
+	}
+	input.Required = f.required.value
+
+	return &input, nil
 }
 
 func (f *fieldSettings) normalizeState(ctx *Context, value any) (any, error) {

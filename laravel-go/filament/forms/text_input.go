@@ -393,6 +393,26 @@ func (t *TextInput) Datalist[V []string | func(ctx *filament.Context) ([]string,
 	return t
 }
 
+// ActionInputConstraints is the field provider hook for InputDefaults, which
+// checks shared settings and fills in Required. Return the receiver and fixed
+// type and length constraints, or nil as the owner for unsupported settings.
+// Returning the receiver keeps wrappers from inheriting these constraints.
+func (t *TextInput) ActionInputConstraints() (filament.Field, filament.ActionInput) {
+	inputType, fixedType := t.inputType.Value()
+	readOnly, fixedReadOnly := t.readOnly.Value()
+	length, fixedLength := t.length.Value()
+	minimum, fixedMinimum := t.minLength.Value()
+	maximum, fixedMaximum := t.maxLength.Value()
+	if !fixedType || inputType != InputTypeText || !fixedReadOnly || readOnly || !fixedLength || !fixedMinimum || !fixedMaximum {
+		return nil, filament.ActionInput{}
+	}
+	if length > 0 {
+		minimum, maximum = length, length
+	}
+
+	return t, filament.ActionInput{Type: "string", MinLength: max(0, minimum), MaxLength: max(0, maximum)}
+}
+
 // LocalItemSupport requires a fixed conversion and default for new items.
 func (t *TextInput) LocalItemSupport() filament.LocalItemSupport {
 	if filament.HasCallbacks(t.inputType, t.placeholder, t.length, t.maxLength, t.minLength, t.inputMode, t.autocomplete,

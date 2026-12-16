@@ -452,6 +452,8 @@ func (c *ComponentBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error)
 	return c.self
 }
 
+func (c *ComponentBase[Self]) isDisplayText() bool { return c.leaf == "text" }
+
 func (c *ComponentBase[Self]) componentBase() *componentSettings {
 	if c.leaf != "" {
 		children, fixed := c.schema.Value()

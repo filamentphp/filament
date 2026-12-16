@@ -4,12 +4,23 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/rate"
 )
+
+var actionInputName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_-]*$`)
+
+// ActionInput describes one submitted field. A zero length means no limit.
+type ActionInput struct {
+	Type      string `json:"type"`
+	Required  bool   `json:"required"`
+	MinLength int    `json:"minLength,omitempty"`
+	MaxLength int    `json:"maxLength,omitempty"`
+}
 
 type actionComponent interface {
 	ActionGroupItem
@@ -327,6 +338,43 @@ func (a *ActionBase[Self]) Schema[V SchemaContent](schema V) Self {
 	a.actionSchema = &setting
 
 	return a.self
+}
+
+// InputDefaults returns a fresh map of the fixed schema's portable constraints
+// without resolving callbacks, authorizing or running the action.
+func (a *ActionBase[Self]) InputDefaults() (map[string]ActionInput, error) {
+	if a.actionSchema == nil || a.actionSchema.dynamic() {
+		return nil, fmt.Errorf("filament: define input explicitly for action %q without a fixed schema", a.key)
+	}
+
+	inputs := make(map[string]ActionInput)
+	names := make(map[string]bool)
+	for _, component := range a.actionSchema.value.components {
+		if text, ok := component.(interface{ isDisplayText() bool }); ok && !blank(component) && text.isDisplayText() {
+			continue
+		}
+		field, ok := component.(Field)
+		if !ok || blank(field) {
+			return nil, fmt.Errorf("filament: define input explicitly for action %q with a non-field component", a.key)
+		}
+
+		// Even a field that never submits can validate the same value.
+		settings := field.base()
+		if names[settings.name] || !actionInputName.MatchString(settings.name) {
+			return nil, fmt.Errorf("filament: define input explicitly for action %q: each input needs a unique, flat name, got %q", a.key, settings.name)
+		}
+		names[settings.name] = true
+
+		input, err := settings.actionInput(field)
+		if err != nil {
+			return nil, err
+		}
+		if input != nil {
+			inputs[settings.name] = *input
+		}
+	}
+
+	return inputs, nil
 }
 
 // FillForm replaces browser bindings or loads initial values through the normal

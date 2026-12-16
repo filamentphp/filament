@@ -54,7 +54,7 @@ while IFS= read -r path; do
         laravel-php/*|.agents/demo|.agents/setup|.agents/resume|.amp/services.yaml|pint.json) laravel_php=true ;;
         laravel-rust/*) laravel_rust=true ;;
         laravel-go/*) laravel_go=true ;;
-        ui/core/*|ui/react/*|ui/vite-plugin/*|ui/package*.json|conformance/cases/*|conformance/contract*|conformance/browser/*|.github/scripts/test-teams.sh|bin/check|.agents/toolchain)
+        ui/core/*|ui/react/*|ui/vite-plugin/*|ui/package*.json|conformance/cases/*|conformance/action-inputs.json|conformance/contract*|conformance/browser/*|.github/scripts/test-teams.sh|bin/check|.agents/toolchain)
             laravel_php=true laravel_rust=true laravel_go=true ;;
     esac
     case "$path" in

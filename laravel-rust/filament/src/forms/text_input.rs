@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 
 use super::{Affixes, BoxFuture, Field, FieldBase, ResolvedField, RuleShortcut, to_text};
 use crate::Context;
+use crate::actions::ActionInput;
 use crate::expression::Expression;
 use crate::props::{Prop, Props, non_empty};
 
@@ -392,6 +393,20 @@ impl Field for TextInput {
 
     fn base_mut(&mut self) -> &mut FieldBase {
         &mut self.field
+    }
+
+    fn action_input_constraints(&self, required: bool) -> Option<ActionInput> {
+        if *self.input_type.value()? != InputType::Text || *self.read_only.value()? {
+            return None;
+        }
+
+        let length = positive(*self.length.value()?);
+        Some(ActionInput {
+            kind: "string".to_owned(),
+            required,
+            min_length: length.or(positive(*self.min_length.value()?)),
+            max_length: length.or(positive(*self.max_length.value()?)),
+        })
     }
 
     fn supports_local_items(&self) -> bool {

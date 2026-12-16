@@ -13,6 +13,7 @@ use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, ContentSlot, FieldName, FormState, Limit,
     RuleShortcut, item_keys, skeleton,
 };
+use crate::actions::ActionInput;
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::Modal;
 use crate::schemas::{
@@ -135,6 +136,12 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// browser follows its settings' [`Expression`](crate::expression::Expression)s. It isn't called while the
     /// field is hidden, unless an `Expression` hides it.
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props>;
+
+    /// The field's portable constraints, or `None` if they can't be described without
+    /// evaluating callbacks or dropping rules. Filament checks shared settings separately.
+    fn action_input_constraints(&self, _required: bool) -> Option<ActionInput> {
+        None
+    }
 
     /// Whether the browser can reuse this field's rendering across collection items.
     /// Opt in only when rendering (including slots and item settings) needs no application
@@ -1019,6 +1026,63 @@ impl ResolvedField {
 
 /// How the form uses a field, through its [`Field`] methods and the [`FieldBase`] they share.
 impl dyn Field {
+    pub(crate) fn action_input(&self) -> laravel::Result<Option<ActionInput>> {
+        let base = self.base();
+        let unsupported =
+            || laravel::Error::msg(format!("define input explicitly for field [{}]", base.name));
+
+        // A slot can contribute inputs even when the field itself never submits.
+        let has_nested_hint = base.wrapper.hint.actions.iter().any(|actions| {
+            actions.value().is_none_or(|schema| {
+                schema
+                    .components
+                    .iter()
+                    .any(|component| !matches!(&*component.0, Inner::Node(node) if node.action.is_some()))
+            })
+        });
+        let mut affixes = base
+            .wrapper
+            .affix_actions
+            .iter()
+            .flat_map(|(_, actions)| actions);
+        if !base.wrapper.content_slots.is_empty()
+            || has_nested_hint
+            || affixes.any(|actions| {
+                actions
+                    .value()
+                    .is_none_or(|schema| !schema.components.is_empty())
+            })
+        {
+            return Err(unsupported());
+        }
+
+        let submitted = base.submitted.value().copied();
+        let hidden = base.hidden.value().copied();
+        let disabled = base.disabled.value().copied();
+        if submitted == Some(false)
+            || (hidden == Some(true) && base.submitted_when_hidden.value() == Some(&false))
+            || (disabled == Some(true) && base.submitted_when_disabled.value() == Some(&false))
+        {
+            return Ok(None);
+        }
+
+        if submitted != Some(true)
+            || hidden != Some(false)
+            || disabled != Some(false)
+            || base.has_rules()
+            || base.has_state_cleanup()
+            || base.submit_using.is_some()
+            || base.has_relationship()
+        {
+            return Err(unsupported());
+        }
+
+        let required = *base.required.value().ok_or_else(unsupported)?;
+        self.action_input_constraints(required)
+            .map(Some)
+            .ok_or_else(unsupported)
+    }
+
     /// The state path given to `new()`, relative to the components around the field.
     pub(crate) fn name(&self) -> &str {
         &self.base().name

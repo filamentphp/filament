@@ -364,6 +364,8 @@ func checkBreakpoints[V any](values map[string]V) {
 // contentText renders the defaults of schemas.Text without importing the schemas package.
 type contentText[T string | HTMLString] struct{ content T }
 
+func (contentText[T]) isDisplayText() bool { return true }
+
 func (t contentText[T]) Node() Node {
 	return Node{Type: "text", Props: map[string]any{"content": t.content, "color": ColorGray, "size": nil, "weight": nil, "badge": false}}
 }

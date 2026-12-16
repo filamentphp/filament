@@ -236,6 +236,50 @@ If the handler adds repeater items, check the parent's item limit **before writi
 
 Without an operation, `Schema()` displays [read-only content](modals#showing-read-only-content). For multiple forms or persistence, [define the forms on the modal](modals#editing-an-isolated-draft-in-a-modal) instead of combining the two schemas.
 
+## Reusing action input defaults
+
+Use `InputDefaults()` to read the constraints of a fixed action schema without rendering a page or running the action. For example, an import may collect the project's `name` in a `display_name` column with a shorter limit:
+
+```go
+import (
+	"errors"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+var rename = actions.NewAction("rename").
+	Schema([]filament.Component{
+		forms.NewTextInput("name").
+			Required(true).
+			MaxLength(80),
+	})
+
+func importInputs() (map[string]filament.ActionInput, error) {
+	inputs, err := rename.InputDefaults()
+	if err != nil {
+		return nil, err
+	}
+
+	name, ok := inputs["name"]
+	if !ok {
+		return nil, errors.New("rename action is missing the name input")
+	}
+	name.MaxLength = 60
+
+	return map[string]filament.ActionInput{"display_name": name}, nil
+}
+```
+
+Changing the copy leaves the action's 80-character limit intact. Reading defaults neither validates input nor authorizes a write. Validate the import with its own rules, map `display_name` to `name` and check permissions and business rules in the shared operation.
+
+Filament infers `Type` (`"string"`), `Required`, `MinLength` and `MaxLength` from top-level, editable plain `TextInput` fields. `Length(6)` sets both bounds to 6. A zero length means no limit.
+
+Filament skips `Text` and fields that never submit. All fields need unique names matching `^[a-zA-Z_][a-zA-Z0-9_-]*$`, including skipped fields.
+
+For nested fields, dynamic constraints, additional validation rules, content slots, prefix or suffix actions, dynamic hint actions or submission transformations, `InputDefaults()` returns an error. Define the input directly instead.
+
 ## Opening another action after success
 
 Use `ctx.ReplaceAction()` with a sibling action's key and opening arguments to open its modal without running its handler:

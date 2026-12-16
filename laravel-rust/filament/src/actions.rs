@@ -3,7 +3,7 @@
 mod action;
 mod action_group;
 
-pub use action::{Action, FormFill, ParentActions, ParentForm};
+pub use action::{Action, ActionInput, FormFill, ParentActions, ParentForm};
 pub use action_group::{ActionGroup, ActionGroupItem};
 
 /// Adds the methods that choose how an action or an action group is drawn.
