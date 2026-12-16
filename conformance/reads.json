@@ -75,7 +75,14 @@
             "panel": "staff",
             "tenant": 7,
             "manager": true,
-            "read": "summary",
+            "only": ["name"],
+            "key": 3,
+            "attributes": { "name": "Elm" }
+        },
+        {
+            "panel": "staff",
+            "tenant": 7,
+            "only": ["name", "budget", "organization_id"],
             "key": 3,
             "attributes": { "name": "Elm" }
         },
@@ -128,7 +135,7 @@
             "panel": "staff",
             "tenant": 7,
             "manager": true,
-            "read": "active",
+            "list": "active",
             "keys": [6, 4],
             "total": 5,
             "attributes": ["name", "status"]
@@ -136,7 +143,7 @@
         {
             "panel": "staff",
             "tenant": 7,
-            "read": "active",
+            "list": "active",
             "filters": { "status": "open" },
             "sort": "name",
             "keys": [6, 1],
@@ -146,7 +153,7 @@
         {
             "panel": "staff",
             "tenant": 7,
-            "read": "active",
+            "list": "active",
             "filters": { "status": "open" },
             "sort": "name",
             "page": 2,
@@ -157,7 +164,7 @@
         {
             "panel": "staff",
             "tenant": 7,
-            "read": "active",
+            "list": "active",
             "filters": { "status": "open" },
             "sort": "name",
             "direction": "desc",
@@ -169,7 +176,7 @@
         {
             "panel": "staff",
             "tenant": 9,
-            "read": "active",
+            "list": "active",
             "page": 2,
             "keys": [],
             "total": 1,
@@ -183,17 +190,37 @@
             "keys": [6],
             "total": 1,
             "attributes": ["name", "status", "budget"]
+        },
+        {
+            "panel": "staff",
+            "tenant": 7,
+            "manager": true,
+            "list": "open",
+            "filters": { "cost": 50, "status": "open" },
+            "keys": [3],
+            "total": 1,
+            "attributes": ["name", "status", "budget"]
+        },
+        {
+            "panel": "staff",
+            "tenant": 7,
+            "list": "open",
+            "sort": "name",
+            "keys": [6, 3, 1, 5, 8],
+            "total": 5,
+            "attributes": ["name", "status"]
         }
     ],
     "invalidLists": [
-        { "read": "summary" },
-        { "read": "missing" },
+        { "list": "missing" },
         { "filters": { "budget": 0 } },
         { "sort": "budget" },
-        { "read": "active", "filters": { "name": "Elm" } },
-        { "read": "active", "sort": "status" },
-        { "read": "active", "sort": "name", "direction": "random" },
-        { "read": "active", "perPage": 10 },
+        { "list": "open", "filters": { "cost": 50 } },
+        { "list": "active", "filters": { "name": "Elm" } },
+        { "list": "active", "filters": { "status": "unlisted" } },
+        { "list": "active", "sort": "status" },
+        { "list": "active", "sort": "name", "direction": "random" },
+        { "list": "active", "perPage": 10 },
         { "page": -1 },
         { "perPage": 100 }
     ]

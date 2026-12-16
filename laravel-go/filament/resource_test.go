@@ -13,7 +13,6 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/db/sqlite"
-	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/schema"
 )
@@ -33,25 +32,17 @@ type projectBrief struct {
 	Summary   *string
 }
 
-func newProjectClient(t *testing.T, panels ...*filament.Panel) *laraveltest.Client {
-	t.Helper()
-
-	client := newClient(t, panels...)
-	// Temporary tables don't commit the test transaction on MySQL and MariaDB.
-	if err := schema.Create(client.Context(), "projects", func(columns *schema.Blueprint) {
-		columns.Temporary()
+// MySQL can't reopen a temporary table in a scope's key subquery.
+var resourceMigration = db.Migration{Name: "2026_12_16_000000_create_projects", Run: func(ctx context.Context) error {
+	return schema.Create(ctx, "projects", func(columns *schema.Blueprint) {
 		columns.ID()
 		columns.Integer("organization_id")
 		columns.Boolean("active")
 		columns.String("name")
 		columns.String("status")
 		columns.Integer("budget")
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	return client
-}
+	})
+}}
 
 type projectAccess struct {
 	Tenant  int64
@@ -67,7 +58,7 @@ func TestResourceReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
 			projectAccess
 			Panel      string
 			Key        int64
-			Read       string
+			Only       []string
 			Attributes map[string]any
 		}
 		Lists []struct {
@@ -97,29 +88,34 @@ func TestResourceReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
 		AuthorizeRecordUsing(func(ctx context.Context, record *project) (bool, error) {
 			return ctx.Value(projectAccessKey{}).(projectAccess).Manager || record.Status != "closed", nil
 		}).
-		Attributes(func(ctx context.Context) ([]string, error) {
-			if ctx.Value(projectAccessKey{}).(projectAccess).Manager {
-				return []string{"name", "status", "budget"}, nil
-			}
-
-			return []string{"name", "status"}, nil
+		Attributes([]filament.ResourceAttribute{
+			filament.NewAttribute("name").Sortable(true),
+			filament.NewAttribute("status"),
+			filament.NewAttributeGroup("financials").
+				Readable(func(ctx context.Context) (bool, error) {
+					return ctx.Value(projectAccessKey{}).(projectAccess).Manager, nil
+				}).Attributes(filament.NewAttribute("budget").Sortable(true)),
 		}).
-		Reads(
-			filament.NewRecordRead(),
-			filament.NewRecordRead("summary").Only("name"),
-			filament.NewListRead().Filters("budget").Sorts("budget"),
-			filament.NewListRead("active").Where("active", true).Only("name", "status").
-				Filters("status").Sorts("name").DefaultSort("name").Paginated(2, 5),
-		)
+		List(filament.NewRecordList().Filters([]filament.ListFilter{
+			filament.NewFilter("budget"),
+			filament.NewSelectFilter("status").Options(map[string]string{"open": "Open", "closed": "Closed"}),
+		})).
+		Lists(map[string]*filament.RecordList{
+			"active": filament.NewRecordList().Where("active", true).Only("name", "status").DefaultSort("name").Paginated(2, 5),
+			"open": filament.NewRecordList().Where("status", "open").
+				Filters(func(_ context.Context, filters []filament.ListFilter) ([]filament.ListFilter, error) {
+					return append(filters, filament.NewFilter("cost").Attribute("budget")), nil
+				}),
+		})
 	customer := filament.NewResource[project]().
 		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[project]) *model.Builder[project] {
 			return forTenant(ctx, query).WhereEq("status", "open")
-		}).Attributes([]string{"name"})
+		}).Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")})
 	panels := map[string]*filament.Panel{
 		"staff":    filament.NewPanel("staff").Pages().Resources(staff),
 		"customer": filament.NewPanel("customer").Pages().Resources(customer),
 	}
-	client := newProjectClient(t, panels["staff"], panels["customer"])
+	client := newClient(t, panels["staff"], panels["customer"])
 	client.Get("/staff/projects").AssertNotFound()
 	if err := db.Table("projects").Insert(client.Context(), cases.Projects...); err != nil {
 		t.Fatal(err)
@@ -135,7 +131,7 @@ func TestResourceReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
 			t.Fatal(err)
 		}
 		ctx := context.WithValue(client.Context(), projectAccessKey{}, test.projectAccess)
-		record, err := resource.Find(ctx, test.Key, test.Read)
+		record, err := resource.Find(ctx, test.Key, test.Only...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,12 +174,12 @@ func TestResourceReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
 
 func TestResourceReadsUseTheModelKeyForLookupAndOrderingAndCheckThePolicyIndependently(t *testing.T) {
 	briefs := filament.NewResource[projectBrief]().
-		Attributes([]string{"published", "summary"}).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("published"), filament.NewAttribute("summary")}).
 		AuthorizeRecordUsing(func(ctx context.Context, record *projectBrief) (bool, error) {
 			return auth.Allows(ctx, &projectAccess{}, func(context.Context, *projectAccess) error {
 				return auth.Allow(record.Published)
 			})
-		}).Reads(filament.NewRecordRead(), filament.NewListRead().Filters("published"))
+		}).List(filament.NewRecordList().Filters([]filament.ListFilter{filament.NewFilter("published")}))
 	panel := filament.NewPanel("staff").Resources(briefs)
 	ctx := newClient(t, panel).Context()
 	if err := schema.Create(ctx, "project_briefs", func(columns *schema.Blueprint) {
@@ -222,7 +218,7 @@ func TestResourceReadsUseTheModelKeyForLookupAndOrderingAndCheckThePolicyIndepen
 }
 
 func TestResourceReadsNarrowButNeverExtendTheResourceScopeOrAttributes(t *testing.T) {
-	ctx := newProjectClient(t).Context()
+	ctx := newClient(t).Context()
 	for _, row := range []project{{ID: 1, Active: true, Name: "Oak"}, {ID: 2, Active: true}, {ID: 3}} {
 		if err := model.Create(ctx, &row); err != nil {
 			t.Fatal(err)
@@ -243,24 +239,26 @@ func TestResourceReadsNarrowButNeverExtendTheResourceScopeOrAttributes(t *testin
 		t.Fatalf("got %+v, %v, want two scoped records and a page size of 10", page, err)
 	}
 
-	projects.Attributes([]string{"name", "organization_id", "active"}).Reads(
-		filament.NewRecordRead("summary").Only("name", "budget", "organization_id"),
-		filament.NewListRead("summary").Where("active", true).Only("name", "budget", "organization_id").Filters("active").Sorts("organization_id"),
-		filament.NewListRead("by-state").Filters("active"),
-		filament.NewListRead("keys").Only().DefaultSortDirection(db.Desc),
-	)
-	record, err = projects.Find(ctx, 1, "summary")
+	projects.Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("name"), filament.NewAttribute("organization_id").Sortable(true), filament.NewAttribute("active"),
+	}).WithoutList().Lists(map[string]*filament.RecordList{
+		"summary": filament.NewRecordList().Where("active", true).Only("name", "budget", "organization_id").
+			Filters([]filament.ListFilter{filament.NewFilter("active")}).Sorts("organization_id"),
+		"by-state": filament.NewRecordList().Filters([]filament.ListFilter{filament.NewFilter("active")}),
+		"keys":     filament.NewRecordList().Only().DefaultSortDirection(db.Desc),
+	})
+	record, err = projects.Find(ctx, 1, "name", "budget", "organization_id")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := filament.Record{Key: int64(1), Attributes: map[string]any{"name": "Oak"}}
 	assertJSONEqual(t, record, want)
-	page, err = projects.Paginate(ctx, filament.ListOptions{Read: "summary"})
+	page, err = projects.Paginate(ctx, filament.ListOptions{List: "summary"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertJSONEqual(t, page.Items(), []filament.Record{want})
-	page, err = projects.Paginate(ctx, filament.ListOptions{Read: "keys"})
+	page, err = projects.Paginate(ctx, filament.ListOptions{List: "keys"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,20 +266,20 @@ func TestResourceReadsNarrowButNeverExtendTheResourceScopeOrAttributes(t *testin
 		{Key: int64(3), Attributes: map[string]any{}},
 		{Key: int64(1), Attributes: map[string]any{}},
 	})
-	page, err = projects.Paginate(ctx, filament.ListOptions{Read: "by-state", Filters: map[string]any{"active": false}})
+	page, err = projects.Paginate(ctx, filament.ListOptions{List: "by-state", Filters: map[string]any{"active": false}})
 	if err != nil || page.Total() != 1 || page.Items()[0].Key != int64(3) {
 		t.Fatalf("got %+v, %v, want inactive record 3", page, err)
 	}
-	if _, err := projects.Find(ctx, 1); err == nil {
-		t.Fatal("the replaced default record read was still available")
+	if record, err := projects.Find(ctx, 1, []string{}...); err != nil || record == nil || len(record.Attributes) != 0 {
+		t.Fatalf("got %+v, %v, want only the key", record, err)
 	}
 	for _, test := range []filament.ListOptions{
 		{},
-		{Read: "summary", Filters: map[string]any{"active": true}},
-		{Read: "summary", Sort: "organization_id"},
-		{Read: "by-state", Filters: map[string]any{"active": nil}},
-		{Read: "by-state", Filters: map[string]any{"active": []bool{false}}},
-		{Read: "by-state", Page: math.MaxInt},
+		{List: "summary", Filters: map[string]any{"active": true}},
+		{List: "summary", Sort: "organization_id"},
+		{List: "by-state", Filters: map[string]any{"active": nil}},
+		{List: "by-state", Filters: map[string]any{"active": []bool{false}}},
+		{List: "by-state", Page: math.MaxInt},
 	} {
 		if _, err := projects.Paginate(ctx, test); err == nil {
 			t.Fatalf("accepted invalid list options %+v", test)
@@ -290,16 +288,14 @@ func TestResourceReadsNarrowButNeverExtendTheResourceScopeOrAttributes(t *testin
 }
 
 func TestResourceReadsCanRestoreTheResourceAttributesAndAscendingKeyOrder(t *testing.T) {
-	ctx := newProjectClient(t).Context()
+	ctx := newClient(t).Context()
 	for _, row := range []project{{ID: 1, Name: "Oak"}, {ID: 2, Name: "Elm"}, {ID: 3, Name: "Fir"}} {
 		if err := model.Create(ctx, &row); err != nil {
 			t.Fatal(err)
 		}
 	}
-	projects := filament.NewResource[project]().Attributes([]string{"name"}).Reads(
-		filament.NewRecordRead().Only().WithoutOnly(),
-		filament.NewListRead().Only("status").WithoutOnly().DefaultSort("name").DefaultSortDirection(db.Desc).WithoutDefaultSort(),
-	)
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+		List(filament.NewRecordList().Only("status").WithoutOnly().DefaultSort("name").DefaultSortDirection(db.Desc).WithoutDefaultSort())
 	record, err := projects.Find(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -317,8 +313,262 @@ func TestResourceReadsCanRestoreTheResourceAttributesAndAscendingKeyOrder(t *tes
 	assertJSONEqual(t, page.Items(), want)
 }
 
-func TestResourcePaginationRejectsAPageSizeAppliedToEachGroup(t *testing.T) {
-	ctx := newProjectClient(t).Context()
+func TestResourceListsInheritRestrictionsAndAmendOnlyTheirOwnFilters(t *testing.T) {
+	ctx := newClient(t).Context()
+	for _, row := range []project{
+		{ID: 1, Name: "Oak", OrganizationID: 7, Active: true, Status: "open"},
+		{ID: 2, Name: "Ash", OrganizationID: 9, Active: true, Status: "open"},
+		{ID: 3, Name: "Elm", OrganizationID: 7, Status: "open"},
+		{ID: 4, Name: "Fir", OrganizationID: 7, Active: true, Status: "closed"},
+		{ID: 5, Name: "Ash", OrganizationID: 7, Active: true, Status: "open"},
+	} {
+		if err := model.Create(ctx, &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	projects := filament.NewResource[project]().
+		ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
+			return query.WhereEq("organization_id", 7)
+		}).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name").Sortable(true), filament.NewAttribute("status")}).
+		Lists(map[string]*filament.RecordList{
+			"featured": filament.NewRecordList().
+				ModifyQueryUsing(func(context.Context, *model.Builder[project]) *model.Builder[project] {
+					return model.Query[project]().WhereIn("id", []int{3, 4}).OrWhereEq("name", "Ash")
+				}).
+				Filters(func(_ context.Context, filters []filament.ListFilter) ([]filament.ListFilter, error) {
+					filters[0].(*filament.SelectFilter).Attribute("name").Options(map[string]string{"Ash": "Ash"})
+
+					return filters, nil
+				}),
+			"plain":  filament.NewRecordList().WithoutDefaultSort().Filters([]filament.ListFilter{}).Sorts(),
+			"custom": filament.NewRecordList().Filters([]filament.ListFilter{filament.NewFilter("name")}),
+		}).
+		List(filament.NewRecordList().Where("active", true).DefaultSort("name").Paginated(2).
+			Filters([]filament.ListFilter{filament.NewSelectFilter("match").Attribute("status").Options(map[string]string{"closed": "Closed"})}))
+
+	if record, err := projects.Find(ctx, 2); err != nil || record != nil {
+		t.Fatalf("got %+v, %v, want no record outside the first restriction", record, err)
+	}
+	for _, test := range []struct {
+		options filament.ListOptions
+		keys    []int64
+		total   int
+	}{
+		{filament.ListOptions{List: "featured"}, []int64{5, 4}, 2},
+		{filament.ListOptions{List: "featured", Filters: map[string]any{"match": "Ash"}}, []int64{5}, 1},
+		{filament.ListOptions{Filters: map[string]any{"match": "closed"}}, []int64{4}, 1},
+		{filament.ListOptions{List: "plain"}, []int64{1, 4}, 3},
+		{filament.ListOptions{List: "custom", Filters: map[string]any{"name": "Fir"}}, []int64{4}, 1},
+	} {
+		page, err := projects.Paginate(ctx, test.options)
+		if err != nil || page.Total() != test.total || page.PerPage() != 2 {
+			t.Fatalf("%+v: got %+v, %v, want %d total and two per page", test.options, page, err, test.total)
+		}
+		var keys []int64
+		for _, record := range page.Items() {
+			keys = append(keys, record.Key.(int64))
+		}
+		if diff := gocmp.Diff(test.keys, keys); diff != "" {
+			t.Fatalf("%+v keys (-want +got): %s", test.options, diff)
+		}
+	}
+	for _, test := range []filament.ListOptions{
+		{List: "plain", Sort: "name"},
+		{List: "plain", Filters: map[string]any{"match": "closed"}},
+		{List: "custom", Filters: map[string]any{"match": "closed"}},
+	} {
+		if _, err := projects.Paginate(ctx, test); err == nil {
+			t.Fatalf("accepted replaced option %+v", test)
+		}
+	}
+}
+
+func TestResourceListsResolveEachRestrictionForTheCurrentCallerAndResetFilterMappings(t *testing.T) {
+	ctx := newClient(t).Context()
+	for _, row := range []project{
+		{ID: 1, OrganizationID: 7, Active: true, Status: "open", Name: "Oak"},
+		{ID: 2, OrganizationID: 9, Active: true, Status: "open", Name: "Oak"},
+		{ID: 3, OrganizationID: 7, Status: "open", Name: "Oak"},
+		{ID: 4, OrganizationID: 7, Active: true, Status: "closed", Name: "Oak"},
+	} {
+		if err := model.Create(ctx, &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	failure := errors.New("membership unavailable")
+	calls := 0
+	projects := filament.NewResource[project]().
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("status"), filament.NewAttribute("name")}).
+		List(filament.NewRecordList().Where("active", true).
+			Where("organization_id", func(ctx context.Context) (int64, error) {
+				calls++
+				access, ok := ctx.Value(projectAccessKey{}).(projectAccess)
+				if !ok {
+					return 0, failure
+				}
+
+				return access.Tenant, nil
+			}).
+			Filters([]filament.ListFilter{
+				filament.NewFilter("name").Attribute("status").WithoutAttribute(),
+				filament.NewSelectFilter("status").Attribute("name").WithoutAttribute().Options(map[string]string{"open": "Open"}),
+			})).
+		Lists(map[string]*filament.RecordList{
+			"by-role": filament.NewRecordList().Where("status", func(ctx context.Context) (string, error) {
+				if ctx.Value(projectAccessKey{}).(projectAccess).Manager {
+					return "closed", nil
+				}
+
+				return "open", nil
+			}),
+		})
+	if _, err := projects.Paginate(ctx, filament.ListOptions{List: "by-role"}); !errors.Is(err, failure) {
+		t.Fatalf("got %v, want the membership error", err)
+	}
+	for _, test := range []struct {
+		access projectAccess
+		key    int64
+	}{
+		{projectAccess{Tenant: 7}, 1},
+		{projectAccess{Tenant: 9}, 2},
+		{projectAccess{Tenant: 7, Manager: true}, 4},
+	} {
+		filters := map[string]any{"name": "Oak"}
+		if !test.access.Manager {
+			filters["status"] = "open"
+		}
+		page, err := projects.Paginate(context.WithValue(ctx, projectAccessKey{}, test.access), filament.ListOptions{List: "by-role", Filters: filters})
+		if err != nil || page.Total() != 1 || page.Items()[0].Key != test.key {
+			t.Fatalf("got %+v, %v, want only key %d", page, err, test.key)
+		}
+	}
+	if calls != 4 {
+		t.Fatalf("got %d restriction calls, want one per pagination", calls)
+	}
+}
+
+type projectID int64
+
+func (projectID) String() string { return "Oak" }
+
+func TestResourceSelectFiltersMatchTheUnderlyingKeyRatherThanItsLabel(t *testing.T) {
+	ctx := newClient(t).Context()
+	if err := model.Create(ctx, &project{ID: 1, Name: "Oak"}); err != nil {
+		t.Fatal(err)
+	}
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("id")}).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{
+			filament.NewSelectFilter("id").Options(map[projectID]string{1: "Oak"}),
+		}))
+	for _, key := range []any{1, "1", projectID(1)} {
+		page, err := projects.Paginate(ctx, filament.ListOptions{Filters: map[string]any{"id": key}})
+		if err != nil || page.Total() != 1 {
+			t.Fatalf("got %+v, %v for key %#v, want one project", page, err, key)
+		}
+	}
+	for _, key := range []any{"Oak", projectID(2)} {
+		if _, err := projects.Paginate(ctx, filament.ListOptions{Filters: map[string]any{"id": key}}); err == nil {
+			t.Fatalf("accepted an unlisted option %#v", key)
+		}
+	}
+}
+
+func TestResourceSelectFiltersCompareNumericCodesAsText(t *testing.T) {
+	ctx := newClient(t).Context()
+	for _, row := range []project{{ID: 1, Status: "10"}, {ID: 2, Status: "010"}} {
+		if err := model.Create(ctx, &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("status")}).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{
+			filament.NewSelectFilter("status").Options(map[string]string{"10": "Open"}),
+		}))
+	for _, key := range []any{10, "10"} {
+		page, err := projects.Paginate(ctx, filament.ListOptions{Filters: map[string]any{"status": key}})
+		if err != nil || page.Total() != 1 || page.Items()[0].Key != int64(1) {
+			t.Fatalf("got %+v, %v for key %#v, want only project 1", page, err, key)
+		}
+	}
+}
+
+func TestResourceScopesKeepJoinedAlternativesUnderLookupAndListConditions(t *testing.T) {
+	ctx := newClient(t).Context()
+	for _, row := range []project{{ID: 1, Name: "Oak", Active: true}, {ID: 2, Name: "Ash"}, {ID: 3, Name: "Elm"}} {
+		if err := model.Create(ctx, &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := schema.Create(ctx, "memberships", func(columns *schema.Blueprint) {
+		columns.Temporary()
+		columns.Integer("project_id")
+		columns.String("name")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("memberships").Insert(ctx, db.Values{"project_id": 1, "name": "Staff"}, db.Values{"project_id": 1, "name": "Editor"}, db.Values{"project_id": 3, "name": "Staff"}); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	projects := filament.NewResource[project]().
+		ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
+			calls++
+
+			return query.Join("memberships", "memberships.project_id", "=", "projects.id").
+				WhereRaw("projects.id = ? OR projects.id = ?", 3, 1).
+				Distinct().OrderBy("memberships.name")
+		}).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+		List(filament.NewRecordList().Where("active", true).Paginated(1))
+	if record, err := projects.Find(ctx, 2); err != nil || record != nil {
+		t.Fatalf("got %+v, %v, want no record", record, err)
+	}
+	page, err := projects.Paginate(ctx)
+	if err != nil || page.Total() != 1 || calls != 2 {
+		t.Fatalf("got %+v, %v, %d calls, want one project and two scope calls", page, err, calls)
+	}
+	assertJSONEqual(t, page.Items(), []filament.Record{{Key: 1, Attributes: map[string]any{"name": "Oak"}}})
+}
+
+func TestResourceAttributesCheckTheGroupAndEachMemberForEveryCaller(t *testing.T) {
+	ctx := newClient(t).Context()
+	if err := model.Create(ctx, &project{ID: 1, Name: "Elm"}); err != nil {
+		t.Fatal(err)
+	}
+	manager := func(ctx context.Context) (bool, error) {
+		return ctx.Value(projectAccessKey{}).(projectAccess).Manager, nil
+	}
+	group := filament.NewAttributeGroup("details").Attributes(
+		filament.NewAttribute("name").Sortable(manager),
+		filament.NewAttribute("budget").Readable(true).Readable(false),
+	)
+	projects := filament.NewResource[project]().Attributes(func(context.Context) ([]filament.ResourceAttribute, error) {
+		return []filament.ResourceAttribute{group}, nil
+	})
+	options := filament.ListOptions{Sort: "name"}
+	page, err := projects.Paginate(context.WithValue(ctx, projectAccessKey{}, projectAccess{Manager: true}), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, page.Items(), []filament.Record{{Key: 1, Attributes: map[string]any{"name": "Elm"}}})
+	if _, err := projects.Paginate(context.WithValue(ctx, projectAccessKey{}, projectAccess{}), options); err == nil {
+		t.Fatal("accepted a sort restricted to managers")
+	}
+	projects.Attributes([]filament.ResourceAttribute{group.Readable(false), filament.NewAttribute("budget")})
+	if _, err := projects.Find(ctx, 1); err == nil {
+		t.Fatal("accepted a duplicate attribute in an unreadable group")
+	}
+	projects.Attributes([]filament.ResourceAttribute{}).List(filament.NewRecordList().Filters([]filament.ListFilter{
+		filament.NewFilter("same"), filament.NewSelectFilter("same"),
+	}))
+	if _, err := projects.Paginate(ctx); err == nil {
+		t.Fatal("accepted duplicate filters")
+	}
+}
+
+func TestResourcePaginationAppliesThePageSizeAcrossAllGroups(t *testing.T) {
+	ctx := newClient(t).Context()
 	for _, row := range []project{{ID: 1, OrganizationID: 7}, {ID: 2, OrganizationID: 9}} {
 		if err := model.Create(ctx, &row); err != nil {
 			t.Fatal(err)
@@ -328,23 +578,23 @@ func TestResourcePaginationRejectsAPageSizeAppliedToEachGroup(t *testing.T) {
 		ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
 			return query.Limit(1).LimitPer("organization_id")
 		}).
-		Reads(filament.NewListRead().Paginated(1))
-	if page, err := projects.Paginate(ctx); err == nil {
-		t.Fatalf("expected a single page limit, got %v", page.Items())
+		List(filament.NewRecordList().Paginated(1))
+	if page, err := projects.Paginate(ctx); err != nil || page.Total() != 2 || len(page.Items()) != 1 {
+		t.Fatalf("got %+v, %v, want one result from two groups", page, err)
 	}
 }
 
 func TestResourceReadsPropagateErrorsAndReplaceEarlierSettings(t *testing.T) {
-	ctx := newProjectClient(t).Context()
+	ctx := newClient(t).Context()
 	if err := model.Create(ctx, &project{ID: 1}); err != nil {
 		t.Fatal(err)
 	}
 	failure := errors.New("access unavailable")
-	projects := filament.NewResource[project]().Slug("work").Attributes([]string{"name"}).
-		Attributes(func(context.Context) ([]string, error) { return nil, failure })
+	projects := filament.NewResource[project]().Slug("work").Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+		Attributes(func(context.Context) ([]filament.ResourceAttribute, error) { return nil, failure })
 	panel := filament.NewPanel("staff").Resources(filament.NewResource[project]()).Resources(projects)
-	if _, err := panel.Resource("projects"); err == nil {
-		t.Fatal("the old resource was still available")
+	if _, err := panel.Resource("projects"); err != nil {
+		t.Fatal(err)
 	}
 	reader, err := panel.Resource("work")
 	if err != nil {
@@ -353,12 +603,20 @@ func TestResourceReadsPropagateErrorsAndReplaceEarlierSettings(t *testing.T) {
 	if _, err := reader.Paginate(ctx); !errors.Is(err, failure) {
 		t.Fatalf("got %v, want the attributes error", err)
 	}
-	projects.Attributes([]string{}).AuthorizeRecordUsing(func(context.Context, *project) (bool, error) { return false, failure })
+	projects.Attributes([]filament.ResourceAttribute{}).AuthorizeRecordUsing(func(context.Context, *project) (bool, error) { return false, failure })
 	if _, err := reader.Find(ctx, 1); !errors.Is(err, failure) {
 		t.Fatalf("got %v, want the authorization error", err)
 	}
+	projects.AuthorizeRecordUsing(func(context.Context, *project) (bool, error) { return true, nil })
+	if record, err := reader.Find(ctx, 1); err != nil || record == nil {
+		t.Fatalf("got %+v, %v, want the new authorization check only", record, err)
+	}
 	if _, err := reader.Paginate(ctx); err != nil {
 		t.Fatal(err)
+	}
+	_, err = reader.Paginate(ctx, filament.ListOptions{Direction: "random"})
+	if direction, ok := errors.AsType[*db.DirectionError](err); !ok || direction.Input != "random" {
+		t.Fatalf("got %v, want the direction error from Laravel", err)
 	}
 }
 
@@ -368,12 +626,13 @@ func TestResourceDeclarationsRejectAmbiguousNamesAndInvalidSizes(t *testing.T) {
 			filament.NewPanel("staff").Resources(filament.NewResource[project](), filament.NewResource[project]())
 		},
 		func() {
-			filament.NewResource[project]().Reads(filament.NewRecordRead("summary"), filament.NewRecordRead("summary"))
+			filament.NewPanel("staff").Resources(filament.NewResource[project]()).Resources(filament.NewResource[project]())
 		},
-		func() { filament.NewResource[project]().Reads(filament.NewListRead(), filament.NewListRead()) },
-		func() { filament.NewListRead("") },
-		func() { filament.NewListRead().Paginated() },
-		func() { filament.NewListRead().Paginated(10, 0) },
+		func() {
+			filament.NewResource[project]().Lists(map[string]*filament.RecordList{"": filament.NewRecordList()})
+		},
+		func() { filament.NewRecordList().Paginated() },
+		func() { filament.NewRecordList().Paginated(10, 0) },
 	} {
 		func() {
 			defer func() {
@@ -430,12 +689,22 @@ func TestResourcePaginationCountsMatchesAndLoadsOnlyTheRequestedPage(t *testing.
 	projects := filament.NewResource[measuredProject]().
 		ModifyQueryUsing(func(_ context.Context, query *model.Builder[measuredProject]) *model.Builder[measuredProject] {
 			return query.WhereEq("organization_id", 1)
-		}).Attributes([]string{"name", "status"}).
-		Reads(filament.NewListRead("active").Where("active", true).Filters("status").Sorts("name"))
+		}).Attributes([]filament.ResourceAttribute{filament.NewAttribute("name").Sortable(true), filament.NewAttribute("status")}).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{filament.NewFilter("status")})).
+		Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().Where("active", true)})
 
 	queries, loadedNames = nil, 0
+	for _, test := range []filament.ListOptions{
+		{Sort: "status"},
+		{Filters: map[string]any{"name": "Same"}},
+		{PerPage: 100},
+	} {
+		if _, err := projects.Paginate(ctx, test); err == nil || len(queries) != 0 {
+			t.Fatalf("%+v: got %v, %v, want rejection before querying", test, err, queries)
+		}
+	}
 	page, err := projects.Paginate(ctx, filament.ListOptions{
-		Read: "active", Filters: map[string]any{"status": "open"}, Sort: "name", Direction: "desc", Page: 40, PerPage: 25,
+		List: "active", Filters: map[string]any{"status": "open"}, Sort: "name", Direction: "desc", Page: 40, PerPage: 25,
 	})
 	if err != nil {
 		t.Fatal(err)

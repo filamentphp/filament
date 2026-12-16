@@ -148,7 +148,7 @@ impl Panel {
         self
     }
 
-    /// Replaces this panel's resources without adding pages or routes.
+    /// Adds resources to this panel without adding pages or routes.
     ///
     /// # Panics
     ///
@@ -159,7 +159,7 @@ impl Panel {
         mut self,
         resources: impl IntoIterator<Item = impl Into<RegisteredResource>>,
     ) -> Self {
-        self.resources = resources.into_iter().map(Into::into).collect();
+        self.resources.extend(resources.into_iter().map(Into::into));
         let mut slugs = BTreeSet::new();
         for resource in &self.resources {
             assert!(

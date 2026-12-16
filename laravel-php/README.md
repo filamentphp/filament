@@ -17,7 +17,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Subjects](docs/04-forms/07-subjects.md) and [Eloquent persistence](docs/04-forms/08-persistence.md) for records and their has-one and has-many relationships
 - [Infolists](docs/05-infolists/01-overview.md) with text entries and [repeatable entries](docs/05-infolists/03-repeatable-entry.md)
 - [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md) and [action groups](docs/06-actions/03-grouping-actions.md)
-- [Resources](docs/08-resources/01-overview.md) with scoped record and list reads, filtering, sorting and pagination
+- [Resources](docs/08-resources/01-overview.md) with scoped lookups, readable attributes, named lists, filtering, sorting and pagination
 
 Resource pages, tables, notifications, widgets, authentication pages, and belongs-to and many-to-many persistence aren't available yet.
 

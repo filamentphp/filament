@@ -23,6 +23,7 @@ pub struct Project {
     pub status: String,
     pub active: bool,
     pub budget: i64,
+    pub spent: i64,
 }
 
 #[model]

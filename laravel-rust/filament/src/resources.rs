@@ -1,6 +1,8 @@
 //! Panel-local, scoped reads of Laravel models.
 
-mod list_read;
+mod attribute;
+pub mod filters;
+mod record_list;
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -10,42 +12,72 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use laravel::auth::{Ability, Access};
-use laravel::db::{Builder, Value as DatabaseValue};
+use laravel::db::{Builder, Condition, Value as DatabaseValue};
 use laravel::model::{Field, Model};
 use laravel::str::Str;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::forms::BoxFuture;
-pub use list_read::{ListRead, Paginate};
+pub use attribute::{Attribute, AttributeGroup, Attributes};
+pub use record_list::{Paginate, RecordList};
 
 type Scope<M, A> = Box<dyn Fn(&A, Builder<M>) -> Builder<M> + Send + Sync>;
 type Authorize<M, A> = Box<dyn for<'a> Fn(&'a A, &'a M) -> BoxFuture<'a, Access> + Send + Sync>;
-type Select<A> = Box<dyn Fn(&A) -> Vec<&'static str> + Send + Sync>;
+
+/// A fixed flag or query condition, or a callback evaluated for the current caller.
+pub struct Rule<A, T>(Box<dyn Fn(&A) -> T + Send + Sync>);
+
+impl<A, T> fmt::Debug for Rule<A, T> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Rule").finish_non_exhaustive()
+    }
+}
+
+impl<A> From<bool> for Rule<A, bool> {
+    fn from(value: bool) -> Self {
+        Self(Box::new(move |_| value))
+    }
+}
+
+impl<A> From<Condition> for Rule<A, Condition> {
+    fn from(condition: Condition) -> Self {
+        Self(Box::new(move |_| condition.clone()))
+    }
+}
+
+impl<A, T, F: Fn(&A) -> T + Send + Sync + 'static> From<F> for Rule<A, T> {
+    fn from(rule: F) -> Self {
+        Self(Box::new(rule))
+    }
+}
 
 /// A model query and the reads available to callers with verified application access `A`.
 pub struct Resource<M: Model, A> {
     slug: String,
     query: fn() -> Builder<M>,
-    scope: Option<Scope<M, A>>,
+    scopes: Vec<Scope<M, A>>,
     authorize: Option<Authorize<M, A>>,
     attributes: Attributes<A>,
-    records: BTreeMap<Option<String>, RecordRead>,
-    lists: BTreeMap<Option<String>, ListRead>,
+    list: Option<RecordList<A>>,
+    lists: BTreeMap<&'static str, RecordList<A>>,
 }
 
 impl<M: Model, A> Resource<M, A> {
-    /// Starts both an unnamed record read and an unnamed list read, returning keys only.
+    /// Starts with a default list and key-only results.
+    ///
+    /// Pass the model's query function, such as `Project::query`. Pagination uses the
+    /// source's connection and conditions, not builder-specific reader/writer overrides.
     #[must_use]
     pub fn new(query: fn() -> Builder<M>) -> Self {
         Self {
             slug: M::META.name.plural().kebab(),
             query,
-            scope: None,
+            scopes: Vec::new(),
             authorize: None,
-            attributes: [].into(),
-            records: BTreeMap::from([(None, RecordRead::default())]),
-            lists: BTreeMap::from([(None, ListRead::default())]),
+            attributes: Vec::<Attribute<A>>::new().into(),
+            list: Some(RecordList::new()),
+            lists: BTreeMap::new(),
         }
     }
 
@@ -56,13 +88,13 @@ impl<M: Model, A> Resource<M, A> {
         self
     }
 
-    /// Scopes a fresh model query for every record and list read.
+    /// Adds a restriction to every lookup and list. Each callback gets a fresh query.
     #[must_use]
     pub fn modify_query_using(
         mut self,
         scope: impl Fn(&A, Builder<M>) -> Builder<M> + Send + Sync + 'static,
     ) -> Self {
-        self.scope = Some(Box::new(scope));
+        self.scopes.push(Box::new(scope));
         self
     }
 
@@ -78,35 +110,41 @@ impl<M: Model, A> Resource<M, A> {
         self
     }
 
-    /// Replaces the readable field names with a fixed list or a callback evaluated per read.
+    /// Replaces the attributes and groups with a fixed list or a callback evaluated per read.
     #[must_use]
     pub fn attributes(mut self, attributes: impl Into<Attributes<A>>) -> Self {
         self.attributes = attributes.into();
         self
     }
 
-    /// Replaces all reads, including both unnamed defaults.
+    /// Configures the default list, whose settings named lists inherit.
+    #[must_use]
+    pub fn list(mut self, list: RecordList<A>) -> Self {
+        self.list = Some(list);
+        self
+    }
+
+    /// Removes the default list and its settings, keeping named lists and lookups.
+    #[must_use]
+    pub fn without_list(mut self) -> Self {
+        self.list = None;
+        self
+    }
+
+    /// Replaces the named lists without changing the default list.
     ///
     /// # Panics
     ///
-    /// Panics for duplicate names within one kind of read.
+    /// Panics for empty or duplicate names.
     #[must_use]
-    pub fn reads(mut self, reads: impl IntoIterator<Item = Read>) -> Self {
-        self.records.clear();
+    pub fn lists(mut self, lists: impl IntoIterator<Item = (&'static str, RecordList<A>)>) -> Self {
         self.lists.clear();
-        for read in reads {
-            match read {
-                Read::Record(record) => assert!(
-                    self.records.insert(record.name.clone(), record).is_none(),
-                    "duplicate record read"
-                ),
-                Read::List(list) => assert!(
-                    self.lists
-                        .insert(list.selection.name.clone(), list)
-                        .is_none(),
-                    "duplicate list read"
-                ),
-            }
+        for (name, list) in lists {
+            assert!(!name.is_empty(), "a list name cannot be empty");
+            assert!(
+                self.lists.insert(name, list).is_none(),
+                "duplicate list [{name}]"
+            );
         }
         self
     }
@@ -117,7 +155,7 @@ impl<M: Model, A> Resource<M, A> {
             resource: self,
             access,
             key,
-            read: None,
+            only: None,
         }
     }
 
@@ -127,27 +165,17 @@ impl<M: Model, A> Resource<M, A> {
     }
 
     fn scoped(&self, access: &A) -> Builder<M> {
-        let query = (self.query)();
-        match &self.scope {
-            Some(scope) => scope(access, query),
-            None => query,
+        let base = (self.query)();
+        let mut query = base.clone();
+        // Intersect keys so even a replacement builder or a join with duplicate matches
+        // cannot broaden the scope or duplicate a model in the page count.
+        for scope in &self.scopes {
+            let keys = scope(access, base.clone())
+                .unordered()
+                .select_column(M::META.key.expr());
+            query = query.filter(M::META.key.expr().is_in(keys));
         }
-    }
-
-    fn selected(&self, access: &A, read: &RecordRead) -> laravel::Result<Vec<&'static Field<M>>> {
-        (self.attributes.0)(access)
-            .into_iter()
-            .filter(|name| read.only.as_ref().is_none_or(|only| only.contains(name)))
-            .map(|name| {
-                M::META
-                    .columns
-                    .iter()
-                    .find(|column| column.field == name)
-                    .ok_or_else(|| {
-                        laravel::Error::msg(format!("unknown resource attribute [{name}]"))
-                    })
-            })
-            .collect()
+        query
     }
 }
 
@@ -177,96 +205,6 @@ impl<M: Model, A: 'static> From<Resource<M, A>> for RegisteredResource {
     }
 }
 
-/// A fixed or caller-dependent selection for [`Resource::attributes`].
-pub struct Attributes<A>(Select<A>);
-
-impl<A> fmt::Debug for Attributes<A> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("Attributes").finish_non_exhaustive()
-    }
-}
-
-impl<A, const N: usize> From<[&'static str; N]> for Attributes<A> {
-    fn from(names: [&'static str; N]) -> Self {
-        Self(Box::new(move |_| names.to_vec()))
-    }
-}
-
-impl<A> From<Vec<&'static str>> for Attributes<A> {
-    fn from(names: Vec<&'static str>) -> Self {
-        Self(Box::new(move |_| names.clone()))
-    }
-}
-
-impl<A, F, I> From<F> for Attributes<A>
-where
-    F: Fn(&A) -> I + Send + Sync + 'static,
-    I: IntoIterator<Item = &'static str>,
-{
-    fn from(select: F) -> Self {
-        Self(Box::new(move |access| select(access).into_iter().collect()))
-    }
-}
-
-/// One of the reads declared with [`Resource::reads`].
-#[derive(Debug)]
-pub enum Read {
-    /// A lookup by primary key.
-    Record(RecordRead),
-    /// A paginated list.
-    List(ListRead),
-}
-
-impl From<RecordRead> for Read {
-    fn from(read: RecordRead) -> Self {
-        Self::Record(read)
-    }
-}
-
-impl From<ListRead> for Read {
-    fn from(read: ListRead) -> Self {
-        Self::List(read)
-    }
-}
-
-/// A single-record read. Use `RecordRead::default()` for the unnamed read.
-#[derive(Debug, Default)]
-pub struct RecordRead {
-    name: Option<String>,
-    only: Option<Vec<&'static str>>,
-}
-
-impl RecordRead {
-    /// Creates a named read.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the name is empty.
-    #[must_use]
-    pub fn new(name: impl Into<String>) -> Self {
-        let name = name.into();
-        assert!(!name.is_empty(), "a read name cannot be empty");
-        Self {
-            name: Some(name),
-            only: None,
-        }
-    }
-
-    /// Narrows the resource's readable attributes to this selection.
-    #[must_use]
-    pub fn only(mut self, names: impl IntoIterator<Item = &'static str>) -> Self {
-        self.only = Some(names.into_iter().collect());
-        self
-    }
-
-    /// Removes the read's selection, keeping the resource's attribute restrictions.
-    #[must_use]
-    pub fn without_only(mut self) -> Self {
-        self.only = None;
-        self
-    }
-}
-
 /// A pending lookup through [`Resource::find`].
 #[derive(Debug)]
 #[must_use = "the query only runs when awaited"]
@@ -274,13 +212,13 @@ pub struct Find<'a, M: Model, A> {
     resource: &'a Resource<M, A>,
     access: &'a A,
     key: M::Key,
-    read: Option<String>,
+    only: Option<Vec<&'a str>>,
 }
 
-impl<M: Model, A> Find<'_, M, A> {
-    /// Selects a named record read instead of the unnamed one.
-    pub fn read(mut self, name: impl Into<String>) -> Self {
-        self.read = Some(name.into());
+impl<'a, M: Model, A> Find<'a, M, A> {
+    /// Narrows the readable attributes returned alongside the key.
+    pub fn only(mut self, names: impl IntoIterator<Item = &'a str>) -> Self {
+        self.only = Some(names.into_iter().collect());
         self
     }
 }
@@ -291,11 +229,6 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let read = self
-                .resource
-                .records
-                .get(&self.read)
-                .ok_or_else(|| laravel::Error::msg("unknown record read"))?;
             let Some(model) = self.resource.scoped(self.access).find(self.key).await? else {
                 return Ok(None);
             };
@@ -305,7 +238,10 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
                 return Ok(None);
             }
 
-            let attributes = self.resource.selected(self.access, read)?;
+            let attributes =
+                self.resource
+                    .attributes
+                    .selected(self.access, self.only.as_deref(), None)?;
             Ok(Some(project(&model, &attributes)?))
         })
     }

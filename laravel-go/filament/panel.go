@@ -124,10 +124,12 @@ func (p *Panel) Pages(pages ...*Page) *Panel {
 	return p
 }
 
-// Resources replaces this panel's resources without adding routes or pages.
+// Resources adds to this panel's resources without adding routes or pages.
 // Two resources in the same panel must not share a slug.
 func (p *Panel) Resources(resources ...ResourceReader) *Panel {
-	p.resources = make(map[string]ResourceReader, len(resources))
+	if p.resources == nil {
+		p.resources = make(map[string]ResourceReader, len(resources))
+	}
 	for _, resource := range resources {
 		slug := resource.resourceSlug()
 		if p.resources[slug] != nil {

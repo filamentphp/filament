@@ -94,8 +94,6 @@ class Panel
     /** @param list<Resources\Resource | class-string<Resources\Resource>> $resources */
     public function resources(array $resources): static
     {
-        $this->resources = [];
-
         foreach ($resources as $resource) {
             $resource = is_string($resource) ? app($resource) : $resource;
             $slug = $resource->getSlug();

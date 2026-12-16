@@ -10,6 +10,7 @@ pub async fn migrate(connection: &AnyConnection) -> laravel::Result<()> {
             table.string("name");
             table.string("status");
             table.big_integer("budget");
+            table.json("metadata").nullable();
         })
         .await?;
     connection
