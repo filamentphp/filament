@@ -475,8 +475,7 @@ async fn create_resolves_the_form_on_open_and_applies_typed_data_in_the_field_sc
 #[laravel::test]
 async fn disabled_and_reset_forms_never_mount_and_remote_creations_respect_the_label_limit() {
     let form = [TextInput::new("name")];
-    let app = common::form_app(
-        Form::new("form").schema(vec![
+    let app = common::form_app(Form::new("form").schema(vec![
             Select::new("locked")
                 .manage_option_form(form.clone())
                 .disabled(true),
@@ -491,8 +490,7 @@ async fn disabled_and_reset_forms_never_mount_and_remote_creations_respect_the_l
             Select::new("restricted")
                 .manage_option_form(form)
                 .disabled(|_: Context| async { Ok(true) }),
-        ]),
-    );
+        ]));
     let response = app.get(PAGE).await;
     let page = response.assert_inertia();
     for index in [0, 3] {

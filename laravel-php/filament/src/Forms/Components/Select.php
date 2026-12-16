@@ -538,6 +538,7 @@ class Select extends Field
             $isolated->state = clone $context->state;
 
             $label = $option['label'];
+
             if ($this->evaluate($this->disableOptionWhen, $isolated, ['value' => $option['value'], 'label' => is_string($label) ? $label : $label['plain']])) {
                 $option['disabled'] = true;
             }
@@ -837,6 +838,7 @@ class Select extends Field
         }
 
         $label = $option['label'] ?? null;
+
         if ($label instanceof stdClass) {
             $label = (array) $label;
         }

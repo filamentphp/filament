@@ -71,6 +71,7 @@ class Context
 
     /**
      * @internal
+     *
      * @var (Closure(string, mixed): mixed) | null
      */
     public ?Closure $resolveDistinctSibling = null;

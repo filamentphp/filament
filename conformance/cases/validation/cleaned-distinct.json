@@ -25,7 +25,13 @@
                         "groups.east.members.third.roles": ["b", "c"],
                         "groups.east.members.fourth.code": " ",
                         "groups.east.members.fourth.roles": [],
-                        "groups.west.members": ["other", "big1", "big2", "one", "padded"],
+                        "groups.west.members": [
+                            "other",
+                            "big1",
+                            "big2",
+                            "one",
+                            "padded"
+                        ],
                         "groups.west.members.big1.code": "900719925474099-2",
                         "groups.west.members.big2.code": "900719925474099-3",
                         "groups.west.members.one.code": "1",
