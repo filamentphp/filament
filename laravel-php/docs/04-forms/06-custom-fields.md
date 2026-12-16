@@ -114,7 +114,7 @@ By default, a custom field needs the server to [create or clone a repeater item]
 
 For a scalar field, `hasLocalItemDefault()` checks for a fixed scalar or `null` default without `fillUsing()`. If you override `getDefault()` or `toBrowser()`, return `false` from `hasLocalItemDefault()` unless the result is constant and safe to send to the browser even when the repeater is empty.
 
-If adding, cloning or deleting a sibling item changes how your field renders, return `true` from `dependsOnSiblingItems()`. Filament can still reorder items in the browser.
+If adding, cloning or deleting a sibling item changes how your field renders, return `true` from `dependsOnSiblingItems()`.
 
 ### Adding server methods
 

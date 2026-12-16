@@ -164,7 +164,7 @@ By default, a custom field needs the server to [create or clone a repeater item]
 
 For a scalar field, set `FixedDefault` to `true` only if `DefaultState()` and `BrowserState()` produce a constant default without application callbacks, since Filament sends it to the browser even when the repeater is empty.
 
-If adding, cloning or deleting a sibling item changes how your field renders, return `true` from `DependsOnSiblingItems()`. Filament can still reorder items in the browser.
+If adding, cloning or deleting a sibling item changes how your field renders, return `true` from `DependsOnSiblingItems()`.
 
 ### Adding server methods
 
