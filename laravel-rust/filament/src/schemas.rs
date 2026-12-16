@@ -647,6 +647,14 @@ pub(crate) enum Inner {
     Field(Arc<dyn Field>),
 }
 
+/// A custom node can share a renderer with a built-in without sharing its behaviour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NodeRole {
+    Other,
+    Text,
+    Action,
+}
+
 /// A component of the frontend's own type, rendered by the React component registered under it,
 /// which [`Section`] and [`Text`] are built on too.
 ///
@@ -681,8 +689,7 @@ pub struct CustomComponent {
     pub(crate) methods: BTreeMap<String, Method>,
     pub(crate) surfaces: Surfaces,
     pub(crate) uses_item_context: bool,
-    /// Only `Text` is safe to skip when deriving action input, not custom nodes named `text`.
-    pub(crate) is_display_text: bool,
+    pub(crate) role: NodeRole,
     /// What only actions and action groups hold, behind one pointer so other components stay small.
     pub(crate) action: Option<Box<ActionNode>>,
     /// The triggers a slot gives the actions and action groups directly inside it.
@@ -799,7 +806,7 @@ impl CustomComponent {
             methods: BTreeMap::new(),
             surfaces: Surfaces::default(),
             uses_item_context: false,
-            is_display_text: false,
+            role: NodeRole::Other,
             action: None,
             default_triggers: None,
             upload: None,
@@ -947,7 +954,7 @@ impl CustomComponent {
     }
 
     pub(crate) fn with_action_behavior(mut self) -> Self {
-        self.action_node();
+        self.role = NodeRole::Action;
         self.with_item_context()
     }
 

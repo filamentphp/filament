@@ -42,6 +42,11 @@ enum NumericIcon: int
     case Invite = 1;
 }
 
+class ActionTextWithChildren extends Text
+{
+    protected const bool CAN_CONTAIN_CHILDREN = true;
+}
+
 it('derives action input defaults without evaluating UI callbacks or running the action', function (): void {
     $fail = static fn () => throw new RuntimeException('Unexpected callback.');
     $action = Action::make('rename')
@@ -49,7 +54,8 @@ it('derives action input defaults without evaluating UI callbacks or running the
             Text::make($fail),
             TextInput::make('name')->key('projectName')->label($fail)->required()->minLength(2)->maxLength(80),
             TextInput::make('reference')->length(6)->maxLength(10)->hintAction(Action::make('help')),
-            TextInput::make('notes')->required()->required(false)->maxLength(100)->maxLength(null),
+            TextInput::make('notes')->required()->required(false)->maxLength(100)->maxLength(null)
+                ->alpha(false)->rules($fail, false)->in($fail)->in([])->regex($fail)->regex(''),
             TextInput::make('owner')->disabled(),
             TextInput::make('internal')->hidden(),
             Select::make('helper')->submitted(false),
@@ -82,6 +88,11 @@ it('requires explicit input rather than dropping a constraint or evaluating a dy
         [TextInput::make('name')->readOnly()],
         [TextInput::make('name')->trim()],
         [TextInput::make('name')->rules($fail)],
+        [TextInput::make('name')->alpha()->alpha(false)],
+        [TextInput::make('name')->alpha($fail)],
+        [TextInput::make('name')->in([])->in(['Ada'])],
+        [TextInput::make('name')->in([])->in($fail)],
+        [TextInput::make('name')->regex('/^A/')],
         [TextInput::make('name')->submitUsing($fail)],
         [TextInput::make('name')->email()],
         [TextInput::make('name')->belowContent($fail)],
@@ -95,6 +106,7 @@ it('requires explicit input rather than dropping a constraint or evaluating a dy
         [TextInput::make('name'), TextInput::make('name')->key('helper')->submitted(false)->required()],
         [TextInput::make('name')->key('helper')->submitted(false)->maxLength(3), TextInput::make('name')],
         [TextInput::make('name'), Select::make('team')],
+        [TextInput::make('name'), ActionTextWithChildren::make('Details')->key('details')->schema([TextInput::make('name')->maxLength(3)])],
         [Section::make('Project')->schema($fail)],
     ] as $schema) {
         expect(fn () => Action::make('rename')->schema($schema)->getInputDefaults())

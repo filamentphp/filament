@@ -110,6 +110,10 @@ Custom fields inherit [`stripCharacters()` and `trim()`](text-input#stripping-ch
 
 Use `hasStateCleanup()` to check whether either setting is configured without running its callbacks. For example, you can keep a formatted amount as text in `toBrowser()` until the server strips its currency symbol.
 
+### Describing action inputs
+
+To support [action input defaults](../actions/overview#reusing-action-input-defaults), override `getActionInputConstraints(bool $required): array` on your plain text field. Return `type`, `required` and any `minLength` and `maxLength`. Throw a `LogicException` if you cannot describe every constraint without running callbacks.
+
 ### Supporting local repeater edits
 
 By default, a custom field needs the server to [create or clone a repeater item](repeater#editing-items-without-a-request). Override `supportsLocalItems(bool $fromState): bool` only when the browser can reuse your rendering for any item. Check `hasFixedItemSettings()` and reject any custom configuration that needs application callbacks or server-only data. `$fromState` tells you whether entries in this schema read form state.

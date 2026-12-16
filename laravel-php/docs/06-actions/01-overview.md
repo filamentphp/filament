@@ -264,11 +264,13 @@ $rules = [
 ];
 ```
 
-Changing the copy leaves the action's 80-character limit intact. Validate the import with its own rules, map `display_name` to `name` and check permissions and business rules in the shared operation. Reading defaults neither validates input nor authorizes a write.
+Changing the copy leaves the action's 80-character limit intact. Validate the import, map `display_name` to `name` and check permissions and business rules in the shared operation. Reading defaults neither validates input nor authorizes a write.
 
-Filament infers `type` (`string`), `required` and any `minLength` and `maxLength` from top-level, editable plain `TextInput` fields. `length(6)` sets both limits to 6. Filament skips `Text` and fields that never submit, but all field names must be unique and match `^[a-zA-Z_][a-zA-Z0-9_-]*$`.
+Filament infers `type` (`string`), `required` and any `minLength` and `maxLength` from editable plain `TextInput` fields. `length(6)` sets both bounds to 6.
 
-For nested fields, dynamic constraints, additional validation rules, content slots, prefix or suffix actions, dynamic hint actions or submission transformations, `getInputDefaults()` throws a `LogicException`. Define the input directly instead.
+Use a flat schema containing only fields and `Text`. Filament skips `Text` and fields that never submit. Even skipped fields need unique names matching `^[a-zA-Z_][a-zA-Z0-9_-]*$` and cannot have content slots, prefix or suffix actions, or dynamic hint actions.
+
+If a submitted field has dynamic constraints, extra validation rules, a relationship or a submission transformation, define the input directly. `getInputDefaults()` throws a `LogicException` for unsupported schemas.
 
 ## Opening another action after success
 

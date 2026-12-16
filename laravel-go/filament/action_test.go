@@ -28,7 +28,8 @@ func TestActionInputDefaultsAreIndependentAndDoNotRunCallbacks(t *testing.T) {
 			schemas.NewText(fail),
 			forms.NewTextInput("name").Key("projectName").Label(fail).Required(true).MinLength(2).MaxLength(80),
 			forms.NewTextInput("reference").Length(6),
-			forms.NewTextInput("notes").Required(true).Required(false).MaxLength(100).MaxLength(0),
+			forms.NewTextInput("notes").Required(true).Required(false).MaxLength(100).MaxLength(0).
+				In(func(*filament.Context) ([]string, error) { panic("values ran") }).In([]string{}),
 			forms.NewTextInput("owner").Disabled(true),
 			forms.NewTextInput("internal").Hidden(true),
 			forms.NewSelect("helper").Submitted(false),
@@ -70,6 +71,7 @@ func TestActionInputDefaultsAreIndependentAndDoNotRunCallbacks(t *testing.T) {
 
 func TestActionInputDefaultsUsePositiveLengthsAndIgnoreEmptyAffixActions(t *testing.T) {
 	action := actions.NewAction("rename").Schema(filament.NewSchema(
+		schemas.NewText("Instructions").Schema(filament.NewSchema()),
 		forms.NewTextInput("_Project-2").Length(6).MinLength(2).MaxLength(80).
 			PrefixActions([]filament.ActionGroupItem{}).SuffixActions([]filament.ActionGroupItem{}),
 		forms.NewTextInput("notes").Length(-1).MaxLength(40).Rules([]validation.Rule{}).
@@ -102,6 +104,36 @@ func TestActionInputDefaultsRejectDuplicateNamesEvenWhenFieldsNeverSubmit(t *tes
 		if inputs != nil || err == nil || !strings.Contains(err.Error(), "unique, flat name") {
 			t.Errorf("got %v, %v, want a duplicate name error", inputs, err)
 		}
+	}
+}
+
+type projectNameInput struct{ *forms.TextInput }
+
+var _ filament.Field = (*projectNameInput)(nil)
+
+func (p *projectNameInput) ActionInputConstraints() (filament.Field, filament.ActionInput) {
+	owner, input := p.TextInput.ActionInputConstraints()
+	if owner == nil {
+		return nil, input
+	}
+
+	return p, input
+}
+
+func TestCustomFieldsCanOptIntoActionInputDefaults(t *testing.T) {
+	name := &projectNameInput{forms.NewTextInput("name").Required(true).MaxLength(80)}
+	action := actions.NewAction("rename").Schema(filament.NewSchema(name))
+	inputs, err := action.InputDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, inputs, map[string]filament.ActionInput{
+		"name": {Type: "string", Required: true, MaxLength: 80},
+	})
+
+	name.Trim(true)
+	if _, err := action.InputDefaults(); err == nil {
+		t.Fatal("expected a custom field with state cleanup to require explicit input")
 	}
 }
 
@@ -139,7 +171,8 @@ func TestActionInputDefaultsRejectUnsupportedSchemasWithoutResolvingThem(t *test
 		"strip":                    forms.NewTextInput("name").StripCharacters(" "),
 		"rules":                    forms.NewTextInput("name").Rules(func(*filament.Context) ([]validation.Rule, error) { panic("rules ran") }),
 		"regex":                    forms.NewTextInput("name").Regex("[A-Z]"),
-		"in":                       forms.NewTextInput("name").In([]string{"one"}),
+		"in":                       forms.NewTextInput("name").In([]string{}).In([]string{"one"}),
+		"dynamic in":               forms.NewTextInput("name").In(func(*filament.Context) ([]string, error) { panic("values ran") }),
 		"transformation":           forms.NewTextInput("name").SubmitUsing(func(*filament.Context, any) (any, error) { panic("transform ran") }),
 		"email":                    forms.NewTextInput("name").Email(),
 		"slot":                     forms.NewTextInput("name").BelowContent(dynamic),
@@ -160,6 +193,9 @@ func TestActionInputDefaultsRejectUnsupportedSchemasWithoutResolvingThem(t *test
 		"embedded field":           &wrappedInput{forms.NewTextInput("name")},
 		"noncomparable provider":   nonComparableInput{TextInput: forms.NewTextInput("name"), values: []string{"one"}},
 		"section":                  schemas.NewSection("Project").Schema(dynamic),
+		"text with children":       schemas.NewText("Details").Schema(filament.NewSchema(forms.NewTextInput("title").MaxLength(3))),
+		"text with callback":       schemas.NewText("Details").Schema(dynamic),
+		"text with slot":           schemas.NewText("Details").Slot("header", dynamic),
 	} {
 		inputs, err := actions.NewAction("rename").Schema([]filament.Component{forms.NewTextInput("title"), component}).InputDefaults()
 		if inputs != nil || err == nil || !strings.Contains(err.Error(), "define input explicitly") {

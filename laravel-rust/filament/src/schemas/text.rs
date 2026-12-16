@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{Component, CustomComponent};
+use super::{Component, CustomComponent, NodeRole};
 use crate::expression::Node;
 use crate::props::{Prop, Props, non_empty};
 use crate::{Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, IconSize, TextSize};
@@ -156,7 +156,7 @@ impl From<Text> for Component {
             "text does not support child schemas"
         );
 
-        component.is_display_text = true;
+        component.role = NodeRole::Text;
         let component = if let Some(props) = settings.fixed() {
             component.props(props)
         } else {

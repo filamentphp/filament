@@ -433,7 +433,8 @@ abstract class Field extends Component
         }
 
         if ($this->isSubmitted !== true || $this->isHidden !== false || $this->isDisabled !== false || ! is_bool($this->isRequired)
-            || $this->rules !== [] || $this->regexPattern !== null || $this->inValidationRuleValues !== null
+            || array_any($this->rules, static fn (array $rule): bool => $rule[1] !== false)
+            || filled($this->regexPattern) || is_object($this->inValidationRuleValues) || filled($this->inValidationRuleValues)
             || $this->hasStateCleanup() || $this->submitUsing !== null || $this->relationship !== null) {
             throw new LogicException("Define input explicitly for field [{$this->name}].");
         }

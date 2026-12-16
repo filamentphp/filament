@@ -1051,8 +1051,7 @@ macro_rules! __rule_shortcut_builders {
             /// replaces the values, and the rule runs before the field's other rules.
             #[must_use]
             pub fn one_of(mut self, values: impl Into<$crate::props::Prop<Vec<String>>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self)
-                    .set_one_of($crate::__private::RuleShortcut::choice(values.into(), false));
+                $crate::forms::Field::base_mut(&mut self).set_one_of(values.into());
                 self
             }
 

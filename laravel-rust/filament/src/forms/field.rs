@@ -17,8 +17,8 @@ use crate::actions::ActionInput;
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::Modal;
 use crate::schemas::{
-    Component, CustomComponent, Hint, Inner, Method, Node, Responsive, Schema, SchemaLayout,
-    Spacing, Span, Surfaces,
+    Component, CustomComponent, Hint, Inner, Method, Node, NodeRole, Responsive, Schema,
+    SchemaLayout, Spacing, Span, Surfaces,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Context, Subject, Upload};
@@ -873,9 +873,12 @@ impl FieldBase {
 
     /// Replaces the rule `one_of()` sets, which runs first.
     #[doc(hidden)]
-    pub fn set_one_of(&mut self, shortcut: RuleShortcut) {
+    pub fn set_one_of(&mut self, values: Prop<Vec<String>>) {
         self.rules.retain(|rules| !rules.is_shortcut("in"));
-        self.rules.insert(0, FieldRules::Shortcut(shortcut));
+        if values.value().is_none_or(|values| !values.is_empty()) {
+            self.rules
+                .insert(0, FieldRules::Shortcut(RuleShortcut::choice(values, false)));
+        }
     }
 
     /// Replaces the rule `regex()` sets, which runs after `one_of()`'s.
@@ -1037,7 +1040,7 @@ impl dyn Field {
                 schema
                     .components
                     .iter()
-                    .any(|component| !matches!(&*component.0, Inner::Node(node) if node.action.is_some()))
+                    .any(|component| !matches!(&*component.0, Inner::Node(node) if node.role == NodeRole::Action))
             })
         });
         let mut affixes = base

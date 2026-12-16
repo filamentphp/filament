@@ -14,7 +14,7 @@ use crate::forms::Form;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Inner, Method, MethodMode, ModalConfiguration,
-    NodeProps, Responsive, Schema, Span, Triggers,
+    NodeProps, NodeRole, Responsive, Schema, Span, Triggers,
 };
 use crate::tree::lock;
 use crate::{Color, Context};
@@ -597,7 +597,7 @@ impl Action {
         let mut inputs = BTreeMap::new();
         for component in schema.components.iter() {
             let field = match &*component.0 {
-                Inner::Node(node) if node.is_display_text => continue,
+                Inner::Node(node) if node.role == NodeRole::Text => continue,
                 Inner::Field(field) => field,
                 _ => {
                     return Err(laravel::Error::msg(format!(

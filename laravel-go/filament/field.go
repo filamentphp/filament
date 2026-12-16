@@ -74,6 +74,10 @@ type Field interface {
 	// StripCharacters and Trim, or "" when it's valid. By default, a required field
 	// needs a value that isn't blank, as [ResolvedField.RequiredError] says.
 	ValidateState(ctx *Context, value any, field ResolvedField) (string, error)
+	// ActionInputConstraints returns the receiver and its fixed constraints,
+	// or nil as the owner if they can't be described without running callbacks
+	// or dropping rules. InputDefaults checks shared settings and fills in Required.
+	ActionInputConstraints() (Field, ActionInput)
 	// IsNumeric reports whether the field holds a number, so rules that
 	// compare its size with another field's, such as [FieldBase.GT],
 	// compare values that read as numbers as numbers, as Laravel does for a
@@ -820,6 +824,9 @@ func (f *FieldBase[Self]) ValidateState(_ *Context, value any, field ResolvedFie
 	return field.RequiredError(value), nil
 }
 
+// ActionInputConstraints leaves the input definition to the caller by default.
+func (f *FieldBase[Self]) ActionInputConstraints() (Field, ActionInput) { return nil, ActionInput{} }
+
 // IsNumeric returns false: by default a field's rules compare its size.
 func (f *FieldBase[Self]) IsNumeric(*Context) (bool, error) { return false, nil }
 
@@ -960,15 +967,14 @@ func (f *fieldSettings) actionInput(field Field) (*ActionInput, error) {
 	hasRules := slices.ContainsFunc(f.rules, func(rules Prop[[]validation.Rule]) bool {
 		return rules.dynamic() || len(rules.value) > 0
 	})
-	provider, ok := field.(interface{ ActionInputConstraints() (Field, ActionInput) })
-	if !ok || f.submitted.dynamic() || f.hidden.dynamic() || f.hidden.value || f.disabled.dynamic() || f.disabled.value ||
-		f.required.dynamic() || hasRules || f.regex != nil || f.in.dynamic() || f.in.value != nil ||
+	if f.submitted.dynamic() || f.hidden.dynamic() || f.hidden.value || f.disabled.dynamic() || f.disabled.value ||
+		f.required.dynamic() || hasRules || f.regex != nil || f.in.dynamic() || len(f.in.value) > 0 ||
 		f.hasStateCleanup() || f.submitUsing != nil || f.relationship != nil {
 		return nil, fmt.Errorf("filament: define input explicitly for field %q", f.name)
 	}
 
 	// A wrapper may change validation or submission without overriding this method.
-	owner, input := provider.ActionInputConstraints()
+	owner, input := field.ActionInputConstraints()
 	if !reflect.ValueOf(field).Comparable() || owner != field {
 		return nil, fmt.Errorf("filament: define input explicitly for field %q", f.name)
 	}

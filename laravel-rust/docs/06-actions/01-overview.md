@@ -259,13 +259,13 @@ let mut display_name = inputs.remove("name").expect("name input");
 display_name.max_length = Some(60);
 ```
 
-Changing the copy leaves the action's 80-character limit intact. Reading defaults neither validates input nor authorizes a write. Validate the import with its own rules, map `display_name` to `name` and check permissions and business rules in the shared operation.
+Changing the copy leaves the action's 80-character limit intact. Validate the import, map `display_name` to `name` and check permissions and business rules in the shared operation. Reading defaults neither validates input nor authorizes a write.
 
-Filament infers `kind` (`"string"`), `required` and any `min_length` and `max_length` from top-level, editable plain `TextInput` fields. For example, `length(6)` sets both bounds to `Some(6)`.
+Filament infers `kind` (`"string"`), `required` and any `min_length` and `max_length` from editable plain `TextInput` fields. `length(6)` sets both bounds to `Some(6)`.
 
-Filament skips `Text` and fields that never submit. All field names, even those of skipped fields, must be unique and match `^[a-zA-Z_][a-zA-Z0-9_-]*$`.
+Use a flat schema containing only fields and `Text`. Filament skips `Text` and fields that never submit. Even skipped fields need unique names matching `^[a-zA-Z_][a-zA-Z0-9_-]*$` and cannot have content slots, prefix or suffix actions, or dynamic hint actions.
 
-For nested fields, dynamic constraints, additional validation rules, content slots, prefix or suffix actions, dynamic hint actions or submission transformations, `input_defaults()` returns an error. Define the input directly instead.
+If a submitted field has dynamic constraints, extra validation rules, a relationship or a submission transformation, define the input directly. `input_defaults()` returns an error for unsupported schemas.
 
 ## Opening another action after success
 

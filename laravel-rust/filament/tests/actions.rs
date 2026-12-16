@@ -51,6 +51,8 @@ fn action_input_defaults_are_independent_copies_of_fixed_constraints() {
             TextInput::new("notes")
                 .required(true)
                 .required(false)
+                .one_of(unexpected)
+                .one_of(Vec::<String>::new())
                 .max_length(100)
                 .max_length(0),
             TextInput::new("owner").disabled(true),
@@ -160,7 +162,10 @@ fn action_input_defaults_reject_unsupported_schemas_without_evaluating_them() {
         TextInput::new("name").read_only(true),
         TextInput::new("name").trim(true),
         TextInput::new("name").rules(unexpected),
-        TextInput::new("name").one_of(["Ada"]),
+        TextInput::new("name")
+            .one_of(Vec::<String>::new())
+            .one_of(["Ada"]),
+        TextInput::new("name").one_of(unexpected),
         TextInput::new("name").regex("^A"),
         TextInput::new("name").submit_using(|context, _| unexpected(context)),
         TextInput::new("name").email(),

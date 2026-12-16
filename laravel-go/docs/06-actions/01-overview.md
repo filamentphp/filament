@@ -272,13 +272,13 @@ func importInputs() (map[string]filament.ActionInput, error) {
 }
 ```
 
-Changing the copy leaves the action's 80-character limit intact. Reading defaults neither validates input nor authorizes a write. Validate the import with its own rules, map `display_name` to `name` and check permissions and business rules in the shared operation.
+Changing the copy leaves the action's 80-character limit intact. Validate the import, map `display_name` to `name` and check permissions and business rules in the shared operation. Reading defaults neither validates input nor authorizes a write.
 
-Filament infers `Type` (`"string"`), `Required`, `MinLength` and `MaxLength` from top-level, editable plain `TextInput` fields. `Length(6)` sets both bounds to 6. A zero length means no limit.
+Filament infers `Type` (`"string"`), `Required`, `MinLength` and `MaxLength` from editable plain `TextInput` fields. `Length(6)` sets both bounds to 6. A zero length means no limit.
 
-Filament skips `Text` and fields that never submit. All fields need unique names matching `^[a-zA-Z_][a-zA-Z0-9_-]*$`, including skipped fields.
+Use a flat schema containing only fields and `Text`. Filament skips `Text` and fields that never submit. Even skipped fields need unique names matching `^[a-zA-Z_][a-zA-Z0-9_-]*$` and cannot have content slots, prefix or suffix actions, or dynamic hint actions.
 
-For nested fields, dynamic constraints, additional validation rules, content slots, prefix or suffix actions, dynamic hint actions or submission transformations, `InputDefaults()` returns an error. Define the input directly instead.
+If a submitted field has dynamic constraints, extra validation rules, a relationship or a submission transformation, define the input directly. `InputDefaults()` returns an error for unsupported schemas.
 
 ## Opening another action after success
 

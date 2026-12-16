@@ -200,7 +200,7 @@ class Action extends ActionTrigger
         $names = [];
 
         foreach ($this->actionSchema->getComponents() as $component) {
-            if ($component instanceof Text) {
+            if ($component::class === Text::class) {
                 continue;
             }
 

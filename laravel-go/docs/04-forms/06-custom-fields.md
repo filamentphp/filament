@@ -164,6 +164,10 @@ Use `HasStateCleanup()` to check whether either setting is configured without ru
 
 Make `BrowserState()` idempotent, since Filament also runs it on values already in that type.
 
+### Describing action inputs
+
+To support [action input defaults](../actions/overview#reusing-action-input-defaults), implement `ActionInputConstraints() (filament.Field, filament.ActionInput)` on your plain text field. Return the receiver and an input with `Type` and any `MinLength` and `MaxLength`. Filament sets `Required` for you. Return `nil, filament.ActionInput{}` if you cannot describe every constraint without running callbacks.
+
 ### Supporting local repeater edits
 
 By default, a custom field needs the server to [create or clone a repeater item](repeater#editing-items-without-a-request). Implement `LocalItemSupport() filament.LocalItemSupport` only if the browser can reuse your rendering for any item, and return the zero value for unsupported settings. Set `Component` to the receiver only when rendering needs no application callbacks or server-only data, which `filament.HasCallbacks()` checks without resolving your props.

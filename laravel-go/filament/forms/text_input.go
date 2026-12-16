@@ -393,10 +393,7 @@ func (t *TextInput) Datalist[V []string | func(ctx *filament.Context) ([]string,
 	return t
 }
 
-// ActionInputConstraints is the field provider hook for InputDefaults, which
-// checks shared settings and fills in Required. Return the receiver and fixed
-// type and length constraints, or nil as the owner for unsupported settings.
-// Returning the receiver keeps wrappers from inheriting these constraints.
+// ActionInputConstraints describes editable plain text with fixed length settings.
 func (t *TextInput) ActionInputConstraints() (filament.Field, filament.ActionInput) {
 	inputType, fixedType := t.inputType.Value()
 	readOnly, fixedReadOnly := t.readOnly.Value()
