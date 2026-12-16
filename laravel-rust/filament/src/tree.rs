@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
 
-use crate::context::{BrowserPaths, ItemScope, ItemSelector, ParentRepeater};
+use crate::context::{BrowserPaths, ItemScope, ItemSelector, ParentRepeater, PersistenceMode};
 #[cfg(feature = "database")]
 use crate::forms::get_path;
 use crate::forms::{
@@ -1130,7 +1130,8 @@ impl Tree {
                     let (mut props, schema, schema_layout, items_from) = self
                         .render_content(node, entry, &at, context, state)
                         .await?;
-                    let attributes = attributes(&node.extra_attributes, &at, state).await?;
+                    let attributes =
+                        attributes(&node.extra_attributes, node.id.as_deref(), &at, state).await?;
                     if !attributes.is_empty() {
                         props = props.insert("extraAttributes", attributes);
                     }
@@ -1415,7 +1416,7 @@ pub(crate) async fn resolve<'a>(
 
     Ok(Tree {
         entries,
-        persistent: matches!(mode, Mode::Live { context, .. } if context.persistent),
+        persistent: matches!(mode, Mode::Live { context, .. } if context.persistence != PersistenceMode::None),
         values,
         flags: Mutex::default(),
         inherited: Mutex::default(),
@@ -1558,8 +1559,11 @@ fn push(entries: &mut Vec<Entry>, mut entry: Entry) -> usize {
     let index = entries.len();
 
     if let Some(parent) = entry.parent {
+        // Actions in a field's slots can address the surrounding row. A nested
+        // collection supplies its own row, not its parent's.
         if entry.item_scope.is_none()
-            && (entry.field().is_none() || entry.upload_policy().is_some())
+            && (entry.field().and_then(Field::item_schema).is_none()
+                || entry.upload_policy().is_some())
         {
             entry.item_scope.clone_from(&entries[parent].item_scope);
         }
@@ -1653,7 +1657,7 @@ fn walk<'f>(
                     body.clone()
                 };
                 #[cfg(feature = "database")]
-                let inherited = if context.persistent
+                let inherited = if context.persistence != PersistenceMode::None
                     && matches!(&*component.0, Inner::Node(node) if node.relationship.is_some())
                 {
                     here.owner(entries, context)
@@ -1709,6 +1713,15 @@ fn check_component(
     display_only: bool,
     mode: Mode<'_>,
 ) -> laravel::Result<()> {
+    let id = match &*component.0 {
+        Inner::Node(node) => node.id.as_deref(),
+        Inner::Field(field) => field.base().wrapper.id.as_ref(),
+        Inner::Form(form) => form.id.as_deref(),
+    };
+    if id.is_some_and(Prop::is_expression) {
+        return Err(laravel::Error::msg("id() doesn't take an expression"));
+    }
+
     // The startup checks report these for the components they reach. A component that a
     // `schema()` callback returns is checked here instead, as each request resolves it.
     if matches!(mode, Mode::Live { .. })
@@ -1788,9 +1801,12 @@ fn check_relationship(
         while let Some(index) = ancestor {
             let entry = &entries[index];
 
-            if entry.field().is_some_and(|field| {
-                field.item_schema().is_some() && field.base().relationship.is_none()
-            }) {
+            if entry.item.is_some()
+                && let Some(parent) = entry.parent
+                && entries[parent]
+                    .field()
+                    .is_some_and(|field| field.base().relationship.is_none())
+            {
                 return Err(laravel::Error::msg(
                     "a relationship cannot be nested in a collection without its own relationship",
                 ));
@@ -1970,9 +1986,27 @@ async fn walk_field(
             ..here
         },
     );
+    // A conditional slot may depend on this field or an earlier sibling before
+    // the record's `mutate_data_before_fill_using()` runs.
+    #[cfg(feature = "database")]
+    if let Mode::Live {
+        context,
+        state: values,
+        ..
+    } = mode
+        && context.persistence == PersistenceMode::Loading
+        && let Some(attribute) = &field.base().attribute
+        && let Some(path) = &entries[index].path
+        && get_path(&values.snapshot(), path).is_none()
+        && let Some(value) =
+            attribute.read(&context.with_subject(entries[index].owner(entries, context)))?
+    {
+        values.set(path, value);
+    }
+
     let body = Schema::default();
     // The wrapper's slots read state in the field's container, as its siblings do.
-    let wrapper = field.base().wrapper_slots();
+    let wrapper = field.base().wrapper_slots(matches!(mode, Mode::Static));
     if !wrapper.is_empty() {
         let children = Children::new(
             &wrapper,
@@ -2042,10 +2076,10 @@ async fn walk_items(
         let subject = if let (Some(relationship), Mode::Live { context, state, .. }) =
             (&field.base().relationship, mode)
         {
-            let owner = if context.persistent {
-                entries[index].owner(entries, context)
-            } else {
+            let owner = if context.persistence == PersistenceMode::None {
                 subject
+            } else {
+                entries[index].owner(entries, context)
             };
             relationship
                 .subject

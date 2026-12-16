@@ -184,7 +184,7 @@ TextInput::make('password')
     ->hintColor('warning');
 ```
 
-You may add [actions](../actions/overview) to the hint using the `hintAction()` method. Each call adds another action, and `hintActions()` adds several:
+The tooltip appears when you hover over the icon or focus it with the keyboard. You may also add [actions](../actions/overview) or action groups to the hint using `hintAction()`. Each call adds another action, and `hintActions()` adds several:
 
 ```php
 use Filament\Actions\Action;
@@ -193,6 +193,8 @@ use Filament\Forms\Components\TextInput;
 TextInput::make('slug')
     ->hintAction(Action::make('generate'));
 ```
+
+<DynamicSetting language="php" methods="hintAction()" expressions="none" />
 
 ## Adding helper text
 
@@ -297,7 +299,16 @@ TextInput::make('name')
 
 ## Adding extra content to a field
 
-Fields have slots where you may add text, [schema components](../schemas/overview) and [actions](../actions/overview):
+To add a short explanation below a label, pass the text to `belowLabel()`:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('company')
+    ->belowLabel('Use the name on your tax records.');
+```
+
+You may use these slots alongside hints and helper text. Each accepts plain text, [schema components](../schemas/overview), [actions](../actions/overview) and action groups:
 
 - `aboveLabel()`
 - `beforeLabel()`
@@ -325,11 +336,57 @@ TextInput::make('name')
 
 <DynamicSetting language="php" methods="aboveLabel() belowContent()" expressions="none" />
 
-The `aboveErrorMessage()` and `belowErrorMessage()` slots show only while the field has a validation error.
+The `aboveErrorMessage()` and `belowErrorMessage()` slots show only while the field has a validation error. Avoid required inputs there, since validation runs even when the slot isn't shown.
+
+The slot callback reads the field's state. Give each field in the slot a distinct name. Its value lives alongside the owner's, but the owner still controls visibility and submission and receives bubbled updates.
+
+Fields in a repeater's own slots store their values alongside the repeater. Place them in the item schema to store a value for each row instead.
+
+### Aligning extra content
+
+Use `Schema::start()`, `Schema::center()`, `Schema::end()` or `Schema::between()` to align content. By default, `afterLabel()` aligns to the end and other slots align to the start:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Filament\Schema;
+use Filament\Schemas\Components\Modal;
+use Filament\Schemas\Components\Text;
+
+TextInput::make('email')
+    ->belowContent(Schema::between([
+        'Use your work address.',
+        Action::make('help')
+            ->modal(Modal::make()->lazy(false))
+            ->schema([Text::make('Your team uses this address for invoices.')]),
+    ]));
+```
+
+This help dialog opens without a request. To choose the content dynamically, return the aligned schema from the slot callback.
+
+## Setting a component's HTML ID
+
+Use `id()` to name a field's control or the outer element of a layout or text component. Pass `null` to undo it. An ID does not change the component's key or the field's name.
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Text;
+
+TextInput::make('email')
+    ->id('billing-email')
+    ->belowContent(Text::make('Use your work address.')->id('email-note'))
+    ->extraInputAttributes(['aria-describedby' => 'email-note']);
+```
+
+<DynamicSetting language="php" methods="id()" expressions="none" />
+
+Choose unique IDs. `id()` takes precedence over an ID in the same element's extra attributes. Within each repeater item, Filament scopes IDs and local references in `for`, `aria-describedby`, `aria-labelledby` and `aria-controls`.
+
+Filament adds `aria-describedby` references to the helper text and validation errors. Hints and other slot content do not describe the field unless you reference them explicitly. For conditional instructions, include the reference only while the instructions are present.
 
 ## Adding extra HTML attributes to a field
 
-You may pass extra HTML attributes to the field's outer element using the `extraAttributes()` method. The component's own attributes take precedence, except `class`, which is merged, and event handler attributes are ignored:
+Use `extraAttributes()` for the field's outer element. The component's own attributes take precedence and event handlers are ignored. Use the field's settings for its value, disabled state and required state:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -338,7 +395,7 @@ TextInput::make('name')
     ->extraAttributes(['title' => 'Text input']);
 ```
 
-Calling `extraAttributes()` again replaces the previous attributes. Pass `merge: true` to add to them instead.
+Calling `extraAttributes()` again replaces the previous attributes. Pass `merge: true` to combine classes and keep the latest value for each other attribute.
 
 <DynamicSetting language="php" methods="extraAttributes()" expressions="none" />
 
@@ -369,6 +426,10 @@ TextInput::make('categories')
 <DynamicSetting language="php" methods="extraFieldWrapperAttributes()" expressions="none" />
 
 Both methods take `merge: true`, as `extraAttributes()` does.
+
+For a repeater, the outer element and wrapper share a fieldset. Input attributes apply to the Add button, or to the fieldset when there is no Add button.
+
+To change the markup, [register a custom field renderer or replace the wrapper](../../../ui/docs/04-custom-fields.md#replacing-the-field-wrapper).
 
 ## Field callbacks
 

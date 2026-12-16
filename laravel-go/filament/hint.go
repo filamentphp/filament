@@ -94,8 +94,14 @@ func (h *hintSettings) hintSlots(prefix string) []*slot {
 
 func actionsSlot(name, prefix string, registrations []Prop[[]ActionGroupItem]) *slot {
 	settings := slices.Clone(registrations)
+	var components []Component
+	for _, setting := range settings {
+		for _, action := range setting.value {
+			components = append(components, action)
+		}
+	}
 	if slices.ContainsFunc(settings, func(setting Prop[[]ActionGroupItem]) bool { return setting.dynamic() }) {
-		return newOwnedSlot(name, prefix, Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
+		child := newOwnedSlot(name, prefix, Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
 			var components []Component
 			for _, setting := range settings {
 				actions, err := setting.Resolve(ctx)
@@ -109,13 +115,10 @@ func actionsSlot(name, prefix string, registrations []Prop[[]ActionGroupItem]) *
 
 			return NewSchema(components...), nil
 		}})
-	}
+		// Startup can check fixed registrations without resolving the dynamic ones.
+		child.fixedActions = NewSchema(components...)
 
-	var components []Component
-	for _, setting := range settings {
-		for _, action := range setting.value {
-			components = append(components, action)
-		}
+		return child
 	}
 
 	return newOwnedSlot(name, prefix, schemaSetting(components))

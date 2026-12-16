@@ -593,6 +593,7 @@ func conformanceFixture() *filament.Panel {
 		schemaLayoutConformancePage(),
 		dynamicItemsConformancePage(),
 		sectionSlotsConformancePage(),
+		fieldSlotsConformancePage(),
 		sectionLabelsConformancePage(),
 		actionsConformancePage(),
 		entriesConformancePage(),
@@ -3126,10 +3127,63 @@ func entryWrapperConformancePage() *filament.Page {
 	).Subject(filament.NewMapSubject(map[string]any{"name": "Ada", "teams": []any{map[string]any{"name": "Design"}}})))
 }
 
+type fieldSlotPreview struct{ *schemas.Text }
+
+func (*fieldSlotPreview) Methods() map[string]filament.Method {
+	return map[string]filament.Method{"peek": filament.NewMethod(func(ctx *filament.Context, _ struct{}) ([]any, error) {
+		return []any{ctx.ParentRepeaterItemKey(), ctx.ParentRepeaterItemIndex(), ctx.Get("alias")}, nil
+	})}
+}
+
+func fieldSlotsConformancePage() *filament.Page {
+	logChange := func(name string) func(*filament.Context) error {
+		return func(ctx *filament.Context) error {
+			old, _ := ctx.Old.(string)
+			ctx.Set("log", ctx.String("log")+name+":"+old+":"+ctx.String(name)+";")
+
+			return nil
+		}
+	}
+
+	return filament.NewPage("field-slots").Content([]filament.Component{recordingConformanceForm("slots",
+		forms.NewRepeater("members").Schema([]filament.Component{
+			forms.NewTextInput("name").
+				FillUsing(func(_ *filament.Context, value any) (string, error) {
+					name, _ := value.(string)
+					return strings.ToUpper(name), nil
+				}).
+				AfterStateUpdated(logChange("name")).
+				BelowContent(func(ctx *filament.Context) ([]filament.Component, error) {
+					return []filament.Component{
+						&fieldSlotPreview{schemas.NewText("Name: " + ctx.String("name")).Key("preview")},
+						forms.NewTextInput("alias").Default(func(ctx *filament.Context) (string, error) { return ctx.String("name") + "!", nil }).Required(true).Live(true).
+							HelperText(func(ctx *filament.Context) (string, error) {
+								return ctx.String("name") + "/" + ctx.String("alias"), nil
+							}).
+							AfterStateUpdated(logChange("alias")),
+						actions.NewAction("copy").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) ([]any, error) {
+							ctx.Set("alias", ctx.Get("name"))
+
+							return []any{ctx.ItemKey(), ctx.ItemIndex(), ctx.Get("alias")}, nil
+						})),
+					}, nil
+				}),
+			forms.NewTextInput("log").Submitted(false),
+		}),
+		forms.NewTextInput("secret").Hidden(true).
+			BelowContent(func(*filament.Context) (string, error) { return "", errors.New("hidden slot evaluated") }).
+			AfterLabel([]filament.Component{actions.NewAction("show").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Hidden", nil }))}),
+	).FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"members": map[string]any{"first": map[string]any{"name": "Ada"}}}, nil
+	})})
+}
+
 func fieldWrapperConformancePage() *filament.Page {
 	return filament.NewPage("field-wrapper").Content([]filament.Component{
 		forms.NewForm("wrapper").Schema(filament.NewSchema(
 			forms.NewTextInput("name").
+				ID(func(ctx *filament.Context) (string, error) { return "name-" + ctx.String("status"), nil }).
+				ExtraInputAttributes(map[string]string{"id": "replaced", "aria-describedby": "note"}).
 				Hint("Max 20").
 				HintIcon(filament.HeroiconOutlinedInformationCircle).
 				HintIconTooltip("Shown publicly").
@@ -3147,7 +3201,7 @@ func fieldWrapperConformancePage() *filament.Page {
 				MergeExtraAttributes(map[string]string{"class": "two", "data-on": ""}).
 				ExtraFieldWrapperAttributes(map[string]string{"data-wrapper": "name"}).
 				AboveLabel("Above").
-				BelowContent([]filament.Component{schemas.NewText("Below"), schemas.NewText("More"), actions.NewAction("suggest")}).
+				BelowContent(filament.Between([]filament.Component{schemas.NewText("Below"), schemas.NewText("More"), actions.NewAction("suggest")})).
 				AfterLabel("Removed").
 				WithoutAfterLabel().
 				BelowErrorMessage(func(ctx *filament.Context) (string, error) {
@@ -3159,13 +3213,15 @@ func fieldWrapperConformancePage() *filament.Page {
 					return []filament.ActionGroupItem{actions.NewAction("check").Label("Check " + ctx.String("status")).Icon(filament.HeroiconCheckCircle)}, nil
 				}).InlinePrefix(true).
 				SuffixAction(actions.NewAction("reset").Icon(filament.HeroiconArrowPath).Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return "Reset", nil }))),
-			forms.NewSelect("category").SuffixActions([]filament.ActionGroupItem{actions.NewAction("add").Icon(filament.HeroiconPlus)}),
+			forms.NewSelect("category").ID("choice").
+				SuffixActions([]filament.ActionGroupItem{actions.NewAction("add").Icon(filament.HeroiconPlus)}).
+				SuffixAction(actions.NewActionGroup("options").Actions([]filament.Component{actions.NewAction("manage")})),
 		).InlineLabel(true)),
-		schemas.NewSection("Details").ExtraAttributes(map[string]string{"data-section": "details"}).
+		schemas.NewSection("Details").ID("details").ExtraAttributes(map[string]string{"data-section": "details"}).
 			AboveContent([]filament.Component{actions.NewAction("expand"), actions.NewActionGroup("tools").Actions([]filament.Component{actions.NewAction("export")})}).
 			Footer([]filament.Component{actions.NewAction("save")}).Schema([]filament.Component{
-			schemas.NewText("Note").ExtraAttributes(map[string]string{"data-text": "note"}),
-			schemas.NewUnorderedList([]string{"Terms"}).ExtraAttributes(map[string]string{"data-list": "terms"}),
+			schemas.NewText("Note").ID("note").ExtraAttributes(map[string]string{"data-text": "note"}),
+			schemas.NewUnorderedList([]string{"Terms"}).ID("removed").WithoutID().ExtraAttributes(map[string]string{"data-list": "terms"}),
 		}),
 	})
 }

@@ -24,9 +24,10 @@ type ColumnSpans map[string]ColumnSpan
 
 // A nil gap or dense leaves the usual spacing.
 type schemaLayout struct {
-	Columns Columns
-	gap     *bool
-	dense   *bool
+	Columns   Columns
+	gap       *bool
+	dense     *bool
+	alignment Alignment
 }
 
 func (l schemaLayout) wireGap() string {
@@ -41,14 +42,15 @@ func (l schemaLayout) wireGap() string {
 }
 
 func (l schemaLayout) IsZero() bool {
-	return len(l.Columns) == 0 && l.wireGap() == ""
+	return len(l.Columns) == 0 && l.wireGap() == "" && l.alignment == ""
 }
 
 func (l schemaLayout) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		Columns Columns `json:"columns,omitempty"`
-		Gap     string  `json:"gap,omitempty"`
-	}{l.Columns, l.wireGap()})
+		Columns   Columns   `json:"columns,omitempty"`
+		Gap       string    `json:"gap,omitempty"`
+		Alignment Alignment `json:"alignment,omitempty"`
+	}{l.Columns, l.wireGap(), l.alignment})
 }
 
 // A nil pointer inherits the schema's setting, unlike an explicit reset.
@@ -89,6 +91,37 @@ type Schema struct {
 // NewSchema returns a one-column schema containing components.
 func NewSchema(components ...Component) *Schema {
 	return (&Schema{}).Components(components)
+}
+
+type fixedSlotContent interface {
+	string | []Component | *Schema
+}
+
+// Start aligns text, components or a schema to the start of a slot.
+func Start[V fixedSlotContent](content V) *Schema {
+	return aligned(content, AlignmentStart)
+}
+
+// Center centers text, components or a schema in a slot.
+func Center[V fixedSlotContent](content V) *Schema {
+	return aligned(content, AlignmentCenter)
+}
+
+// End aligns text, components or a schema to the end of a slot.
+func End[V fixedSlotContent](content V) *Schema {
+	return aligned(content, AlignmentEnd)
+}
+
+// Between spreads the content of a slot across the line, with space between items.
+func Between[V fixedSlotContent](content V) *Schema {
+	return aligned(content, AlignmentBetween)
+}
+
+func aligned[V fixedSlotContent](content V, alignment Alignment) *Schema {
+	schema := contentSchema(content).value
+	schema.layout.alignment = alignment
+
+	return schema
 }
 
 // Components replaces the fixed component list.

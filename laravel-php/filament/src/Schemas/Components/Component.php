@@ -78,6 +78,9 @@ abstract class Component
 
     protected ?string $key = null;
 
+    /** @var string | Closure(mixed ...): (string | null) | null */
+    protected string | Closure | null $id = null;
+
     /** @var array<string, int | 'full'> */
     protected array $columnSpan = [];
 
@@ -564,6 +567,27 @@ abstract class Component
         return [];
     }
 
+    /** @param string | Closure(mixed ...): (string | null) | null $id */
+    public function id(string | Closure | null $id): static
+    {
+        $this->id = $id;
+
+        return $this;
+    }
+
+    public function getId(Context $context): ?string
+    {
+        $id = $this->evaluate($this->id, $context);
+
+        if ($id === null) {
+            return null;
+        }
+
+        $id = preg_replace('/[<>"\'`\x00-\x20\x7F]/', '', $id);
+
+        return $id === '' ? null : $id;
+    }
+
     /** @param array<string, scalar | null> | Closure $attributes */
     public function extraAttributes(array | Closure $attributes, bool $merge = false): static
     {
@@ -579,7 +603,13 @@ abstract class Component
     /** @return array<string, string | true> */
     public function getExtraAttributes(Context $context): array
     {
-        return $this->evaluateAttributes($this->extraAttributes, $context);
+        $attributes = $this->evaluateAttributes($this->extraAttributes, $context);
+
+        if (! $this instanceof Field && ($id = $this->getId($context)) !== null) {
+            $attributes['id'] = $id;
+        }
+
+        return $attributes;
     }
 
     /**

@@ -11,7 +11,7 @@ A custom field binds to its form with `useField()`, as Filament's own fields do.
 Save the field's React component in `resources/js/rating.tsx`:
 
 ```tsx
-import { type ComponentRenderer, type FieldProps, FieldWrapper, useField } from '@filament-hq/ui/react'
+import { type ComponentRenderer, type FieldProps, FieldWrapper, useField, withInputAttributes } from '@filament-hq/ui/react'
 import type { ReactNode } from 'react'
 
 export interface RatingFieldProps extends FieldProps {
@@ -38,14 +38,17 @@ export function RatingField({ stars, ...props }: RatingFieldProps & { slots: Rec
 
     return (
         <FieldWrapper {...props} field={field} group>
-            <div onBlur={(event) => {
+            <div {...withInputAttributes(props.extraAttributes, {})} onBlur={(event) => {
                 if (!event.currentTarget.contains(event.relatedTarget)) field.blurred()
             }}>
                 {Array.from({ length: stars }, (_, index) => index + 1).map(
                     (star) => (
                         <label key={star}>
                             <input
-                                id={star === focusStar ? field.id : undefined}
+                                {...withInputAttributes(props.extraInputAttributes, {
+                                    id: star === focusStar ? field.id : undefined,
+                                    'aria-describedby': describedBy || undefined,
+                                })}
                                 type="radio"
                                 name={props.name}
                                 value={star}
@@ -53,7 +56,6 @@ export function RatingField({ stars, ...props }: RatingFieldProps & { slots: Rec
                                 onChange={() => choose(star)}
                                 aria-label={`${star} of ${stars} stars`}
                                 aria-invalid={field.error ? true : undefined}
-                                aria-describedby={describedBy || undefined}
                             />
                             ★
                         </label>
@@ -84,11 +86,13 @@ const components = { rating }
 
 For a group of controls, such as these radios, pass `group`. The wrapper becomes a `fieldset` named by the label. Put `aria-invalid` and `aria-describedby` on each control, so screen readers announce the error and the form can focus the first invalid field after a failed submit.
 
+Groups announce the required mark by default. For a single control that can't expose its own required state, pass `announceRequired` to `FieldWrapper`.
+
 JSON numbers arrive as JavaScript numbers. Send IDs outside the safe integer range (±9,007,199,254,740,991) as strings.
 
 ### Applying extra input attributes
 
-`FieldProps` carries the attributes the backend sets with `extraInputAttributes()`. Pass them with your input's own props to `withInputAttributes()`. Your props win, classes join, and event handler attributes are dropped:
+`FieldProps` carries the attributes the backend sets with `extraInputAttributes()`. Pass them with your input's own props to `withInputAttributes()`. Your props win, classes and `aria-describedby` IDs combine, and event handler attributes are dropped:
 
 ```tsx
 import { type ComponentRenderer, type FieldProps, FieldWrapper, InputWrapper, useField, withInputAttributes } from '@filament-hq/ui/react'
@@ -123,6 +127,14 @@ function CodeField(props: FieldProps & { slots: Record<string, ReactNode> }) {
 ```
 
 UI SDK's `Input` connects to the wrapper's label, helper text and validation messages automatically.
+
+### Replacing the field wrapper
+
+Register your renderer under the component's existing type in `createPageResolver()` to replace its markup. You may use `FieldWrapper` with a different control, or render the label, slots, helper text and validation errors yourself.
+
+This replaces every instance of the type, including its [value conversion](#converting-values-when-props-change) and [cloning behavior](#controlling-repeater-cloning). Implement the behaviors you need, or register a separate type for a one-off variation.
+
+Pass all the field props to `useField()` so `field.id` respects the configured ID, including inside repeated items. Associate the label with that ID. Give helper text `field.descriptionId` and errors `field.errorId`, and reference only the IDs you render. Keep nested controls outside the label and description.
 
 ### Copying a value
 
@@ -196,22 +208,25 @@ A local edit resolves to `result: true` without running the method, or `result: 
 
 ## Rendering a custom collection
 
-Render `children` to show a collection field's items without repeater controls. To wrap each item, set the item type on the backend and register a renderer for it. It receives `CollectionItemProps` and your item props:
+Render `children` to show a collection field's items without repeater controls. To wrap each item, set the item type on the backend and register a renderer for it. Set `scopesIds` on that renderer to scope HTML IDs and local `for`, `aria-describedby`, `aria-labelledby` and `aria-controls` references to each item:
 
 ```tsx
-import { type CollectionItemProps, registerComponents } from '@filament-hq/ui/react'
+import { type CollectionItemProps, type ComponentRenderer, registerComponents } from '@filament-hq/ui/react'
 
 interface TaskProps extends CollectionItemProps {
     done: boolean
 }
 
+const task: ComponentRenderer<TaskProps> = ({ done }, { children }) => (
+    <fieldset>
+        <legend>{done ? 'Done' : 'Pending'}</legend>
+        {children}
+    </fieldset>
+)
+task.scopesIds = true
+
 registerComponents({
     tasks: (_props, { children }) => <section aria-label="Tasks">{children}</section>,
-    task: ({ done }: TaskProps, { children }) => (
-        <fieldset>
-            <legend>{done ? 'Done' : 'Pending'}</legend>
-            {children}
-        </fieldset>
-    ),
+    task,
 })
 ```

@@ -25,7 +25,7 @@ class ResolvedComponent
 
     public ?SubjectScope $persistenceOwner = null;
 
-    /** @var array{schemaLayout?: array{columns?: array<string, int>, gap?: string}} */
+    /** @var array{schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
     public array $schemaLayoutProps = [];
 
     /** @var array<string, SubjectScope | null> */
@@ -58,7 +58,7 @@ class ResolvedComponent
         // An action can address its row, but ordinary descendant callbacks don't own the item selector.
         if ($this->component instanceof ActionTrigger) {
             foreach (array_reverse($this->ancestors) as $ancestor) {
-                if ($ancestor->component instanceof Field) {
+                if ($ancestor->isCollectionField()) {
                     break;
                 }
 
@@ -91,6 +91,21 @@ class ResolvedComponent
     public function isAttributeCollection(): bool
     {
         return $this->isCollectionField() && $this->component->getRelationship() === null;
+    }
+
+    /** @return list<self> */
+    public function getStateAncestors(): array
+    {
+        // A field wraps its slots for visibility and hooks, but only its items belong to its data.
+        $ancestors = $this->ancestors;
+
+        foreach ($ancestors as $index => $ancestor) {
+            if ($ancestor->component instanceof Field && ($ancestors[$index + 1] ?? $this)->component instanceof Slot) {
+                unset($ancestors[$index]);
+            }
+        }
+
+        return array_values($ancestors);
     }
 
     /** @return array<string, mixed> */

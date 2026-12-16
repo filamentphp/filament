@@ -134,22 +134,23 @@ class Tree
                 throw new LogicException('A simple collection cannot have item identity, which needs items that are arrays.');
             }
 
+            $key = trim($parentKey . '.' . $component->getKey(), '.');
+            $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
+            $componentLocation = $location . '/' . ($component instanceof Item ? 'item:' . $component->getKey() : $index);
+            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $componentLocation, $this->entryFields ?? $this, inDisplayItem: $this->entryFields !== null);
             $isRelationship = $component->getRelationship() !== null;
 
             if ($isRelationship) {
-                foreach ($ancestors as $ancestor) {
+                foreach ($entry->getStateAncestors() as $ancestor) {
                     if ($ancestor->isAttributeCollection()) {
                         throw new LogicException('A relationship cannot be nested inside a collection stored as an attribute.');
                     }
                 }
             }
-            $key = trim($parentKey . '.' . $component->getKey(), '.');
-            $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
-            $componentLocation = $location . '/' . ($component instanceof Item ? 'item:' . $component->getKey() : $index);
+
             // A layout's `subject()` changes its callbacks, not the record that owns a relationship.
             $binding = $isRelationship && $owner !== null ? $context->withSubjectScope($owner) : $context;
             $bound = $component instanceof Form ? $context : $component->bindSubjectContext($binding->at(clone $state, $container), $key . '/' . $componentLocation);
-            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $componentLocation, $this->entryFields ?? $this, inDisplayItem: $this->entryFields !== null);
             $entry->subject = ($isRelationship && $component instanceof Field ? $context : $bound)->getSubjectScope();
             $entry->entryScope = $bound->getEntryScope();
             $entry->persistenceOwner = $owner;
@@ -175,7 +176,8 @@ class Tree
             }
 
             if (! $component instanceof Item) {
-                $this->resolve($component->getSlots(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
+                // A field owns its slots' keys, but their values live alongside its own.
+                $this->resolve($component->getSlots(), $bound, $state, $key, $component instanceof Field ? $container : $path, [...$ancestors, $entry], $entry->location . '/slots');
             }
 
             // Display rows are built only when rendering, after all previewable fields are known.
@@ -266,7 +268,7 @@ class Tree
 
             // A plain repeater sharing a relationship's path cannot supply its rows, selectors or child records.
             yield array_find($entries, static fn (ResolvedComponent $entry): bool => ! $entry->isAttributeCollection()
-                && ! array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => $ancestor->isAttributeCollection())) ?? $entries[0];
+                && ! array_any($entry->getStateAncestors(), static fn (ResolvedComponent $ancestor): bool => $ancestor->isAttributeCollection())) ?? $entries[0];
         }
     }
 

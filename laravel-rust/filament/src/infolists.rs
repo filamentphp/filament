@@ -223,6 +223,7 @@ impl Presentation {
         }
         let attributes = attributes(
             &self.extra_entry_wrapper_attributes,
+            None,
             context,
             context.state(),
         )

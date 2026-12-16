@@ -642,7 +642,12 @@ export function Action({
         'aria-keyshortcuts': keys ? hint.ariaKeyshortcuts : undefined,
         color: buttonColor,
         variant: look.variant,
-        className: [look.className, extraAttributes?.class, scope.className]
+        className: [
+            look.className,
+            extraAttributes?.class,
+            scope.className,
+            scoped?.className,
+        ]
             .filter(Boolean)
             .join(' '),
         disabled: unavailable || validating,

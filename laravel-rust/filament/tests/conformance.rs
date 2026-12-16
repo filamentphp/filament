@@ -209,6 +209,7 @@ fn fixture() -> Panel {
         option_predicates(),
         text_inputs(),
         field_bases(),
+        field_slots(),
         field_wrapper(),
         entry_wrapper(),
         Page::new("upload-access").content([
@@ -2425,6 +2426,87 @@ fn entry_wrapper() -> Page {
     )
 }
 
+fn field_slots() -> Page {
+    let log_edit = |name: &'static str| {
+        move |context: Context| async move {
+            let log = context.get_string("log").unwrap_or_default();
+            let old = context.old().as_str().unwrap_or_default();
+            let value = context.get_string(name).unwrap_or_default();
+            context.set("log", format!("{log}{name}:{old}:{value};"));
+            Ok(())
+        }
+    };
+    let name = TextInput::new("name")
+        .fill_using(|_, value| async move {
+            Ok(json!(value.as_str().unwrap_or_default().to_uppercase()))
+        })
+        .after_state_updated(log_edit("name"))
+        .below_content(move |context: Context| async move {
+            let name = context.get_string("name").unwrap_or_default();
+            Ok(Schema::new((
+                // Use the text renderer with a custom method for reading the row.
+                CustomComponent::new(
+                    "text",
+                    json!({
+                        "content": format!("Name: {name}"), "color": "gray",
+                        "size": null, "weight": null, "badge": false
+                    }),
+                )
+                .key("preview")
+                .method("peek", |context: Context, _: IgnoredAny| async move {
+                    Ok(json!([
+                        context.parent_repeater_item_key(),
+                        context.parent_repeater_item_index(),
+                        context.get("alias")
+                    ]))
+                }),
+                TextInput::new("alias")
+                    .default(|context: Context| async move {
+                        Ok(format!(
+                            "{}!",
+                            context.get_string("name").unwrap_or_default()
+                        ))
+                    })
+                    .required(true)
+                    .live(true)
+                    .helper_text(|context: Context| async move {
+                        let name = context.get_string("name").unwrap_or_default();
+                        let alias = context.get_string("alias").unwrap_or_default();
+                        Ok(format!("{name}/{alias}"))
+                    })
+                    .after_state_updated(log_edit("alias")),
+                Action::new("copy").action(Method::write(
+                    |context: Context, _: IgnoredAny| async move {
+                        context.set("alias", context.get("name"));
+                        Ok(json!([
+                            context.item_key(),
+                            context.item_index(),
+                            context.get("alias")
+                        ]))
+                    },
+                )),
+            )))
+        });
+    Page::new("field-slots").content([recording(
+        "slots",
+        vec![
+            Repeater::new("members")
+                .schema([name, TextInput::new("log").submitted(false)])
+                .into(),
+            TextInput::new("secret")
+                .hidden(true)
+                .below_content(|_| async {
+                    Err::<Schema, _>(laravel::Error::msg("hidden slot evaluated"))
+                })
+                .after_label(Action::new("show").action(Method::new(
+                    |_: Context, _: IgnoredAny| async { Ok("Hidden") },
+                )))
+                .into(),
+        ],
+    )
+    .fill_using(|_| async { Ok(json!({"members": {"first": {"name": "Ada"}}})) })])
+}
+
 /// Fields with every wrapper setting, as `fieldWrapperPage()` in Laravel PHP's fixture.
 fn field_wrapper() -> Page {
     Page::new("field-wrapper").content([
@@ -2433,6 +2515,16 @@ fn field_wrapper() -> Page {
                 Schema::new([
                     Component::from(
                         TextInput::new("name")
+                            .id(|context: Context| async move {
+                                Ok(format!(
+                                    "name-{}",
+                                    context.get_string("status").unwrap_or_default()
+                                ))
+                            })
+                            .extra_input_attributes([
+                                ("id", "replaced"),
+                                ("aria-describedby", "note"),
+                            ])
                             .hint("Max 20")
                             .hint_icon(Heroicon::OutlinedInformationCircle)
                             .hint_icon_tooltip("Shown publicly")
@@ -2448,11 +2540,11 @@ fn field_wrapper() -> Page {
                             .merge_extra_attributes(json!({ "class": "two", "data-on": true }))
                             .extra_field_wrapper_attributes([("data-wrapper", "name")])
                             .above_label("Above")
-                            .below_content([
-                                Component::from(Text::new("Below")),
-                                Text::new("More").into(),
-                                Action::new("suggest").into(),
-                            ])
+                            .below_content(Schema::between((
+                                Text::new("Below"),
+                                Text::new("More"),
+                                Action::new("suggest"),
+                            )))
                             .after_label("Removed")
                             .without_after_label()
                             .below_error_message(|context: Context| async move {
@@ -2480,13 +2572,16 @@ fn field_wrapper() -> Page {
                         ))
                         .into(),
                     Select::new("category")
+                        .id("choice")
                         .suffix_actions([Action::new("add").icon(Heroicon::Plus)])
+                        .suffix_action(ActionGroup::new("options").actions([Action::new("manage")]))
                         .into(),
                 ])
                 .inline_label(true),
             ),
         ),
         Section::new("Details")
+            .id("details")
             .extra_attributes([("data-section", "details")])
             .above_content([
                 Component::from(Action::new("expand")),
@@ -2496,8 +2591,14 @@ fn field_wrapper() -> Page {
             ])
             .footer([Action::new("save")])
             .schema([
-                Component::from(Text::new("Note").extra_attributes([("data-text", "note")])),
+                Component::from(
+                    Text::new("Note")
+                        .id("note")
+                        .extra_attributes([("data-text", "note")]),
+                ),
                 UnorderedList::new(["Terms"])
+                    .id("removed")
+                    .without_id()
                     .extra_attributes([("data-list", "terms")])
                     .into(),
             ])

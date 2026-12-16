@@ -2,13 +2,17 @@
 
 namespace App\Filament;
 
+use Filament\Actions\Action;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Set;
+use Filament\Heroicon;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Schema;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Illuminate\Http\Request;
@@ -33,6 +37,7 @@ class Billing extends Page
                 ->schema([
                     Section::make('Subscription')
                         ->key('subscription')
+                        ->id('subscription')
                         ->description('Manage your plan and invoice details.')
                         ->afterHeader([
                             Text::make(Expression::when(
@@ -44,9 +49,43 @@ class Billing extends Page
                                 ->visible(Expression::state('../plan')->isIn(['monthly', 'annual'])),
                         ])
                         ->schema([
-                            Select::make('plan')->options(['monthly' => 'Monthly', 'annual' => 'Annual'])->required(),
-                            TextInput::make('company')->label('Company name')->required(),
-                            TextInput::make('email')->label('Billing email')->email()->required(),
+                            Select::make('plan')
+                                ->id('billing-plan')
+                                ->options(['monthly' => 'Monthly', 'annual' => 'Annual'])
+                                ->prefixIcon(Heroicon::OutlinedCalendarDays, isInline: true)
+                                ->required(),
+                            TextInput::make('company')
+                                ->label('Company name')
+                                ->hint('Legal name')
+                                ->hintIcon(Heroicon::OutlinedInformationCircle, 'Use the name on your tax records.')
+                                ->required(),
+                            TextInput::make('email')
+                                ->id('billing-email')
+                                ->label('Billing email')
+                                ->email()
+                                ->required()
+                                ->prefixIcon(Heroicon::OutlinedEnvelope, isInline: true)
+                                ->prefixIconColor('primary')
+                                ->suffixAction(Action::make('editRecipient')
+                                    ->icon(Heroicon::Pencil)
+                                    ->modal(Modal::make()->heading('Edit recipient')->lazy(false)->submitActionLabel('Apply'))
+                                    ->fillForm(['email' => Expression::state('email')])
+                                    ->schema([TextInput::make('email')->label('Recipient email')->email()->required()])
+                                    ->action(static function (array $data, Set $set): void {
+                                        $set('email', $data['email']);
+                                    }))
+                                ->hintAction(Action::make('help')
+                                    ->label('Who gets invoices?')
+                                    ->modal(Modal::make()->heading('Invoice delivery')->lazy(false))
+                                    ->schema([Text::make('Only the billing email receives invoices. Changing it does not change your sign-in email.')]))
+                                ->extraAttributes(['data-contact' => 'billing'])
+                                ->extraFieldWrapperAttributes(['data-field' => 'recipient'])
+                                ->extraInputAttributes(['aria-describedby' => 'invoice-note'])
+                                ->helperText('Use an address your accounts team can access.')
+                                ->belowContent(Schema::between([
+                                    Text::make('Invoices arrive by email.')->id('invoice-note'),
+                                    Text::make('Annual billing')->visible(Expression::state('plan')->is('annual')),
+                                ])),
                         ])
                         ->footer([
                             Text::make(new HtmlString('<strong>Prices exclude tax.</strong> Check your <a href="/admin/contact">contact details</a> before ordering.')),

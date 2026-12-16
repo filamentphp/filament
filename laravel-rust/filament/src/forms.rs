@@ -8,7 +8,7 @@
 //! [`field_builders!`](crate::field_builders), as Filament's own fields do.
 
 /// Adds the builder methods that every field has to the [`Field`] type `$field`, which keeps
-/// what they set in its [`FieldBase`]: `key()`, `default()`, `column_span()`, `column_span_full()`,
+/// what they set in its [`FieldBase`]: `key()`, `id()`, `without_id()`, `default()`, `column_span()`, `column_span_full()`,
 /// `label()`, `helper_text()`, `required()`,
 /// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `submit_using()`,
 /// `after_state_updated()`, `live()`, the partial renders, `max_items_for_processing()`, `validated()`, `rules()`,
@@ -75,6 +75,20 @@ macro_rules! field_builders {
             #[must_use]
             pub fn key(mut self, key: impl Into<String>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).key = Some(key.into());
+                self
+            }
+
+            /// Sets the input's HTML ID to text or a closure's result, without changing the key or name.
+            #[must_use]
+            pub fn id(mut self, id: impl Into<$crate::props::Prop<String>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.id = Some(id.into());
+                self
+            }
+
+            /// Clears the HTML ID set by `id()`.
+            #[must_use]
+            pub fn without_id(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.id = None;
                 self
             }
 

@@ -292,7 +292,13 @@ abstract class Field extends Component
     /** @return array<string, string | true> */
     public function getExtraInputAttributes(Context $context): array
     {
-        return $this->evaluateAttributes($this->extraInputAttributes, $context);
+        $attributes = $this->evaluateAttributes($this->extraInputAttributes, $context);
+
+        if (($id = $this->getId($context)) !== null) {
+            $attributes['id'] = $id;
+        }
+
+        return $attributes;
     }
 
     /** @param bool | Expression<bool> | Closure $condition */

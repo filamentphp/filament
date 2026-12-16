@@ -410,6 +410,8 @@ forms.NewSelect("domain").
 
 <DynamicSetting language="go" methods="PrefixIcon() SuffixIcon()" expressions="browser" />
 
+Affix icons use the input's icon size and are decorative. If the icon conveys information, include it in the label, helper text or visible affix text.
+
 #### Setting the affix icon's color
 
 Affix icons are gray by default, but you may set a different color using the `PrefixIconColor()` and `SuffixIconColor()` methods:
@@ -433,7 +435,7 @@ forms.NewSelect("domain").
 
 ### Using actions as affixes
 
-Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger. Pass an `ActionGroup` to show several actions in a menu.
 
 Use `PrefixAction()` or `SuffixAction()` to place an [action](../actions/overview) before or after the select. Each call adds another action. Use `PrefixActions()` or `SuffixActions()` to add several at once:
 

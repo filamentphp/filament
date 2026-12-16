@@ -335,7 +335,7 @@ func (t *itemTemplate) content(branch *itemBranch, component Component, parent s
 	if settings.subject.set || settings.relationship != nil || len(settings.surfaces) > 0 || settings.disabled.dynamic() || settings.disabled.value {
 		branch.protected = true
 	}
-	if slices.ContainsFunc(settings.extraAttributes, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
+	if settings.id.hasCallback() || slices.ContainsFunc(settings.extraAttributes, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
 		branch.existingOnly = true
 	}
 	if display, ok := component.(DisplayItemComponent); ok {

@@ -970,6 +970,44 @@ it('runs hooks in last-change order, bubbles once inside out and isolates config
     ])->assertOk()->assertJsonPath('state.log', 'b a:23 inner outer ')->assertJsonPath('schema.3.props.content', 'b a:23 inner outer ');
 });
 
+it('runs a slot owner hook once when the update moves the field in a dynamic schema', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')->schema([
+            TextInput::make('log'),
+            Section::make('Profile')->schema(static fn (Context $context): array => [
+                ...($context->get('log') ? [Text::make('Updated')] : []),
+                TextInput::make('name')
+                    ->afterStateUpdated(static fn (Context $context) => $context->set('log', $context->get('log') . 'updated'))
+                    ->belowContent(TextInput::make('alias')),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['name', 'alias'],
+        'state' => ['name' => 'Jane', 'alias' => 'J', 'log' => ''],
+    ])->assertOk()->assertJsonPath('state.log', 'updated');
+});
+
+it('bubbles slot edits to an owner enabled after its direct update was skipped', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')->schema([
+            TextInput::make('name')
+                ->disabled(static fn (Context $context): bool => $context->get('mode') === 'locked')
+                ->afterStateUpdated(static fn (Context $context) => $context->set('log', 'updated'))
+                ->belowContent(TextInput::make('alias')),
+            TextInput::make('unlock')->afterStateUpdated(static fn (Context $context) => $context->set('mode', 'open')),
+            TextInput::make('mode'),
+            TextInput::make('log'),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['name', 'unlock', 'alias'],
+        'state' => ['name' => 'Jane', 'alias' => 'J', 'unlock' => 'yes', 'mode' => 'locked', 'log' => ''],
+    ])->assertOk()->assertJsonPath('state.log', 'updated');
+});
+
 it('bounds dynamic schema resolution when updating many fields, with or without a hook', function (): void {
     $resolutions = 0;
     $hooks = 0;

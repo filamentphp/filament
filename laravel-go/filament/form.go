@@ -45,6 +45,7 @@ func (f *FormBase[Self]) formBase() *formSettings { return &f.formSettings }
 type formSettings struct {
 	surfaces              surfaceSet
 	key                   string
+	id                    Prop[string]
 	columnSpan            wireColumnSpan
 	schema                *Schema
 	childLayout           schemaLayoutOverrides
@@ -92,6 +93,18 @@ func (f *FormBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error) | Ex
 	f.disabled = NewProp[bool](disabled)
 
 	return f.self
+}
+
+// ID sets the HTML ID of the form element independently of the form key.
+func (f *FormBase[Self]) ID[V string | func(ctx *Context) (string, error)](id V) Self {
+	f.id = NewProp[string](id)
+
+	return f.self
+}
+
+// WithoutID removes the ID setting, leaving any ID in ExtraAttributes intact.
+func (f *FormBase[Self]) WithoutID() Self {
+	return f.ID("")
 }
 
 // ExtraAttributes sets HTML attributes for the form element, replacing those
@@ -384,7 +397,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		return wireNode{}, err
 	}
 
-	attributes, err := resolveAttributes(at(ctx, around, state), f.extraAttributes)
+	attributes, err := resolveAttributesWithID(at(ctx, around, state), f.extraAttributes, f.id)
 	if err != nil {
 		return wireNode{}, err
 	}
@@ -492,9 +505,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			paths[entry.path] = nil
 		}
 
-		// The fields inside a hidden or disabled repeater that isn't submitted
-		// aren't either, even when they opt in, since it doesn't submit their
-		// items.
+		// A field's slots and items cannot opt back into a skipped subtree.
 		if inside(index, skipped) {
 			continue
 		}
@@ -526,9 +537,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			}
 
 			if !anyway {
-				if entry.itemSchema() != nil {
-					skipped = append(skipped, index)
-				}
+				skipped = append(skipped, index)
 
 				continue
 			}
@@ -544,7 +553,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			}
 		}
 
-		// The fields inside a repeater that isn't submitted aren't either.
+		// Submission follows the component tree, even for slots that share sibling paths.
 		withinLeftOut := inside(index, leftOut)
 
 		submitted := false
@@ -554,8 +563,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			}
 		}
 
-		// A field left out of the submission may opt out of validation, and
-		// so do the fields inside a repeater that does.
+		// Opting out of validation also excludes fields inside the owner.
 		optedOut := inside(index, unvalidated)
 		if !submitted && !optedOut {
 			validated, err := field.validated.resolve(here, state)
@@ -600,7 +608,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 				leftOut = append(leftOut, index)
 			}
 
-			if optedOut && entry.itemSchema() != nil {
+			if optedOut {
 				unvalidated = append(unvalidated, index)
 			}
 
@@ -985,7 +993,8 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 		return applied{}, true, wire.InvalidArguments("updated", "Too many fields changed at once.")
 	}
 
-	if err := f.runHooks(called, key, updated, request.Old); err != nil {
+	direct := map[hookIdentity]bool{}
+	if err := f.runHooks(called, key, updated, request.Old, direct); err != nil {
 		return applied{}, true, err
 	}
 
@@ -1033,7 +1042,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 			// Record shared ancestors now, but don't trigger the action's own
 			// hooks until it writes. `runMethod()` resolves it again afterwards.
 			bubbling = append(bubbling, change{components: []*entry{write.validatingAction}, pendingMethod: true})
-			if err := f.runBubbled(called, key, bubbling, &formHookRan); err != nil {
+			if err := f.runBubbled(called, key, bubbling, direct, &formHookRan); err != nil {
 				return applied{}, true, err
 			}
 			methodChange = bubbling[len(updated)]
@@ -1071,7 +1080,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 		render.add(nil)
 	}
 
-	if err := f.runBubbled(called, key, bubbling, &formHookRan); err != nil {
+	if err := f.runBubbled(called, key, bubbling, direct, &formHookRan); err != nil {
 		return applied{}, true, err
 	}
 

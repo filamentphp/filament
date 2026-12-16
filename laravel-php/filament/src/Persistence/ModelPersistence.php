@@ -3,6 +3,7 @@
 namespace Filament\Persistence;
 
 use Closure;
+use Filament\Actions\ActionTrigger;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
@@ -821,7 +822,7 @@ class ModelPersistence
             $location = '';
             $container = '';
 
-            foreach ($entry->ancestors as $ancestor) {
+            foreach ($entry->getStateAncestors() as $ancestor) {
                 if ($ancestor->isAttributeCollection()) {
                     continue 2;
                 }
@@ -922,7 +923,8 @@ class ModelPersistence
                 }
                 $resolveItems = $this->schema instanceof Field && $this->maySubmitWhenHidden;
                 $schemaContext = $schemasHidden && ! $reconstruct && ! $resolveItems ? null : $here;
-                $slots = $this->schema->getSlots();
+                // A relationship field's slots belong to the parent record, not to each item.
+                $slots = $this->schema instanceof Field ? [] : $this->schema->getSlots();
                 $schema = $this->schema instanceof Field
                     ? ($this->schema->getItemSchema($schemaContext) ?? $this->schema->getSchema($schemaContext))
                     : $this->schema->getSchema($schemaContext);
@@ -942,7 +944,7 @@ class ModelPersistence
         }
 
         foreach (($schema instanceof Schema ? $schema->getComponents() : $schema) as $component) {
-            if ($component instanceof Form || ($component instanceof HasDisplayItems && $component->getSlots() === [])) {
+            if ($component instanceof Form || $component instanceof ActionTrigger || ($component instanceof HasDisplayItems && $component->getSlots() === [])) {
                 continue;
             }
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
@@ -1006,10 +1008,10 @@ class ModelPersistence
                     )),
                 ];
 
-                continue;
-            }
-
-            if ($component instanceof Field) {
+                if (! $component instanceof Field) {
+                    continue;
+                }
+            } elseif ($component instanceof Field) {
                 if (($items = $component->getItemSchema()) !== null) {
                     $this->mapping(schema: $items, insideAttributeCollection: true);
                 }
@@ -1024,30 +1026,38 @@ class ModelPersistence
                     $absolute = FormState::relative($context->getContainer(), $path);
                     $here = $context->at($context->state, FormState::relative($context->getContainer(), $container));
 
-                    if ($reconstruct && $context->state->has($absolute)) {
-                        continue;
-                    }
-
-                    if ($loading !== null && $loading->hasAttribute($column)) {
+                    if ($loading !== null && (! $reconstruct || ! $context->state->has($absolute)) && $loading->hasAttribute($column)) {
                         $value = $loading->getAttribute($column);
                         $context->state->set($absolute, $reconstruct ? $component->fillValue($here, $value) : $value);
                     } elseif (($reconstruct || $loading === null) && ! $context->state->has($absolute)) {
                         $context->state->set($absolute, $component->getDefault($here));
                     }
                 }
+            }
+            $childSlots = $component->getSlots();
 
+            if ($component instanceof Field && $childSlots === []) {
                 continue;
             }
             $childContext = $context;
 
             if ($context !== null && $here !== null) {
-                // A component with its own subject gives it to its callbacks and descendants, as the relationship branch does.
-                $bound = $component->bindSubjectContext(
-                    $context->at(clone $context->state, FormState::relative($context->getContainer(), $container)),
-                    'persistence:' . FormState::relative($context->getContainer(), $path),
-                );
-                $here = $here->withSubjectScope($bound->getSubjectScope())->withEntryScope($bound->getEntryScope());
-                $childContext = $component->scopeChildren($here->at($context->state, $context->getContainer()));
+                // A relationship field keeps its layout's callback subject, but binds its children to the record.
+                $absolute = FormState::relative($context->getContainer(), $path);
+                $binding = $relationship === null ? $context : $context->withSubjectScope($owner);
+                $bound = $component->bindSubjectContext($binding->at(clone $context->state, $here->getContainer()), 'persistence:' . $absolute);
+                $here = $here->withSubjectScope(($relationship === null ? $bound : $context)->getSubjectScope())->withEntryScope($bound->getEntryScope());
+                $childContext = $bound->at($context->state, $context->getContainer());
+
+                if (! $component instanceof Field) {
+                    $childContext = $component->scopeChildren($childContext);
+                } elseif (array_any($childSlots, static fn (Component $slot): bool => $slot->hasDynamicSchema())) {
+                    // Dynamic slots call `forComponent()` before the form tree exists, including for omitted rows.
+                    $entry = new ResolvedComponent($component, (string) $component->getKey(), '', $absolute, $here->getContainer(), [], 'persistence:' . $absolute, new Tree([], $here, $here->state));
+                    $entry->subject = $here->getSubjectScope();
+                    $entry->entryScope = $here->getEntryScope();
+                    $childContext = $childContext->withResolvedComponent($entry);
+                }
             }
             $childHidden = $hidden;
             $childDisabled = $disabled;
@@ -1061,8 +1071,8 @@ class ModelPersistence
             if (! $reconstruct && $here !== null && $component->getHiddenExpression() === null) {
                 $childSchemasHidden = $childSchemasHidden || $component->isHidden($here);
             }
-            $childSchema = $component instanceof HasDisplayItems ? [] : $component->getSchema($childSchemasHidden && ! $reconstruct ? null : $here);
-            $children = $this->mapping($childContext, $loading, $childSchema, $path, $insideAttributeCollection, $reconstruct, $childHidden, $childDisabled, $childSchemasHidden, $component->getSlots(), $owner);
+            $childSchema = $component instanceof Field || $component instanceof HasDisplayItems ? [] : $component->getSchema($childSchemasHidden && ! $reconstruct ? null : $here);
+            $children = $this->mapping($childContext, $loading, $childSchema, $component instanceof Field ? $container : $path, $insideAttributeCollection, $reconstruct, $childHidden, $childDisabled, $childSchemasHidden, $childSlots, $owner);
             $attributes = array_replace($attributes, $children['attributes']);
 
             if (array_intersect_key($relationships, $children['relationships']) !== []) {

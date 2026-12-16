@@ -139,7 +139,11 @@ export function RepeaterField({
     children?: ReactNode
     slots?: Record<string, ReactNode>
 }) {
-    const field = useField({ name, live })
+    const field = useField({
+        name,
+        live,
+        extraInputAttributes: props.extraInputAttributes,
+    })
     const form = useFormContext()
     const { applyingChange } = form
     const outer = useContext(RepeaterContext)
@@ -387,19 +391,24 @@ export function RepeaterField({
             field={field}
             group
             className="fi-fo-repeater"
-            rootProps={{
-                ...withInputAttributes(props.extraAttributes, {}),
+            rootProps={withInputAttributes(props.extraAttributes, {
                 ref: fieldset,
                 'aria-busy': running || undefined,
                 tabIndex: -1,
                 'data-collapsible': collapsible ? '' : undefined,
                 'data-compact': compact ? '' : undefined,
-                ...(addTarget !== 'available' && {
-                    id: addTarget === 'missing' ? field.id : undefined,
-                    'aria-invalid': field.error ? true : undefined,
-                    'aria-describedby': describedBy || undefined,
-                }),
-            }}
+                ...(addTarget !== 'available' &&
+                    withInputAttributes(
+                        addTarget === 'missing'
+                            ? props.extraInputAttributes
+                            : undefined,
+                        {
+                            ...(addTarget === 'missing' && { id: field.id }),
+                            'aria-invalid': field.error ? true : undefined,
+                            'aria-describedby': describedBy || undefined,
+                        },
+                    )),
+            })}
         >
             {collapsible && items.length > 1 && (
                 <div className="fi-fo-repeater-actions">
@@ -504,14 +513,20 @@ export function RepeaterField({
                             busy,
                             lifetime: owner.lifetime,
                             isCurrent: owner.isCurrent,
-                            attributes: {
-                                ref: (element) => {
-                                    addButton.current = element
+                            attributes: withInputAttributes(
+                                props.extraInputAttributes,
+                                {
+                                    ref: (element) => {
+                                        addButton.current = element
+                                    },
+                                    id: field.id,
+                                    'aria-invalid': field.error
+                                        ? true
+                                        : undefined,
+                                    'aria-describedby':
+                                        describedBy || undefined,
                                 },
-                                id: field.id,
-                                'aria-invalid': field.error ? true : undefined,
-                                'aria-describedby': describedBy || undefined,
-                            },
+                            ),
                             run: (execute, component, options) =>
                                 run(execute, component, 'added', options),
                         }}

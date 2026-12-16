@@ -7,7 +7,7 @@ import { useClipboard } from './clipboard'
 import { useComponentColor } from './colors'
 import { Icon } from './icon'
 import { EntryValue } from './infolists/entry'
-import { withInputAttributes } from './input-attributes'
+import { withAttributes } from './input-attributes'
 import { sanitizeRichContent } from './rich-content'
 
 const knownSizes: string[] = ['xs', 'sm', 'md', 'lg', 'xl']
@@ -117,7 +117,7 @@ export function Text({
 
     return (
         <p
-            {...withInputAttributes(extraAttributes, {
+            {...withAttributes(extraAttributes, {
                 ref: badge ? undefined : reference,
                 className: [
                     `fi-sc-text fi-color-${semanticColor}${textSizeClass(size)}`,

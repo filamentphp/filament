@@ -5,6 +5,7 @@ import (
 	"html"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
@@ -21,6 +22,7 @@ func Billing() *filament.Page {
 			Schema([]filament.Component{
 				schemas.NewSection("Subscription").
 					Key("subscription").
+					ID("subscription").
 					Description("Manage your plan and invoice details.").
 					AfterHeader([]filament.Component{
 						schemas.NewText(filament.When(filament.State("../plan").Is("annual"), "Annual plan · £240 per year", "Monthly plan · £24 per month")).
@@ -28,12 +30,45 @@ func Billing() *filament.Page {
 							Visible(filament.State("../plan").IsIn("monthly", "annual")),
 					}).
 					Schema([]filament.Component{
-						forms.NewSelect("plan").Options([][2]string{
-							{"monthly", "Monthly"},
-							{"annual", "Annual"},
-						}).Required(true),
-						forms.NewTextInput("company").Label("Company name").Required(true),
-						forms.NewTextInput("email").Label("Billing email").Email().Required(true),
+						forms.NewSelect("plan").
+							ID("billing-plan").
+							Options([][2]string{{"monthly", "Monthly"}, {"annual", "Annual"}}).
+							PrefixIcon(filament.HeroiconOutlinedCalendarDays).InlinePrefix(true).
+							Required(true),
+						forms.NewTextInput("company").
+							Label("Company name").
+							Hint("Legal name").
+							HintIcon(filament.HeroiconOutlinedInformationCircle).
+							HintIconTooltip("Use the name on your tax records.").
+							Required(true),
+						forms.NewTextInput("email").
+							ID("billing-email").
+							Label("Billing email").
+							Email().Required(true).
+							PrefixIcon(filament.HeroiconOutlinedEnvelope).InlinePrefix(true).
+							PrefixIconColor(filament.ColorPrimary).
+							SuffixAction(actions.NewAction("editRecipient").
+								Icon(filament.HeroiconPencil).
+								Modal(schemas.NewModal().Heading("Edit recipient").Lazy(false).SubmitActionLabel("Apply")).
+								FillForm(map[string]any{"email": filament.State("email")}).
+								Schema([]filament.Component{forms.NewTextInput("email").Label("Recipient email").Email().Required(true)}).
+								Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
+									ctx.Set("email", data["email"])
+
+									return nil, nil
+								}))).
+							HintAction(actions.NewAction("help").
+								Label("Who gets invoices?").
+								Modal(schemas.NewModal().Heading("Invoice delivery").Lazy(false)).
+								Schema([]filament.Component{schemas.NewText("Only the billing email receives invoices. Changing it does not change your sign-in email.")})).
+							ExtraAttributes(map[string]string{"data-contact": "billing"}).
+							ExtraFieldWrapperAttributes(map[string]string{"data-field": "recipient"}).
+							ExtraInputAttributes(map[string]string{"aria-describedby": "invoice-note"}).
+							HelperText("Use an address your accounts team can access.").
+							BelowContent(filament.Between([]filament.Component{
+								schemas.NewText("Invoices arrive by email.").ID("invoice-note"),
+								schemas.NewText("Annual billing").Visible(filament.State("plan").Is("annual")),
+							})),
 					}).
 					Footer([]filament.Component{
 						schemas.NewText(filament.HTMLString(`<strong>Prices exclude tax.</strong> Check your <a href="/admin/contact">contact details</a> before ordering.`)),

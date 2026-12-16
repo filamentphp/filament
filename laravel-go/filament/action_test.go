@@ -32,6 +32,9 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{actions.NewAction(""), "needs a key"},
 		{actions.NewActionGroup(""), "needs a key"},
 		{actions.NewActionGroup("tools").Actions([]filament.Component{schemas.NewText("Other")}), "only actions"},
+		{forms.NewTextInput("email").SuffixActions(func(*filament.Context) ([]filament.ActionGroupItem, error) {
+			panic("startup evaluated dynamic affix actions")
+		}).SuffixAction(actions.NewActionGroup("tools").Actions([]filament.Component{actions.NewAction("edit"), actions.NewAction("edit")})), `more than one component has the key "email.@suffixActions.tools.edit"`},
 		{actions.NewAction("edit").ResetFormAfterSubmit(), "requires a submit"},
 		{actions.NewAction("edit").Before(hook).Modal(schemas.NewModal().Schema(dynamic)), "require an action handler"},
 		{actions.NewAction("edit").Action(handler).After(hook).URL("/admin"), "require an action handler"},

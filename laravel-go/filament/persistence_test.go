@@ -121,6 +121,62 @@ func TestPersistenceLoadsAndWritesFieldsInRootAndRelatedSectionSlots(t *testing.
 		AssertDatabaseHas("persisted_details", db.Values{"article_id": selected, "summary": "Changed summary"})
 }
 
+func TestPersistenceLoadsAndSavesRepeaterSlotFieldsOnTheParentRecord(t *testing.T) {
+	article := persistedArticle{Title: "Original", Subtitle: new("Summary"), Owner: "Editor"}
+	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
+	notes := filament.NewModelPersistence[persistedNote]().AuthorizeUsing(allow).
+		MutateDataBeforeFillUsing(func(_ *filament.Context, data map[string]any) (map[string]any, error) {
+			if fmt.Sprint(data["position"]) == "2" {
+				data["position"] = 12
+			}
+
+			return data, nil
+		})
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {
+		return &article, nil
+	})).Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(allow)).Schema([]filament.Component{
+		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").RelationshipPersistence(notes).
+			Schema([]filament.Component{forms.NewTextInput("body").BelowContent(func(ctx *filament.Context) ([]filament.Component, error) {
+				if ctx.String("body") == "" {
+					return nil, nil
+				}
+
+				return []filament.Component{
+					forms.NewTextInput("position").Integer(),
+					schemas.NewSection("Annotation").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").Schema([]filament.Component{forms.NewTextInput("content")}),
+				}, nil
+			})}).
+			AboveContent([]filament.Component{forms.NewTextInput("title")}).
+			BelowContent(func(*filament.Context) ([]filament.Component, error) {
+				return []filament.Component{forms.NewTextInput("subtitle")}, nil
+			}),
+	}))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	note := persistedNote{Body: "Note", Position: 2}
+	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+		t.Fatal(err)
+	}
+	annotation := persistedAnnotation{Content: "Original annotation"}
+	if err := model.CreateRelated(client.Context(), &note, "annotation", &annotation); err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{
+		"title": "Original", "subtitle": "Summary", "notes": []string{"0"},
+		"notes.0._record": note.ID, "notes.0.body": "Note", "notes.0.position": 12, "notes.0.annotation.content": "Original annotation",
+	}
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", state)
+	state["title"], state["subtitle"], state["notes.0.position"] = "Changed", "New summary", 3
+	state["notes.0.annotation.content"] = "Updated annotation"
+	assertSubmitted(t, submit(client, state))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Changed", "subtitle": "New summary", "owner": "Editor"}).
+		AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Note", "position": 3}).
+		AssertDatabaseHas("persisted_annotations", db.Values{"note_id": note.ID, "content": "Updated annotation"})
+	assertSubmitted(t, submit(client, map[string]any{"title": "Changed", "subtitle": "New summary", "notes": []string{}}))
+	client.AssertDatabaseCount("persisted_notes", 0).AssertDatabaseCount("persisted_annotations", 0)
+}
+
 func TestPersistenceLoadsFixedHiddenSlotsWithoutResolvingDynamicSlotsAcrossRelationships(t *testing.T) {
 	var selected int64
 	witnesses := 0

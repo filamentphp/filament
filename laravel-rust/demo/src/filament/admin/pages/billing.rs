@@ -1,9 +1,16 @@
+use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, TextInput};
 use filament::infolists::TextEntry;
-use filament::schemas::{Section, Text};
-use filament::{HtmlString, Page, Schema};
+use filament::schemas::{Method, Modal, Section, Text};
+use filament::{Color, Context, Heroicon, HtmlString, Page, Schema};
+use serde::Deserialize;
 use serde_json::{Value, json};
+
+#[derive(Deserialize)]
+struct Recipient {
+    email: String,
+}
 
 pub fn page() -> Page {
     let invoices = Schema::new([
@@ -47,6 +54,32 @@ pub fn page() -> Page {
         "services": ["Hosting", "Support", "Storage"],
     }));
 
+    let edit_recipient = Action::new("editRecipient")
+        .icon(Heroicon::Pencil)
+        .modal(
+            Modal::new()
+                .heading("Edit recipient")
+                .lazy(false)
+                .submit_action_label("Apply"),
+        )
+        .fill_form([("email", state("email"))])
+        .schema([TextInput::new("email")
+            .label("Recipient email")
+            .email()
+            .required(true)])
+        .action(Method::write(
+            |context: Context, data: Recipient| async move {
+                context.set("email", data.email);
+                Ok(())
+            },
+        ));
+    let help = Action::new("help")
+        .label("Who gets invoices?")
+        .modal(Modal::new().heading("Invoice delivery").lazy(false))
+        .schema([Text::new(
+            "Only the billing email receives invoices. Changing it does not change your sign-in email.",
+        )]);
+
     Page::new("billing").title("Billing").content((
         Form::new("billing")
             .submit_action_label("Save billing details")
@@ -66,6 +99,7 @@ pub fn page() -> Page {
             })
             .schema([Section::new("Subscription")
                 .key("subscription")
+                .id("subscription")
                 .description("Manage your plan and invoice details.")
                 .after_header([Text::new(when(
                     state("../plan").is("annual"),
@@ -76,15 +110,35 @@ pub fn page() -> Page {
                 .visible(state("../plan").is_in(["monthly", "annual"]))])
                 .schema((
                     Select::new("plan")
+                        .id("billing-plan")
                         .options([("monthly", "Monthly"), ("annual", "Annual")])
+                        .prefix_icon(Heroicon::OutlinedCalendarDays)
+                        .inline_prefix(true)
                         .required(true),
                     TextInput::new("company")
                         .label("Company name")
+                        .hint("Legal name")
+                        .hint_icon(Heroicon::OutlinedInformationCircle)
+                        .hint_icon_tooltip("Use the name on your tax records.")
                         .required(true),
                     TextInput::new("email")
+                        .id("billing-email")
                         .label("Billing email")
                         .email()
-                        .required(true),
+                        .required(true)
+                        .prefix_icon(Heroicon::OutlinedEnvelope)
+                        .inline_prefix(true)
+                        .prefix_icon_color(Color::Primary)
+                        .suffix_action(edit_recipient)
+                        .hint_action(help)
+                        .extra_attributes([("data-contact", "billing")])
+                        .extra_field_wrapper_attributes([("data-field", "recipient")])
+                        .extra_input_attributes([("aria-describedby", "invoice-note")])
+                        .helper_text("Use an address your accounts team can access.")
+                        .below_content(Schema::between([
+                            Text::new("Invoices arrive by email.").id("invoice-note"),
+                            Text::new("Annual billing").visible(state("plan").is("annual")),
+                        ])),
                 ))
                 .footer([Text::new(HtmlString::new(
                     r#"<strong>Prices exclude tax.</strong> Check your <a href="/admin/contact">contact details</a> before ordering."#,

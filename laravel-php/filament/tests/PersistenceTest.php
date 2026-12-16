@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\FileUpload;
@@ -188,6 +189,45 @@ it('loads and persists fields in root and related section slots', function (): v
     expect($metadata->fresh()->summary)->toBe('Changed summary');
 });
 
+it('resolves slot actions against the loaded record after mapping its fields', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('title')
+            ->hintAction(Action::make('inspect')->hidden(static fn (?string $state): bool => $state === null))
+            ->suffixAction(ActionGroup::make('tools')->actions(static fn (?string $state): array => [
+                Action::make('edit')->label('Edit ' . $state),
+            ])),
+    ]));
+
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonFragment(['label' => 'Edit Original']);
+});
+
+it('loads and saves repeater wrapper fields on the owning record, not on its rows', function (): void {
+    $post = PersistedPost::create(['title' => 'Original', 'subtitle' => 'Summary', 'notes' => [['body' => 'Note']]]);
+    $comment = $post->comments()->create(['body' => 'Comment']);
+    $mapping = postMapping()->mutateDataBeforeFillUsing(static fn (array $data): array => [
+        ...$data, 'title' => strtoupper($data['title']), 'subtitle' => strtoupper($data['subtitle']),
+    ]);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence($mapping)->schema([
+        Repeater::make('notes')->schema([TextInput::make('body')])->aboveContent(TextInput::make('title')),
+        Section::make('Details')->subject(['showSummary' => true])->schema([
+            Repeater::make('comments')->relationship()->schema([TextInput::make('body')])
+                ->belowContent(static fn (array $subject): ?TextInput => $subject['showSummary'] ? TextInput::make('subtitle') : null),
+        ]),
+    ]));
+
+    $state = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($state)->toMatchArray(['title' => 'ORIGINAL', 'subtitle' => 'SUMMARY']);
+    $this->postJson('/admin/persistence', [
+        'component' => 'form', 'method' => 'submit', 'state' => [...$state, 'title' => 'Changed', 'subtitle' => 'New summary'],
+    ])->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->fresh()->title)->toBe('Changed')
+        ->and($post->fresh()->subtitle)->toBe('New summary')
+        ->and($post->fresh()->notes)->toBe([['body' => 'Note']])
+        ->and($comment->fresh()->body)->toBe('Comment');
+});
+
 it('loads fixed hidden slot fields without resolving hidden dynamic slots across relationships', function (): void {
     $post = PersistedPost::create(['title' => 'Trusted title']);
     $metadata = $post->metadata()->create(['summary' => 'Trusted summary']);
@@ -195,6 +235,7 @@ it('loads fixed hidden slot fields without resolving hidden dynamic slots across
     $witnesses = 0;
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())
         ->persistence(postMapping())->schema([
+            TextInput::make('owner')->hidden()->belowContent($dynamic),
             Section::make('Billing')->key('billing')->hidden()
                 ->afterHeader([TextInput::make('headline')->attribute('title')->submittedWhenHidden()])
                 ->footer($dynamic)
@@ -1818,13 +1859,13 @@ it('reconstructs omitted rows from transformed attributes and defaults before au
         Repeater::make('comments')->relationship('comments', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema(static function (Context $context) use ($native, $replies): array {
             expect($context->getSubjectType())->toBe(PersistedComment::class);
             expect($context->getItemKey())->not->toBeNull();
+            $threaded = $context->getItemIndex() === 1 && $context->getString('kind') === 'threaded';
 
             return [
-                TextInput::make('body'),
+                TextInput::make('body')->belowContent(static fn (?string $state, ?PersistedComment $subject): ?Repeater => $threaded && $state === $subject?->body
+                    ? Repeater::make('replies')->relationship('replies', persistence: $replies)->schema([TextInput::make('body')])
+                    : null),
                 TextInput::make('kind')->attribute($native ? 'body' : null)->default('THREADED')->fillUsing(static fn (string $state): string => strtolower($state))->submitted(false),
-                ...($context->getItemIndex() === 1 && $context->getString('kind') === 'threaded' ? [
-                    Repeater::make('replies')->relationship('replies', persistence: $replies)->schema([TextInput::make('body')]),
-                ] : []),
             ];
         }),
     ]));

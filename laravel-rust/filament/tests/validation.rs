@@ -674,6 +674,35 @@ async fn validated_false_skips_validation_of_a_field_left_out_of_the_submission(
 }
 
 #[laravel::test]
+async fn scalar_fields_exclude_their_slot_fields_even_at_sibling_paths() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted.form().schema([
+            TextInput::new("locked")
+                .disabled(true)
+                .after_label(TextInput::new("code").submitted_when_disabled(true)),
+            TextInput::new("hidden")
+                .hidden(true)
+                .above_content(TextInput::new("secret").submitted_when_hidden(true)),
+            TextInput::new("skipped")
+                .submitted(false)
+                .validated(false)
+                .below_content(TextInput::new("required").required(true)),
+            TextInput::new("name"),
+        ]),
+    );
+
+    app.post(METHODS)
+        .json(common::submit(json!({
+            "locked": "", "code": "123", "hidden": "", "secret": "private",
+            "skipped": "", "required": "", "name": "Ada"
+        })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({"name": "Ada"})));
+}
+
+#[laravel::test]
 async fn an_empty_validation_message_keeps_the_default() {
     for (label, message, expected) in [
         ("Role", "", "The selected role is invalid."),

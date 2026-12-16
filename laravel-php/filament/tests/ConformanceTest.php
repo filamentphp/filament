@@ -517,6 +517,7 @@ class ConformanceFixture
             static::dynamicItemsPage(),
             static::repeaterSimplePage(),
             static::sectionSlotsPage(),
+            static::fieldSlotsPage(),
             Page::make('section-labels')->content([static::recordingForm('labels', [
                 TextInput::make('mode'),
                 Section::make('Absent')->key('absent')
@@ -580,6 +581,8 @@ class ConformanceFixture
         return Page::make('field-wrapper')->content([
             Form::make('wrapper')->schema(Schema::make()->inlineLabel()->components([
                 TextInput::make('name')
+                    ->id(static fn (Get $get): string => 'name-' . $get('status'))
+                    ->extraInputAttributes(['id' => 'replaced', 'aria-describedby' => 'note'])
                     ->hint('Max 20')
                     ->hintIcon(Heroicon::OutlinedInformationCircle, 'Shown publicly')
                     ->hintColor('danger')
@@ -594,7 +597,7 @@ class ConformanceFixture
                     ->extraAttributes(['class' => 'two', 'data-on' => true], merge: true)
                     ->extraFieldWrapperAttributes(['data-wrapper' => 'name'])
                     ->aboveLabel('Above')
-                    ->belowContent([Text::make('Below'), 'More', Action::make('suggest')])
+                    ->belowContent(Schema::between([Text::make('Below'), 'More', Action::make('suggest')]))
                     ->afterLabel('Removed')
                     ->afterLabel(null)
                     ->belowErrorMessage(static fn (Get $get): string => 'Status: ' . $get('status')),
@@ -602,13 +605,15 @@ class ConformanceFixture
                     ->prefixAction(Action::make('inspect')->icon(Heroicon::OutlinedInformationCircle))
                     ->prefixActions([static fn (Get $get): Action => Action::make('check')->label('Check ' . $get('status'))->icon(Heroicon::CheckCircle)], isInline: true)
                     ->suffixAction(Action::make('reset')->icon(Heroicon::ArrowPath)->action(static fn (): string => 'Reset')),
-                Select::make('category')->suffixActions([Action::make('add')->icon(Heroicon::Plus)]),
+                Select::make('category')->id('choice')
+                    ->suffixActions([Action::make('add')->icon(Heroicon::Plus)])
+                    ->suffixAction(ActionGroup::make('options')->actions([Action::make('manage')])),
             ])),
-            Section::make('Details')->extraAttributes(['data-section' => 'details'])
+            Section::make('Details')->id('details')->extraAttributes(['data-section' => 'details'])
                 ->aboveContent([Action::make('expand'), ActionGroup::make('tools')->actions([Action::make('export')])])
                 ->footer([Action::make('save')])->schema([
-                    Text::make('Note')->extraAttributes(['data-text' => 'note']),
-                    UnorderedList::make()->extraAttributes(['data-list' => 'terms'])->schema([Text::make('Terms')]),
+                    Text::make('Note')->id('note')->extraAttributes(['data-text' => 'note']),
+                    UnorderedList::make()->id('removed')->id(null)->extraAttributes(['data-list' => 'terms'])->schema([Text::make('Terms')]),
                 ]),
         ]);
     }
@@ -2132,6 +2137,34 @@ class ConformanceFixture
                 ->trigger(Button::make()->hiddenLabel()->size(Size::Large)->iconSize(IconSize::Small)->iconPosition(IconPosition::After)->labeledFrom('xl')->badge('5')->badgeColor('success'))
                 ->url('/admin/filters', shouldOpenInNewTab: true)->failureRedirectUrl('/admin/failed'),
         ]);
+    }
+
+    protected static function fieldSlotsPage(): Page
+    {
+        return Page::make('field-slots')->content([static::recordingForm('slots', [
+            Repeater::make('members')->schema([
+                TextInput::make('name')
+                    ->fillUsing(static fn (string $state): string => strtoupper($state))
+                    ->afterStateUpdated(static fn (Get $get, Set $set, ?string $old, string $state) => $set('log', $get('log') . "name:{$old}:{$state};"))
+                    ->belowContent(static fn (?string $state): array => [
+                        Text::make("Name: {$state}")->key('preview')->methods([
+                            'peek' => Method::make(static fn (Context $context, Get $get): array => [$context->getParentRepeaterItemKey(), $context->getParentRepeaterItemIndex(), $get('alias')]),
+                        ]),
+                        TextInput::make('alias')->default(static fn (Get $get): string => $get('name') . '!')->required()->live()
+                            ->helperText(static fn (Get $get, string $state): string => $get('name') . '/' . $state)
+                            ->afterStateUpdated(static fn (Get $get, Set $set, ?string $old, string $state) => $set('log', $get('log') . "alias:{$old}:{$state};")),
+                        Action::make('copy')->action(static function (Context $context, string $state, Get $get, Set $set): array {
+                            $set('alias', $state);
+
+                            return [$context->getItemKey(), $context->getItemIndex(), $get('alias')];
+                        }),
+                    ]),
+                TextInput::make('log')->submitted(false),
+            ]),
+            TextInput::make('secret')->hidden()
+                ->belowContent(static fn (): never => throw new RuntimeException('Hidden slot evaluated'))
+                ->afterLabel(Action::make('show')->action(static fn (): string => 'Hidden')),
+        ])->fillUsing(static fn (): array => ['members' => ['first' => ['name' => 'Ada']]])]);
     }
 
     protected static function sectionSlotsPage(): Page

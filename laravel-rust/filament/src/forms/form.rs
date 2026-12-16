@@ -20,7 +20,7 @@ use super::{
     AfterStateUpdated, CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys,
     join, relative, set_path,
 };
-use crate::context::{FilledState, ItemStateResolver};
+use crate::context::{FilledState, ItemStateResolver, PersistenceMode};
 use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
@@ -77,6 +77,7 @@ pub struct Form {
     persistence: Option<PersistentForm>,
     pub(crate) hidden: Prop<bool>,
     pub(crate) disabled: Prop<bool>,
+    pub(crate) id: Option<Box<Prop<String>>>,
     extra_attributes: Vec<Prop<BTreeMap<String, Value>>>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
 }
@@ -101,6 +102,7 @@ impl Form {
             persistence: None,
             hidden: Prop::fixed(false),
             disabled: Prop::fixed(false),
+            id: None,
             extra_attributes: Vec::new(),
             after_state_updated: None,
         }
@@ -110,6 +112,20 @@ impl Form {
     #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = key.into();
+        self
+    }
+
+    /// Sets the form element's HTML ID to text or a closure's result, without changing the key.
+    #[must_use]
+    pub fn id(mut self, id: impl Into<Prop<String>>) -> Self {
+        self.id = Some(Box::new(id.into()));
+        self
+    }
+
+    /// Clears the HTML ID set by `id()`.
+    #[must_use]
+    pub fn without_id(mut self) -> Self {
+        self.id = None;
         self
     }
 
@@ -243,7 +259,7 @@ impl Form {
                 ));
             }
             (persistence.authorize_read)(bound.clone()).await?;
-            bound.persistent = true;
+            bound.persistence = PersistenceMode::Bound;
             return Ok(bound);
         }
 
@@ -474,7 +490,8 @@ impl Form {
                 non_empty(self.submit_action_label.resolve(&root).await?).into(),
             ),
         ]);
-        let attributes = attributes(&self.extra_attributes, &root, &state).await?;
+        let attributes =
+            attributes(&self.extra_attributes, self.id.as_deref(), &root, &state).await?;
         if !attributes.is_empty() {
             props.insert("extraAttributes".to_owned(), Value::Object(attributes));
         }
@@ -597,9 +614,9 @@ impl Form {
         let should_validate = only.is_none_or(|(_, validate)| validate);
         let mut invalid = SubmissionErrors::default();
         let mut values = Map::new();
-        let mut left_out = Vec::new();
-        let mut skipped = Vec::new();
-        let mut unvalidated = Vec::new();
+        let mut left_out = HashSet::new();
+        let mut skipped = HashSet::new();
+        let mut unvalidated = HashSet::new();
         let mut repeaters = Vec::new();
         let mut scalars = Vec::new();
         let mut submitted = HashSet::new();
@@ -617,10 +634,10 @@ impl Form {
                 continue;
             }
 
-            // The fields inside a hidden or disabled repeater that isn't submitted aren't
-            // either, even when they opt in, since it doesn't submit their items.
+            // Exclusion applies to both items and slots, even when a slot field
+            // has a sibling state path and opts in to submitting.
             let ancestors = tree.ancestors(index);
-            if skipped.iter().any(|outer| ancestors.contains(outer)) {
+            if ancestors.iter().any(|outer| skipped.contains(outer)) {
                 continue;
             }
 
@@ -630,7 +647,7 @@ impl Form {
                 && field.base().has_relationship()
                 && !input.get(path).is_some_and(Value::is_array)
             {
-                skipped.push(index);
+                skipped.insert(index);
                 continue;
             }
 
@@ -639,10 +656,7 @@ impl Form {
             if (resolved.disabled || resolved.hidden)
                 && !submitted_anyway(&tree, index, resolved, context, state).await?
             {
-                if field.item_schema().is_some() {
-                    skipped.push(index);
-                }
-
+                skipped.insert(index);
                 continue;
             }
 
@@ -650,18 +664,16 @@ impl Form {
             let at = tree.at(&context.with_state(state.snapshot()), index);
             let value = state.get(path);
 
-            // The fields inside a repeater that isn't submitted aren't either.
-            let outer_left_out = left_out.iter().any(|outer| ancestors.contains(outer));
+            // An excluded field can still validate its descendants.
+            let outer_left_out = ancestors.iter().any(|outer| left_out.contains(outer));
             let is_submitted = !outer_left_out && field.is_submitted(&at, state).await?;
 
-            // A field left out of the submission may skip validation, with the fields inside
-            // its items.
             let validated = should_validate
-                && !unvalidated.iter().any(|outer| ancestors.contains(outer))
+                && !ancestors.iter().any(|outer| unvalidated.contains(outer))
                 && (is_submitted || field.is_validated(&at, state).await?);
 
-            if !validated && field.item_schema().is_some() {
-                unvalidated.push(index);
+            if !validated {
+                unvalidated.insert(index);
             }
 
             // A protected server value normally needs no validation, unless the field needs
@@ -693,7 +705,7 @@ impl Form {
             }
 
             if !is_submitted {
-                left_out.push(index);
+                left_out.insert(index);
                 continue;
             }
 
@@ -1291,7 +1303,7 @@ impl Form {
         // A field changed more than once counts in the place of its last change.
         let form_hooked = self.after_state_updated.is_some();
         let updated = last_changes(tree, updated, form_hooked)?;
-        self.run_hooks(&called, key, &updated, old).await?;
+        let direct = self.run_hooks(&called, key, &updated, old).await?;
         let mut bubbling: Vec<Changed> = updated.iter().cloned().map(Changed::Path).collect();
         let mut render = Render::after(tree, &updated, &called, form_hooked).await?;
         let mut ran_form = false;
@@ -1306,6 +1318,7 @@ impl Form {
                         &called,
                         key,
                         &bubbling,
+                        &direct,
                         Some(&write.component),
                         &mut ran_form,
                     )
@@ -1402,7 +1415,7 @@ impl Form {
         }
 
         if !bubbling.is_empty() {
-            self.run_bubbled(&called, key, &bubbling, None, &mut ran_form)
+            self.run_bubbled(&called, key, &bubbling, &direct, None, &mut ran_form)
                 .await?;
         }
 

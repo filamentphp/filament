@@ -1,9 +1,11 @@
 import {
+    createContext,
     createRef,
     type CSSProperties,
     Fragment,
     type ReactNode,
     useContext,
+    useId,
     useMemo,
 } from 'react'
 
@@ -29,7 +31,7 @@ import { FileUpload } from './file-upload'
 import { Form, FormContext } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
-import { withInputAttributes } from './input-attributes'
+import { withAttributes } from './input-attributes'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
@@ -88,7 +90,7 @@ registerBuiltIns({
             _props: SchemaComponentProps['repeatable-item'],
             { children, schema }: ComponentRendererContext,
         ) => <RepeatableItem schema={schema}>{children}</RepeatableItem>,
-        { hideWhenEmpty: true },
+        { hideWhenEmpty: true, scopesIds: true },
     ),
     'unordered-list': Object.assign(
         (
@@ -149,7 +151,13 @@ registerBuiltIns({
         )) satisfies ComponentRenderer<SchemaComponentProps['select']>,
         { convertValue: convertSelectValue },
     ),
-    'collection-item': (_props, { children }) => children,
+    'collection-item': Object.assign(
+        (
+            _props: SchemaComponentProps['collection-item'],
+            { children }: ComponentRendererContext,
+        ) => children,
+        { scopesIds: true },
+    ),
     repeater: Object.assign(
         ((props, { children, schema, key, slots }) => (
             <RepeaterField
@@ -169,7 +177,7 @@ registerBuiltIns({
                 {children}
             </RepeaterItem>
         )) satisfies ComponentRenderer<SchemaComponentProps['repeater-item']>,
-        { preserveEmptySlots: true },
+        { preserveEmptySlots: true, scopesIds: true },
     ),
 })
 
@@ -177,6 +185,79 @@ const noValues: Record<string, FormValue> = {}
 const noSurfaces: Record<string, ModalSurfaceDefinition> = {}
 
 type Node = Exclude<SchemaComponent, { hidden: true }>
+
+const IdScope = createContext(new Map<string, string>())
+const targets = [
+    'extraAttributes',
+    'extraFieldWrapperAttributes',
+    'extraInputAttributes',
+    'extraEntryWrapperAttributes',
+    'extraDropdownAttributes',
+] as const
+
+function ItemIds({
+    schema,
+    children,
+}: {
+    schema?: SchemaComponent[]
+    children: ReactNode
+}) {
+    const parent = useContext(IdScope)
+    const suffix = useId()
+    const ids = useMemo(() => {
+        const local = new Map(parent)
+        function collect(nodes: SchemaComponent[]) {
+            for (const node of nodes) {
+                if (node.hidden || components.get(node.type)?.scopesIds)
+                    continue
+                const props = node.props as Partial<
+                    Record<(typeof targets)[number], ExtraAttributes>
+                >
+                for (const target of targets) {
+                    const id = props[target]?.id
+                    if (typeof id === 'string' && id)
+                        local.set(id, `${id}-${suffix}`)
+                }
+                if (node.schema) collect(node.schema)
+            }
+        }
+        if (schema) collect(schema)
+        return local
+    }, [schema, parent, suffix])
+
+    return <IdScope.Provider value={ids}>{children}</IdScope.Provider>
+}
+
+function scopeIds(props: object, ids: Map<string, string>) {
+    if (!ids.size) return props
+
+    const scoped = { ...props } as Partial<
+        Record<(typeof targets)[number], ExtraAttributes>
+    >
+    for (const target of targets) {
+        const attributes = scoped[target]
+        if (!attributes) continue
+        const local = { ...attributes }
+        for (const name of [
+            'id',
+            'for',
+            'aria-describedby',
+            'aria-labelledby',
+            'aria-controls',
+            'aria-details',
+            'aria-errormessage',
+            'aria-owns',
+            'aria-flowto',
+            'aria-activedescendant',
+        ]) {
+            const value = attributes[name]
+            if (typeof value === 'string')
+                local[name] = value.replace(/\S+/g, (id) => ids.get(id) ?? id)
+        }
+        scoped[target] = local
+    }
+    return scoped
+}
 
 // Only mark the new body and slot arrays we pass to layout renderers. A nested
 // `Schema` can then skip the scan without caching any application-owned schema.
@@ -323,6 +404,7 @@ export function Schema({
 }) {
     const values = useContext(FormContext)?.shownValues ?? noValues
     const isVisible = useSchemaVisibility()
+    const ids = useContext(IdScope)
     const targets = useContext(FormTargetsContext)
     const scope = useContext(OperationScopeContext)
     const Root = list ?? 'div'
@@ -362,7 +444,7 @@ export function Schema({
                 }
             }
 
-            const content = render(props, {
+            const content = render(scopeIds(props, ids), {
                 children: (render.hideWhenEmpty || body.some(isVisible)) && (
                     <Schema schema={body} layout={component.schemaLayout} />
                 ),
@@ -392,8 +474,13 @@ export function Schema({
                     {content}
                 </SurfaceOwner>
             )
+            const scoped = render.scopesIds ? (
+                <ItemIds schema={component.schema}>{owned}</ItemIds>
+            ) : (
+                owned
+            )
             if (unwrapped) {
-                return <Fragment key={key}>{owned}</Fragment>
+                return <Fragment key={key}>{scoped}</Fragment>
             }
 
             return (
@@ -406,7 +493,7 @@ export function Schema({
                         gridStyle(layout?.columns, component.columnSpan)
                     }
                 >
-                    {owned}
+                    {scoped}
                 </Item>
             )
         },
@@ -443,13 +530,16 @@ export function Schema({
                             definitions={node.surfaces ?? noSurfaces}
                             anchor={anchor}
                         >
-                            {render?.(componentProps(node, values), {
-                                children: null,
-                                schema: [],
-                                key: node.key ?? '',
-                                slots: {},
-                                surfaces: node.surfaces,
-                            })}
+                            {render?.(
+                                scopeIds(componentProps(node, values), ids),
+                                {
+                                    children: null,
+                                    schema: [],
+                                    key: node.key ?? '',
+                                    slots: {},
+                                    surfaces: node.surfaces,
+                                },
+                            )}
                         </SurfaceOwner>
                     </OperationScopeContext.Provider>
                 )
@@ -458,9 +548,10 @@ export function Schema({
                 ? rendered
                 : rendered.some(Boolean) && (
                       <Root
-                          {...withInputAttributes(attributes, {
+                          {...withAttributes(attributes, {
                               className: `fi-sc${className ? ` ${className}` : ''}`,
                               'data-gap': layout?.gap,
+                              'data-alignment': layout?.alignment,
                               'data-columns': layout?.columns && '',
                               style:
                                   layout?.columns && gridStyle(layout.columns),

@@ -428,6 +428,8 @@ pub(crate) const LIVE_EXPRESSION_PROBLEM: &str =
 #[non_exhaustive]
 pub struct FieldWrapper {
     #[doc(hidden)]
+    pub id: Option<Prop<String>>,
+    #[doc(hidden)]
     pub extra_attributes: Vec<Prop<BTreeMap<String, Value>>>,
     #[doc(hidden)]
     pub extra_field_wrapper_attributes: Vec<Prop<BTreeMap<String, Value>>>,
@@ -452,6 +454,7 @@ pub struct FieldWrapper {
 impl Default for FieldWrapper {
     fn default() -> Self {
         Self {
+            id: None,
             extra_attributes: Vec::new(),
             extra_field_wrapper_attributes: Vec::new(),
             hint: Hint::default(),
@@ -564,15 +567,20 @@ impl FieldBase {
         context: &Context,
         state: &FormState,
     ) -> laravel::Result<Props> {
-        for (name, registrations) in [
-            ("extraInputAttributes", &self.extra_input_attributes),
-            ("extraAttributes", &self.wrapper.extra_attributes),
+        for (name, registrations, id) in [
+            (
+                "extraInputAttributes",
+                &self.extra_input_attributes,
+                self.wrapper.id.as_ref(),
+            ),
+            ("extraAttributes", &self.wrapper.extra_attributes, None),
             (
                 "extraFieldWrapperAttributes",
                 &self.wrapper.extra_field_wrapper_attributes,
+                None,
             ),
         ] {
-            let attributes = attributes(registrations, context, state).await?;
+            let attributes = attributes(registrations, id, context, state).await?;
             if !attributes.is_empty() {
                 shared = shared.insert(name, attributes);
             }
@@ -612,7 +620,7 @@ impl FieldBase {
 
     /// The `slot` components the field shows around its label and content, in the field's
     /// container: its content slots, then its hint actions.
-    pub(crate) fn wrapper_slots(&self) -> Vec<Component> {
+    pub(crate) fn wrapper_slots(&self, static_only: bool) -> Vec<Component> {
         let mut slots: Vec<Component> = self
             .wrapper
             .content_slots
@@ -620,14 +628,20 @@ impl FieldBase {
             .map(|(_, slot)| slot.clone())
             .collect();
 
-        for (name, actions) in &self.wrapper.affix_actions {
+        for (name, actions) in self
+            .wrapper
+            .affix_actions
+            .iter()
+            .map(|(name, actions)| (*name, actions))
+            .chain([("hintActions", &self.wrapper.hint.actions)])
+        {
             slots.extend(crate::schemas::actions_slot(
                 name,
                 format!("@{name}"),
                 actions,
+                static_only,
             ));
         }
-        slots.extend(self.wrapper.hint.actions_slot("@hintActions".to_owned()));
 
         slots
     }

@@ -5,6 +5,7 @@ mod common;
 use std::future::Ready;
 use std::time::Duration;
 
+use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
 use filament::infolists::TextEntry;
@@ -125,6 +126,28 @@ async fn partial_render_targets_inside_dynamic_items_are_deferred_without_runnin
             )),
         ])])])
         .create()
+        .boot()
+        .await
+        .expect("dynamic targets are checked at runtime");
+    }
+}
+
+#[laravel::test]
+async fn dynamic_affix_targets_are_deferred_even_alongside_fixed_actions() {
+    let email = TextInput::new("email").suffix_action(|_: Context| async {
+        Err::<Action, _>(laravel::Error::msg("actions must not run at startup"))
+    });
+    for field in [email.clone(), email.suffix_action(Action::new("edit"))] {
+        common::form_app(
+            Form::new("settings").schema([
+                TextInput::new("trigger")
+                    .live(true)
+                    .partially_render_components_after_state_updated([
+                        "email.@suffixActions.inspect",
+                    ]),
+                field,
+            ]),
+        )
         .boot()
         .await
         .expect("dynamic targets are checked at runtime");

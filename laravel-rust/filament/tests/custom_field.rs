@@ -13,7 +13,7 @@ use filament::forms::{
 };
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
-use filament::schemas::Method;
+use filament::schemas::{CustomComponent, Method, Text};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
@@ -196,6 +196,79 @@ async fn a_custom_field_renders_with_every_fields_props_and_its_own() {
         .assert_ok()
         .assert_json_path("schema.3.columnSpan", json!({ "default": "full" }))
         .assert_json_path("schema.1.props.stars", 10);
+}
+
+#[laravel::test]
+async fn custom_fields_and_components_replace_and_clear_ids_without_changing_keys() {
+    let app = common::form_app(
+        Form::new("settings")
+            .id("removed")
+            .without_id()
+            .id("ratings")
+            .schema((
+                Rating::new("score")
+                    .id(|_: Context| async {
+                        Err::<String, _>(laravel::Error::msg("replaced id ran"))
+                    })
+                    .id("<ra>\0\x1f ti\tng\"'`\x7f-é")
+                    .extra_input_attributes([("id", "overridden")])
+                    .extra_attributes([("id", "outer")]),
+                Rating::new("bonus")
+                    .extra_input_attributes([("id", "fallback")])
+                    .id("removed")
+                    .without_id(),
+                CustomComponent::new("note", ())
+                    .id("old")
+                    .id(|_: Context| async { Ok("<new>".to_owned()) }),
+                TextEntry::new("summary").id(" \t<>"),
+            )),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.extraAttributes.id", "ratings")
+        .equals("page.schema.0.schema.0.key", "settings.score")
+        .equals("page.schema.0.schema.0.props.name", "score")
+        .equals(
+            "page.schema.0.schema.0.props.extraInputAttributes.id",
+            "rating-é",
+        )
+        .equals("page.schema.0.schema.0.props.extraAttributes.id", "outer")
+        .equals(
+            "page.schema.0.schema.1.props.extraInputAttributes.id",
+            "fallback",
+        )
+        .equals("page.schema.0.schema.2.props.extraAttributes.id", "new")
+        .missing("page.schema.0.schema.3.props.extraAttributes");
+}
+
+#[laravel::test]
+async fn slot_alignment_accepts_fixed_content_and_preserves_layout_in_a_callback() {
+    let app = common::form_app(
+        Form::new("settings").schema([Rating::new("score")
+            .above_label(Schema::start("Stars"))
+            .before_content(Schema::center(Text::new("Your score")))
+            .below_content(|_: Context| async {
+                Ok(Schema::end(Schema::start(["One", "Two"]).columns(2)))
+            })]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.schema.0.schemaLayout.alignment",
+            "start",
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.1.schemaLayout.alignment",
+            "center",
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.2.schemaLayout",
+            json!({"alignment":"end", "columns":{"lg":2}}),
+        );
 }
 
 #[laravel::test]

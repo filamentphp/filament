@@ -83,6 +83,7 @@ export type Responsive<Value> = Partial<
 export interface SchemaLayout {
     columns?: Responsive<ColumnCount>
     gap?: 'compact' | 'none'
+    alignment?: 'start' | 'center' | 'end' | 'between'
 }
 
 export type ColumnSpan = Responsive<ColumnCount | 'full'>
@@ -745,7 +746,7 @@ export interface FieldProps extends HintProps {
     /**
      * HTML attributes for the field's input element, by attribute name, sent
      * only when there are some. `true` adds an attribute without a value. The
-     * field's own attributes win, except `class`, which joins them, and event
+     * field's own attributes win, except `class` and `aria-describedby`, which join, and event
      * handler attributes are ignored.
      */
     extraInputAttributes?: ExtraAttributes

@@ -24,6 +24,14 @@ impl fmt::Display for ActionStop {
 
 impl std::error::Error for ActionStop {}
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PersistenceMode {
+    None,
+    Bound,
+    #[cfg(feature = "database")]
+    Loading,
+}
+
 #[derive(Debug)]
 pub(crate) struct SavedForm {
     pub(crate) key: String,
@@ -136,7 +144,7 @@ pub struct Context {
     /// The form's filled values, which uploads trust as existing files.
     pub(crate) filled: Option<FilledState>,
     pub(crate) subject: Option<Arc<Scope>>,
-    pub(crate) persistent: bool,
+    pub(crate) persistence: PersistenceMode,
     pub(crate) item_scopes: Arc<HashMap<String, ItemScope>>,
     pub(crate) replacement: Option<Replacement>,
     pub(crate) action_replacement: Option<Arc<Mutex<Option<Value>>>>,
@@ -184,7 +192,7 @@ impl Context {
             form_uploads: None,
             filled: None,
             subject: None,
-            persistent: false,
+            persistence: PersistenceMode::None,
             item_scopes: Arc::default(),
             replacement: None,
             action_replacement: None,

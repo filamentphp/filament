@@ -204,6 +204,61 @@ async fn increment(context: Context) -> laravel::Result<()> {
 }
 
 #[laravel::test]
+async fn a_slot_edit_bubbles_to_an_owner_skipped_until_a_later_hook_enabled_it() {
+    let app = common::form_app(
+        Submitted::default().form().schema([
+            TextInput::new("name")
+                .disabled(|context: Context| async move { Ok(context.get("enabled") != "yes") })
+                .after_state_updated(increment)
+                .below_content(TextInput::new("alias")),
+            TextInput::new("unlock").after_state_updated(|context: Context| async move {
+                context.set("enabled", "yes");
+                Ok(())
+            }),
+            TextInput::new("enabled"),
+            TextInput::new("count"),
+        ]),
+    );
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings", "method": "afterStateUpdated",
+            "state": {"name": "Ada", "unlock": "1", "enabled": "no", "alias": "A", "count": "0"},
+            "updated": ["name", "unlock", "alias"]
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("state.count", "1");
+}
+
+#[laravel::test]
+async fn a_slot_edit_does_not_repeat_the_direct_hook_after_its_owner_moves() {
+    let app = common::form_app(Submitted::default().form().schema((
+        TextInput::new("count"),
+        Section::new("Profile").schema(|context: Context| async move {
+            let mut fields = Vec::new();
+            if count(&context) > 0 {
+                fields.push(Component::from(TextInput::new("title")));
+            }
+            fields.push(Component::from(
+                TextInput::new("name")
+                    .after_state_updated(increment)
+                    .below_content(TextInput::new("alias")),
+            ));
+            Ok(fields)
+        }),
+    )));
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings", "method": "afterStateUpdated",
+            "state": {"name": "Ada", "alias": "A", "count": "0"},
+            "updated": ["name", "alias"]
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("state.count", "1");
+}
+
+#[laravel::test]
 async fn a_bubbled_hook_runs_once_when_hooks_move_its_component() {
     let runs = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&runs);

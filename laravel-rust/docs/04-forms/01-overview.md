@@ -189,7 +189,7 @@ TextInput::new("password")
     .hint_color(Color::Warning)
 ```
 
-You may add [actions](../actions/overview) to the hint using the `hint_action()` method. Each call adds another action, and `hint_actions()` adds several:
+The tooltip appears when you hover over the icon or focus it with the keyboard. You may also add [actions](../actions/overview) or action groups to the hint using `hint_action()`. Each call adds another action, and `hint_actions()` adds several:
 
 ```rust
 use filament::actions::Action;
@@ -198,6 +198,8 @@ use filament::forms::TextInput;
 TextInput::new("slug")
     .hint_action(Action::new("generate"))
 ```
+
+<DynamicSetting language="rust" methods="hint_action() hint_actions()" expressions="none" />
 
 ## Adding helper text
 
@@ -302,7 +304,16 @@ TextInput::new("name")
 
 ## Adding extra content to a field
 
-Fields have slots where you may add text, [schema components](../schemas/overview) and [actions](../actions/overview):
+To add a short explanation below a label, pass the text to `below_label()`:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("company")
+    .below_label("Use the name on your tax records.")
+```
+
+You may use these slots alongside hints and helper text. Each accepts plain text, [schema components](../schemas/overview), [actions](../actions/overview) and action groups:
 
 - `above_label()`
 - `before_label()`
@@ -333,11 +344,56 @@ TextInput::new("name")
 
 To empty a slot, use its remover, such as `without_after_label()`.
 
-The `above_error_message()` and `below_error_message()` slots show only while the field has a validation error.
+The `above_error_message()` and `below_error_message()` slots show only while the field has a validation error. Avoid required inputs there, since validation runs even when the slot isn't shown.
+
+The slot closure can read the field's state with `context.get("email")`. Give each field in the slot a distinct name. Its value lives alongside the owner's, but the owner still controls visibility and submission and receives bubbled updates.
+
+Fields in a repeater's own slots store their values alongside the repeater. Place them in the item schema to store a value for each row instead.
+
+### Aligning extra content
+
+Use `Schema::start()`, `Schema::center()`, `Schema::end()` or `Schema::between()` to align content. By default, `after_label()` aligns to the end and other slots align to the start:
+
+```rust
+use filament::Schema;
+use filament::actions::Action;
+use filament::forms::TextInput;
+use filament::schemas::{Modal, Text};
+
+TextInput::new("email")
+    .below_content(Schema::between((
+        Text::new("Use your work address."),
+        Action::new("help")
+            .modal(Modal::new().lazy(false))
+            .schema([Text::new("Your team uses this address for invoices.")]),
+    )))
+```
+
+This help dialog opens without a request. To choose the content dynamically, return the aligned schema from the slot closure.
+
+## Setting a component's HTML ID
+
+Use `id()` to name a field's control or the outer element of a layout or text component. Use `without_id()` to undo it. An ID does not change the component's key or the field's name.
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Text;
+
+TextInput::new("email")
+    .id("billing-email")
+    .below_content(Text::new("Use your work address.").id("email-note"))
+    .extra_input_attributes([("aria-describedby", "email-note")])
+```
+
+<DynamicSetting language="rust" methods="id()" expressions="none" />
+
+Choose unique IDs. `id()` takes precedence over an ID in the same element's extra attributes. Within each repeater item, Filament scopes IDs and local references in `for`, `aria-describedby`, `aria-labelledby` and `aria-controls`.
+
+Filament adds `aria-describedby` references to the helper text and validation errors. Hints and other slot content do not describe the field unless you reference them explicitly. For conditional instructions, include the reference only while the instructions are present.
 
 ## Adding extra HTML attributes to a field
 
-You may pass extra HTML attributes to the field's outer element using the `extra_attributes()` method. The component's own attributes take precedence, except `class`, which is merged, and event handler attributes are ignored:
+Use `extra_attributes()` for the field's outer element. The component's own attributes take precedence and event handlers are ignored. Use the field's settings for its value, disabled state and required state:
 
 ```rust
 use filament::forms::TextInput;
@@ -356,7 +412,7 @@ TextInput::new("name")
     .extra_attributes(json!({ "title": "Text input", "data-tracked": true }))
 ```
 
-Calling `extra_attributes()` again replaces the previous attributes. Use `merge_extra_attributes()` to add to them instead.
+Calling `extra_attributes()` again replaces the previous attributes. Use `merge_extra_attributes()` to combine classes and keep the latest value for each other attribute.
 
 <DynamicSetting language="rust" methods="extra_attributes()" expressions="none" />
 
@@ -387,6 +443,10 @@ TextInput::new("categories")
 <DynamicSetting language="rust" methods="extra_field_wrapper_attributes()" expressions="none" />
 
 Both methods have a merging variant, `merge_extra_input_attributes()` and `merge_extra_field_wrapper_attributes()`, as `extra_attributes()` does.
+
+For a repeater, the outer element and wrapper share a fieldset. Input attributes apply to the Add button, or to the fieldset when there is no Add button.
+
+To change the markup, [register a custom field renderer or replace the wrapper](../../../ui/docs/04-custom-fields.md#replacing-the-field-wrapper).
 
 ## Field callbacks
 

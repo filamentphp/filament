@@ -78,6 +78,7 @@ func (t *tree) forget() { t.stale = true }
 // entry is one component of a [tree], or one repeater item.
 type entry struct {
 	surfaces surfaceSet
+	slots    []int
 	buttons  []int
 	position int
 	// component is nil for a repeater item, and field is how a form uses a
@@ -457,7 +458,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			if relationship.err != nil {
 				return relationship.err
 			}
-			for ancestor := parent; ancestor >= 0; ancestor = t.entries[ancestor].parent {
+			for ancestor := parent; ancestor >= 0; ancestor = t.stateParent(ancestor) {
 				if t.entries[ancestor].form() != nil {
 					break
 				}
@@ -551,16 +552,15 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				if err := t.walk(nil, fieldKeys, statePath, index, mode, slots...); err != nil {
 					return err
 				}
+				t.entries[index].slots, t.entries[index].children = t.entries[index].children, nil
 			}
 			buttons := component.base().buttons
 			if slots := buttons.slots(index, "", -1, 0); len(slots) > 0 {
 				if err := t.walk(NewSchema(slots...), fieldKeys, fieldState, index, mode); err != nil {
 					return err
 				}
+				t.entries[index].buttons, t.entries[index].children = t.entries[index].children, nil
 			}
-			// Only items belong to the persistence and collection walks.
-			t.entries[index].buttons = t.entries[index].children
-			t.entries[index].children = nil
 
 			if itemSchema == nil {
 				continue
@@ -730,6 +730,8 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 						children = resolved
 					}
+				} else if child, ok := component.(*slot); ok {
+					children = child.fixedActions
 				}
 			}
 
@@ -800,6 +802,16 @@ func (t *tree) fields() []int { return t.fieldIndexes }
 
 func (t *tree) fieldsAt(path string) []int {
 	return t.byPath[path]
+}
+
+// A field wraps its slots for visibility and hooks, but only its items belong to its data.
+func (t *tree) stateParent(index int) int {
+	parent := t.entries[index].parent
+	if _, slot := t.entries[index].component.(*slot); slot && parent >= 0 && t.entries[parent].field != nil {
+		return t.entries[parent].parent
+	}
+
+	return parent
 }
 
 // ancestors returns the components around the entry index, innermost first.
@@ -1268,6 +1280,11 @@ func (t *tree) mayBeDynamic(key string) bool {
 // A sibling can submit under the same state path without participating in
 // this relationship. Only fields inside the relationship count.
 func (t *tree) hasSubmittedField(index int, submitted map[int]bool) bool {
+	for _, slot := range t.entries[index].slots {
+		if t.hasSubmittedField(slot, submitted) {
+			return true
+		}
+	}
 	for _, child := range t.entries[index].children {
 		if submitted[child] || t.hasSubmittedField(child, submitted) {
 			return true
@@ -1285,10 +1302,18 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 	for _, index := range indexes {
 		entry := &t.entries[index]
 		if entry.field != nil {
+			if len(entry.slots) > 0 {
+				slots, err := t.persistenceSchema(ctx, state, entry.slots, submitted)
+				if err != nil {
+					return nil, err
+				}
+				components = append(components, slots...)
+			}
 			if !submitted[index] {
 				continue
 			}
 			field := &persistenceField{Field: entry.field.Field, settings: *entry.field.fieldSettings, source: t.contextFor(ctx, index, copyState(state))}
+			field.settings.contentSlots = nil
 			if schema := entry.field.ItemSchema(); schema != nil {
 				setting := *schema
 				field.schema = &setting

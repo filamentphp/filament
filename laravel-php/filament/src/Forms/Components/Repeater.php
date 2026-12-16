@@ -269,7 +269,7 @@ class Repeater extends Field
     {
         return app(Slot::class, ['name' => $operation . 'Button', 'owner' => $this])
             ->key('@' . $operation . 'Button')
-            ->statePath('')
+            ->statePath($item === null ? $this->getName() : '')
             ->schema(function (Context $context) use ($operation, $item, $index): array {
                 $scope = $context->forComponent($this);
                 $label = match ($operation) {
@@ -335,6 +335,8 @@ class Repeater extends Field
                 if (($callback = $this->actionCallbacks[$operation] ?? null) !== null) {
                     if ($item !== null && $index !== null) {
                         $context = $context->withItem($item, $index);
+                    } else {
+                        $context = $context->inside($this->getName());
                     }
 
                     $configured = $context->evaluate($callback, $action, [

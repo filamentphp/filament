@@ -93,23 +93,16 @@ trait HasHint
             return null;
         }
 
-        return app(Slot::class, ['name' => 'hintActions', 'owner' => $this])
+        $slot = app(Slot::class, ['name' => 'hintActions', 'owner' => $this])
             ->key($this->getActionSlotKey('hintActions'))
             ->statePath('')
-            ->smallActionTriggers()
-            ->schema(function (Context $context): array {
-                $actions = [];
+            ->smallActionTriggers();
 
-                foreach ($this->hintActions as $action) {
-                    $action = $this->evaluate($action, $context->forComponent($this));
+        foreach ($this->hintActions as $action) {
+            $slot->appendActions($action instanceof Closure ? $action : [$action]);
+        }
 
-                    if ($action !== null) {
-                        $actions[] = $action;
-                    }
-                }
-
-                return $actions;
-            });
+        return $slot;
     }
 
     /**

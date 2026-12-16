@@ -14,6 +14,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use super::PersistentForm;
+use crate::context::PersistenceMode;
 use crate::forms::{
     CallbackFuture, FormState, ItemPermissions, RESOLVE_LIMIT, get_path, join, set_path,
     submitted_anyway,
@@ -994,8 +995,9 @@ impl<M: Model> ModelPersistence<M> {
         Box::pin(async move {
             mapping.check()?;
             check_record_connection(&record)?;
-            let context = mapping.record_context(&parent, Some(record.clone()));
+            let mut context = mapping.record_context(&parent, Some(record.clone()));
             authorize_record(mapping.authorize.as_ref(), context.clone(), Operation::Read).await?;
+            context.persistence = PersistenceMode::Loading;
             let mapping = mapping
                 .resolve(&context, context.state().snapshot(), None, false)
                 .await?;
@@ -1286,10 +1288,7 @@ impl<M: Model> ModelPersistence<M> {
         if writing {
             for (index, field, _) in tree.fields() {
                 if tree.ancestors(index).iter().any(|ancestor| {
-                    tree.entries[*ancestor]
-                        .field()
-                        .is_some_and(|field| field.item_schema().is_some())
-                        && !submitted.contains(ancestor)
+                    tree.entries[*ancestor].field().is_some() && !submitted.contains(ancestor)
                 }) {
                     continue;
                 }
@@ -1602,10 +1601,16 @@ impl Plan {
             } {
                 continue;
             }
-            let scope = tree
-                .ancestors(index)
-                .into_iter()
-                .find(|parent| relationships.contains(parent));
+            let scope = tree.ancestors(index).into_iter().find_map(|parent| {
+                let ancestor = &tree.entries[parent];
+                if ancestor.item.is_some() {
+                    ancestor.parent
+                } else if ancestor.field().is_none() && relationships.contains(&parent) {
+                    Some(parent)
+                } else {
+                    None
+                }
+            });
             if !paths.insert((scope, entry.path.as_deref())) {
                 return Err(laravel::Error::msg(
                     "relationship components must have distinct state paths within their persistence scope",
@@ -1628,6 +1633,11 @@ impl Plan {
         let mut planned = Vec::new();
         for index in roots {
             let entry = &tree.entries[*index];
+            // A collection's slots belong to this record. Its rows are either
+            // part of the attribute or planned separately by `relationship_children`.
+            if entry.item.is_some() {
+                continue;
+            }
             if entry.field().is_some()
                 && submitted.is_some_and(|submitted| !submitted.contains(index))
             {
@@ -1673,15 +1683,15 @@ impl Plan {
                         children,
                     )),
                 });
-            } else {
-                if let Some(attribute) = attribute {
-                    planned.push(Planned {
-                        path: relative.to_owned(),
-                        condition: true,
-                        attribute: Some(attribute.clone()),
-                        relationship: None,
-                    });
-                }
+            } else if let Some(attribute) = attribute {
+                planned.push(Planned {
+                    path: relative.to_owned(),
+                    condition: true,
+                    attribute: Some(attribute.clone()),
+                    relationship: None,
+                });
+            }
+            if relationship.is_none() || entry.field().is_some() {
                 planned.extend(
                     Self::from_tree(
                         tree,

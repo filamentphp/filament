@@ -3,6 +3,30 @@
 
     grid-template-columns: minmax(0, 1fr);
 
+    &[data-alignment]:not([data-columns]) {
+        @apply flex flex-wrap items-center;
+    }
+
+    &[data-alignment='start'] {
+        @apply justify-start justify-items-start;
+    }
+
+    &[data-alignment='center'] {
+        @apply justify-center justify-items-center;
+    }
+
+    &[data-alignment='end'] {
+        @apply justify-end justify-items-end;
+    }
+
+    &[data-alignment='between'] {
+        @apply justify-between;
+
+        &[data-columns] > .fi-sc-item:last-child:not(:first-child) {
+            @apply justify-self-end;
+        }
+    }
+
     &[data-gap='compact'] {
         gap: calc(var(--fi-schema-gap) / 2);
     }

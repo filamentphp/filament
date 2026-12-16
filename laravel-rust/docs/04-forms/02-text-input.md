@@ -215,6 +215,8 @@ TextInput::new("domain")
 
 <DynamicSetting language="rust" methods="prefix_icon() suffix_icon()" expressions="browser" />
 
+Affix icons use the input's icon size and are decorative. If the icon conveys information, include it in the label, helper text or visible affix text.
+
 #### Setting the affix icon's color
 
 Affix icons are gray by default, but you may set a different color using the `prefix_icon_color()` and `suffix_icon_color()` methods:
@@ -233,7 +235,7 @@ TextInput::new("domain")
 
 ### Using actions as affixes
 
-Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger. Pass an `ActionGroup` to show several actions in a menu.
 
 Suffix actions appear in the order you add them, before the built-in password reveal, copy and number step buttons.
 

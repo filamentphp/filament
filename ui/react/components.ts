@@ -41,6 +41,8 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
     isRegistration?: (props: Props) => boolean
     /** Preserve empty slots as `null` when their presence suppresses a fallback. */
     preserveEmptySlots?: boolean
+    /** Give repeated content its own HTML IDs and local references. */
+    scopesIds?: boolean
 
     /** Converts a surviving field's value when its effective props change, before requests read it. */
     convertValue?: (previous: Props, next: Props, value: FormValue) => FormValue

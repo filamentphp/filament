@@ -3,6 +3,7 @@ package filament
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"go.laravel.com/db"
 
@@ -14,6 +15,7 @@ import (
 type componentSettings struct {
 	surfaces              surfaceSet
 	key                   string
+	id                    Prop[string]
 	statePath             string
 	statePathSet          bool
 	columnSpan            wireColumnSpan
@@ -277,6 +279,18 @@ func init() {
 	}
 }
 
+// ID sets the HTML ID of the outer element independently of the component key.
+func (c *ComponentBase[Self]) ID[V string | func(ctx *Context) (string, error)](id V) Self {
+	c.id = NewProp[string](id)
+
+	return c.self
+}
+
+// WithoutID removes the ID setting, leaving any ID in ExtraAttributes intact.
+func (c *ComponentBase[Self]) WithoutID() Self {
+	return c.ID("")
+}
+
 // ExtraAttributes sets HTML attributes for the component's outer element,
 // such as {"data-section": "billing"}, replacing those set before: a map, or
 // a callback that works them out from ctx. The element's own attributes win,
@@ -303,6 +317,32 @@ func attributeSetting[V map[string]string | func(ctx *Context) (map[string]strin
 	}
 
 	return NewProp[map[string]string](attributes)
+}
+
+func resolveAttributesWithID(ctx *Context, settings []Prop[map[string]string], id Prop[string]) (map[string]any, error) {
+	attributes, err := resolveAttributes(ctx, settings)
+	if err != nil {
+		return nil, err
+	}
+	value, err := id.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	value = strings.Map(func(character rune) rune {
+		if character <= ' ' || character == 0x7f || strings.ContainsRune("<>\"'`", character) {
+			return -1
+		}
+
+		return character
+	}, value)
+	if value != "" {
+		if attributes == nil {
+			attributes = map[string]any{}
+		}
+		attributes["id"] = value
+	}
+
+	return attributes, nil
 }
 
 // resolveAttributes merges attribute settings in order. A later class joins
@@ -343,7 +383,8 @@ func slotLetter(character byte) bool {
 
 type slot struct {
 	ComponentBase[*slot]
-	name string
+	name         string
+	fixedActions *Schema
 }
 
 func (s *slot) smallTriggers() {

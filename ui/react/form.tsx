@@ -30,7 +30,7 @@ import {
     hasValidationErrors,
     type WriteOptions,
 } from './form-updates'
-import { withInputAttributes } from './input-attributes'
+import { withAttributes } from './input-attributes'
 import { Schema } from './schema'
 import {
     fieldNames,
@@ -471,7 +471,7 @@ export function Form({
             >
                 {/* Filament validates on the server, so the browser's own checks stay off. */}
                 <form
-                    {...withInputAttributes(extraAttributes, {
+                    {...withAttributes(extraAttributes, {
                         className: 'fi-fo',
                     })}
                     ref={element}

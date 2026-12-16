@@ -820,7 +820,11 @@ export function SelectField({
     componentKey: string
     slots?: Record<string, ReactNode>
 }) {
-    const field = useField({ name, live })
+    const field = useField({
+        name,
+        live,
+        extraInputAttributes: props.extraInputAttributes,
+    })
     const { applyingChange } = useFormContext()
     const { call } = useComponentMethod(componentKey)
     const held = field.value

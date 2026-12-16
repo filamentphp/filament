@@ -87,6 +87,26 @@ Filament runs pending field hooks before a writing action. Use `Method::make()` 
 
 `action()`, `url()`, `submit()` and `close()` replace one another. Use `action(null)` to clear the operation.
 
+### Reading a field's value from an action
+
+When you place an action in a [field slot](../forms/overview#adding-extra-content-to-a-field), request `$state` to read the field's current value. This also works for hint, prefix and suffix actions, including actions inside a group:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Set;
+
+TextInput::make('email')
+    ->belowContent(
+        Action::make('useForBilling')
+            ->action(static function (string $state, Set $set): void {
+                $set('billing_email', $state);
+            }),
+    );
+```
+
+In the handler, `$component` is the action. If the action opens a form, `$data` contains the validated modal input and `$state` still comes from the field that owns the slot.
+
 ### Passing arguments
 
 Use `arguments()` to set default arguments. Read them using `$arguments`.

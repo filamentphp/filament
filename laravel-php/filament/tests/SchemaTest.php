@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
@@ -353,6 +354,12 @@ it('rejects duplicate static keys without running request callbacks', function (
 
     expect(fn () => Panel::make('admin')->pages([DuplicateKeysPage::class])->register())
         ->toThrow(LogicException::class, 'More than one component has the key [settings.name].');
+
+    expect(fn () => Schema::validate([
+        TextInput::make('email')
+            ->suffixAction(static fn (): never => throw new RuntimeException('Action evaluated'))
+            ->suffixAction(ActionGroup::make('tools')->actions([Action::make('edit'), Action::make('edit')])),
+    ]))->toThrow(LogicException::class, 'More than one component has the key [email.@suffixActions.tools.edit].');
 });
 
 it('rejects duplicate keys from request-dependent schemas', function (): void {

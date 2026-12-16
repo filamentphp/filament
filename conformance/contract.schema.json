@@ -190,6 +190,15 @@
                         "compact",
                         "none"
                     ]
+                },
+                "alignment": {
+                    "type": "string",
+                    "enum": [
+                        "start",
+                        "center",
+                        "end",
+                        "between"
+                    ]
                 }
             },
             "additionalProperties": false,
@@ -3132,7 +3141,7 @@
                 },
                 "extraInputAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
-                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
@@ -3403,7 +3412,7 @@
                 },
                 "extraInputAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
-                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
@@ -3821,7 +3830,7 @@
                 },
                 "extraInputAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
-                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
@@ -4156,7 +4165,7 @@
                 },
                 "extraInputAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
-                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
@@ -5080,7 +5089,7 @@
                 },
                 "extraInputAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
-                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
