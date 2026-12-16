@@ -16,7 +16,7 @@ You can reuse the same content for both kinds of notification and adapt it to ea
 
 ## Lifecycle and access
 
-Users can dismiss a transient notification. You can set how long it stays on screen or leave it visible until they dismiss it.
+Users can dismiss a transient notification. You can set the default time notifications stay on screen or leave a message visible until the user dismisses it. Returning to an earlier page doesn't bring back a dismissed message.
 
 Recipients have a list of their stored notifications and an unread count. They can mark individual messages read or unread, or mark everything as read. Dismissing a popup doesn't have to change the status of a stored copy.
 

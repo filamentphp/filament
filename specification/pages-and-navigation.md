@@ -27,7 +27,9 @@ A dashboard that draws on orders, shipments, and returns can belong directly to 
 
 Schemas can compose the header, title, action areas, and footer as well as the main content. You can replace any of these areas without having to describe the whole page in one schema.
 
-Moving the Save button from the bottom of a form to the page header shouldn't change what happens when you press it. Both positions can use the same submission behavior. Likewise, components and UI actions handle interactions such as opening a dialog or changing table filters wherever you place them.
+You can compose a form's own header and footer separately from the page around it. Moving Save from the form footer to the page header doesn't change which form it submits. On a page with two forms, saving an address still runs that form's [pending reactions](schemas-and-components.md#reactions) and validation without submitting the unfinished payment form.
+
+Likewise, components and UI actions handle interactions such as opening a dialog or changing table filters wherever you place them.
 
 ## Panel navigation
 

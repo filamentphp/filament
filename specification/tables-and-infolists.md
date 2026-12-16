@@ -22,6 +22,10 @@ You can enable controls for reordering records in the table. Reordering invokes 
 
 An infolist presents data through read-only entries. An order summary can include a repeatable entry for the lines, a formatted total, and a payment status badge. Through [schema composition](schemas-and-components.md#schemas), editable fields and actions can appear alongside entries without each entry needing an editable counterpart.
 
+Use a repeatable entry to show order lines and a [repeater](forms.md#repeated-items) to edit them. Both let you describe the contents of one item once. A repeatable entry contributes no values to a form submission.
+
+If you offer an action on a line, it applies to that line even if the list changes. If the line is gone or the user can no longer act on it, the action can't proceed.
+
 ## Columns and entries
 
 These displays are available both as table columns and as infolist entries:

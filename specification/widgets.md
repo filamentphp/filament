@@ -2,7 +2,9 @@
 
 [Specification index](README.md) · **Status: Draft**
 
-A **widget** is a self-contained, reusable block of UI that presents data or application content and can offer interactions. A sales chart might appear on a dashboard, a customer's page, or in an agent conversation. The chart is the widget, not each field or button inside it.
+A **widget** is a reusable [schema component](schemas-and-components.md#schemas) that presents data or application content and can offer interactions. You can put a sales chart beside an order form or a group of stats above a table. The surrounding schema arranges them just as it arranges other components. You don't need a dashboard to use them.
+
+You can also offer the same chart in an agent conversation. The chart is the widget, not each field or button inside it.
 
 ## Widget types
 
@@ -17,7 +19,11 @@ A **widget** is a self-contained, reusable block of UI that presents data or app
 
 Widgets can accept supplied data or ask the application for it. They can reuse [reads and summaries](reading-data.md) without belonging to a resource or model.
 
-A widget can declare inputs that affect its data. A page, user, or agent can supply those inputs where permitted. For example, a chart and a stats overview can share the page's date range so they report sales for the same period. The server validates inputs and enforces access restrictions. Widgets connected to application data can update live without losing filters or user input.
+A widget can declare inputs that affect its data. A page, user, or agent can supply those inputs where permitted. The server validates them and enforces access restrictions.
+
+Use ordinary [form fields](forms.md) to filter one widget or share a filter across several. For example, a sales chart and a revenue total can use the same date range. You can apply changes as the user edits or wait for them to choose Apply. Canceling unapplied changes leaves the results alone. Reset restores the current defaults.
+
+Widgets connected to application data can update live. As with other [schema refreshes](schemas-and-components.md#loading-and-refreshing-content), users keep both their applied filters and any edits they haven't applied yet.
 
 ## Presentation and interaction
 

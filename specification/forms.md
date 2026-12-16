@@ -18,7 +18,7 @@ Applications can prepare values for display independently of how they transform 
 
 An order line keeps its identity when the user moves it from third to first. Its values, validation errors, and [reactions](schemas-and-components.md#state-driven-behavior) move with it. Logic inside the item can read its own quantity and price regardless of its position. Submission supplies the items in their current order.
 
-Users can add items, insert them between others, remove them, duplicate them, and reorder them. Existing items keep their identities through all these changes. A duplicate gets its own identity.
+Users can add items, insert them between others, remove them, and reorder them. You can also enable duplication. Existing items keep their identities through all these changes. A copy starts with the item's current values but gets its own identity. Saving a copy of an order line creates a new line without updating the original.
 
 You can restrict each operation separately for the whole list or for individual items while leaving their fields editable. For example, a user might be able to correct a quantity but not remove the line. The server checks the applicable restrictions again for every change.
 
@@ -30,9 +30,13 @@ You choose which fields contribute values. A password confirmation field can par
 
 A request cannot change the value of a disabled field, even if you include it in submission. Nor can it supply values for fields absent from the current state. These restrictions complement the action's [write access](actions.md#write-access) checks.
 
+A **read-only input** still submits its value by default. A user can focus and copy a reference number without editing it, but the browser can still send a different number. If the user must never change the reference, use the value the application knows instead.
+
+A **hidden input** deliberately carries a value without showing a control. Unlike a field hidden by a visibility rule, it participates in submission by default. Treat its value as user input, just as you would for a visible field.
+
 You can [map the form's input to an action](actions.md#input-objects-validation-and-mapping) without declaring each field a second time.
 
-Choice fields reject values outside the options available for the current state. Valid options include those a server-side search could return, even if the field hasn't displayed them yet.
+Choice fields reject values outside the options available for the current state. Valid options include those a server-side search could return, even if the field hasn't displayed them yet. A choice of `false` or `0` is different from making no selection. When you let users reorder selected options, the form submits them in the chosen order.
 
 Validation messages remain visible even when their fields are hidden or missing. If the form can't reliably match an error to a submitted item, it shows the error on the form rather than guessing which item to mark.
 
@@ -44,7 +48,9 @@ If saving succeeds but refreshing the form fails, Filament confirms the save and
 
 ### Independently saved form sections
 
-An application can let a user save just the delivery address without submitting or discarding unfinished edits to the rest of the order. That section uses the same form and action capabilities, including relevant input validation, authorization, application rules, and [customizable saving](actions.md#saving-data).
+You can let a user save just the delivery address without submitting the rest of the order. Only the selected section and its [owned data](#saving-owned-data) are saved. Other sections keep their validation errors and unfinished edits, including changes made while the save was in progress.
+
+The section uses the same form and action capabilities, including relevant input validation, authorization, application rules, and [customizable saving](actions.md#saving-data).
 
 ### Unsaved-change warnings
 
@@ -82,6 +88,7 @@ Updating one line leaves the other lines intact. Replacing the list determines w
 | --- | --- |
 | Text | Single-line text input and multiline textarea. |
 | Specialized text input | Numeric, password, email, and URL inputs. |
+| Hidden input | Submit a user-supplied value without a visible control. |
 | Boolean | Checkbox and toggle. |
 | Choice | Single- and multiple-selection dropdowns, radio buttons, and checkbox lists. |
 | Date and time | Date, time, and combined date-time inputs. |
@@ -92,6 +99,7 @@ Updating one line leaves the other lines intact. Replacing the list determines w
 | --- | --- |
 | Rich-text, Markdown, and code editors | Edit formatted content, Markdown, or code. |
 | File and image uploads | Collect files and images. |
+| One-time code | Enter, paste, or autofill a code as a single text value, preserving leading zeros. |
 | Tags input | Edit a collection of tags. |
 | Key-value input | Edit a collection of named values. |
 | Repeater | Edit multiple items that share a child schema. |

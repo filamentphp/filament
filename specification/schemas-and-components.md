@@ -6,7 +6,9 @@
 
 On an order page, you might put delivery address fields beside a read-only payment summary and a refund button. A **schema** brings these components together. [Forms](forms.md) and [infolists](tables-and-infolists.md#infolists) use the same composition system, so you can mix editable fields, read-only entries, and actions in either. A component's presence alone doesn't make it part of a form submission.
 
-Each schema arranges its immediate components, including how many columns to use at different screen sizes. Nested schemas make their own layout choices. For example, a repeater's child schema arranges the fields *within* one line item. The repeater arranges the items themselves.
+Each schema arranges its immediate components, including how many columns to use at different screen sizes. Layout can also respond to form state. For example, a field can fill the row when its neighbor disappears without losing its value.
+
+Nested schemas make their own layout choices. For example, a repeater's child schema arranges the fields *within* one line item. The repeater arranges the items themselves.
 
 Nesting a schema changes layout without creating a separate scope for form state, data binding, execution, or persistence. A [table](tables-and-infolists.md#tables) embedded in a schema keeps its configuration and behavior. A schema can place a button that runs an [action](actions.md), but neither the action nor the [reads](reading-data.md) that supply data depend on a schema.
 
@@ -32,6 +34,14 @@ For [repeated items](forms.md#repeated-items), applying an edit to the wrong rec
 
 Updates from other sources follow the [live-editing guarantees](collaboration.md#live-editing-guarantees).
 
+## Loading and refreshing content
+
+You can load part of a schema on demand. For example, an order page can wait to load a [sales chart](widgets.md) until the user opens its tab. Waiting to show a field doesn't remove it from the form. Even if the user never opens the tab, the usual rules for defaults, validation, and [submission](forms.md#submission) still apply.
+
+You can refresh read-only data at an interval without saving the form. A refresh preserves applied filters and unsaved input. If the user changes the date range while a chart is loading, the old figures must never replace the new results. Likewise, a late result can't bring back a removed item or appear on its replacement.
+
+Each load or refresh checks current access. Users can tell when content is loading, when there's nothing to show, and when loading failed. They can retry a failed load without losing their edits.
+
 ## Component server calls
 
 Built-in and custom components can call the server after rendering. These calls serve the UI and are unavailable when the component is hidden in the current state.
@@ -48,9 +58,10 @@ Built-in and custom components can call the server after rendering. These calls 
 | Group | Compose components without a visible container. |
 | Section | Visually group related content, optionally with a heading and description. |
 | Fieldset | Group related fields under a shared label. |
+| Fused group | Join adjacent fields, such as an amount and a currency, while keeping their values and validation errors separate. |
 | Grid or split layout | Arrange content side by side and adapt it to the available space. |
 | Tabs | Organize content into selectable views. |
-| Wizard | Divide an interaction into steps. |
+| Wizard | Divide a form or [action dialog](actions.md#action-interaction) into steps. Going back preserves answers. Skipping a step never bypasses final validation. |
 
 ## Basic schema content catalogue
 
