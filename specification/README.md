@@ -24,7 +24,7 @@ Start here for the shared principles, then follow the topics in the order below 
 | [Schemas and components](schemas-and-components.md) | UI composition, forms, tables, infolists, widgets, component catalogues, and plugins. |
 | [Pages and navigation](pages-and-navigation.md) | Resource pages, custom pages, page composition, and navigation. |
 | [Notifications](notifications.md) | Shared content, transient and stored notifications, access, and delivery. |
-| [Collaboration and agents](collaboration-and-agents.md) | Live editing, record history and recovery, presence, discussions, agent authority, confirmation, and UI within conversations. |
+| [Collaboration and agents](collaboration-and-agents.md) | Live editing, history and recovery, proposals, presence, discussions, agent authority, confirmation, and UI within conversations. |
 | [Future scope and open questions](future-scope.md) | Approved later features, undecided ideas, and implementation-owned API design. |
 
 ### How the concepts fit together
@@ -77,7 +77,8 @@ Dynamic configuration does not replace authorization, validation, or application
 | Area | What developers can inspect |
 | --- | --- |
 | Structure | A panel's resources, relationships, pages, reads, and actions, including which interfaces expose each read and action. |
-| Safeguards | Declared access restrictions, validation, confirmation, and concurrent-edit protection, including differences between interfaces. |
+| Safeguards | Declared access restrictions, validation, confirmation, concurrent-edit protection, and [safe retries](actions.md#retries-and-unknown-outcomes), including differences between interfaces. |
+| Collaboration | Which writes trigger live updates or appear in [record history](collaboration-and-agents.md#record-history-and-recovery). Observing a write does not imply that Filament can prevent it. |
 | [Dynamic configuration](#dynamic-configuration) | Which settings depend on context and how they resolve for a given context, including any relevant form state. |
 | Custom behavior | Where application code supplies behavior that Filament cannot describe, such as a refund handled by an external service. |
 
@@ -128,7 +129,7 @@ The specification also defines these design choices:
 | Alternative persistence layers | Familiar model integration should be convenient without tying resources to one ORM. |
 | Typed action inputs | Different interfaces need a common execution contract without having to collect data in the same shape. |
 | Partial success for single-record and multi-step actions | One action can complete useful work before another step fails. Its result should describe what happened. |
-| Per-record bulk outcomes | Callers need to distinguish completed, rejected, failed, and unattempted records, even when an interface presents a summary. |
+| [Per-record bulk outcomes](actions.md#partial-success) | A summary alone cannot tell callers which records still need attention or whether retrying could repeat completed work. |
 | [Container reactions](schemas-and-components.md#state-driven-behavior) after their fields | A container reacts after the fields inside it, rather than before, so it sees their results, such as a repeater totalling its line items. |
 
 These choices describe the intended behavior, not the current completion status of any implementation.

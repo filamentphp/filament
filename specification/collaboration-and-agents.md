@@ -8,7 +8,7 @@ This document defines the initial collaboration and agent experience. Approved l
 
 ## Initial collaboration scope
 
-**Real-time collaboration is part of the initial scope.** People and agents need to work with changing data without losing edits or bypassing each other's access boundaries. The UI components are also usable independently.
+**Real-time collaboration is part of the initial scope.** Applications can adopt collaboration capabilities and their UI components independently. For example, a page can show live data without tracking history or hosting a discussion.
 
 ### Included initially
 
@@ -19,9 +19,9 @@ This document defines the initial collaboration and agent experience. Approved l
 | Concurrent-edit safety | Protect against stale saves and silent overwrites. Preserve the user's edits and communicate conflicts; sophisticated automatic merging is not required. |
 | [Record history and recovery](#record-history-and-recovery) | Show who changed a record and let users review and reverse changes. |
 | Collaborative rich text | Support collaborative editing as an optional capability, without mandating an editor technology or a general publishing-and-approval system. |
-| Page discussions | Support page-context user conversations with basic replies, mentions, and notifications. Database-backed conversations are an intentional first-release inclusion. |
+| [Page discussions](#page-discussions) | Support stored conversations and combine them with record changes and other activity. |
 | Agent interaction | Support context-aware agent chat, permitted page interaction, and UI rendered within the conversation through tool calls. Conversation storage is acceptable. |
-| Suggested edits | Support transient suggestions, previews, and confirmation before applying suggested changes, without a stored proposal or review-round lifecycle. |
+| Suggested edits | Review and confirm suggestions in the current interaction or keep [stored proposals](#stored-proposals) for later. |
 | Background application actions | An agent can start a long-running application action, such as an import, and report its acceptance and later outcome through the ongoing-work capabilities. This does not require the agent itself to keep running in the background. Long-running agent workflows belong to the [approved later scope](future-scope.md#approved-features-for-later-versions). |
 | MCP | Provide authorised context and explicitly exposed actions through the same safeguards. |
 
@@ -33,8 +33,11 @@ This document defines the initial collaboration and agent experience. Approved l
 | Untouched values change | Allow those values to update safely without replacing local edits. |
 | A save conflicts with newer changes | Preserve the draft and offer deliberate recovery rather than silently overwriting changes. |
 | Change notifications are missed | Save-time protection must still work. |
+| Live updates stop | Indicate when data may be stale. After reconnecting, refresh with current permissions before presenting it as up to date. |
+| A record is deleted or access is lost | Stop showing unavailable data and prevent further saves to that record. Draft preservation does not override access restrictions. |
+| A record moves between lists | Refresh both affected live lists, including their counts and summaries. |
 
-Comparison algorithms, locking, transport, and recovery UI details remain implementation-owned.
+Live views of saved records and [record history](#record-history-and-recovery) reflect committed changes only. Comparison algorithms, locking, transport, and recovery UI details remain implementation-owned.
 
 ### Record history and recovery
 
@@ -42,12 +45,26 @@ Applications choose which records and fields to track. **Reversing a saved chang
 
 | Capability | Required behavior |
 | --- | --- |
-| Activity timeline | Show when tracked values changed, their previous and new values, and who made the change. For actions invoked by an agent, identify the requesting user and the agent's involvement. |
+| Activity timeline | Show when changes happened, who made them, and where they came from. Support recording a reason and grouping related changes, such as those from one import. |
+| Attribution | Distinguish the person who requested work from the agent or background process that performed it. Do not assume an unknown actor was the current user. |
+| Retained values | Show previous and new values where retained. Applications can record that a field changed without storing either value. Missing values cannot be restored and must not be mistaken for empty values. |
 | Access | Apply current record and field access to history and previews. Applications may restrict access to history further. |
 | Preview | Show how reversing a change would affect the current record. Preserve unrelated edits and make conflicts with later changes clear. |
 | Apply | Require [human confirmation](#human-confirmation) of the proposed changes, including when an agent requests recovery. Enforce current [write access](actions.md#write-access), validation, application rules, and [concurrent-edit protection](#live-editing-guarantees). Record the resulting change in the timeline. |
 
 Recovery does not undo external effects such as a payment or require stored proposals or approval rounds.
+
+### Stored proposals
+
+**A stored proposal lets someone return to suggested record changes later.** For example, a support representative can suggest a price adjustment for a manager to apply without having permission to change the price directly.
+
+| Capability | Required behavior |
+| --- | --- |
+| Suggest | People and agents can propose changes without modifying the record. Applications control who can suggest, view, dismiss, and apply proposals separately. |
+| Review | Show the proposed changes against the current record and identify conflicts with changes made since the suggestion. Respect current record and field access. |
+| Apply or dismiss | Apply only the changes reviewed, through the normal action safeguards, or dismiss without changing the record. A stale proposal must not silently overwrite newer work. |
+
+Submitting a proposal does not authorize execution. [Approval rounds](future-scope.md#approved-features-for-later-versions) remain separate.
 
 ### Presence and field focus
 
@@ -63,15 +80,21 @@ Recovery does not undo external effects such as a payment or require stored prop
 | Capability | Boundary |
 | --- | --- |
 | Context | Discussions belong to an application-defined context, such as a page or record. |
-| Participation | Authorized participants can read, post, reply, and mention others. |
-| Access and notifications | Mentions and notifications do not grant access or disclose content the recipient cannot access. |
+| Participation | Authorized participants can read, post, reply, mention others, link to individual messages, and resolve discussions. |
+| Following | Participants can follow or unfollow a discussion for [notifications](notifications.md#lifecycle-and-access) and see which messages they have read. |
+| Access | Following, mentions, links, and notifications do not grant access or disclose content the recipient cannot access. |
+| Combined activity | Applications can show messages, [record history](#record-history-and-recovery), and other application activity in chronological order. Each item retains its own access restrictions. |
 | Scope and implementation | This does not require channels, DMs, a central conversation hub, or a particular storage schema. |
 
 ### Collaborative rich-text editing
 
 Collaborative rich-text editing is an optional capability. Authorized participants can edit shared content together, but synchronizing edits does not itself publish or apply that content to the business record.
 
-The application controls saving or publishing through its existing authorization and application rules. [Record history](#record-history-and-recovery) does not require a history of unsaved drafts. Editor technology, synchronization, and draft storage remain implementation-owned.
+Participants can distinguish shared edits, saved drafts, and published content. Where discussions are enabled, participants can attach a discussion to a passage. Edits must not silently move it to unrelated text.
+
+Publishing applies the selected version through the application's current authorization and application rules. Later edits remain in the draft. If the published content has changed independently, preserve the draft and surface the conflict. Saving unrelated fields must not publish or replace shared work.
+
+[Record history](#record-history-and-recovery) does not require a history of unsaved drafts. Editor technology, synchronization, and draft storage remain implementation-owned.
 
 ## Agent interfaces
 
@@ -99,7 +122,11 @@ Agents use explicitly exposed reads and actions. Existing record and field-acces
 
 For user-requested work, agents act on behalf of the requesting user by default. They cannot borrow or combine other discussion participants' permissions. Authorization is checked when the action executes.
 
-Results posted to a discussion must respect its audience's access, not merely the requester's access. Autonomous agent work without a requesting user is deferred from the initial specification.
+For a shared response, limit context to information permitted for the intended audience before giving it to the agent. Check access again when sharing the result. A private answer cannot be shared more widely merely by changing its destination.
+
+Make gaps in the supplied context clear without revealing restricted information. For example, a summary based on the latest 20 complaints must not imply that it covers every complaint.
+
+Autonomous agent work without a requesting user is deferred from the initial specification.
 
 ### Human–agent handoff
 
@@ -108,21 +135,22 @@ Users can request agent help with permitted current form data or selected record
 | Capability | Expected behavior |
 | --- | --- |
 | Review and adjustment | Users can review, adjust, and apply suggested changes to a draft. |
+| Table suggestions | Users can review and apply supported searches, filters, and sorting to the current table. Changing the view must not silently broaden a selection for a [bulk action](actions.md#bulk-action-selection). |
 | Preserve edits | Applying a suggestion preserves unrelated input and does not silently overwrite changes made since the agent received its context. |
 | Saving | Applying a suggestion to a draft is distinct from saving. Saving uses the normal validation, authorization, and application rules. |
 
-This supports working together on an edit without introducing stored proposals or an approval system.
+Applying a suggestion to a draft does not require a [stored proposal](#stored-proposals).
 
 ### Human confirmation
 
 | Requirement | Boundary |
 | --- | --- |
 | Application policy | Where Filament does not already require confirmation, applications decide which agent-invoked actions require it. |
-| Specific proposal | Confirmation identifies the intended action, targets, and proposed inputs; it is not blanket permission for future work. |
-| Changed proposal | Material changes to the proposal require renewed confirmation. |
+| Scope | Confirmation identifies the intended action, targets, and proposed inputs; it is not blanket permission for future work. |
+| Changes | Material changes to the confirmed action, targets, or inputs require renewed confirmation. |
 | Existing safeguards | Confirmation does not override permissions, application rules, or stale-context checks. |
 
-This does not introduce stored proposals or approval workflows.
+Confirming an action does not require an approval round.
 
 ### Participation in discussions
 

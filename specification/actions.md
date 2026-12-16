@@ -126,7 +126,7 @@ Selection storage, request formats, pagination, and snapshot mechanisms remain i
 | Checks during execution | A bulk cancellation cancels some orders but rejects others because of per-record authorization or changed order state. |
 | Execution outcome | An action completes some of its intended work, but a later step fails. |
 
-The result must distinguish completed work from work that did not complete, with reasons where appropriate for the caller. For bulk actions, it must support per-record outcomes, distinguishing successful records from those rejected by checks, those whose execution failed, and those not attempted. The distinctions matter to callers; the concrete result types are left to each implementation.
+The result must distinguish completed work, work that did not complete, and work whose outcome is unknown, with reasons where appropriate for the caller. For bulk actions, callers must be able to distinguish five outcomes per record: completed, rejected by a check, failed during execution, never attempted, or unknown.
 
 Each interface maps that information into its response. It may present a summary, but must not misrepresent a mixed outcome as blanket success or failure.
 
@@ -142,6 +142,12 @@ Each interface maps that information into its response. It may present a summary
 Stopping does not itself undo completed work. A database rollback does not automatically undo external side effects. Results must reflect what actually completed or was rolled back.
 
 Different actions may use different policies. Defaults and execution-policy customization belong to each implementation and may follow its framework and persistence capabilities. The specification does not require independently configurable continuation or transaction controls.
+
+## Retries and unknown outcomes
+
+**Losing a response does not mean the action failed.** For example, a payment provider may have issued a refund even though the application received no reply. While the outcome is unknown, callers, including agents, must not automatically repeat the action unless it supports safe retries.
+
+For actions that support safe retries, repeating the same request must not repeat its effects. Authorized callers can retrieve the result when known. Changing the targets or inputs requires a new request. An action cannot promise safe retries for external effects unless the application can prevent duplicates there too.
 
 ## Ongoing work
 

@@ -25,7 +25,7 @@ These capabilities belong in Filament's direction, but are not requirements of t
 | Capability | Intended scope |
 | --- | --- |
 | Long-running agent workflows | User-requested agent work that continues beyond a conversational response and can resume across later steps or human input. This is distinct from an ordinary background application action. |
-| Collaboration proposals and approvals | Suggest and preview changes without applying them; review, request changes, and approve them through recorded rounds. Approval rounds may also stand alone. This is broader than confirming a specific agent-invoked action, which remains in the initial scope. |
+| Approval rounds | Review, request changes, and record approval decisions over one or more rounds. Rounds may stand alone or apply to [stored proposals](collaboration-and-agents.md#stored-proposals). |
 
 ## Ideas still under consideration
 
@@ -35,7 +35,7 @@ These are possibilities, not approved requirements for a future version. Keeping
 | --- | --- |
 | Editing locks | Optional locking alongside the stale-save protection already included. |
 | Advanced conflict resolution | Automatic merging and more involved conflict-resolution workflows. |
-| Expanded conversations | Following, subscriptions, channels, direct messages, central conversations, and a collaboration centre. Core page discussions and stored notifications are already included. |
+| Expanded conversations | Channels, direct messages, central conversations, and a collaboration centre beyond [page discussions](collaboration-and-agents.md#page-discussions). |
 | Work management | Assignments, review queues, and personal or team work views. |
 | Autonomous agent work | Agent work without a requesting user and its authority model. This is separate from the approved later capability for long-running user-requested work. |
 | Soft-delete integration | Shared support for excluding, reading, restoring, and permanently deleting soft-deleted records as host-framework support develops. Existing implementation-specific support is allowed. |
