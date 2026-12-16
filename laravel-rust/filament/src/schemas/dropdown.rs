@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use super::trigger::check;
 use crate::props::{Prop, Props};
@@ -52,7 +51,6 @@ impl From<DropdownPlacement> for Prop<DropdownPlacement> {
 pub struct Dropdown {
     placement: Option<Prop<DropdownPlacement>>,
     width: Option<Prop<Width>>,
-    offset: Option<Prop<i64>>,
     max_height: Option<Prop<String>>,
     extra_attributes: Vec<Prop<BTreeMap<String, String>>>,
 }
@@ -81,14 +79,6 @@ impl Dropdown {
     #[must_use]
     pub fn width(mut self, width: impl Into<Prop<Width>>) -> Self {
         self.width = Some(width.into());
-        self
-    }
-
-    /// Sets the distance between the trigger and the dropdown, in pixels, as a number or a
-    /// closure. An expression fails the render.
-    #[must_use]
-    pub fn offset(mut self, offset: impl Into<Prop<i64>>) -> Self {
-        self.offset = Some(offset.into());
         self
     }
 
@@ -126,38 +116,23 @@ impl Dropdown {
     }
 
     /// Adds the settings that are set, failing for one the UI can't draw, including any result
-    /// an expression could send the browser. The offset and the maximum height take only fixed
-    /// values and closures, as in Laravel PHP, and the maximum height must be a single CSS
-    /// length, since it reaches a style property.
+    /// an expression could send the browser. The maximum height must resolve to a single CSS
+    /// length on the server, since it reaches a style property.
     pub(crate) async fn render(
         &self,
         mut props: Props,
         context: &Context,
     ) -> laravel::Result<Props> {
-        for (name, expression) in [
-            (
-                "offset",
-                self.offset.as_ref().is_some_and(Prop::is_expression),
-            ),
-            (
-                "max height",
-                self.max_height.as_ref().is_some_and(Prop::is_expression),
-            ),
-        ] {
-            if expression {
-                return Err(laravel::Error::msg(format!(
-                    "a dropdown {name} can't be an expression"
-                )));
-            }
+        if self.max_height.as_ref().is_some_and(Prop::is_expression) {
+            return Err(laravel::Error::msg(
+                "a dropdown max height can't be an expression",
+            ));
         }
         if let Some(placement) = &self.placement {
             props = props.prop("dropdownPlacement", placement, context).await?;
         }
         if let Some(width) = &self.width {
             props = props.prop("dropdownWidth", width, context).await?;
-        }
-        if let Some(offset) = &self.offset {
-            props = props.prop("dropdownOffset", offset, context).await?;
         }
         if let Some(height) = &self.max_height {
             props = props.prop("dropdownMaxHeight", height, context).await?;
@@ -174,13 +149,6 @@ impl Dropdown {
             "dropdownWidth",
             self.width.as_ref(),
             &|value| serde_json::from_value::<Width>(value.clone()).is_ok(),
-            false,
-        )?;
-        check(
-            &props,
-            "dropdownOffset",
-            self.offset.as_ref(),
-            &Value::is_i64,
             false,
         )?;
         check(

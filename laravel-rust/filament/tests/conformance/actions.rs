@@ -193,7 +193,6 @@ fn settings() -> Form {
                     dropdown
                         .placement(DropdownPlacement::BottomEnd)
                         .width(Width::ExtraSmall)
-                        .offset(12)
                         .max_height("20rem")
                 })
                 .disabled(state("title").is("Locked"))

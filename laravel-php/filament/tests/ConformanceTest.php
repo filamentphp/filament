@@ -2162,7 +2162,7 @@ class ConformanceFixture
                     $context->set('other', 'Finished');
                 }),
                 ActionGroup::make('tools')->icon('heroicon-plus')->color('warning')->trigger(Button::make()->badge('3'))
-                    ->dropdown(static fn (Dropdown $dropdown): Dropdown => $dropdown->placement('bottom-end')->width(Width::ExtraSmall)->offset(12)->maxHeight('20rem'))
+                    ->dropdown(static fn (Dropdown $dropdown): Dropdown => $dropdown->placement('bottom-end')->width(Width::ExtraSmall)->maxHeight('20rem'))
                     ->disabled(Expression::state('title')->is('Locked'))->actions([
                         ActionGroup::make('reports')->buttonGroup()->dropdown(false)->actions([
                             Action::make('export')->arguments(['format' => 'csv'])

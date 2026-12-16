@@ -338,7 +338,6 @@
                                                 "badge": "3",
                                                 "dropdownPlacement": "bottom-end",
                                                 "dropdownWidth": "xs",
-                                                "dropdownOffset": 12,
                                                 "dropdownMaxHeight": "20rem"
                                             },
                                             "expressions": {

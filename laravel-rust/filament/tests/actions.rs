@@ -95,24 +95,16 @@ async fn action_groups_reject_dropdown_heights_the_browser_cannot_apply_safely()
         app.get(PAGE).await.assert_status(500);
     }
 
-    // The offset and the height reach the browser only as fixed values, as in Laravel PHP, so
-    // even an expression that chooses between valid values fails.
-    let compact = || state("compact").is(true);
-    for dropdown in [
-        Dropdown::new().max_height(when(compact(), "10rem", "20rem")),
-        Dropdown::new().offset(when(compact(), 4, 8)),
-    ] {
-        let app = common::form_app(Form::new("form").schema([group().dropdown(dropdown)]));
-        app.get(PAGE).await.assert_status(500);
-    }
+    // The height must reach the browser as a fixed value, even when both branches are valid.
+    let dropdown = Dropdown::new().max_height(when(state("compact").is(true), "10rem", "20rem"));
+    let app = common::form_app(Form::new("form").schema([group().dropdown(dropdown)]));
+    app.get(PAGE).await.assert_status(500);
 
     let app = common::form_app(
         Form::new("form").schema([group()
             .dropdown(|dropdown: Dropdown| dropdown.auto_placement())
             .dropdown(|dropdown: Dropdown| {
-                dropdown
-                    .max_height(|_: Context| async { Ok("50vh".to_owned()) })
-                    .offset(|_: Context| async { Ok(8) })
+                dropdown.max_height(|_: Context| async { Ok("50vh".to_owned()) })
             })]),
     );
     let response = app.get(PAGE).await;
@@ -122,7 +114,6 @@ async fn action_groups_reject_dropdown_heights_the_browser_cannot_apply_safely()
     assert_eq!(props["trigger"], "iconButton");
     assert_eq!(props["dropdownPlacement"], "auto");
     assert_eq!(props["dropdownMaxHeight"], "50vh");
-    assert_eq!(props["dropdownOffset"], 8);
     assert!(props.get("dropdown").is_none());
     assert!(group["expressions"].get("dropdownMaxHeight").is_none());
 }

@@ -41,12 +41,6 @@ func (d *Dropdown) Width[V Width | func(ctx *Context) (Width, error) | Expressio
 	return d
 }
 
-// Offset sets the gap between the trigger and the dropdown in pixels.
-func (d *Dropdown) Offset[V int | func(ctx *Context) (int, error)](offset V) *Dropdown {
-	d.options.set("dropdownOffset", NewProp[int](offset))
-	return d
-}
-
 // MaxHeight limits the dropdown's height to one CSS length, such as "20rem",
 // after which its content scrolls. Rendering fails for anything else; a
 // callback returning "" leaves it unlimited.

@@ -473,7 +473,6 @@ export interface ActionGroupProps extends ActionTriggerProps {
     dropdown?: boolean
     dropdownPlacement?: DropdownPlacement | null
     dropdownWidth?: Width | null
-    dropdownOffset?: number | null
     /** A single CSS length. */
     dropdownMaxHeight?: string | null
     extraDropdownAttributes?: ExtraAttributes

@@ -101,7 +101,6 @@ export function ActionGroup({
     dropdown = true,
     dropdownPlacement,
     dropdownWidth,
-    dropdownOffset,
     dropdownMaxHeight,
     extraAttributes,
     extraDropdownAttributes,
@@ -157,7 +156,6 @@ export function ActionGroup({
                   maxHeight: `min(${dropdownMaxHeight}, var(--available-height))`,
               }
             : undefined,
-        sideOffset: dropdownOffset ?? undefined,
         ...position(dropdownPlacement),
         keepMounted: true,
     }

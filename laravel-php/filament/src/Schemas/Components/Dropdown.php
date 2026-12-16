@@ -20,8 +20,6 @@ class Dropdown
     /** @var Width | string | Expression<Width | string | null> | Closure | null */
     protected Width | string | Expression | Closure | null $width = null;
 
-    protected int | Closure | null $offset = null;
-
     protected string | Closure | null $maxHeight = null;
 
     /** @var list<array<string, scalar | null> | Closure(mixed ...): array<string, scalar | null>> */
@@ -50,14 +48,6 @@ class Dropdown
     public function width(Width | string | Expression | Closure | null $width): static
     {
         $this->width = $width;
-
-        return $this;
-    }
-
-    /** The distance from the trigger, in pixels. */
-    public function offset(int | Closure | null $offset): static
-    {
-        $this->offset = $offset;
 
         return $this;
     }
@@ -106,16 +96,6 @@ class Dropdown
 
         if ($this->width !== null) {
             $props['dropdownWidth'] = Width::resolve($this->width, $context, 'dropdownWidth', $owner);
-        }
-
-        if ($this->offset !== null) {
-            $offset = $owner->evaluate($this->offset, $context->inside(''));
-
-            if (($offset !== null) && (! is_int($offset))) {
-                throw new LogicException('A dropdown offset must be an integer.');
-            }
-
-            $props['dropdownOffset'] = $offset;
         }
 
         if ($this->maxHeight !== null) {

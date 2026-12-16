@@ -118,7 +118,7 @@ Use `without_dropdown()` on a nested group to display its actions between divide
 
 ## Setting the width of the dropdown
 
-Pass a `Width` to `width()` on the dropdown. `offset()` sets the gap from the trigger in pixels, and `max_height()` accepts a CSS length such as `20rem`.
+Pass a `Width` to `width()` on the dropdown. To limit its height, pass a CSS length such as `20rem` to `max_height()`.
 
 Use `extra_attributes()` on the group to add HTML attributes to the trigger or on the dropdown to add them to the menu. These settings also apply to nested dropdowns. Use `merge_extra_attributes()` to keep existing attributes.
 

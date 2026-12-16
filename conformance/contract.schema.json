@@ -2450,12 +2450,6 @@
                         }
                     ]
                 },
-                "dropdownOffset": {
-                    "type": [
-                        "number",
-                        "null"
-                    ]
-                },
                 "dropdownMaxHeight": {
                     "type": [
                         "string",

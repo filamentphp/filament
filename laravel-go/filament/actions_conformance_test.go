@@ -135,7 +135,7 @@ func actionsConformancePage() *filament.Page {
 		actions.NewActionGroup("tools").Icon("heroicon-plus").Color(filament.ColorWarning).
 			Trigger(schemas.NewButton().Badge("3")).
 			Dropdown(func(dropdown *schemas.Dropdown) *schemas.Dropdown {
-				return dropdown.Placement("bottom-end").Width(filament.WidthExtraSmall).Offset(12).MaxHeight("20rem")
+				return dropdown.Placement("bottom-end").Width(filament.WidthExtraSmall).MaxHeight("20rem")
 			}).
 			Disabled(filament.State("title").Is("Locked")).Actions([]filament.Component{
 			actions.NewActionGroup("reports").ButtonGroup(true).WithoutDropdown().Actions([]filament.Component{

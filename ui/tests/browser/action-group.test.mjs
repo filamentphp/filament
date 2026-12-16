@@ -46,7 +46,6 @@ test('inline actions retain their semantics and nested menu actions return focus
                                         },
                                         dropdownPlacement: 'bottom-start',
                                         dropdownWidth: 'xs',
-                                        dropdownOffset: 12,
                                         dropdownMaxHeight: '10rem',
                                         extraDropdownAttributes: {
                                             class: 'options',
@@ -120,10 +119,8 @@ test('inline actions retain their semantics and nested menu actions return focus
     await expect(options).toHaveClass(/options/)
     await expect(options).toHaveCSS('width', '320px')
     await expect(options).toHaveCSS('max-height', '160px')
-    const anchor = await submenu.boundingBox()
-    await expect
-        .poll(async () => (await options.boundingBox()).y)
-        .toBeCloseTo(anchor.y + anchor.height + 12, 0)
+    await expect(options).toHaveAttribute('data-side', 'bottom')
+    await expect(options).toHaveAttribute('data-align', 'start')
     await assertAccessible(page)
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/#history$/)
