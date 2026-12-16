@@ -1,5 +1,5 @@
 {
-    "description": "An unchecked box is `false`, a value: it passes `required()` and an optional box submits it without an error. `accepted()` fails `false` and `declined()` fails `true`, with Laravel's messages, and an expression can turn `accepted()` on. A value that isn't a boolean fails, and the box shows it as checked or unchecked. A disabled box keeps its server value and isn't submitted.",
+    "description": "An unchecked box is `false`, a value: it passes `required()` and an optional box submits it without an error. `accepted()` fails `false` and `declined()` fails `true`, with Laravel's messages, and an expression can turn `accepted()` on. A value that isn't a boolean fails, and the box shows it as checked or unchecked. A disabled box keeps its server value when the browser sends another and isn't submitted.",
     "steps": [
         {
             "request": {
@@ -81,7 +81,7 @@
                         "stacked": false,
                         "strict": false,
                         "consent": false,
-                        "locked": true,
+                        "locked": false,
                         "members": []
                     }
                 }
